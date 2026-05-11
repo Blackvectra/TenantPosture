@@ -1,7 +1,7 @@
 @{
     CompanyName    = 'NRG Technology Services'
-    Phone          = '(701) 751-4NRG'
-    Website        = 'example.net'
+    Phone          = '***REMOVED***'
+    Website        = 'https://www.example.net'
     Email          = 'security@example.net'
     Address        = ''
     CityStateZip   = ''
