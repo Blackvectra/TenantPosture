@@ -1,0 +1,49 @@
+{
+  "clients": [
+    {
+      "ClientName":        "NRG Technology Services",
+      "TenantDomain":      "example.net",
+      "TenantId":          "00000000-0000-0000-0000-000000000000",
+      "DelegatedOrg":      "contoso.onmicrosoft.com",
+      "DnsDomains":        ["example.net"],
+      "SkipPurview":       false,
+      "SkipTeams":         false,
+      "SkipSharePoint":    false,
+      "SkipIntune":        false,
+      "SkipPowerPlatform": false,
+      "SkipDNS":           false,
+      "Notes":             "NRG internal tenant",
+      "Active":            true
+    },
+    {
+      "ClientName":        "contoso",
+      "TenantDomain":      "contoso.com",
+      "TenantId":          "00000000-0000-0000-0000-000000000000",
+      "DelegatedOrg":      "contoso.onmicrosoft.com",
+      "DnsDomains":        ["contoso.com"],
+      "SkipPurview":       true,
+      "SkipTeams":         false,
+      "SkipSharePoint":    false,
+      "SkipIntune":        false,
+      "SkipPowerPlatform": true,
+      "SkipDNS":           false,
+      "Notes":             "County government. NDIT controls DNS.",
+      "Active":            true
+    },
+    {
+      "ClientName":        "Dunn County",
+      "TenantDomain":      "fabrikam.gov",
+      "TenantId":          "00000000-0000-0000-0000-000000000000",
+      "DelegatedOrg":      "fabrikam.onmicrosoft.com",
+      "DnsDomains":        ["fabrikam.gov"],
+      "SkipPurview":       true,
+      "SkipTeams":         false,
+      "SkipSharePoint":    false,
+      "SkipIntune":        false,
+      "SkipPowerPlatform": true,
+      "SkipDNS":           false,
+      "Notes":             "County government. NDCourts relay dependency.",
+      "Active":            true
+    }
+  ]
+}
