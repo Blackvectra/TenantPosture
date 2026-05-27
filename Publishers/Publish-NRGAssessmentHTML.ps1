@@ -80,6 +80,14 @@ function Publish-NRGAssessmentHTML {
     $co = if ($brand['CompanyName']) { $brand['CompanyName'] } else { 'NRG Technology Services' }
     $ph = if ($brand['Phone']) { $brand['Phone'] } else { '' }
     $ws = if ($brand['Website']) { $brand['Website'] } else { 'example.net' }
+    # Normalize the Website value to a bare host so the templates below can
+    # consistently prepend `https://`. The branding config legitimately stores
+    # the full URL (`https://www.example.net`) but the templates also
+    # assume bare-host (`example.net`). Without this strip, the footer
+    # rendered `<a href='https://https://www.example.net'>` which the
+    # browser parsed as host=`https:` + path=`//www...` — operator saw the
+    # malformed `https://https//www.example.net` in the rendered link.
+    $ws = $ws -replace '^https?://', ''
     $lu = if ($brand['LogoUrl']) { $brand['LogoUrl'] } else { '' }
     $clientDisplay = if ($ClientName) { $ClientName } else { $Metadata.TenantDomain }
 
