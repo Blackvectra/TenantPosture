@@ -53,7 +53,10 @@ function Read-TPRunRecord {
         # Also materialize the Conditional Access and Intune checklists, trimmed
         # to each row's id, area, title, reason, severity, status and the
         # recommended change (never a row's detail, items, policy names or the
-        # report-only policy bodies), for the client security review.
+        # report-only policy bodies), for the client security review. Also the
+        # account lifecycle view, trimmed by ConvertTo-TPAccountLifecycleClientView
+        # to each check's status, count and note and each account's display
+        # name and UPN (never an object id or detail).
         [switch] $IncludeChecklists
     )
 
@@ -75,6 +78,7 @@ function Read-TPRunRecord {
         DroppedFindings    = 0
         CAChecklist        = $null
         IntuneChecklist    = $null
+        AccountLifecycle   = $null
     }
 
     $fields = Get-TPRunRecordFindingFields
@@ -155,6 +159,9 @@ function Read-TPRunRecord {
                             $eaSrc = [string](Get-TPNestedProperty -Object $full -Path 'EmergencyAccess.Source' -Default '')
                             if ($eaSrc -cin @('ApprovedRecord', 'None')) { $eaSrc } else { '' }) }
                     }
+                }
+                if ($root.TryGetProperty('AccountLifecycle', [ref]$el) -and $el.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+                    $record.AccountLifecycle = ConvertTo-TPAccountLifecycleClientView -View ($el.GetRawText() | ConvertFrom-Json -Depth 64 -ErrorAction Stop)
                 }
             }
         } finally { $doc.Dispose() }

@@ -10,8 +10,11 @@
 #     High first
 #   - a partial or quick run, and a results file without the checklists, are
 #     refused
-#   - no account name, policy name, detail or report-only policy body reaches
-#     the model, the HTML or the PDF
+#   - no account name, policy name, detail or report-only policy body from a
+#     checklist reaches the model, the HTML or the PDF. The Account lifecycle
+#     section is the one deliberate exception (owner's decision 2026-11-21):
+#     it names accounts by display name and UPN only, pinned by
+#     TP.AccountLifecycle.Tests.ps1 (field allowlist, live and from a file)
 #   - page one says what the review is not before any number; nothing says
 #     compliant or secure; the page loads nothing and escapes everything
 #   - the standalone script writes the HTML from a results file and refuses a
@@ -71,7 +74,7 @@ Describe 'The client security review model' {
         ($script:Model.Groups.NotChecked | Where-Object Reference -eq 'MT.1012').Action | Should -Match 'Entra ID P2'
         ($script:Model.Groups.TurnOn | Where-Object Reference -eq 'MT.1009').Action | Should -Match 'report-only'
     }
-    It 'carries no account name, policy name, detail or report-only policy body' {
+    It 'carries no account name, policy name, detail or report-only policy body from the checklists (account names appear only in the Account lifecycle section)' {
         $json = $script:Model | ConvertTo-Json -Depth 20
         $json | Should -Not -Match 'victim@contoso\.com|Secret Policy Name|Hidden Policy|Policy Hidden Name|Report-only body|99999999-9999'
     }

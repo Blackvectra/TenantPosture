@@ -1,7 +1,11 @@
 #Requires -Version 7.0
 #
 # Invoke-TPCollectAADUsers.ps1  (v4.5.5)
-# Collects users and their MFA registration state.
+# Collects users and their MFA registration state, and how each user's
+# licenses were assigned (licenseAssignmentStates: direct or through a group,
+# SKU ids only).
+# Data set: AAD-Users (Users, TotalCount, LicenseAssignmentSourcesRead,
+#           MFARegistration, SectionStatus).
 # READ-ONLY. Uses paged Graph requests.
 #
 # Required Graph scopes: User.Read.All, UserAuthenticationMethod.Read.All,
@@ -10,6 +14,27 @@
 # NIST SP 800-53: IA-2 (MFA), AC-2 (account management)
 # MITRE ATT&CK:   T1078 (Valid Accounts)
 #
+
+# The SKU ids of a user's licenseAssignmentStates, split by how each was
+# assigned: Direct (assignedByGroup null, empty or absent) and Group. The group
+# ids are not kept. A state Microsoft reports with an error is still an
+# assignment and is kept.
+function ConvertTo-TPLicenseAssignmentSources {
+    [CmdletBinding()]
+    param([AllowNull()] [object] $States)
+    $direct = [System.Collections.Generic.List[string]]::new()
+    $group = [System.Collections.Generic.List[string]]::new()
+    foreach ($st in @($States | Where-Object { $null -ne $_ })) {
+        $sku = [string](Get-TPObjectField -Item $st -Key 'skuId' -Default '')
+        if (-not $sku) { continue }
+        $by = [string](Get-TPObjectField -Item $st -Key 'assignedByGroup' -Default '')
+        # Two statements, never `$target = if ...`: an empty list returned from
+        # an if block is unrolled to $null.
+        if ($by) { if (-not $group.Contains($sku)) { $group.Add($sku) } }
+        elseif (-not $direct.Contains($sku)) { $direct.Add($sku) }
+    }
+    return @{ Direct = $direct.ToArray(); Group = $group.ToArray() }
+}
 
 function Invoke-TPCollectAADUsers {
     [CmdletBinding()] param()
@@ -36,7 +61,7 @@ function Invoke-TPCollectAADUsers {
     try {
         # Collect users — paged, select only needed fields
         $allUsers  = [System.Collections.Generic.List[object]]::new()
-        $nextLink  = 'https://graph.microsoft.com/v1.0/users?$select=id,displayName,userPrincipalName,accountEnabled,userType,onPremisesSyncEnabled,assignedLicenses,lastPasswordChangeDateTime,createdDateTime&$top=500&$filter=userType eq ''Member'''
+        $nextLink  = 'https://graph.microsoft.com/v1.0/users?$select=id,displayName,userPrincipalName,accountEnabled,userType,onPremisesSyncEnabled,assignedLicenses,licenseAssignmentStates,lastPasswordChangeDateTime,createdDateTime&$top=500&$filter=userType eq ''Member'''
 
         $pageCount = 0
         # v4.6.4 EMERGENCY FIX (High #4): raised from 20 → 200 to match the
@@ -62,6 +87,10 @@ function Invoke-TPCollectAADUsers {
                     # capability (Audit (Premium), PVW-4.1) can be judged per
                     # user; SKU ids are not personal data.
                     AssignedSkuIds           = @(@($u.assignedLicenses ?? @()) | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'skuId' -Default '') } | Where-Object { $_ })
+                    # How each license was assigned (account lifecycle view, D1):
+                    # only the SKU ids by source. assignedByGroup null or absent
+                    # is a direct assignment; the group id itself is not kept.
+                    LicenseAssignmentSources = (ConvertTo-TPLicenseAssignmentSources -States (Get-TPObjectField -Item $u -Key 'licenseAssignmentStates' -Default @()))
                     CreatedDateTime          = [string]($u.createdDateTime ?? '')
                     LastPasswordChange       = [string]($u.lastPasswordChangeDateTime ?? '')
                 })
@@ -78,6 +107,9 @@ function Invoke-TPCollectAADUsers {
         }
 
         $result.Data.Users      = $allUsers.ToArray()
+        # Marks a results file whose users carry LicenseAssignmentSources; an
+        # older file has neither, and the view reads that as not read.
+        $result.Data.LicenseAssignmentSourcesRead = $true
         $result.Data.TotalCount = $allUsers.Count
 
         # MFA Registration via reports/authenticationMethods/userRegistrationDetails

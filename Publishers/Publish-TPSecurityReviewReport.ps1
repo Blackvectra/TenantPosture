@@ -118,6 +118,29 @@ function Publish-TPSecurityReviewReport {
         $null = $sb.Append((New-TPThemeSection -Id ('group-' + $k.ToLowerInvariant()) -Title $names[$k] -Kicker "$($items.Count) check(s)" -BodyHtml $body))
     }
 
+    # Account lifecycle: the one section that names accounts (display name and
+    # UPN only, from the trimmed client view).
+    $life = Get-TPObjectField -Item $Model -Key 'AccountLifecycle' -Default $null
+    if ((Get-TPObjectField -Item $life -Key 'Available' -Default $false) -eq $true) {
+        $lifeTone = @{ Named = 'Bad'; NoneFound = 'Info'; NotEstablished = 'Warn'; NotRead = 'Neutral' }
+        $lifeChecks = @($life.Checks | Where-Object { $null -ne $_ })
+        $body = '<p class="tp-note">' + (Esc $Model.Statements.AccountLifecycle) + '</p>'
+        foreach ($ch in $lifeChecks) {
+            $body += '<div class="tp-review-row"><h3 style="margin:16px 0 4px">' + (Esc $ch.Title) + ' ' + (New-TPThemePill -Status ($lifeTone[[string]$ch.Status] ?? 'Neutral') -Text $ch.StatusLabel) + '</h3>'
+            $body += '<p class="tp-small tp-muted">' + (Esc $ch.Why) + '</p>'
+            $body += '<p class="tp-small"><strong>' + (Esc (Get-TPAccountLifecycleStatusText -Check $ch)) + '</strong></p>'
+            $accts = @($ch.Accounts | Where-Object { $null -ne $_ })
+            if ($accts.Count) {
+                $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Name</th><th>Sign-in name</th></tr></thead><tbody>'
+                foreach ($a in $accts) { $body += '<tr><td>' + (Esc $a.DisplayName) + '</td><td class="tp-mono tp-small">' + (Esc $a.UserPrincipalName) + '</td></tr>' }
+                $body += '</tbody></table></div>'
+            }
+            if ($ch.Note) { $body += '<p class="tp-note">' + (Esc $ch.Note) + '</p>' }
+            $body += '</div>'
+        }
+        $null = $sb.Append((New-TPThemeSection -Id 'account-lifecycle' -Title 'Account lifecycle' -Kicker "$($lifeChecks.Count) check(s)" -BodyHtml $body))
+    }
+
     $terms = '<dl class="tp-kv"><dt>Conditional Access</dt><dd>' + (Esc 'Microsoft Entra rules that decide who can sign in, from where and with what proof (for example multifactor authentication).') + '</dd>' +
         '<dt>Report-only mode</dt><dd>' + (Esc 'A Conditional Access policy that records what it would have done without enforcing it; the safe way to test a change.') + '</dd>' +
         '<dt>Compliance policy</dt><dd>' + (Esc "Intune's list of conditions a device must meet (passcode, encryption, OS version); a device that falls short can be kept out of company data.") + '</dd>' +
