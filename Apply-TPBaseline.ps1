@@ -21,7 +21,7 @@
 #   * Path-traversal guard on Apply/*.ps1 dot-source (mirrors psm1 loader)
 #
 # Apply functions are top-level script functions, NOT module exports — they are
-# dot-sourced from Apply/Apply-NRG*.ps1 at script start. This matches the
+# dot-sourced from Apply/Apply-TP*.ps1 at script start. This matches the
 # Invoke-TPAssessment.ps1 convention (also a top-level orchestrator script).
 #
 # -Force semantics:
@@ -66,10 +66,10 @@ param(
     # Alias for -WhatIf with verbose markdown preview output.
     [switch] $DryRun,
 
-    # Enforce Authenticode signatures on every Apply-NRG*.ps1 file before
+    # Enforce Authenticode signatures on every Apply-TP*.ps1 file before
     # any of them runs. Default: $false — emit Write-Warning per unsigned
     # script and continue. Strict mode ($true): refuse to dispatch if any
-    # Apply-NRG* file has Status != 'Valid' (NotSigned, HashMismatch,
+    # Apply-TP* file has Status != 'Valid' (NotSigned, HashMismatch,
     # UntrustedRoot, Expired, Error all block).
     #
     # The default is soft so the v4.6.5 transition doesn't break existing
@@ -152,7 +152,7 @@ if (Test-Path -LiteralPath $bgHelperPath) {
 }
 
 # ── Dot-source the Apply functions ──────────────────────────────────────────
-# OWASP A01: a shared-MSP-workstation attacker could drop Apply-NRG-pwn.ps1
+# OWASP A01: a shared-MSP-workstation attacker could drop Apply-TP-pwn.ps1
 # into Apply/ via a malicious symlink or junction, then dot-source-time
 # arbitrary code execution occurs the next time the operator runs the apply
 # tool. Mirror the psm1 loader's StartsWith() guard — resolve each candidate
@@ -162,11 +162,11 @@ if (-not (Test-Path -LiteralPath $applyDir)) {
     throw "Apply directory not found: $applyDir"
 }
 $resolvedApplyDir = [System.IO.Path]::GetFullPath($applyDir)
-$applyScripts = @(Get-ChildItem -LiteralPath $applyDir -Filter 'Apply-NRG*.ps1' -File -ErrorAction Stop)
+$applyScripts = @(Get-ChildItem -LiteralPath $applyDir -Filter 'Apply-TP*.ps1' -File -ErrorAction Stop)
 Write-Host "[-] Loading $($applyScripts.Count) apply function(s)..." -ForegroundColor Cyan
 
 # Authenticode signature preflight. Soft by default (warns and continues),
-# hard when -RequireSignedCode was passed (refuses to dispatch). Test-NRG-
+# hard when -RequireSignedCode was passed (refuses to dispatch). Test-TP-
 # SignatureStatus was loaded by the TenantPosture module import above and
 # distinguishes NotSigned / HashMismatch / UntrustedRoot / Expired so the
 # warning text is useful instead of "Signature: Invalid."
@@ -207,7 +207,7 @@ if (Get-Command Test-TPSignatureStatus -ErrorAction SilentlyContinue) {
             foreach ($u in $unsigned) {
                 Write-Host "      $($u.Path): $($u.Status) — $($u.StatusMessage)" -ForegroundColor Red
             }
-            throw "Refusing to dispatch $($unsigned.Count) unsigned/invalid Apply-NRG*.ps1 file(s). Sign with Build/Sign-Release.ps1 or drop -RequireSignedCode to run in soft-warning mode."
+            throw "Refusing to dispatch $($unsigned.Count) unsigned/invalid Apply-TP*.ps1 file(s). Sign with Build/Sign-Release.ps1 or drop -RequireSignedCode to run in soft-warning mode."
         } else {
             foreach ($u in $unsigned) {
                 Write-Warning "Unsigned/invalid Apply script: $([System.IO.Path]::GetFileName($u.Path)) — $($u.Status). Pass -RequireSignedCode to refuse dispatch on this state. (To sign: Build/New-TPCodeSigningCert.ps1 -SaveThumbprintForBuild ; Build/Sign-Release.ps1)"
@@ -216,7 +216,7 @@ if (Get-Command Test-TPSignatureStatus -ErrorAction SilentlyContinue) {
     } else {
         $signedCount = @($sigResults | Where-Object Status -eq 'Valid').Count
         if ($signedCount -gt 0) {
-            Write-Host "  [+] All $signedCount Apply-NRG*.ps1 files have valid Authenticode signatures" -ForegroundColor Green
+            Write-Host "  [+] All $signedCount Apply-TP*.ps1 files have valid Authenticode signatures" -ForegroundColor Green
         }
     }
 }

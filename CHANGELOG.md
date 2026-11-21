@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **[Fix] `Apply-TPBaseline.ps1` loads its Apply scripts again.** The loader and the Authenticode preflight filtered on `Apply-NRG*.ps1`, a prefix no file in `Apply/` has carried since the rename, so the script loaded no apply functions, the signature check examined nothing, and every Gap ended as "dispatch error — not loaded". The filter and its messages now use `Apply-TP*.ps1`. `TP.ApplyDispatcher.Tests.ps1` runs the real entry point in a child process on a results file without a TenantId (it refuses at the tenant pin, before any connection or dispatch) and fails unless every file in `Apply/` was loaded.
+
 - **[Docs] Agent setup and a project glossary.** `docs/agents/` records the issue tracker (GitHub Issues, with a rule that no client data goes in an issue), the five triage labels and the domain-doc layout, and CLAUDE.md points to them under "Agent skills". `GLOSSARY.md` defines the verdict vocabulary (verdict, no verdict and its reasons, not assessed, not verified, not run) and the post-evaluation terms (adjustment, selection, approved exclusion, approved exception, disposition).
 
 - **[Docs] `CLAUDE.md` is split into a short always-loaded core and topic docs under `docs/agent/`.** The core
