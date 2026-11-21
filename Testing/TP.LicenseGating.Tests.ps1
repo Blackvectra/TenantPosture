@@ -135,4 +135,68 @@ Describe 'License gating and the not-configured rule' {
             $src | Should -Match "-split ',' \| ForEach-Object \{ \`$_\.Trim\(\) \}"
         }
     }
+
+    Context 'the post-evaluation pipeline (Invoke-TPPostEvaluation)' {
+        # Both entry-point paths call this one function; the order of the passes
+        # is the rule, so it is pinned here by the calls themselves.
+        BeforeEach {
+            $global:TPPostOrder = [System.Collections.Generic.List[string]]::new()
+            Mock -ModuleName TenantPosture Set-TPThirdPartyEdr           { $global:TPPostOrder.Add('Edr'); 2 }
+            Mock -ModuleName TenantPosture Set-TPThirdPartyAwareness     { $global:TPPostOrder.Add('Awareness'); 1 }
+            Mock -ModuleName TenantPosture Set-TPEmergencyAccessApproval { $global:TPPostOrder.Add('EmergencyAccess'); 3 }
+            Mock -ModuleName TenantPosture Set-TPLicenseGating           { $global:TPPostOrder.Add('LicenseGating'); 4 }
+            Mock -ModuleName TenantPosture Select-TPSelectedFindings     { $global:TPPostOrder.Add('Selection'); @('DEF-1.2') }
+        }
+        AfterEach { Remove-Variable -Name TPPostOrder -Scope Global -ErrorAction SilentlyContinue }
+
+        It 'runs the declarations, then emergency access, then license gating, then the selection filter' {
+            $r = Invoke-TPPostEvaluation -ThirdPartyEDR 'Cortex XDR' -ThirdPartyAwareness 'KnowBe4' -TenantDomain 'one.example' -SelectedControlIds @('DEF-1.1')
+            @($global:TPPostOrder) | Should -Be @('Edr', 'Awareness', 'EmergencyAccess', 'LicenseGating', 'Selection')
+            $r.EdrCount             | Should -Be 2
+            $r.AwarenessCount       | Should -Be 1
+            $r.EmergencyAccessCount | Should -Be 3
+            $r.LicenseGatedCount    | Should -Be 4
+            @($r.SelectionDropped)  | Should -Be @('DEF-1.2')
+            @($r.Messages).Count    | Should -Be 5 -Because 'one sentence per pass that changed something'
+            Should -Invoke -ModuleName TenantPosture Set-TPEmergencyAccessApproval -Times 1 -Exactly -ParameterFilter { $TenantDomain -eq 'one.example' }
+        }
+
+        It 'skips a declaration that was not made and still applies the approval record and license gating' {
+            $r = Invoke-TPPostEvaluation -TenantDomain 'one.example'
+            @($global:TPPostOrder) | Should -Be @('EmergencyAccess', 'LicenseGating')
+            Should -Invoke -ModuleName TenantPosture Set-TPThirdPartyEdr -Times 0 -Exactly
+            Should -Invoke -ModuleName TenantPosture Set-TPThirdPartyAwareness -Times 0 -Exactly
+            Should -Invoke -ModuleName TenantPosture Select-TPSelectedFindings -Times 0 -Exactly -Because 'a full run selects nothing'
+            $r.EdrCount | Should -Be 0
+        }
+
+        It 'on a republish, passes the loaded findings to every pass and never filters by selection' {
+            $loaded = @([pscustomobject]@{ ControlId = 'AAD-1.1'; State = 'Gap'; Detail = '' })
+            $null = Invoke-TPPostEvaluation -Findings $loaded -ThirdPartyEDR 'Cortex XDR' -ThirdPartyAwareness 'KnowBe4' -TenantDomain 'one.example' -SelectedControlIds @('AAD-1.1')
+            foreach ($fn in 'Set-TPThirdPartyEdr', 'Set-TPThirdPartyAwareness', 'Set-TPEmergencyAccessApproval', 'Set-TPLicenseGating') {
+                Should -Invoke -ModuleName TenantPosture $fn -Times 1 -Exactly -ParameterFilter { $null -ne $Findings -and @($Findings)[0].ControlId -eq 'AAD-1.1' }
+            }
+            Should -Invoke -ModuleName TenantPosture Select-TPSelectedFindings -Times 0 -Exactly -Because 'a republished partial file is already filtered'
+        }
+
+        It 'on a live run, works on module state: no pass is handed a list' {
+            $null = Invoke-TPPostEvaluation -ThirdPartyEDR 'Cortex XDR' -TenantDomain 'one.example'
+            Should -Invoke -ModuleName TenantPosture Set-TPLicenseGating -Times 1 -Exactly -ParameterFilter { $null -eq $Findings }
+            Should -Invoke -ModuleName TenantPosture Set-TPThirdPartyEdr -Times 1 -Exactly -ParameterFilter { $null -eq $Findings }
+        }
+
+        It 'writes nothing to the host: the caller prints the sentences' {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Invoke-TPPostEvaluation.ps1') -Raw
+            $src | Should -Not -Match '(?im)^\s*[^#\r\n]*\bWrite-Host\b'
+        }
+
+        It 'both entry-point paths call it, and neither calls a pass directly' {
+            $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+            $entry | Should -Match ([regex]::Escape('Invoke-TPPostEvaluation -Findings $findings'))
+            $entry | Should -Match ([regex]::Escape('Invoke-TPPostEvaluation @postParams'))
+            foreach ($fn in 'Set-TPThirdPartyEdr -Product', 'Set-TPThirdPartyAwareness -Product', 'Set-TPEmergencyAccessApproval -TenantDomain', 'Set-TPLicenseGating', 'Select-TPSelectedFindings -SelectedControlIds') {
+                $entry | Should -Not -Match ([regex]::Escape($fn)) -Because "$fn runs through the pipeline, so its order cannot drift between the paths"
+            }
+        }
+    }
 }

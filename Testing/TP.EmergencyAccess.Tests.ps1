@@ -394,18 +394,17 @@ Describe 'Approved emergency-access exclusions' {
 
     Context 'entry point' {
         It 'runs the pass on both the live and the -FromResults path, after the declarations and before license gating' {
+            # Both paths call the one pipeline, which runs the pass after the
+            # declarations and before license gating.
             $text = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw -Encoding utf8
-            $calls = [regex]::Matches($text, 'Set-TPEmergencyAccessApproval -TenantDomain')
-            $calls.Count | Should -Be 2
-            foreach ($m in $calls) {
-                $gate = $text.IndexOf('Set-TPLicenseGating', $m.Index)
-                $gate | Should -BeGreaterThan $m.Index -Because 'an approved exception is applied before license gating'
-                $awareness = $text.LastIndexOf('Set-TPThirdPartyAwareness', $m.Index)
-                $awareness | Should -BeGreaterThan 0
-                ($m.Index - $awareness) | Should -BeLessThan 1200 -Because 'it sits with the other post-evaluation passes'
-            }
-            $text | Should -Match '\$conn\.TenantDomain\)' -Because 'the live path reads the CONNECTED tenant'
-            $text | Should -Match 'Set-TPEmergencyAccessApproval -TenantDomain \(\[string\]\$reportMetadata\.TenantDomain\) -Findings \$findings'
+            @([regex]::Matches($text, 'Invoke-TPPostEvaluation\b(?!\.ps1)')).Count | Should -Be 2
+            $text | Should -Not -Match 'Set-TPEmergencyAccessApproval -TenantDomain' -Because 'the pass is called through the pipeline only'
+            $text | Should -Match 'TenantDomain\s*=\s*\[string\]\$conn\.TenantDomain' -Because 'the live path reads the CONNECTED tenant'
+            $text | Should -Match 'Invoke-TPPostEvaluation -Findings \$findings .*-TenantDomain \(\[string\]\$reportMetadata\.TenantDomain\)'
+            $post = Get-Content -LiteralPath (Join-Path $script:Root 'Lib/Invoke-TPPostEvaluation.ps1') -Raw -Encoding utf8
+            $ea = $post.IndexOf('Set-TPEmergencyAccessApproval -TenantDomain')
+            $ea | Should -BeGreaterThan $post.IndexOf('Set-TPThirdPartyAwareness -Product')
+            $ea | Should -BeLessThan $post.IndexOf('Set-TPLicenseGating @target') -Because 'an approved exception is applied before license gating'
         }
     }
 }

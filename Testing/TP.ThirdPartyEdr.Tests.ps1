@@ -117,6 +117,10 @@ Describe 'Third-party EDR declaration' {
     It 'the entry point reads ThirdPartyEDR from clients.json and applies it after evaluation' {
         $entry = Get-Content (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         $entry | Should -Match "PSObject\.Properties\['ThirdPartyEDR'\]"
-        $entry.LastIndexOf('Set-TPThirdPartyEdr -Product $ThirdPartyEDR') | Should -BeGreaterThan $entry.IndexOf('Invoke-TPEvaluatorSafe -EvaluatorFunction $ev')
+        # The declaration runs inside the post-evaluation pipeline, which the live
+        # path calls after the evaluators.
+        $entry.LastIndexOf('Invoke-TPPostEvaluation @postParams') | Should -BeGreaterThan $entry.IndexOf('Invoke-TPEvaluatorSafe -EvaluatorFunction $ev')
+        $postSrc = Get-Content (Join-Path $script:RepoRoot 'Lib/Invoke-TPPostEvaluation.ps1') -Raw
+        $postSrc | Should -Match ([regex]::Escape('Set-TPThirdPartyEdr -Product $ThirdPartyEDR @target'))
     }
 }

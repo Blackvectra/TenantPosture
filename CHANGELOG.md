@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The post-evaluation passes run in one place (`Lib/Invoke-TPPostEvaluation.ps1`).** After the evaluators, the
+  entry point runs the third-party EDR declaration, the awareness declaration, the emergency-access approval, license
+  gating and (on a partial run) the selection filter. The order matters (a declared product must not be pitched the
+  license it replaces; an approval unwraps a gated finding before gating runs again; unselected findings go last),
+  and it was written out twice, once for a live run and once for `-FromResults`, held only by comments, and the two
+  copies had already drifted in how they passed findings. Both paths now call `Invoke-TPPostEvaluation`, which
+  returns the counts and the sentences the entry point prints. No pass changed and no verdict changes; the console
+  lines are the same. `TP.LicenseGating.Tests.ps1` pins the order with every pass mocked, and fails if the entry
+  point calls a pass directly; the call-order tests in the EDR, awareness, emergency-access and baseline suites now
+  read the pipeline. One function added to the export list (515).
 - **One export list (`TenantPosture.psd1`, `TenantPosture.psm1`).** The psm1 carried its own copy of the manifest's
   `FunctionsToExport` (`$script:ExportedFunctions = @(...)`), so every new function was added in two files and a test
   compared the two. The psm1 now reads the manifest's list at import (`Import-PowerShellDataFile`, data only) and
