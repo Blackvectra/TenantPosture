@@ -245,11 +245,9 @@ Describe 'Repair-TPModuleHealth — duplicate MSAL carrier removal' {
             $src | Should -Match "ConfirmImpact\s*=\s*'High'"
         }
 
-        It 'is exported from both the manifest and the module' {
+        It 'is in the export list (the manifest; the psm1 reads it)' {
             $psd1 = Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psd1')
             $psd1.FunctionsToExport | Should -Contain 'Repair-TPModuleHealth'
-            (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Raw) |
-                Should -Match "'Repair-TPModuleHealth'"
         }
     }
 }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **One export list (`TenantPosture.psd1`, `TenantPosture.psm1`).** The psm1 carried its own copy of the manifest's
+  `FunctionsToExport` (`$script:ExportedFunctions = @(...)`), so every new function was added in two files and a test
+  compared the two. The psm1 now reads the manifest's list at import (`Import-PowerShellDataFile`, data only) and
+  passes it to `Export-ModuleMember`; a function is exported by adding it to the psd1 alone. Importing the psm1
+  directly (as the tests and standalone scripts do) exports exactly the manifest's list, as before.
+  `TP.ExportSync.Tests.ps1` now pins that the psm1 reads the manifest and lists no name itself, that no other file
+  carries a copy, and that a direct import exports the manifest's list; its duplicate, defined, Verb-Noun and README
+  count checks stay. `tools/Sync-ExportedFunctions.ps1 -Validate` checks the same things; its `-Fix` mode, which
+  rewrote the psd1 from the psm1's copy, is gone with the copy.
 - **[Security] The certificate probe's TLS handshake has a deadline (`Collectors/DNS/Invoke-TPCollectDNSEmailRecords.ps1`).**
   The DNS collector connects to port 443 on `autodiscover.<domain>` and on the first MX host to read the certificate
   for DNS-2.3. Only the connect was bounded (5 s); the handshake was the synchronous `SslStream.AuthenticateAsClient`,

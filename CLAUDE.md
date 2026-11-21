@@ -288,7 +288,7 @@ The report produces 16 sections: Executive Overview with score ring and license 
 
 ## Common Tasks
 
-**To add a new control:** add the entry to `Config/controls.json` with all required fields including `LicenseRequirement`, add the evaluator function to the appropriate file in `Evaluators/`, verify the function name matches `EvaluatorFunction`, verify the collector sets the data key referenced by `CollectorDependency`, and add the new function name to both `FunctionsToExport` in `TenantPosture.psd1` and `$script:ExportedFunctions` in `TenantPosture.psm1`.
+**To add a new control:** add the entry to `Config/controls.json` with all required fields including `LicenseRequirement`, add the evaluator function to the appropriate file in `Evaluators/`, verify the function name matches `EvaluatorFunction`, verify the collector sets the data key referenced by `CollectorDependency`, and add the new function name to `FunctionsToExport` in `TenantPosture.psd1`, the module's only export list (the psm1 reads it at import; `TP.ExportSync.Tests.ps1` fails if a second list comes back).
 
 **To add a new client:** get the `TenantId` from the OpenID configuration endpoint, confirm the `.onmicrosoft.com` routing domain from M365 Admin Center, add the entry to `clients.json`, and set Skip flags based on the client's license tier — set `SkipPurview` and `SkipPowerPlatform` for Business Standard clients.
 

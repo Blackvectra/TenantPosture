@@ -14,10 +14,9 @@
     # Root module
     RootModule        = 'TenantPosture.psm1'
 
-    # All functions exported by this module.
-    # IMPORTANT: this list must stay in sync with $script:ExportedFunctions in
-    # TenantPosture.psm1. PowerShell intersects the two lists, so a function
-    # missing here is silently dropped from the exported surface.
+    # All functions exported by this module. This is the only list:
+    # TenantPosture.psm1 reads it at import and passes it to
+    # Export-ModuleMember, so a function is exported by adding it here.
     FunctionsToExport = @(
         'Add-TPFinding',
         'Get-TPFindings',

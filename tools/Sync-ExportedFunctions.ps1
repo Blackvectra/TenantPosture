@@ -3,28 +3,29 @@
 # Sync-ExportedFunctions.ps1
 # TenantPosture
 #
-# Validates that FunctionsToExport in TenantPosture.psd1 matches
-# $script:ExportedFunctions in TenantPosture.psm1, and optionally rewrites the
-# psd1 list from the psm1 (the single source of truth).
+# Validates the module's one export list: FunctionsToExport in
+# TenantPosture.psd1. TenantPosture.psm1 reads that list at import and passes
+# it to Export-ModuleMember, so there is no second list to keep in step. This
+# checks that the psm1 still reads it (and holds no literal list of its own),
+# and that the list has no duplicate, no name the module does not define and
+# no name that is not Verb-Noun.
 #
-# Sets:     nothing (read-only unless -Fix)
-# Consumes: TenantPosture.psm1, TenantPosture.psd1
+# Sets:     nothing (read-only)
+# Consumes: TenantPosture.psm1, TenantPosture.psd1, the .ps1 files the psm1 loads
 # Cmdlets:  none against any tenant
 #
 # Usage:
-#   ./tools/Sync-ExportedFunctions.ps1 -Validate   # CI: exit 1 if out of sync
-#   ./tools/Sync-ExportedFunctions.ps1 -Fix        # rewrite the psd1 list
+#   ./tools/Sync-ExportedFunctions.ps1 -Validate   # CI: exit 1 on any problem
 #
-# Testing/TP.ExportSync.Tests.ps1 pins the same invariant in Pester; this
-# script is the operator-facing form with a -Fix mode.
+# Testing/TP.ExportSync.Tests.ps1 pins the same invariants in Pester; this
+# script is the operator-facing form. The former -Fix mode rewrote the psd1
+# from the psm1's list; with one list there is nothing to rewrite.
 
 [CmdletBinding()]
 param(
-    # Check-only mode (for CI). Exits 1 if the lists differ.
-    [switch] $Validate,
-
-    # Overwrite FunctionsToExport in the psd1 to match the psm1.
-    [switch] $Fix
+    # Check-only mode (for CI). The script only ever checks; the switch is
+    # kept so the CI step and the documented command keep working.
+    [switch] $Validate
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,76 +35,47 @@ $repoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-
 $psm1Path = Join-Path $repoRoot 'TenantPosture.psm1'
 $psd1Path = Join-Path $repoRoot 'TenantPosture.psd1'
 
-# ── $script:ExportedFunctions from the psm1 ──────────────────────────────────
-$psm1Content = Get-Content -LiteralPath $psm1Path -Raw
-if ($psm1Content -match '(?s)\$script:ExportedFunctions\s*=\s*@\((.*?)\)') {
-    $psm1Block = $Matches[1]
-} else {
-    throw 'Could not find $script:ExportedFunctions = @(...) in TenantPosture.psm1'
-}
-$psm1Functions = @([regex]::Matches($psm1Block, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+$problems = [System.Collections.Generic.List[string]]::new()
 
-# ── FunctionsToExport from the psd1 (data only, never executed) ──────────────
-$psd1Data      = Import-PowerShellDataFile -LiteralPath $psd1Path
-$psd1Functions = @($psd1Data.FunctionsToExport)
+# ── The one list, read as data (never executed) ──────────────────────────────
+$psd1Functions = @((Import-PowerShellDataFile -LiteralPath $psd1Path).FunctionsToExport)
+if ($psd1Functions.Count -eq 0) { $problems.Add('FunctionsToExport in TenantPosture.psd1 is empty or missing') }
 
-# ── Compare in both directions ───────────────────────────────────────────────
-$inPsm1Only = @($psm1Functions | Where-Object { $_ -notin $psd1Functions })
-$inPsd1Only = @($psd1Functions | Where-Object { $_ -notin $psm1Functions })
-$synced     = ($inPsm1Only.Count -eq 0 -and $inPsd1Only.Count -eq 0)
+$dupes = @($psd1Functions | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+foreach ($d in $dupes) { $problems.Add("listed more than once: $d") }
 
-if ($synced) {
-    Write-Host "Export lists are in sync ($($psm1Functions.Count) functions)." -ForegroundColor Green
-    exit 0
+foreach ($n in @($psd1Functions | Where-Object { $_ -notmatch '^[A-Za-z]+-[A-Za-z0-9]+$' })) {
+    $problems.Add("not a Verb-Noun name: $n")
 }
 
-Write-Host 'Export lists are OUT OF SYNC.' -ForegroundColor Red
-if ($inPsm1Only.Count -gt 0) {
-    Write-Host '  In .psm1 but missing from .psd1:' -ForegroundColor Yellow
-    $inPsm1Only | ForEach-Object { Write-Host "    - $_" }
-}
-if ($inPsd1Only.Count -gt 0) {
-    Write-Host '  In .psd1 but missing from .psm1:' -ForegroundColor Yellow
-    $inPsd1Only | ForEach-Object { Write-Host "    - $_" }
-}
-
-if ($Validate) { exit 1 }
-
-if ($Fix) {
-    Write-Host 'Updating .psd1 FunctionsToExport to match .psm1...' -ForegroundColor Cyan
-    $psd1Content = Get-Content -LiteralPath $psd1Path -Raw
-
-    # The block ends at the first ')' that sits ALONE on a line at the same
-    # indentation as 'FunctionsToExport', not at the first ')' anywhere: the
-    # list carries section comments such as "(Email-IR/ subtree)", and a
-    # non-greedy '.*?\)' stopped inside one of them, leaving the tail of the
-    # old list dangling after the new block and a psd1 that no longer parsed.
-    $blockRx = [regex]'(?ms)^(?<indent>[ \t]*)FunctionsToExport\s*=\s*@\(.*?^\k<indent>\)[ \t]*$'
-    $m = $blockRx.Match($psd1Content)
-    if (-not $m.Success) { throw 'Could not locate the FunctionsToExport = @( ... ) block in TenantPosture.psd1' }
-    $indent     = $m.Groups['indent'].Value
-    $newEntries = ($psm1Functions | ForEach-Object { "$indent    '$_'" }) -join ",`n"
-    $newBlock   = "${indent}FunctionsToExport = @(`n$newEntries`n${indent})"
-    $updated    = $psd1Content.Substring(0, $m.Index) + $newBlock + $psd1Content.Substring($m.Index + $m.Length)
-
-    # Never write a manifest that does not parse: prove the result on a
-    # temporary file first, then replace the real one.
-    $tmp = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "TenantPosture.$([guid]::NewGuid().ToString('N')).psd1")
-    try {
-        Set-Content -LiteralPath $tmp -Value $updated -Encoding utf8NoBOM -NoNewline
-        $check = Import-PowerShellDataFile -LiteralPath $tmp
-        $written = @($check.FunctionsToExport)
-        if ($written.Count -ne $psm1Functions.Count -or @($written | Where-Object { $_ -notin $psm1Functions }).Count -gt 0) {
-            throw "Rewritten manifest lists $($written.Count) functions, expected $($psm1Functions.Count); not written"
-        }
-        Copy-Item -LiteralPath $tmp -Destination $psd1Path -Force
-    } finally {
-        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+# ── Every listed name is defined in a file the psm1 loads ────────────────────
+$defined = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$roots = @('Lib', 'Collectors', 'Evaluators', 'Publishers', 'Email-IR') | ForEach-Object { Join-Path $repoRoot $_ }
+foreach ($file in Get-ChildItem -Path $roots -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue) {
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+    foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        $null = $defined.Add($fn.Name)
     }
-    Write-Host "Updated .psd1 with $($psm1Functions.Count) functions." -ForegroundColor Green
+}
+foreach ($n in @($psd1Functions | Where-Object { -not $defined.Contains($_) })) {
+    $problems.Add("listed but never defined: $n")
+}
+
+# ── The psm1 reads the manifest's list and keeps none of its own ─────────────
+$psm1Content = Get-Content -LiteralPath $psm1Path -Raw
+if ($psm1Content -notmatch "\`$script:ExportedFunctions\s*=\s*@\(\(Import-PowerShellDataFile\s+-LiteralPath\s+\(Join-Path\s+\`$PSScriptRoot\s+'TenantPosture\.psd1'\)\)\.FunctionsToExport\)") {
+    $problems.Add('TenantPosture.psm1 no longer reads FunctionsToExport from TenantPosture.psd1')
+}
+if ($psm1Content -notmatch 'Export-ModuleMember\s+-Function\s+\$script:ExportedFunctions') {
+    $problems.Add('TenantPosture.psm1 no longer exports $script:ExportedFunctions')
+}
+
+if ($problems.Count -eq 0) {
+    Write-Host "Export list is valid ($($psd1Functions.Count) functions, one list)." -ForegroundColor Green
     exit 0
 }
 
-Write-Host ''
-Write-Host 'Run with -Fix to update the .psd1, or -Validate for CI.' -ForegroundColor Cyan
+Write-Host 'Export list problems:' -ForegroundColor Red
+$problems | ForEach-Object { Write-Host "  - $_" }
 exit 1

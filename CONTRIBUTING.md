@@ -68,7 +68,7 @@ assessment needs. You only need those to run against a tenant.
 ```powershell
 ./tools/Invoke-TPTestGate.ps1                  # the full Pester suite, judged correctly
 ./tools/Invoke-TPSecurityAnalysis.ps1          # security rules, any severity
-./tools/Sync-ExportedFunctions.ps1 -Validate   # psd1 and psm1 export lists agree
+./tools/Sync-ExportedFunctions.ps1 -Validate   # the one export list is valid
 python3 tools/Test-MarkdownDocs.py             # code fences and relative links
 ```
 
@@ -86,8 +86,8 @@ no tests and reports no failures. To iterate on one suite, run
 2. Add the evaluator function to the matching file under `Evaluators/`. The
    function name must equal the control's `EvaluatorFunction`.
 3. Confirm a collector sets the raw-data key named in `CollectorDependency`.
-4. Add the function name to `FunctionsToExport` in `TenantPosture.psd1` and to
-   `$script:ExportedFunctions` in `TenantPosture.psm1`.
+4. Add the function name to `FunctionsToExport` in `TenantPosture.psd1`, the
+   module's only export list (the psm1 reads it at import).
 5. Update the workload's document under `baselines/` and the row in
    `docs/misc/mappings.md`.
 6. Add tests: the pass, the shortfall, and the "data was not read" case.
