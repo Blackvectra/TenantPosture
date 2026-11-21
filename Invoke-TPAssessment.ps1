@@ -404,9 +404,17 @@ param(
     # The client-facing security configuration review (<base>-security-review.html,
     # and a PDF with -Pdf): the Conditional Access and Intune checklists regrouped
     # into recommended next steps (with what to change), ready to turn on, in
-    # place and not checked, in plain language with no account or policy names.
+    # place and not checked, in plain language with no policy names; accounts
+    # are named only in its Account lifecycle section (display name and UPN).
     # Not written from a partial or quick run. Implied by -AllFiles (HTML).
     [switch] $SecurityReview,
+
+    # Account lifecycle (joiner-mover-leaver): disabled accounts that still hold
+    # a license, an admin role or mail forwarding, enabled members with no
+    # sign-in in 35 days, and licenses and admin roles assigned directly to a
+    # person. Writes <base>-account-lifecycle.html / .md; the view itself is
+    # always in the results JSON (AccountLifecycle). Implied by -AllFiles.
+    [switch] $AccountLifecycle,
 
     # Proof of fix: after this run, compare it with an earlier results file of the
     # SAME tenant and write a remediation certificate (<tenant>-proof-<time>.html
@@ -1673,6 +1681,25 @@ if (Get-Command Get-TPIntuneChecklist -ErrorAction SilentlyContinue) {
     }
 }
 
+# ── Account lifecycle (leavers and direct access) ────────────────────────────
+# A view over the account, role, inventory and Exchange data already read. On
+# every run (both paths) into the results JSON; the files need -AccountLifecycle
+# or -AllFiles. No finding, no score. The model variable is
+# $accountLifecycleView: $accountLifecycle IS the -AccountLifecycle switch.
+$accountLifecycleView = $null
+if (Get-Command Get-TPAccountLifecycle -ErrorAction SilentlyContinue) {
+    try {
+        $accountLifecycleView = Get-TPAccountLifecycle
+        if ($accountLifecycleView.Available) {
+            $alc = $accountLifecycleView.Counts
+            Write-Host "  [i] Account lifecycle: $($alc.Named) check(s) name accounts, $($alc.NoneFound) found none in what was read, $($alc.NotEstablished) not established, $($alc.NotRead) not read" -ForegroundColor DarkGray
+        }
+    } catch {
+        Write-Warning "Account lifecycle view failed: $($_.Exception.Message)"
+        $reportMetadata['AccountLifecycleError'] = $_.Exception.Message
+    }
+}
+
 # ── SCAP results (endpoint STIG / CIS scans), a separate view ────────────────
 $scapView = $null
 if ($ScapResults -and (Get-Command Get-TPScapView -ErrorAction SilentlyContinue)) {
@@ -1741,6 +1768,8 @@ $jsonPayload = @{
     CAChecklist         = $caChecklistView
     # Maester's Intune and endpoint checks.
     IntuneChecklist     = $intuneChecklistView
+    # Leavers and direct access, naming accounts by display name and UPN.
+    AccountLifecycle    = $accountLifecycleView
     # Imported SCAP (XCCDF) endpoint results: a separate view, never scored.
     ScapView            = $scapView
 } | ConvertTo-Json -Depth 12
@@ -1997,7 +2026,7 @@ if (-not $JsonOnly) {
         try {
             $reviewClient = if ($ClientName) { $ClientName }
                             else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
-            $reviewModel = Get-TPSecurityReviewReport -CAChecklist $caChecklistView -IntuneChecklist $intuneChecklistView -Metadata $reportMetadata -ClientName $reviewClient
+            $reviewModel = Get-TPSecurityReviewReport -CAChecklist $caChecklistView -IntuneChecklist $intuneChecklistView -AccountLifecycle $accountLifecycleView -Metadata $reportMetadata -ClientName $reviewClient
             if ($reviewModel.Available) {
                 $reviewFiles = Publish-TPSecurityReviewReport -Model $reviewModel -OutputPath (Join-Path $OutputPath "$baseName-security-review.html") -Pdf:$Pdf
                 Write-TPReportFile 'Security review (html)' $reviewFiles.Html
@@ -2185,6 +2214,19 @@ if (-not $JsonOnly) {
                 Write-Host "  [!] Intune checklist not written: $($intuneChecklistView.Note)" -ForegroundColor Yellow
             }
         } catch { Write-Warning "Intune checklist publish failed: $($_.Exception.Message)" }
+    }
+
+    # Account lifecycle (leavers and direct access). Implied by -AllFiles.
+    if (($AccountLifecycle -or $AllFiles) -and $null -ne $accountLifecycleView -and (Get-Command Publish-TPAccountLifecycle -ErrorAction SilentlyContinue)) {
+        try {
+            if ($accountLifecycleView.Available) {
+                $alFiles = Publish-TPAccountLifecycle -Model $accountLifecycleView -OutputPath (Join-Path $OutputPath "$baseName-account-lifecycle.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                Write-TPReportFile 'Account lifecycle (html)' $alFiles.Html
+                Write-TPReportFile 'Account lifecycle (md)' $alFiles.Markdown
+            } else {
+                Write-Host "  [!] Account lifecycle not written: $($accountLifecycleView.Note)" -ForegroundColor Yellow
+            }
+        } catch { Write-Warning "Account lifecycle publish failed: $($_.Exception.Message)" }
     }
 
     # SCAP results view, written whenever -ScapResults was given.

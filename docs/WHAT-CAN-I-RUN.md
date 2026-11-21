@@ -59,6 +59,7 @@ Parameters worth knowing:
 | `-SSPAnswers <psd1>` | The client's written answers for the 69 requirements no scan reaches. |
 | `-ImprovementPlan` | Also emit the NIST 800-53 improvement plan — what to do next, in order. |
 | `-OnboardingReport` | Also emit the new-client onboarding report (where you stand, a 30/60/90-day plan). Refused on a `-ControlId` run. |
+| `-AccountLifecycle` | Also emit the account lifecycle view: leavers still holding licenses, roles or forwarding, inactive members, and direct license and role assignments. |
 | `-ProofAgainst <json>` | After the run, write a proof-of-fix certificate against that earlier run of the same tenant. |
 | `-DeviceResults <folder>` | Fold in endpoint scan results (see below). |
 | `-AllFiles` | Every sidecar deliverable, not just the two-file default. Implies `-NISTMatrix`. |
