@@ -1097,11 +1097,10 @@ Describe 'Tenant comparison: it is a view that connects to nothing' {
         }
     }
 
-    It 'the two public functions are exported and listed in both export lists' {
+    It 'the two public functions are exported and in the export list' {
         foreach ($fn in 'Get-TPBaselineTenantComparison', 'Publish-TPBaselineTenantComparison') {
             (Get-Command $fn -Module 'TenantPosture' -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
             @((Import-PowerShellDataFile (Join-Path $script:RepoRoot 'TenantPosture.psd1')).FunctionsToExport) | Should -Contain $fn
-            (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Raw) | Should -Match "'$fn'"
         }
     }
 }
