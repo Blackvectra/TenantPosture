@@ -1,0 +1,62 @@
+# TenantPosture
+
+The language of a read-only Microsoft 365 security assessment: what the tool judged about each control, and how honestly it says when it could not judge.
+
+## Verdicts
+
+**Verdict**:
+The tool's judgment of a control from evidence it read: Satisfied, Partial or Gap. Only a verdict is scored.
+_Avoid_: result, status (for this meaning)
+
+**No verdict**:
+A finding that carries no judgment, always with exactly one **no-verdict reason**. It is never scored and never a pass.
+_Avoid_: NotApplicable (as a meaning; it is only the stored state), N/A
+
+**No-verdict reason**:
+Why a finding has no verdict: not collected, tool error, not licensed, declared out of scope, manual check, or does not apply.
+
+**Not collected**:
+The evidence the control needs could not be read (a failed, skipped or incomplete read).
+_Avoid_: missing data, empty
+
+**Tool error**:
+The check itself failed while judging evidence. It is a fault in the tool, kept apart from not collected, though both reach the client as **not assessed**.
+_Avoid_: Error (as a client word)
+
+**Does not apply**:
+The control was checked and the tenant has nothing it governs (no agents, no such workload). It is an outcome of the assessment, not a gap in it, and is never reported as not assessed.
+_Avoid_: not assessed, N/A
+
+**Not assessed**:
+The client-facing phrase for any no-verdict finding whose reason is not "does not apply". It never reassures.
+_Avoid_: not applicable, skipped, unknown
+
+**Not verified**:
+A baseline judgment that refuses to accept a control's recorded verdict or absence of one (stale or untrusted evidence, a failed collector, a manual row). It is about the baseline's trust in evidence, not about the finding.
+_Avoid_: not assessed, no finding
+
+**Not run**:
+A part of collection that never executed. Not a reason a client sees directly; it surfaces as not collected.
+_Avoid_: not assessed, failed
+
+## After evaluation
+
+**Adjustment**:
+A rule applied after evaluation that rewrites a finding: a third-party declaration, an approved exclusion, or license gating.
+_Avoid_: disposition, override
+
+**Selection**:
+Narrowing a run to chosen controls; findings for controls not chosen are removed, not rewritten.
+_Avoid_: filter adjustment
+
+**Approved exclusion**:
+An emergency-access account the client has approved leaving outside a protection. It is an adjustment and turns that finding's verdict into Satisfied, saying so.
+_Avoid_: exception, break-glass waiver
+
+**Approved exception**:
+A client-approved deviation from a baseline requirement, recorded beside the observed state and never changing it.
+_Avoid_: exclusion, waiver
+
+**Disposition**:
+Whether a baseline row stands as observed or under an approved exception.
+_Avoid_: adjustment
