@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Format-TPMcpMarkdown.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  Renders a tool's answer as readable Markdown for a call that asks
 #           for response_format = markdown (Start-TPMcpServer.ps1). The answer

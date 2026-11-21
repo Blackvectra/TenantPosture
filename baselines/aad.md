@@ -2084,4 +2084,4 @@ Microsoft Entra admin center > Entra ID > Authentication methods > Policies > Mi
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

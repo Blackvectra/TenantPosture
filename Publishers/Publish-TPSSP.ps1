@@ -2,7 +2,6 @@
 #
 # Publish-TPSSP.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The System Security Plan — all 110 NIST SP 800-171 Rev 2
 #          requirements as a worked checklist. For each one: is it in place,
 #          what proves it, how do we turn it on, and what will that do to the
@@ -163,7 +162,7 @@ function Publish-TPSSP {
     $sum      = $Posture['Summary']
 
     $brand   = if ($script:TPBrand) { $script:TPBrand } else { @{} }
-    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'NRG Technology Services' }
+    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'TenantPosture' }
 
     $tenant  = [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain'   -Default '')
     $date    = [string](Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default (Get-Date -Format 'yyyy-MM-dd'))

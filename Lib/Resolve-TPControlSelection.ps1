@@ -2,8 +2,6 @@
 <#
 .SYNOPSIS
     Resolve-TPControlSelection.ps1 — TenantPosture
-    NRG Technology Services | NextLayerSec LLC
-    Author: Matthew Levorson
     Purpose: Control selection for a partial run (Invoke-TPAssessment.ps1
              -ControlId / -ExcludeControlId): which controls.json controls were
              chosen, which evaluators run them, which raw-data keys those

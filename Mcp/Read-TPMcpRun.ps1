@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Read-TPMcpRun.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  Read one assessment results file for the local MCP server
 #           (Start-TPMcpServer.ps1), materializing only the parts a tool may

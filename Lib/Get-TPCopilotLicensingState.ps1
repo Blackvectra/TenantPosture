@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPCopilotLicensingState.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: One reading of what the M365Copilot collector established about
 #   Copilot seats, so a license read that failed is never mistaken for a

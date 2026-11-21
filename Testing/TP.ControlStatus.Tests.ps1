@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.ControlStatus.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Get-TPControlStatus answers "has this ticket's control been
              fixed?" from a results file. Only Satisfied is "In place";
              NotApplicable and a missing finding are never a fix; several

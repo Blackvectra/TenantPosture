@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.BaselineException.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Pins the exception cmdlets: a baseline control only, every
              required field, a future review date, one active exception per
              control, data-only PSD1 the loader reads back, an atomic and

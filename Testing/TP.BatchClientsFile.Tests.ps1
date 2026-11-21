@@ -2,7 +2,6 @@
 #
 # TP.BatchClientsFile.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The batch runner reads the clients file it is given (-ClientsFile), but every assessment it
 # launched read Config/clients.json beside the script, so a batch run from a file kept anywhere
@@ -171,11 +170,11 @@ Describe 'Batch clients file' {
 
         It '-WhatIf lists each client with what its record sets, and exits 0 without signing in' {
             $f = & $script:Write 'whatif.json' @(
-                (& $script:Rec 'one.example' @{ Profile = 'nls'; ThirdPartyEDR = 'Cortex XDR'; ThirdPartyAwareness = 'KnowBe4' }),
+                (& $script:Rec 'one.example' @{ Profile = 'example'; ThirdPartyEDR = 'Cortex XDR'; ThirdPartyAwareness = 'KnowBe4' }),
                 (& $script:Rec 'two.example' @{}))
             $out = & $script:RunBatch $f
             $script:BatchExit | Should -Be 0
-            $out | Should -Match 'profile: nls\s+EDR: Cortex XDR\s+awareness: KnowBe4'
+            $out | Should -Match 'profile: example\s+EDR: Cortex XDR\s+awareness: KnowBe4'
             $out | Should -Match 'profile: -\s+EDR: -\s+awareness: -'
             $out | Should -Match 'WhatIf'
         }

@@ -2,7 +2,6 @@
 #
 # TP.GraphConsent.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # AAD-8.2, AAD-11.3 and DEF-4.6 need a Graph permission that each client
 # tenant must consent to once. Without it they reported a generic "not

@@ -2,7 +2,6 @@
 #
 # TP.HipaaReadiness.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Guards the HIPAA Security Rule readiness view: Config/hipaa-security-rule.json
 # (from the eCFR text of 45 CFR 164 Subpart C), Lib/Get-TPHipaaReadiness.ps1

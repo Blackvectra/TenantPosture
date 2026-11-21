@@ -2,7 +2,6 @@
 #
 # TP.DnsCollector.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Drives Invoke-TPCollectDNSEmailRecords through a mocked resolver and pins
 # what the COLLECTOR does with the resolver's tri-state — the half of the DNS

@@ -2,7 +2,6 @@
 
 **Read-only M365 security assessment framework for managed service providers.**
 
-Built by Matthew Levorson — TenantPosture  
 GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture)
 
 [![CI](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml)
@@ -18,7 +17,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 
 <sub>Workflow badges render for signed-in users with repository access (this repo is private).</sub>
 
-> **Security:** Report vulnerabilities privately via the [GitHub Security tab](https://github.com/Blackvectra/TenantPosture/security/advisories/new) or `support@nextlayersec.dev`. We follow a 7-day Critical / 30-day High fix SLA; see [`SECURITY.md`](SECURITY.md) for the full policy.
+> **Security:** Report vulnerabilities privately via the [GitHub Security tab](https://github.com/Blackvectra/TenantPosture/security/advisories/new). We follow a 7-day Critical / 30-day High fix SLA; see [`SECURITY.md`](SECURITY.md) for the full policy.
 
 ---
 
@@ -498,7 +497,7 @@ Two things it will not do. A control mapped to more than one family is counted i
 The active profile's `DefaultFramework` decides which framework cards the HTML report shows when `-Framework` is not given. The NRG profile says NIST (its practice is built on NIST SP 800-53); the NLS profile and the neutral `Config/branding.psd1` say All:
 
 ```powershell
-.\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Profile nrg   # NIST only
+.\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Profile example   # the sample profile: NIST only
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Framework All    # all four
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Framework CIS    # one other
 ```
@@ -574,7 +573,7 @@ A report a healthcare client can keep and forward: how their Microsoft 365 envir
 
 ```powershell
 # From a saved full run (no sign-in, nothing connected):
-.\New-TPHipaaReport.ps1 -ResultsPath .\output\clinic-20261028-090000-results.json -ClientName 'Contoso Family Health' -Profile nls
+.\New-TPHipaaReport.ps1 -ResultsPath .\output\clinic-20261028-090000-results.json -ClientName 'Contoso Family Health' -Profile example
 # Or during a run:
 .\Invoke-TPAssessment.ps1 -TenantDomain clinic.com -HIPAA -Pdf -ClientName 'Contoso Family Health'
 ```
@@ -696,7 +695,7 @@ Every control carries **two or more** options by design. A single option is a di
 
 The tenant half of the assessment reads Intune **policy**. This reads device **state** — what the machine actually reports, not what a policy asked for.
 
-`Device\Invoke-TPDeviceCompliance.ps1` runs **on the endpoint**, pushed by ConnectWise RMM (or an Intune platform script) as SYSTEM. It writes one JSON file; the RMM collects it; the assessment ingests a folder of them:
+`Device\Invoke-TPDeviceCompliance.ps1` runs **on the endpoint**, pushed by an RMM tool (or an Intune platform script) as SYSTEM. It writes one JSON file; the RMM collects it; the assessment ingests a folder of them:
 
 ```powershell
 # On the endpoint, via RMM script task

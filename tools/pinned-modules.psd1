@@ -1,6 +1,5 @@
 # pinned-modules.psd1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The PowerShell modules CI installs, each by exact version and the SHA-256 of
 # its PowerShell Gallery package (.nupkg). tools/Install-TPPinnedModule.ps1

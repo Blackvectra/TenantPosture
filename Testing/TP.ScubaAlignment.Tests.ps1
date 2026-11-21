@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.ScubaAlignment.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Keep the ScubaGear citations honest. Config/scuba-alignment.json records, per
              NRG control, the current ScubaGear rule id, how well the evaluator's coverage
              matches it, and the versions checked. These tests keep controls.json and that

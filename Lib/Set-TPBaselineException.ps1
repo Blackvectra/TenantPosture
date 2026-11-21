@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     Set-TPBaselineException.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Create, read, update and remove approved baseline exceptions for
              ONE client without hand-editing Config/baseline-exceptions/<tenant>.psd1.
              Deliberately boring and safe: the control must be a baseline

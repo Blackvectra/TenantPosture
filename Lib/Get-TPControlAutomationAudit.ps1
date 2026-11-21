@@ -4,8 +4,6 @@
 # Dependencies: Get-TPControlDefinitions (control list); the evaluator functions
 #               must be loaded so their ASTs can be inspected. No tenant calls.
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
-#
 # Purpose: Machine-verify the tool's own coverage claim. For every control it
 #   parses the AST of the control's evaluator and determines whether that
 #   evaluator can actually produce DIFFERENT verdicts from tenant data — i.e.

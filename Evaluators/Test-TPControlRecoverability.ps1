@@ -4,7 +4,6 @@
 # Dependencies: Test-TPSectionCollected, Get-TPNestedProperty, Get-TPObjectField,
 #               Get-TPControlById, Get-TPFrameworkCitations, Add-TPFinding
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Contingency planning — what survives a deletion.
 #
 #          800-53 CP was the thinnest evidenceable family in the tool: two

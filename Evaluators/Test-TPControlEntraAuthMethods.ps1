@@ -2,8 +2,6 @@
 #
 # Test-TPControlEntraAuthMethods.ps1
 #
-# NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 # Purpose: AAD-17.1 to AAD-17.6 — application credential restrictions in the
 #          tenant application management policy, and authentication methods
 #          settings, each judged on the setting its CIS Microsoft 365 v7.0.0

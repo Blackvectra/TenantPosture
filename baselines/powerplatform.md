@@ -637,4 +637,4 @@ Review each flagged agent with its owner: confirm it is still needed and its con
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

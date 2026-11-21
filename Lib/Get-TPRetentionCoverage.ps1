@@ -2,7 +2,6 @@
 #
 # Get-TPRetentionCoverage.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Judge which workloads ENABLED retention policies cover from the policies' location
 #          properties, never from Workload. Microsoft documents that Get-RetentionCompliancePolicy's
 #          Workload "shows all workloads (Exchange, SharePoint, OneDriveForBusiness, Skype,

@@ -6,8 +6,6 @@
 
 .DESCRIPTION
     Grant-TPGraphConsent.ps1
-    NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
 
     Purpose: close the "not granted in this tenant" gap that leaves AAD-8.2
     (AccessReview.Read.All), AAD-11.3 (IdentityRiskyServicePrincipal.Read.All)

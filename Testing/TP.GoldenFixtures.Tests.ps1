@@ -361,19 +361,19 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
             $v.Detail | Should -Match '^Verified: contoso.com DMARC p=reject'
         }
 
-        It 'with the profile''s approved reporting address (the NRG profile) in rua, p=reject at 100% is Satisfied' {
-            Mock -ModuleName TenantPosture Get-TPStandards { [ordered]@{ DmarcReportingAddresses = @('dmarc@example.net'); CommonAttachmentFileTypes = @(); PriorityUsers = @(); RequiredConditionalAccessTemplates = @() } }
+        It 'with the profile''s approved reporting address in rua, p=reject at 100% is Satisfied' {
+            Mock -ModuleName TenantPosture Get-TPStandards { [ordered]@{ DmarcReportingAddresses = @('dmarc@msp.example'); CommonAttachmentFileTypes = @(); PriorityUsers = @(); RequiredConditionalAccessTemplates = @() } }
             Set-TPRawData -Key 'DNS-EmailRecords' -Data (NewRaw 'DNS' @{
                 DomainCount = 1
                 Domains     = @{ 'contoso.com' = [pscustomobject]@{
-                    DMARC = 'v=DMARC1; p=reject; rua=mailto:dmarc@example.net'
+                    DMARC = 'v=DMARC1; p=reject; rua=mailto:dmarc@msp.example'
                     DMARCPolicy = 'reject'; DMARCPct = 100 } }
             })
             (GetVerdict 'Test-TPControlDNSDMARC' 'DNS-1.3').State | Should -Be 'Satisfied'
         }
 
         It 'with the profile''s approved reporting address missing from rua, p=reject at 100% is a shortfall that names the address' {
-            Mock -ModuleName TenantPosture Get-TPStandards { [ordered]@{ DmarcReportingAddresses = @('dmarc@example.net'); CommonAttachmentFileTypes = @(); PriorityUsers = @(); RequiredConditionalAccessTemplates = @() } }
+            Mock -ModuleName TenantPosture Get-TPStandards { [ordered]@{ DmarcReportingAddresses = @('dmarc@msp.example'); CommonAttachmentFileTypes = @(); PriorityUsers = @(); RequiredConditionalAccessTemplates = @() } }
             Set-TPRawData -Key 'DNS-EmailRecords' -Data (NewRaw 'DNS' @{
                 DomainCount = 1
                 Domains     = @{ 'contoso.com' = [pscustomobject]@{
@@ -382,7 +382,7 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
             })
             $v = GetVerdict 'Test-TPControlDNSDMARC' 'DNS-1.3'
             $v.State  | Should -Be 'Partial'
-            $v.Detail | Should -Match 'dmarc@example.net'
+            $v.Detail | Should -Match 'dmarc@msp.example'
         }
 
         It 'Partial when p=reject is only partially enforced (pct < 100)' {

@@ -2,7 +2,6 @@
 #
 # Get-TPSecurityDefaultsState.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Single reader of Security Defaults state and the shared finding emitter for Conditional Access controls while it is on.
 #

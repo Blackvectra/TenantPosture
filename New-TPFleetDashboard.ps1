@@ -43,7 +43,6 @@
     .\New-TPFleetDashboard.ps1 -OutputRoot D:\TP\output -Anonymize
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Data consumed: <OutputRoot>\**\*-results.json, Config\clients.json.
     Graph scopes / cmdlets used: none.
     Exit codes: 0 success, 2 no assessment runs found, 4 fatal error.

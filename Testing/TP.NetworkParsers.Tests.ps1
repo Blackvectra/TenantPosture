@@ -2,7 +2,6 @@
 #
 # TP.NetworkParsers.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Answers an attacker can publish (an MX host's AAAA record, an MTA-STS policy
 # body, a DoH TXT value) are parsed with bounds: a connection target must be

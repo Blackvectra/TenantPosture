@@ -16,8 +16,6 @@
     It changes nothing: the bump stays a deliberate edit of the version and its
     hash together, checked by tools/Install-TPPinnedModule.ps1.
 
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Data: tools/pinned-modules.psd1 (read). Network: www.powershellgallery.com.
 
 .PARAMETER CooldownDays

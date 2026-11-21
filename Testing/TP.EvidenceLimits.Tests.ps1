@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.EvidenceLimits.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Two things. INT-1.1 judges both halves of its expected state (coverage per enrolled
              platform, and each assigned policy's non-compliance actions) and says which half is
              missing: Satisfied only when every platform is covered and every assigned policy acts on

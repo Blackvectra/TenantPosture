@@ -2,7 +2,6 @@
 #
 # Get-TPExoCommand.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Resolve an Exchange cmdlet from a SPECIFIC session (Exchange Online
 #          or Security & Compliance) when both are connected in one process.
 #

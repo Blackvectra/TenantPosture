@@ -2,7 +2,6 @@
 #
 # ConvertTo-TPMarkdownSafe.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The one Markdown escape for tenant-derived text. Every Markdown
 #   deliverable (summary, playbook, SSP, NIST matrix, improvement plan, device
 #   guide and baseline, delta report, HIPAA view, tenant comparison, the two

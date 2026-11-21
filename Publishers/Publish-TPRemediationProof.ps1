@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPRemediationProof.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the proof-of-fix model (Get-TPRemediationProof) as a
 #   client-facing remediation certificate: a branded, printable

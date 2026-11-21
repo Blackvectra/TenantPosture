@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPReportTheme.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: One look for the MSP deliverables (the fleet dashboard, the proof of
 #   fix and the onboarding report): the stylesheet and the small HTML builders

@@ -2,7 +2,6 @@
 #
 # Get-TPNISTPhysicalPosture.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Joins Config/nist-physical.json — the physical, media, maintenance
 #          and endpoint-device 800-53 controls, with implementation options for
 #          each — against the assessment's findings, so the report can state

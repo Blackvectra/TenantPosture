@@ -58,4 +58,4 @@ Controls carry citations into:
 
 See [docs/misc/mappings.md](../docs/misc/mappings.md) for the crosswalk table.
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

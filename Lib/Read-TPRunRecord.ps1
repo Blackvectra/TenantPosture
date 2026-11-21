@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Read-TPRunRecord.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Read one saved assessment results file for the offline MSP
 #   deliverables (the fleet dashboard and the proof of fix), keeping only what

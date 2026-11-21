@@ -2,7 +2,6 @@
 #
 # TP.PublisherMetadata.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Two bug classes found by generating the matrices and reading the output,
 # rather than by running the suite — which passed throughout.

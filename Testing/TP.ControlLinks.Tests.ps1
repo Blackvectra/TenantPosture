@@ -2,7 +2,6 @@
 #
 # TP.ControlLinks.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Controls that read the same tenant setting (Config/control-links.json) are
 # each assessed and reported, but count once. On a live tenant (2026-09-25)

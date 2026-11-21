@@ -3,9 +3,6 @@
 # Invoke-TPAssessment.ps1
 # Entry point for TenantPosture (version read from module manifest at runtime)
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # Flow:
 #   1. Import module (loads Lib, Collectors, Evaluators, Publishers)
 #   2. Connect to M365 services
@@ -560,7 +557,6 @@ try {
 Write-Host ""
 Write-Host "================================================================" -ForegroundColor Cyan
 Write-Host " TenantPosture v$($script:TPAssessmentVersion) — Read-Only M365 Security Assessment" -ForegroundColor Cyan
-Write-Host " NRG Technology Services | NextLayerSec LLC"                     -ForegroundColor Cyan
 Write-Host "================================================================" -ForegroundColor Cyan
 Write-Host ""
 

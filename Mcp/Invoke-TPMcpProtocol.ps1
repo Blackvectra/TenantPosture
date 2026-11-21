@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Invoke-TPMcpProtocol.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  The Model Context Protocol layer of the local, read-only MCP server
 #           (Start-TPMcpServer.ps1): JSON-RPC 2.0 over stdio, one message per

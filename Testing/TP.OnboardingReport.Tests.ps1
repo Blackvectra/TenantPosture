@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.OnboardingReport.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the new-client onboarding report: Lib/Get-TPOnboardingModel.ps1,
 # Publishers/Publish-TPOnboardingReport.ps1 and Invoke-TPAssessment.ps1

@@ -191,4 +191,4 @@ Expected for tenants without Entra ID P2 licensing. The PIM collector probes for
 
 ---
 
-*TenantPosture v4.5.5 · NRG Technology Services / NextLayerSec LLC*
+*TenantPosture v4.5.5*

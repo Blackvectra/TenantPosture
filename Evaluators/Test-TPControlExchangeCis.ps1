@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # Test-TPControlExchangeCis.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Evaluates the Exchange Online and Defender for Office 365 settings seven CIS
 # Microsoft 365 Foundations Benchmark v7.0.0 recommendations audit and no other
 # control judged: 1.3.3, 2.1.3, 2.1.6, 2.1.11, 2.1.12, 2.4.4 and 6.5.3.

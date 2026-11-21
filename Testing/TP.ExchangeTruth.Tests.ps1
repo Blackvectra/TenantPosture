@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.ExchangeTruth.Tests.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Pins the Exchange, Defender-for-Office and identity-inventory verdicts to
 # what Microsoft documents each setting to mean. Every case here produced a
 # wrong verdict before this change; each names the old one.

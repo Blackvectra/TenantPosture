@@ -2,7 +2,6 @@
 #
 # TP.DeviceIdentity.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # An endpoint result file is written by whatever runs on an endpoint, so a file
 # that claims another machine's host name must not replace that machine's

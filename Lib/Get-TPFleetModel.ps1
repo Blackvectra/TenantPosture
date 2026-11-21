@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPFleetModel.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The fleet view for an MSP: every client's saved runs under the
 #   output folder, one row per client, built offline from results files. A

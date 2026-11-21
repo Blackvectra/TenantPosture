@@ -9,7 +9,8 @@ changes what is assessed or how it is scored.
 - `Config/profiles/<name>.psd1` is selected with `-Profile <name>` on `Invoke-TPAssessment.ps1`,
   or `TP_PROFILE=<name>` in the environment for every entry point. A name is lower-case letters,
   digits and hyphens.
-- `nrg.psd1` and `nls.psd1` are the two practices this tool grew up in.
+- `example.psd1` is the tracked sample (every value a placeholder). Every other file here is a
+  practice's own and is gitignored, because it holds that practice's contact data.
 
 Make your own with the module, which validates every field and writes the file as data:
 

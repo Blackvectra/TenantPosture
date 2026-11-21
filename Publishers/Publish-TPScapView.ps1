@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPScapView.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the SCAP results view (Get-TPScapView) as <base>-scap.html /
 #   .md in the shared report theme: per benchmark, the hosts in the files and

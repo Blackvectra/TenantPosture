@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Resolve-TPExoRecipient.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Resolves the identifier an inbox rule or a forwarding setting carries to
 # the directory object it names, and tells apart "the directory holds no

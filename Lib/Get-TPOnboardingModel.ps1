@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPOnboardingModel.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The new-client onboarding report ("where you stand" plus a
 #   30/60/90-day plan), built from one FULL run's findings and data the tool

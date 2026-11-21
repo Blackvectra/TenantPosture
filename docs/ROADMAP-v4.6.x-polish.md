@@ -64,7 +64,7 @@ Five items for experienced operators who iterate, compare, and debug.
 |---|---|---|---|
 | 16 | **`-OnlyControls 'AAD-1.*','EXO-1.*'`** filter | ½ day | Operator iterating during remediation reruns only the controls they changed. 30s instead of 5min per cycle. Mostly a wildcard match on ControlId; skip evaluators whose IDs don't match. |
 | 17 | **`-Compare <prior-json>`** | 2 hours | One-shot delta against a specific prior run JSON, prints inline. Today delta is automatic-against-most-recent only. |
-| 18 | **Clipboard executive summary** — `-CopyExecSummary` puts the exec text in the clipboard | 5 min | Operator pastes into a ConnectWise ticket immediately. `Set-Clipboard $execText`. |
+| 18 | **Clipboard executive summary** — `-CopyExecSummary` puts the exec text in the clipboard | 5 min | Operator pastes into a ticket immediately. `Set-Clipboard $execText`. |
 | 19 | **`-Verbose` Graph timing table** — when verbose is on, format the per-call timing data as a structured table at end of run | 2 hours | Helps operator profile slow tenants. Build on the existing run metadata; minimal new work. |
 | 20 | **Resume on token expiry** — auto-reconnect when a 401 fires mid-run, retry the failed call | 1 day | Long runs (>60 min, common for >500-user tenants) hit token expiry mid-execution. Today: the run dies. New: detect 401, refresh, retry. Don't lose the run. |
 
@@ -111,4 +111,4 @@ Scoped as a v5.x project track, not v4.6.x.
 
 ---
 
-*Track owner: NRG Technology Services / NextLayerSec LLC. Sequenced after v4.6.5 close.*
+*Track owner: the maintainers. Sequenced after v4.6.5 close.*

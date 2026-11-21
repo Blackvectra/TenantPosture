@@ -2,8 +2,6 @@
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
 #
 # TP.CopilotLicensing.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # D1 (2026-11-06): a failed Copilot license read is not a tenant with no
 # Copilot. The M365Copilot collector started CopilotLicensedUserCount at 0 and

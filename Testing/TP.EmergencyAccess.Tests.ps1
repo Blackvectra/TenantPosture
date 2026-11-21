@@ -3,8 +3,6 @@
 #
 # TP.EmergencyAccess.Tests.ps1
 # TenantPosture
-# NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # An exclusion is judged on whether it is approved, not on whether it exists
 # (owner's 2026-10-15 decision). A Conditional Access control judged on combined

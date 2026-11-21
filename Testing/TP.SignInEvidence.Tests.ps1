@@ -2,7 +2,6 @@
 #
 # TP.SignInEvidence.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins the sign-in evidence collector (AAD-SignInEvidence) and the judgment the
 # baseline's effectiveness column draws from it (Get-TPSignInEffectiveness).

@@ -2,7 +2,6 @@
 #
 # TP.Profile.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Anyone can create a profile: New-TPProfile writes Config/profiles/<name>.psd1
 # as data only, verified by re-reading it, and Get-TPProfile lists what is
@@ -29,7 +28,7 @@ Describe 'Profiles: New-TPProfile and Get-TPProfile' {
         $d.EdrStack                | Should -Be 'CrowdStrike Falcon'
         $d.HourlyRate              | Should -Be 150
         $d.AssessmentFee           | Should -Be 0
-        $shipped = Import-PowerShellDataFile (Join-Path $script:RepoRoot 'Config' 'profiles' 'nrg.psd1')
+        $shipped = Import-PowerShellDataFile (Join-Path $script:RepoRoot 'Config' 'profiles' 'example.psd1')
         foreach ($k in $shipped.Keys) { $d.Contains($k) | Should -BeTrue -Because "a new profile must carry '$k' like the shipped ones" }
     }
 
@@ -66,8 +65,7 @@ Describe 'Profiles: New-TPProfile and Get-TPProfile' {
         ($rows | Where-Object Name -eq 'acme').CompanyName | Should -Be 'again' -Because 'the -Force rewrite above replaced it'
         ($rows | Where-Object Name -eq 'acme').Readable | Should -BeTrue
         $shipped = @(Get-TPProfile)
-        @($shipped | ForEach-Object Name) | Should -Contain 'nrg'
-        @($shipped | ForEach-Object Name) | Should -Contain 'nls'
+        @($shipped | ForEach-Object Name) | Should -Contain 'example'
         @($shipped | Where-Object Active) | Should -BeNullOrEmpty -Because 'the module loaded Config/branding.psd1, not a named profile'
     }
 
@@ -155,7 +153,7 @@ Describe 'The loaded profile name reaches the playbook and the executive summary
         foreach ($f in 'p.md', 'e.md') {
             $t = Get-Content -LiteralPath (Join-Path $d $f) -Raw
             $t | Should -Match 'Acme Managed IT' -Because "$f must name the run's own practice"
-            $t | Should -Not -Match 'NRG Technology Services' -Because "$f printed the other practice's name on an nls-profile run"
+            $t | Should -Not -Match 'Prepared by:\*\* TenantPosture' -Because "$f must not fall back to a hard-coded name when the run recorded its own brand"
         }
     }
 
@@ -165,7 +163,7 @@ Describe 'The loaded profile name reaches the playbook and the executive summary
         Publish-TPRemediationPlaybook -Metadata $meta -Findings $script:PbFindings -Connections $script:PbConn `
             -OutputPath (Join-Path $d 'p.md') -ExecutivePath (Join-Path $d 'e.md') | Out-Null
         $loaded = [string](Get-TPObjectField -Item (Get-Variable -Name TPBrand -ValueOnly -ErrorAction SilentlyContinue) -Key 'CompanyName' -Default '')
-        $want = if ($loaded) { $loaded } else { 'NRG Technology Services / NextLayerSec LLC' }
+        $want = if ($loaded) { $loaded } else { 'TenantPosture' }
         (Get-Content -LiteralPath (Join-Path $d 'e.md') -Raw) | Should -Match ('\*\*Prepared by:\*\* ' + [regex]::Escape((ConvertTo-TPMarkdownSafe $want)))
     }
 }

@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.DistributionListRbacDoc.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: docs/EXCHANGE-RBAC-DISTRIBUTION-LISTS.md says which Exchange Online cmdlets the distribution-list
              scan calls and what access they need. The cmdlet list rots silently when the collector gains a
              read, so this derives it from the collector and the catalog and fails when the page is stale.

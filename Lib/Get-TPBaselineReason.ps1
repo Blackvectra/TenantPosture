@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     Get-TPBaselineReason.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: The ONE explanation contract for a baseline row. Every surface —
              the compliance view, the plan, the results JSON, the HTML and
              Markdown reports, the regression rows and any downstream consumer

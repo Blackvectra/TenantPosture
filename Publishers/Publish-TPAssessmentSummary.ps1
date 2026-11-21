@@ -45,7 +45,7 @@ function Publish-TPAssessmentSummary {
     }
 
     $brand      = $script:TPBrand
-    $company    = EscMd ($brand.CompanyName ?? 'NRG Technology Services / NextLayerSec LLC')
+    $company    = EscMd ($brand.CompanyName ?? 'TenantPosture')
     # Get-TPObjectField, not dot-access-then-??: StrictMode throws on a
     # missing key before ?? can apply. These three happen to be present on
     # every metadata shape today, but the pattern is one absent key away from

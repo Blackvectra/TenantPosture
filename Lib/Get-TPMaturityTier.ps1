@@ -2,7 +2,6 @@
 #
 # Get-TPMaturityTier.ps1  (v4.10.1)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Derived classification of tenant security posture into a 5-tier
 #          maturity model. Reads the finished findings stream from a run and
 #          returns a single tier label, numeric level, and the score / gap

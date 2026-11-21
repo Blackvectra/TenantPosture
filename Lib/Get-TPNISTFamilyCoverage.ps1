@@ -2,7 +2,6 @@
 #
 # Get-TPNISTFamilyCoverage.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Roll assessment findings up by NIST SP 800-53 Rev 5 control FAMILY
 #          (AC, AU, IA, SC, SI, ...) rather than by M365 workload.
 #

@@ -3,7 +3,6 @@
 # Get-TPSSPAnswers.ps1
 # Dependencies: Get-TPObjectField, Config/ssp/*.psd1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Loads the per-client SSP answers file — the half of a System
 #          Security Plan no scan can produce.
 #

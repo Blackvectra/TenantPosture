@@ -2,7 +2,6 @@
 #
 # Publish-TPMonthlyReport.ps1  (v4.11.1)
 #
-# Author: NRG Technology Services / NextLayerSec LLC — example.net
 # Purpose: Generates a monthly client-facing security + HIPAA compliance
 #          report — a recurring MSP deliverable distinct from the one-shot
 #          assessment HTML. Renders a posture snapshot (score ring +
@@ -254,7 +253,7 @@ function Publish-TPMonthlyReport {
 
     # ── Header strings ───────────────────────────────────────────────────────
     $brand = Get-TPObjectField -Item $Metadata -Key 'Brand' -Default @{}
-    $brandName  = & $hx (Get-TPObjectField -Item $brand -Key 'CompanyName' -Default 'NRG Technology Services / NextLayerSec LLC')
+    $brandName  = & $hx (Get-TPObjectField -Item $brand -Key 'CompanyName' -Default 'TenantPosture')
     $tenant     = & $hx (Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default 'unknown')
     $clientNm   = & $hx (Get-TPObjectField -Item $Metadata -Key 'ClientName' -Default $tenant)
     $assessDate = & $hx (Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default (Get-Date -Format 'MMMM dd, yyyy'))

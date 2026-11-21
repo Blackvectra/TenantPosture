@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.ExpectedStateEvidence.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: A baseline control is Satisfied only when EVERY mandatory component of
              its expected state is supported. Where the finding established one
              half (the OAuth switch, the auditing switch, recipients existing, a

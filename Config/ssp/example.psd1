@@ -47,7 +47,7 @@
         Description = 'Microsoft 365 E3 tenant with Entra ID identity, Exchange Online mail, SharePoint and OneDrive storage, and Intune-managed Windows endpoints. Supports estimating, project management and accounting for a defense subcontractor.'
         Boundary    = 'The Microsoft 365 tenant, all Entra ID identities, all Intune-enrolled endpoints, and the site network at the head office. Excludes the manufacturing OT network, which is air-gapped and covered by a separate plan.'
         CuiTypes    = @('Controlled Technical Information (CTI)', 'Export Controlled (ITAR)')
-        AssessedBy  = 'NRG Technology Services'
+        AssessedBy  = 'Example Managed IT'
     }
 
     # What a service provider satisfies on the client's behalf. Named here so

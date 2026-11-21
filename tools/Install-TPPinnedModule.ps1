@@ -16,8 +16,6 @@
     With -ExportToGitHubEnv the destination is put first on PSModulePath for
     the later steps of the job, through $GITHUB_ENV.
 
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Data: tools/pinned-modules.psd1 (read). Network: www.powershellgallery.com.
 
 .PARAMETER Name

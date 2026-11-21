@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     Get-TPBaselinePlan.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Standalone entry point for the NRG Security Baseline plan: before
              a real run, say which tier applies, how many controls are required,
              which collectors are needed, and how each required control is

@@ -2,7 +2,6 @@
 #
 # TP.DefenderPurviewTruth.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Defender / Purview / Power Platform verdicts found false by audit:
 #   - Defender judged the DEFAULT policy only (or "any" policy): the Built-in

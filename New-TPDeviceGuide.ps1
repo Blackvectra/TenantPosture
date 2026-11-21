@@ -41,7 +41,6 @@
     Same guide, with the tenant-evidenced controls annotated.
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Exit codes: 0 success, 4 fatal error.
 #>
 [CmdletBinding()]

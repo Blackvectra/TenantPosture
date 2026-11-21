@@ -320,4 +320,4 @@ Review crt.sh entries for the domain. Confirm each unrecognized issuer correspon
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

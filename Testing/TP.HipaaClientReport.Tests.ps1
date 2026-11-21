@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.HipaaClientReport.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the client-facing HIPAA Security Rule report and its PDF:
 #   - every one of the 63 standards and specifications lands in exactly one
@@ -34,7 +32,7 @@ BeforeAll {
         }
     }
     $script:Fails = @{ 'AAD-1.3' = 'Gap'; 'EXO-1.1' = 'Gap'; 'PVW-4.1' = 'NotApplicable' }
-    $script:M = Get-TPHipaaClientReport -Findings @(& $script:NewFindings $script:Fails) -Metadata $script:Meta -ClientName 'Contoso <script>alert(1)</script> Health' -PreparedBy 'NextLayerSec, LLC'
+    $script:M = Get-TPHipaaClientReport -Findings @(& $script:NewFindings $script:Fails) -Metadata $script:Meta -ClientName 'Contoso <script>alert(1)</script> Health' -PreparedBy 'Example Managed IT, LLC'
 }
 
 # Which headless browser can print here, decided at discovery so -Skip can read it.

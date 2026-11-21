@@ -35,8 +35,6 @@
     nothing was found, so Code Scanning closes an alert once its finding is
     fixed.
 
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Data: PSScriptAnalyzerSecurity.psd1, tools/pinned-modules.psd1 (read).
 
 .PARAMETER Path

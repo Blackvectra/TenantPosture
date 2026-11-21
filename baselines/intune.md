@@ -557,4 +557,4 @@ Intune > Devices > Compliance > iOS/Android policy > System security > Require p
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

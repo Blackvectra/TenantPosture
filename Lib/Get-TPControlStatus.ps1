@@ -2,7 +2,6 @@
 #
 # Get-TPControlStatus.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Look up specific controls (from a ticket, a work order, a client
 #          request) in an assessment's findings and say, per control, whether
 #          the configuration is in place, open, partly in place, or was not

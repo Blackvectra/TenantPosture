@@ -2,7 +2,6 @@
 #
 # Test-TPControlAppCredentials.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: AAD-14.1 — credential hygiene on app registrations.
 #
 #          The tool already looks at applications from two angles: AAD-12.4

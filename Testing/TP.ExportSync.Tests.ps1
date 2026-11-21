@@ -2,7 +2,6 @@
 #
 # TP.ExportSync.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins the two export lists to each other and to the code: FunctionsToExport
 # in TenantPosture.psd1 must equal $script:ExportedFunctions in

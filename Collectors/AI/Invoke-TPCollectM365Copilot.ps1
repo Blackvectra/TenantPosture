@@ -2,7 +2,6 @@
 #
 # Invoke-TPCollectM365Copilot.ps1  (v4.6.1)
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Collect Microsoft 365 Copilot governance posture — licensing breadth,
 # sensitivity-label alignment, DLP coverage for Copilot interactions, Copilot

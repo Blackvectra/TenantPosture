@@ -2,7 +2,6 @@
 #
 # Publish-TPHipaaReadiness.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Renders the HIPAA Security Rule readiness view (Get-TPHipaaReadiness)
 #          as Markdown plus a self-contained HTML page: every standard and
@@ -67,7 +66,7 @@ function Publish-TPHipaaReadiness {
     $sum   = $Posture['Summary']
 
     $brand   = if ($script:TPBrand) { $script:TPBrand } else { @{} }
-    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'NRG Technology Services' }
+    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'TenantPosture' }
     $tenant  = [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain'   -Default '')
     $date    = [string](Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default (Get-Date -Format 'yyyy-MM-dd'))
 

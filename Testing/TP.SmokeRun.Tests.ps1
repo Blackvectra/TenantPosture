@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.SmokeRun.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Smoke test. Runs the REAL Invoke-TPAssessment.ps1 in a fresh child
              process, start to finish (connect, every collector, every evaluator,
              every publisher), against stand-in Microsoft Graph / Exchange / Teams

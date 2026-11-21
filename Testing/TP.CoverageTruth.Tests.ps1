@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.CoverageTruth.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Regression tests for discrepancies found by comparing an independent
              ScubaGear scan with NRG on the same tenant. Fixtures use the raw shapes the
              collectors store, with every identifier replaced by a placeholder.

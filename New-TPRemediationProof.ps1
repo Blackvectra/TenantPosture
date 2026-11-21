@@ -41,7 +41,6 @@
         -AfterResults .\output\contoso-20261020-101500-results.json -ControlId EXO-1.6
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Data consumed: two -results.json files. Graph scopes / cmdlets used: none.
     Exit codes: 0 success, 2 no control in both runs, 4 refused or fatal.
 #>

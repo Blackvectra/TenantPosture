@@ -2,7 +2,6 @@
 #
 # Get-TPRecipientClass.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Classifies a mail recipient string as External / Internal / Orphaned /
 # Unresolved against the tenant's accepted-domain set.

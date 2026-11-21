@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Test-TPControlEntraDirectory.ps1
-# NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  Evaluates the Entra ID group-creation and device-registration settings
 #           of CIS Microsoft 365 Foundations v7.0.0 5.1.3.1, 5.1.3.4 and 5.1.4.1

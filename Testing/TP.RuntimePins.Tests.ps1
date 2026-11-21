@@ -2,7 +2,6 @@
 #
 # TP.RuntimePins.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The runtime dependencies are pinned, not floating: the Microsoft modules the tool signs in
 # with are pinned in tools/pinned-modules.psd1 (exact version and SHA-256, the same freshness

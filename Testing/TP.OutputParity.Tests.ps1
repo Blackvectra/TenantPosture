@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.OutputParity.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: A verdict and its evidence limitation must read the same in every
              deliverable. Findings come from the REAL evaluators (a Partial with a
              named shortfall, and a not-assessed verdict whose Detail says what was

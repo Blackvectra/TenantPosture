@@ -2,7 +2,6 @@
 #
 # Invoke-TPPython.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The one way the tool runs Python. The script goes to the interpreter
 #   on stdin, so no helper file is written into a folder another local account
 #   could also write to, and the first thing the script does is drop the

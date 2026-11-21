@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.Review106IR.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Regression tests for the review-106 incident-response defects. The
              rule they pin: a failed read, truncated evidence or a missing
              required input never produces a clean conclusion, and a Critical

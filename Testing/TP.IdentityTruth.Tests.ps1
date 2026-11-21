@@ -2,7 +2,6 @@
 #
 # TP.IdentityTruth.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Identity verdicts found false by audit (raw Graph shapes, documented values):
 #   - AAD-6.2 read permissionGrantPoliciesAssigned at the top level; Graph

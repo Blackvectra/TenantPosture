@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.ControlSelection.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Control selection (Invoke-TPAssessment.ps1 -ControlId /
              -ExcludeControlId). A partial run assesses only the chosen
              controls, collects only what their evaluators read, and signs in

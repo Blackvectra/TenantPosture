@@ -4,7 +4,6 @@
 # Dependencies: Get-TPControlDefinitions, Get-TPCoverage, Get-TPObjectField,
 #               Test-TPLicenseRequirementMet
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Answers the question every other section of the report assumes away: which
 # of the tool's controls did this run NOT reach a verdict on, and why.

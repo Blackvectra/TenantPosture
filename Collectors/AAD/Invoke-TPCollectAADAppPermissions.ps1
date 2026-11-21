@@ -4,7 +4,6 @@
 # Dependencies: Invoke-TPGraphRequest, Set-TPRawData, Get-TPNestedProperty,
 #               Register-TPException, Register-TPCoverage
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Sets:     AAD-AppPermissions (Data.Grants, Data.Principals, Data.SectionStatus)
 # Consumes: nothing

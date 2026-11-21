@@ -56,7 +56,7 @@ function Publish-TPRemediationPlaybook {
     if (-not $companyRaw -and (Get-Variable -Name TPBrand -Scope Script -ErrorAction SilentlyContinue)) {
         $companyRaw = [string](Get-TPObjectField -Item $script:TPBrand -Key 'CompanyName' -Default '')
     }
-    if (-not $companyRaw) { $companyRaw = 'NRG Technology Services / NextLayerSec LLC' }
+    if (-not $companyRaw) { $companyRaw = 'TenantPosture' }
     $company   = EscMd $companyRaw
     $date      = EscMd ([string](Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default (Get-Date -Format 'MMMM dd, yyyy')))
     $fallbackVer = if ($script:TPAssessmentVersion) { [string]$script:TPAssessmentVersion } else { 'unknown' }
@@ -170,7 +170,7 @@ function Publish-TPRemediationPlaybook {
             $null = $sb.AppendLine("- **$(EscMd $lic)** — $count control(s)")
         }
         $null = $sb.AppendLine()
-        $null = $sb.AppendLine("Controls marked with 🔑 below require a license upgrade. Contact NRG to discuss licensing options.")
+        $null = $sb.AppendLine("Controls marked with 🔑 below require a license upgrade. Contact your service provider to discuss licensing options.")
         $null = $sb.AppendLine()
     }
 

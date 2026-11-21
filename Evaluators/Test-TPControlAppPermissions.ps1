@@ -2,7 +2,6 @@
 #
 # Test-TPControlAppPermissions.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Consumes:     AAD-AppPermissions (Data.Grants, Data.SectionStatus, Data.TenantId)
 # Sets:         findings only (Add-TPFinding)

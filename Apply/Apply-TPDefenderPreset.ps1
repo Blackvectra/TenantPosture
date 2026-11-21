@@ -3,9 +3,6 @@
 # Apply-TPDefenderPreset.ps1  (v4.6.3)
 # Remediates DEF-1.1: Enable Defender for Office 365 Standard preset policy.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # CONSUMES : Finding object for ControlId 'DEF-1.1'
 # REQUIRES : ExchangeOnlineManagement (preset cmdlets ship in EOM, scope SC RBAC).
 # CMDLETS  : Get-EOPProtectionPolicyRule, Get-ATPProtectionPolicyRule,

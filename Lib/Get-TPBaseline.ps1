@@ -2,7 +2,6 @@
 #
 # Get-TPBaseline.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: NRG Security Baseline — a desired-state VIEW over the assessment.
 #   Config/tp-baseline.json says which controls NRG requires of a managed

@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.ComponentVerdicts.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: The seven baseline controls that used to report Satisfied while part of
              their expected state was not proved (AAD-6.2, AAD-2.1, DEF-2.2, DEF-2.3,
              DNS-1.3, EXO-1.5, INT-1.5) now judge every component. Pinned per control:
@@ -221,29 +220,29 @@ Describe 'Baseline controls judge every component of the expected state' {
             @(Get-TPDmarcReportAddresses -Record $null).Count | Should -Be 0
         }
         It 'an address or an @domain matches' {
-            Test-TPDmarcReportAddress -Wanted 'r@dmarcian.example' -Present @('r@dmarcian.example') | Should -BeTrue
-            Test-TPDmarcReportAddress -Wanted '@dmarcian.example' -Present @('x@dmarcian.example') | Should -BeTrue
+            Test-TPDmarcReportAddress -Wanted 'r@reports.example' -Present @('r@reports.example') | Should -BeTrue
+            Test-TPDmarcReportAddress -Wanted '@reports.example' -Present @('x@reports.example') | Should -BeTrue
         }
         It 'an @domain does not match a longer lookalike domain' {
-            Test-TPDmarcReportAddress -Wanted '@dmarcian.example' -Present @('x@notdmarcian.example') | Should -BeFalse
+            Test-TPDmarcReportAddress -Wanted '@reports.example' -Present @('x@notreports.example') | Should -BeFalse
         }
         It 'no approved address: enforcement verified, reporting address not assessed' {
             & $script:Approve @{}
-            Set-TPRawData -Key 'DNS-EmailRecords' -Data (& $script:Dns 'v=DMARC1; p=reject; rua=mailto:r@dmarcian.example')
+            Set-TPRawData -Key 'DNS-EmailRecords' -Data (& $script:Dns 'v=DMARC1; p=reject; rua=mailto:r@reports.example')
             $v = & $script:V13; $v.State | Should -Be 'NotApplicable'; $v.Detail | Should -Match 'Verified: corp.example DMARC p=reject'; $v.Detail | Should -Match 'Not assessed: whether rua names the reporting address'
         }
         It 'approved address present: Satisfied' {
-            & $script:Approve @{ DmarcReportingAddresses = @('r@dmarcian.example') }
-            Set-TPRawData -Key 'DNS-EmailRecords' -Data (& $script:Dns 'v=DMARC1; p=reject; rua=mailto:r@dmarcian.example')
+            & $script:Approve @{ DmarcReportingAddresses = @('r@reports.example') }
+            Set-TPRawData -Key 'DNS-EmailRecords' -Data (& $script:Dns 'v=DMARC1; p=reject; rua=mailto:r@reports.example')
             (& $script:V13).State | Should -Be 'Satisfied'
         }
         It 'approved address absent (or no rua at all): Partial shortfall' {
-            & $script:Approve @{ DmarcReportingAddresses = @('r@dmarcian.example') }
+            & $script:Approve @{ DmarcReportingAddresses = @('r@reports.example') }
             Set-TPRawData -Key 'DNS-EmailRecords' -Data (& $script:Dns 'v=DMARC1; p=reject; rua=mailto:other@corp.example')
             (& $script:V13).State | Should -Be 'Partial'
             Clear-TPState
             Set-TPRawData -Key 'DNS-EmailRecords' -Data (& $script:Dns 'v=DMARC1; p=reject')
-            $v = & $script:V13; $v.State | Should -Be 'Partial'; $v.Detail | Should -Match 'r@dmarcian.example'
+            $v = & $script:V13; $v.State | Should -Be 'Partial'; $v.Detail | Should -Match 'r@reports.example'
         }
     }
 

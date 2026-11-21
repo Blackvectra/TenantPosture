@@ -2,8 +2,6 @@
 <#
 .SYNOPSIS
     Start-TPMcpServer.ps1 — TenantPosture
-    NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Purpose: A local, read-only Model Context Protocol server over the tool's
              saved assessment results, so an AI assistant (Claude Code, Claude
              Desktop) can answer questions about past runs.

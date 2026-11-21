@@ -2,7 +2,6 @@
 #
 # Connect-TPEmailAdminServices.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Admin-scope Graph connection for the unified Email-IR workflow.
 #          Distinct from BOTH:
 #            * Connect-TPServices (21-scope posture assessment — keeps

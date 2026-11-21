@@ -2,7 +2,6 @@
 #
 # TP.UpgradeCompat.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # What an upgrade from the NRG-named version must not break. The endpoint
 # collector's output folder is covered with the device tests (TP.DeviceCompliance);

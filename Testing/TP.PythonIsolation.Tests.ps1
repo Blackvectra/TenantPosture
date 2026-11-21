@@ -2,7 +2,6 @@
 #
 # TP.PythonIsolation.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Every Python call goes through Invoke-TPPython / Test-TPPythonModule: the
 # script goes in on stdin (no helper file is written) and the current directory

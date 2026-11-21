@@ -3,9 +3,6 @@
 # Apply-TPEXOMailboxAudit.ps1  (v4.6.1)
 # Remediates EXO-1.1: Enable mailbox audit logging org-wide.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # CONSUMES : Finding object for ControlId 'EXO-1.1'
 # REQUIRES : ExchangeOnlineManagement (Connect-ExchangeOnline must be established).
 # CMDLETS  : Get-OrganizationConfig, Set-OrganizationConfig

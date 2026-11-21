@@ -6,7 +6,6 @@
 #               Get-TPObjectField, Get-TPControlDefinitions,
 #               Test-TPLicenseRequirementMet (all optional-guarded)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Turn a NIST 800-53 Rev 5 assessment into an ordered plan for getting
 #          closer to it.
 #

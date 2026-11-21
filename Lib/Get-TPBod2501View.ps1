@@ -5,7 +5,6 @@
 #               Get-TPSSPConfigFile, Read-TPScubaResults (optional),
 #               Config/bod-25-01-required.json, Config/scuba-alignment.json
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Builds the CISA BOD 25-01 required-configurations view: every
 #          Microsoft 365 policy CISA lists as required under Binding Operational
 #          Directive 25-01, joined to the controls that cite it

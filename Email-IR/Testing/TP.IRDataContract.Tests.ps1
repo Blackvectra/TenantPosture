@@ -2,7 +2,6 @@
 #
 # TP.IRDataContract.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The incident-response mode writes more than UPN and display name by design
 # (sign-in addresses, geolocation, subjects, URLs: they are the indicators),

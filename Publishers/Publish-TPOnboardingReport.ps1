@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPOnboardingReport.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the onboarding model (Get-TPOnboardingModel) as a
 #   client-facing first-look report: an executive one-pager, what is working,

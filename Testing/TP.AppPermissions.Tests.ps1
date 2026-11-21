@@ -2,7 +2,6 @@
 #
 # TP.AppPermissions.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins AAD-15.1 / AAD-15.2 — APPLICATION (app-only) permission grants.
 #

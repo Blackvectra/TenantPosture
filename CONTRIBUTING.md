@@ -1,6 +1,6 @@
 # Maintainer guide
 
-TenantPosture is maintained by NextLayerSec LLC and released under the
+TenantPosture is released under the
 [Apache License, Version 2.0](LICENSE). This guide is for the project's
 maintainers: how to set up, which checks to run, and how to add a control.
 
@@ -179,8 +179,8 @@ happens when the read fails. Keep pull requests small and single-purpose.
 ## Reporting a security vulnerability
 
 **Do not open a public issue or pull request** for a security vulnerability.
-Use the [private security advisory flow](https://github.com/Blackvectra/TenantPosture/security/advisories/new)
-or email `support@nextlayersec.dev`. See [`SECURITY.md`](SECURITY.md) for the
+Use the [private security advisory flow](https://github.com/Blackvectra/TenantPosture/security/advisories/new).
+See [`SECURITY.md`](SECURITY.md) for the
 coordinated-disclosure policy and response times.
 
 ## License

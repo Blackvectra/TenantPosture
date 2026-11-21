@@ -5,8 +5,6 @@
 #               (all optional-guarded), Get-TPTenantLicenseProfile /
 #               Test-TPLicenseRequirementMet (for license classification)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
-#
 # Purpose: Turn the assessment from a GRADE into a GUIDE. Ranks the open
 #   Gap/Partial findings by how many compliance-score points each fix returns,
 #   separating zero-license "quick wins" (a configuration change the tenant is

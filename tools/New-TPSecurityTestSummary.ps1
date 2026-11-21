@@ -25,8 +25,6 @@
     says each of these on its first lines. No text of the OSSTMM manual is
     reproduced; module numbers and names are cited.
 
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Data: reads the files above. Connects to nothing.
 
 .PARAMETER ZapReport

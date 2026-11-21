@@ -3,7 +3,6 @@
 #
 # TP.Bod2501.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 #
 # Guards the CISA BOD 25-01 required-configurations view:
 # Config/bod-25-01-required.json (CISA's Required Configurations list, Microsoft

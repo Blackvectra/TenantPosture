@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.BaselineReason.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Pins the one explanation contract for baseline rows: a stable
              ReasonCode from an ordered catalog plus a short Reason, resolved by
              one function and carried by the compliance view, the plan, the
@@ -227,7 +226,7 @@ Describe 'Baseline reason contract — rendered' {
         $script:Findings = @(Get-TPFindings)
         $script:Meta = @{
             TenantDomain = 'contoso.onmicrosoft.com'; TenantId = '00000000-0000-0000-0000-000000000000'
-            Operator = 'assessor@example.net'; AssessmentDate = 'September 29, 2026'
+            Operator = 'assessor@msp.example'; AssessmentDate = 'September 29, 2026'
             AssessmentTime = '2026-09-29T00:00:00.0000000+00:00'; ToolVersion = '4.14.3'; QuickScan = $false
             BaselineVersion = '1.0'; TargetTier = 'Standard'
         }

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPAiUseReview.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The client-facing "AI use readiness review" model, built offline
 #   from one saved full-run results file. A VIEW over existing results, like

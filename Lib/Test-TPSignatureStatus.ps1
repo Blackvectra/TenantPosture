@@ -4,8 +4,6 @@
 # Returns Authenticode signature status for a path. Wraps Get-AuthenticodeSignature
 # so callers don't need to know about cert-chain edge cases.
 #
-# Author: Matthew Levorson / NRG Technology Services / NextLayerSec LLC
-#
 # Used by:
 #   - Apply-TPBaseline.ps1 -RequireSignedCode preflight gate
 #   - tools/Verify-Integrity.ps1 (optional signature-aware mode)

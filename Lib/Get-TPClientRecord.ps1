@@ -2,7 +2,6 @@
 #
 # Get-TPClientRecord.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: The one reader of "which client record does this run use". A clients file is
 #          { "clients": [ ... ] } (a bare array is accepted too); a record is chosen by its

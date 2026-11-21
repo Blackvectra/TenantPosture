@@ -2,10 +2,10 @@
 #
 # TP.FrameworkDefault.Tests.ps1
 #
-# Pins the one deliberate behavioral difference between the two twins.
+# Pins that the profile, not the entry point, decides the report's framework.
 #
-# The NRG profile defaults its report to NIST; the NLS profile and the neutral
-# default say All. The entry point itself carries no default: the active
+# The sample profile (Config/profiles/example.psd1) defaults its report to
+# NIST; the neutral default says All. The entry point itself carries no default: the active
 # profile decides. A careless edit could silently flip this, and the failure
 # would be invisible: the report still renders, still scores correctly, and
 # just shows the wrong practice's frameworks to a client.
@@ -40,10 +40,9 @@ Describe 'Report framework default' {
         $src | Should -Match "Get-TPObjectField -Item \`$TPBrand -Key 'DefaultFramework' -Default 'All'"
     }
 
-    It 'the NRG profile defaults to NIST, the NLS profile and the neutral default to All' {
+    It 'the sample profile defaults to NIST and the neutral default to All' {
         $cfg = Join-Path $script:RepoRoot 'Config'
-        (Import-PowerShellDataFile (Join-Path $cfg 'profiles' 'nrg.psd1')).DefaultFramework | Should -Be 'NIST'
-        (Import-PowerShellDataFile (Join-Path $cfg 'profiles' 'nls.psd1')).DefaultFramework | Should -Be 'All'
+        (Import-PowerShellDataFile (Join-Path $cfg 'profiles' 'example.psd1')).DefaultFramework | Should -Be 'NIST'
         (Import-PowerShellDataFile (Join-Path $cfg 'branding.psd1')).DefaultFramework      | Should -Be 'All'
     }
 
@@ -52,11 +51,11 @@ Describe 'Report framework default' {
         (& $m { $script:TPBrand['ProfileName'] }) | Should -Be 'branding'
         $saved = $env:TP_PROFILE
         try {
-            $env:TP_PROFILE = 'nrg'
+            $env:TP_PROFILE = 'example'
             Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
-            $TPBrand['ProfileName'] | Should -Be 'nrg'
-            $TPBrand['CompanyName'] | Should -Be 'NRG Technology Services'
-            @((Get-TPStandards).DmarcReportingAddresses) | Should -Be @('dmarc@example.net')
+            $TPBrand['ProfileName'] | Should -Be 'example'
+            $TPBrand['CompanyName'] | Should -Be 'Example Managed IT'
+            @((Get-TPStandards).DmarcReportingAddresses) | Should -Be @('dmarc@example.com')
             # A name that is not a profile is an error, not a quiet fall back to the neutral
             # defaults (a wrong-practice run that looks like any other).
             $env:TP_PROFILE = '../branding'

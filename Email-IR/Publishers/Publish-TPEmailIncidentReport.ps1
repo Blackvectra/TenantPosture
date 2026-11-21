@@ -2,7 +2,6 @@
 #
 # Publish-TPEmailIncidentReport.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Render the NRG Email Account Assessment incident report — HTML +
 #          Markdown. Visual language matches the existing v4.11 monthly
 #          report (cards, status pills, severity badge, callouts) so the
@@ -102,7 +101,7 @@ function Publish-TPEmailIncidentReport {
     # ── Header values (pre-compute then escape — avoids `& $hx (if ...)`
     #    which PS parses as command-style and fails) ─────────────────────────
     $brand     = $(Get-TPObjectField -Item $Metadata -Key 'Brand' -Default $null); if (-not $brand) { $brand = @{} }
-    $bnRaw     = [string](Get-TPObjectField -Item $brand -Key 'CompanyName' -Default ''); if (-not $bnRaw) { $bnRaw = 'NRG Technology Services' }
+    $bnRaw     = [string](Get-TPObjectField -Item $brand -Key 'CompanyName' -Default ''); if (-not $bnRaw) { $bnRaw = 'TenantPosture' }
     $upnRaw    = $(Get-TPObjectField -Item $Metadata -Key 'UserPrincipalName' -Default $null); if (-not $upnRaw) { $upnRaw = 'unknown' }
     $assRaw    = $(Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default $null); if (-not $assRaw) { $assRaw = Get-Date -Format 'MMMM dd, yyyy' }
     $winRaw    = $(Get-TPObjectField -Item $Metadata -Key 'WindowDays' -Default $null); if (-not $winRaw) { $winRaw = 7 }

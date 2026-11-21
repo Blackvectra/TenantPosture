@@ -2,7 +2,6 @@
 #
 # Get-TPBreakGlassExclusions.ps1  (v4.6.3)
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Heuristically locate break-glass / emergency-access accounts and
 #   groups in the connected tenant so Conditional Access policy bodies created

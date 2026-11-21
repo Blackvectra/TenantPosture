@@ -2,8 +2,6 @@
 #
 # Set-TPEmergencyAccessApproval.ps1
 # TenantPosture
-# NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Apply a tenant's approved emergency-access record to the Conditional
 #   Access coverage findings: a shortfall that consists only of principals every

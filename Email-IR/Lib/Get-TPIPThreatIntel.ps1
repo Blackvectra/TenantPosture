@@ -2,7 +2,6 @@
 #
 # Get-TPIPThreatIntel.ps1  (v4.12.x)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: IP-level threat intelligence helpers for the sign-in triage:
 #          geolocation + ASN owner lookup via RDAP, plus hosting/VPN-ASN
 #          tagging from that same lookup.

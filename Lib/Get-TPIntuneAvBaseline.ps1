@@ -2,7 +2,6 @@
 #
 # Get-TPIntuneAvBaseline.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Judge an assigned Intune Defender Antivirus policy against the CIS Microsoft
 #          Intune for Microsoft Defender Antivirus Benchmark v1.0.0, Level 1 - Workstation
 #          (Config/cis-intune-defender-av.json), for INT-1.5.

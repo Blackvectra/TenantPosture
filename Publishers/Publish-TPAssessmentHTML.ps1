@@ -13,8 +13,6 @@
 #           MITRE IDs validated against ^T\d{4}(\.\d{3})?$
 #           Fail-closed if security helpers not loaded.
 #
-# Author: Matthew Levorson — TenantPosture
-#
 
 function Publish-TPAssessmentHTML {
     [CmdletBinding()]
@@ -100,15 +98,15 @@ function Publish-TPAssessmentHTML {
     $brandPrimary  = sc ($brand['PrimaryColor'])   '#0f2544'
     $brandSecondary  = sc ($brand['SecondaryColor']) '#e8621a'
     $brandAccent  = sc ($brand['AccentColor'])    '#3b7dd8'
-    $co = if ($brand['CompanyName']) { $brand['CompanyName'] } else { 'NRG Technology Services / NextLayerSec LLC' }
+    $co = if ($brand['CompanyName']) { $brand['CompanyName'] } else { 'TenantPosture' }
     $ph = if ($brand['Phone']) { $brand['Phone'] } else { '' }
-    $ws = if ($brand['Website']) { $brand['Website'] } else { 'example.net' }
+    $ws = if ($brand['Website']) { $brand['Website'] } else { '' }
     # Normalize the Website value to a bare host so the templates below can
     # consistently prepend `https://`. The branding config may store the full
-    # URL (`https://www.example.net`) but the templates also assume bare-host.
+    # URL (`https://www.example.com`) but the templates also assume bare-host.
     # Without this strip, the footer rendered
-    # `<a href='https://https://www.example.net'>` which the browser parsed as
-    # host=`https:` + path=`//example.net` — visible as `https://https//`
+    # `<a href='https://https://www.example.com'>` which the browser parsed as
+    # host=`https:` + path=`//example.com` — visible as `https://https//`
     # in the link text.
     $ws = $ws -replace '^https?://', ''
     $lu = if ($brand['LogoUrl']) { $brand['LogoUrl'] } else { '' }
@@ -947,11 +945,11 @@ $regHtml
     # tenant was told Business Premium "resolves the majority of these gaps".
     $unmetReqs = @($licGroups.Keys)
     $licAlert = if (@($unmetReqs | Where-Object { $_ -match '^(M365 Business Premium|Defender for Office 365 Plan 1)' }).Count -gt 0 -and -not $hasBusinessPremium) {
-        "<div class='lic-alert'><span class='lic-ico'>&#9888;</span><div>Most of these require <strong>Microsoft 365 Business Premium</strong> (or the equivalent Entra ID P1, Intune and Defender for Office 365 add-ons) — including Safe Attachments, Safe Links, Conditional Access and Intune endpoint management. Contact NRG for a licensing proposal.</div></div>"
+        "<div class='lic-alert'><span class='lic-ico'>&#9888;</span><div>Most of these require <strong>Microsoft 365 Business Premium</strong> (or the equivalent Entra ID P1, Intune and Defender for Office 365 add-ons) — including Safe Attachments, Safe Links, Conditional Access and Intune endpoint management. Contact your service provider for a licensing proposal.</div></div>"
     } elseif (@($unmetReqs | Where-Object { $_ -match 'Entra ID P2' }).Count -gt 0) {
-        "<div class='lic-alert'><span class='lic-ico'>&#9432;</span><div>Some of these require <strong>Microsoft Entra ID P2</strong> — including Identity Protection risk-based policies and PIM governance. Contact NRG for a licensing proposal.</div></div>"
+        "<div class='lic-alert'><span class='lic-ico'>&#9432;</span><div>Some of these require <strong>Microsoft Entra ID P2</strong> — including Identity Protection risk-based policies and PIM governance. Contact your service provider for a licensing proposal.</div></div>"
     } else {
-        "<div class='lic-alert'><span class='lic-ico'>&#9432;</span><div>The following controls require licensing beyond the tenant's current subscriptions. Contact NRG for a licensing assessment.</div></div>"
+        "<div class='lic-alert'><span class='lic-ico'>&#9432;</span><div>The following controls require licensing beyond the tenant's current subscriptions. Contact your service provider for a licensing assessment.</div></div>"
     }
     $licCard = ''
     if (-not $licKnown) {
@@ -1679,7 +1677,7 @@ $attachHtml
   </div>
   <div class="ftr-r">
     <div style="font-size:.73rem;color:rgba(255,255,255,.5)">Ready to remediate these findings?</div>
-    <a class="ftr-cta" href="$(if($ws2b){"https://$ws2b"}else{'#'})" target="_blank" rel="noopener noreferrer">Contact NRG &rarr;</a>
+    <a class="ftr-cta" href="$(if($ws2b){"https://$ws2b"}else{'#'})" target="_blank" rel="noopener noreferrer">Contact &rarr;</a>
     <div class="ftr-note">$dS</div>
   </div>
 </div>

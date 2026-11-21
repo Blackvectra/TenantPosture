@@ -1,18 +1,18 @@
 {
   "clients": [
     {
-      "ClientName":        "NRG Technology Services",
-      "TenantDomain":      "example.net",
+      "ClientName":        "Contoso (sample)",
+      "TenantDomain":      "contoso.com",
       "TenantId":          "00000000-0000-0000-0000-000000000000",
       "DelegatedOrg":      "contoso.onmicrosoft.com",
-      "DnsDomains":        ["example.net"],
+      "DnsDomains":        ["contoso.com"],
       "SkipPurview":       false,
       "SkipTeams":         false,
       "SkipSharePoint":    false,
       "SkipIntune":        false,
       "SkipPowerPlatform": false,
       "SkipDNS":           false,
-      "Notes":             "Own tenant. Replace TenantId with the real GUID before running.",
+      "Notes":             "Sample entry. Replace with real client data before running.",
       "Active":            false
     },
     {

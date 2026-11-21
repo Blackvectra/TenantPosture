@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.CallBinding.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Every call from repo code to a function this module defines must
              name only parameters that function has. `Get-TPRawData -AllKeys`
              shipped in both incident-response entry points with no such

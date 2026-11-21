@@ -2,12 +2,11 @@
 #
 # TP.ProfileConsistency.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # A profile is the practice a run belongs to. Before this, the profile was
 # honored by the module's own branding and nothing else: the entry point read
 # EdrStack, AwarenessStack and MonitoringAddresses from Config/branding.psd1 a
-# second time (so -Profile nrg dropped its declared EDR), the report site and
+# second time (so -Profile <name> dropped its declared EDR), the report site and
 # tenant onboarding did the same, a misspelled name warned and ran with the
 # neutral defaults, TP_PROFILE stayed set in the console after -Profile, and an
 # explicit -Path to Get-TPStandards still had the profile's DMARC address put
@@ -77,16 +76,16 @@ Describe 'Profile consistency' {
     Context 'the module refuses a name that is not a profile' {
 
         It 'importing with a misspelled TP_PROFILE fails and names the profiles that exist' {
-            $out = & $script:Pwsh -NoProfile -Command "`$env:TP_PROFILE = 'nrgg'; try { Import-Module '$($script:Root)/TenantPosture.psm1' -Force -ErrorAction Stop; 'LOADED' } catch { 'FAILED: ' + `$_.Exception.Message }" 2>&1 | Out-String
+            $out = & $script:Pwsh -NoProfile -Command "`$env:TP_PROFILE = 'examplee'; try { Import-Module '$($script:Root)/TenantPosture.psm1' -Force -ErrorAction Stop; 'LOADED' } catch { 'FAILED: ' + `$_.Exception.Message }" 2>&1 | Out-String
             $out | Should -Match 'FAILED:'
-            $out | Should -Match "no profile 'nrgg'"
-            $out | Should -Match 'Available profiles:.*nrg'
+            $out | Should -Match "no profile 'examplee'"
+            $out | Should -Match 'Available profiles:.*example'
             $out | Should -Not -Match 'LOADED'
         }
 
         It 'a valid TP_PROFILE still loads' {
-            $out = & $script:Pwsh -NoProfile -Command "`$env:TP_PROFILE = 'nrg'; Import-Module '$($script:Root)/TenantPosture.psm1' -Force -ErrorAction Stop; `$TPBrand['ProfileName']" 2>&1 | Out-String
-            $out.Trim() | Should -Be 'nrg'
+            $out = & $script:Pwsh -NoProfile -Command "`$env:TP_PROFILE = 'example'; Import-Module '$($script:Root)/TenantPosture.psm1' -Force -ErrorAction Stop; `$TPBrand['ProfileName']" 2>&1 | Out-String
+            $out.Trim() | Should -Be 'example'
         }
     }
 
@@ -150,7 +149,7 @@ Describe 'Profile consistency' {
             $site = Get-Content -LiteralPath (Join-Path $script:Root 'Publishers' 'Publish-TPReportSite.ps1') -Raw
             $site | Should -Not -Match "'branding\.psd1'"
             $site | Should -Match '\$script:TPBrand'
-            $site | Should -Not -Match "CompanyName = 'NRG Technology Services'" -Because 'the neutral default is TenantPosture'
+            $site | Should -Not -Match "CompanyName = '[^T]" -Because 'the neutral default is TenantPosture'
             $onboard = Get-Content -LiteralPath (Join-Path $script:Root 'Onboard' 'Register-TPTenantApp.ps1') -Raw
             $onboard | Should -Not -Match "'branding\.psd1'"
             $onboard | Should -Match 'Resolve-TPProfilePath'

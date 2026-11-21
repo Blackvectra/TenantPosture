@@ -4,7 +4,6 @@
 # Dependencies: Get-TPSSPQuestionnaireItems, python3/python + reportlab
 #               (optional, for the fillable PDF).
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Renders the SSP posture's unanswered/attested-only requirements as
 #          a CLIENT QUESTIONNAIRE — the manual-evidence half of a System
 #          Security Plan that Get-TPSSPPosture cannot fill in by itself.

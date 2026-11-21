@@ -2,7 +2,6 @@
 #
 # Publish-TPDistributionListWorksheet.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Write the distribution-list worksheet as <base>-distribution-lists.txt and
 #          <base>-distribution-lists.csv, both rendered from the ONE model
 #          Get-TPDistributionListWorksheet builds, so a verdict or a limitation reads

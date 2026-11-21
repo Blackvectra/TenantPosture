@@ -443,7 +443,7 @@ function Connect-TPServices {
 
             # Resolve TenantDomain from the CONNECTED tenant, not the signed-in
             # account's UPN. Under GDAP the operator authenticates as their own
-            # UPN (e.g. tech@example.net) against a client tenant via
+            # UPN (e.g. tech@msp.example) against a client tenant via
             # -TenantId, so $accountDomain above is the MSP's own domain —
             # using it mislabels every client's report header, output
             # filename and SSP answers lookup with the MSP's domain instead

@@ -2,7 +2,6 @@
 #
 # Publish-TPReportSite.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: A multi-page HTML report organized the way an assessor navigates it: one landing
 #          page with workload summaries and links, one page per workload grouped by security
 #          topic, and an action-plan CSV. Each control row keeps FOUR things apart:

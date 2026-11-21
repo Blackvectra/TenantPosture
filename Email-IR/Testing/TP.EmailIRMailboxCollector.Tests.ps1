@@ -2,7 +2,6 @@
 #
 # TP.EmailIRMailboxCollector.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Issue #91, pinned at the COLLECTOR, where the bugs lived. The mailbox
 # sections counted `$normalized.Count` off the raw output of a foreach: with

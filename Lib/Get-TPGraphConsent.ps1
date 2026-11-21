@@ -2,7 +2,6 @@
 #
 # Get-TPGraphConsent.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Record which Microsoft Graph permissions the connected token was
 #   actually granted, so a control that could not read its data can say

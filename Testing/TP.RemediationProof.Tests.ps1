@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.RemediationProof.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the proof of fix: Lib/Get-TPRemediationProof.ps1,
 # Publishers/Publish-TPRemediationProof.ps1, New-TPRemediationProof.ps1 and

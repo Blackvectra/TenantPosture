@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.DistributionListRemediation.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: The remediation SAFETY MODEL of the distribution-list scan. A recommendation that has a command is one of three
              records: a reversible BUNDLE (it has a rollback Microsoft documents, and every bundle has one), a labeled MANUAL
              ACTION (a change this worksheet cannot offer a validated rollback for: an owner, because a list must keep one,

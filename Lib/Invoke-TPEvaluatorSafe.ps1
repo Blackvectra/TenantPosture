@@ -2,7 +2,6 @@
 #
 # Invoke-TPEvaluatorSafe.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: the single, testable gate every entry point uses to run one evaluator
 #   so that a bug in ONE evaluator can never (a) crash the whole assessment or

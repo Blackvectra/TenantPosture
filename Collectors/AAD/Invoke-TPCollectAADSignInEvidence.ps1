@@ -4,7 +4,6 @@
 # Dependencies: Invoke-TPGraphRequest, Get-TPNestedProperty, Get-TPObjectField,
 #               Set-TPRawData, Register-TPException, Register-TPCoverage
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Sets:     AAD-SignInEvidence (Data.SectionStatus, Data.Sections, Data.Available)
 # Consumes: nothing

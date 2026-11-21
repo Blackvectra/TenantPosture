@@ -2,7 +2,6 @@
 #
 # Test-TPSignInControls.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Sign-in log IoC evaluators for the unified admin-scope IR
 #          workflow. Each evaluator emits SIGNIN-* findings AND contributes
 #          to a per-user IoC score the orchestrator uses to rank suspicious

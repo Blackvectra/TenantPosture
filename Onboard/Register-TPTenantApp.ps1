@@ -2,7 +2,6 @@
 #
 # Register-TPTenantApp.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # ONE-TIME tenant onboarding for unattended (app-only) assessment.
 #

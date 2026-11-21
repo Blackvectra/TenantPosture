@@ -3,7 +3,6 @@
 # Get-TPSignInEffectiveness.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose:  Judges whether a protection held, from the sign-in events
 #           Invoke-TPCollectAADSignInEvidence stored. A VIEW for the baseline's

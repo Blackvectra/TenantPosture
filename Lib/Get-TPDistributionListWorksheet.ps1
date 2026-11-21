@@ -2,7 +2,6 @@
 #
 # Get-TPDistributionListWorksheet.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Join the distribution-list inventory (EXO-DistributionLists), the DL-*
 #          findings and the recommendation catalog into ONE worksheet model, so the
 #          text file and the CSV are rendered from the same strings and cannot

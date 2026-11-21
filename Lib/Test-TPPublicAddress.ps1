@@ -2,7 +2,6 @@
 #
 # Test-TPPublicAddress.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The positive rule for an address the tool may open a connection to,
 #   a bounded HTTP text read, and a linear parser for DNS TXT data. All three
 #   exist because the DNS collector acts on answers an attacker can publish:

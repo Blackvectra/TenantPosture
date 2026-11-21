@@ -2,7 +2,6 @@
 #
 # TP.RuntimeScans.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The two scans that look at the tool RUNNING rather than at its code: the
 # dynamic scan of the -Web GUI (.github/workflows/dast.yml, OWASP ZAP against

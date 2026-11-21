@@ -2,8 +2,6 @@
 #
 # Get-TPScapView.ps1
 # Dependencies: none beyond .NET (System.Xml)
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: A separate, unscored view of SCAP scan results the operator brings
 #   in: XCCDF results files from DISA SCC (SCAP Compliance Checker) or

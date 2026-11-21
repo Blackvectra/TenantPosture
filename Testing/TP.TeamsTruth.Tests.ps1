@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.TeamsTruth.Tests.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Pins the Teams verdicts to what each Get-Cs* setting means (Microsoft
 # Learn), driving the REAL collector with raw cmdlet shapes injected into
 # module scope. Every case produced a wrong verdict before this change.

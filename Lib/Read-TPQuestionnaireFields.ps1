@@ -2,7 +2,6 @@
 #
 # Read-TPQuestionnaireFields.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: The one place a client-returned questionnaire PDF is parsed. The PDF comes
 #          back from the client by email, so it is untrusted input, and pypdf has

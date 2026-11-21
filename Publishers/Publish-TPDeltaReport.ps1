@@ -495,7 +495,7 @@ function Publish-TPDeltaReport {
     }
     $null = $sb.AppendLine()
     $null = $sb.AppendLine("---")
-    $null = $sb.AppendLine("*TenantPosture v$(EscMdStrict ([string](Get-TPObjectField -Item $Metadata -Key 'ToolVersion' -Default '4.5.5'))) · NRG Technology Services / NextLayerSec LLC · $currDate*")
+    $null = $sb.AppendLine("*TenantPosture v$(EscMdStrict ([string](Get-TPObjectField -Item $Metadata -Key 'ToolVersion' -Default '4.5.5'))) · $currDate*")
     # Audit fix (v4.6.x LOW): the prior `$toolVer = EscMdStrict ...` assignment
     # on this line was dead — the value is already inlined into the footer
     # AppendLine above and no other consumer reads $toolVer. Removed to keep

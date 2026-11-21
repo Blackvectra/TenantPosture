@@ -2,7 +2,6 @@
 #
 # TP.TenantComparison.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Guards Compare-TPTenantBaseline.ps1, Get-TPBaselineTenantComparison and
 # Publish-TPBaselineTenantComparison: the offline, tenant-versus-tenant view

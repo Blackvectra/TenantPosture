@@ -2,7 +2,6 @@
 #
 # Invoke-TPCollectDistributionLists.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Inventory every distribution list (classic, mail-enabled security and
 #          dynamic) with its members, delivery and join settings, owners, and the
 #          tenant-level filtering bypasses that decide who can reach it.

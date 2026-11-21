@@ -2,7 +2,6 @@
 #
 # Get-TPAsrRuleModes.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Read which Attack Surface Reduction rules a Settings Catalog policy
 #          configures and in what mode (Block / Audit / Warn / Off), and judge
 #          that against an APPROVED required-rule list.

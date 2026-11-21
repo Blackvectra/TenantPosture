@@ -3,7 +3,6 @@
 # Get-TPManualReviewAnswers.ps1
 # Dependencies: Get-TPObjectField, ConvertTo-TPSSPClientSlug, Config/manual-review/*.psd1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Loads the per-client manual-review answers file — the human half
 #          of the controls.json manual-review questionnaire, mirroring
 #          Get-TPSSPAnswers.ps1 exactly but for controls.json ControlIds

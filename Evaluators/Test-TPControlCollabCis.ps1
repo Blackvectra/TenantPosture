@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # Test-TPControlCollabCis.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Evaluates the Teams and SharePoint / OneDrive settings of the CIS Microsoft 365
 # Foundations Benchmark v7.0.0 that no earlier control read (TMS-5.x, SPO-5.x).
 #

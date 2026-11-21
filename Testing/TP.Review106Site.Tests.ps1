@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.Review106Site.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Regression tests for the review of the report site and the web GUI sign-in:
              a run with no findings still writes the site and its action plan; skipped
              workloads and Error findings are labeled as what they are.

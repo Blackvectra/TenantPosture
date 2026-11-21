@@ -17,8 +17,6 @@
 
     It connects to nothing and writes only under -Path.
 
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Data: writes <Path>/output. No network. Graph scopes / cmdlets: none.
 
 .PARAMETER Path

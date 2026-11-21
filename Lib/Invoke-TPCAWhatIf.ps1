@@ -2,8 +2,6 @@
 #
 # Invoke-TPCAWhatIf.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Ask Microsoft's Conditional Access What If evaluation which policies
 #   would apply to one simulated sign-in, the way Maester's MT.1033 and MT.1034

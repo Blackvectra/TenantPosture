@@ -2,7 +2,6 @@
 #
 # Get-TPStandards.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Read the operator-approved standards (Config/tp-standards.json, plus the
 #          DMARC reporting address from the active profile) and
 #          emit findings for controls whose expected state has several components.

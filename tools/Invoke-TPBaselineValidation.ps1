@@ -2,7 +2,6 @@
 #
 # Invoke-TPBaselineValidation.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Validate one live run's NRG Security Baseline results against the
 #   evidence they were derived from, and write a Markdown validation report.

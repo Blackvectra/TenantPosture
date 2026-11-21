@@ -2,7 +2,6 @@
 #
 # Resolve-TPProfilePath.ps1  (v4.14.x)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The one definition of "which profile file does this run use". A
 #          profile name is a short lower-case token (letters, digits, hyphens),
 #          never a path; it names Config/profiles/<name>.psd1. With no name the

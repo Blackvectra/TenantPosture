@@ -2,7 +2,6 @@
 #
 # Get-TPDlpEvidence.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Keep three DLP questions apart, and claim only what the collected policies
 #          and rules prove:
 #            COVERAGE    which workloads an ENFORCING policy (Mode = Enable) is scoped to

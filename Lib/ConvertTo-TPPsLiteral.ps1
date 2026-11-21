@@ -2,7 +2,6 @@
 #
 # ConvertTo-TPPsLiteral.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The one rule for putting a value into a single-quoted PowerShell literal,
 #   whether the literal lands in a generated .ps1 the engineer will RUN or in a
 #   .psd1 data file Import-PowerShellDataFile will READ. PowerShell's tokenizer

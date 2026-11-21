@@ -5,7 +5,7 @@
     state, writes a JSON result. Read-only.
 
 .DESCRIPTION
-    Deployed by RMM (ConnectWise script task, Intune platform script, or a
+    Deployed by RMM (an RMM script task, Intune platform script, or a
     scheduled task) and run as SYSTEM. It reads local configuration and writes a
     single JSON file for the RMM to collect. The assessment workstation then
     ingests a folder of those files with:
@@ -73,7 +73,6 @@
     .\Invoke-TPDeviceCompliance.ps1 -OutputPath D:\collect\%COMPUTERNAME%.json
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Read-only: reads local state only. Writes exactly one file, the result JSON,
     and sets the DACL of its own default output folder under ProgramData so that
     only SYSTEM and Administrators can write there.

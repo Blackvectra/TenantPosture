@@ -2,7 +2,6 @@
 #
 # Publish-TPBod2501View.ps1
 # TenantPosture
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 #
 # Purpose: Renders the CISA BOD 25-01 required-configurations view
 #          (Get-TPBod2501View) as Markdown plus a self-contained HTML page:
@@ -63,7 +62,7 @@ function Publish-TPBod2501View {
     $sum      = $View['Summary']
 
     $brand   = if ($script:TPBrand) { $script:TPBrand } else { @{} }
-    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'NRG Technology Services' }
+    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'TenantPosture' }
     $tenant  = [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain'   -Default '')
     $date    = [string](Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default (Get-Date -Format 'yyyy-MM-dd'))
 

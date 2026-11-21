@@ -2,7 +2,6 @@
 #
 # TP.ConditionalAccessView.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins Lib/Get-TPConditionalAccessView.ps1 — the Conditional Access
 # inventory and recommended-baseline view. Owner's ask, 2026-09-25: "does

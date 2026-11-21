@@ -2,7 +2,6 @@
 #
 # TP.MFAEnforcement.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # AAD-1.2 "MFA Required for All Users" (Critical) made two false statements:
 #  1. It read security defaults from AAD-Users.Data.SecurityDefaultsEnabled,

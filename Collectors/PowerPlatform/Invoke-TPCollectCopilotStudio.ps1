@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Invoke-TPCollectCopilotStudio.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Read Copilot Studio agents (Dataverse `bot` and `botcomponent`
 # tables) in every Dataverse-backed Power Platform environment and keep only

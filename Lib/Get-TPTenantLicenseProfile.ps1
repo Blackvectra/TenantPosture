@@ -2,7 +2,6 @@
 #
 # Get-TPTenantLicenseProfile.ps1  (v4.6.2)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Single source of truth for tenant license-tier detection. Reads the
 #          AAD-Inventory raw data (SubscribedSkus) collected via Graph
 #          /subscribedSkus and returns a structured profile plus a suppression

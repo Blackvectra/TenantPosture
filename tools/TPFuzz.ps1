@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TPFuzz.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: A small, deterministic mutation fuzzer for the parsers that read
 #   untrusted input (results JSON, MCP JSON-RPC, SCAP XML, ScubaGear results,

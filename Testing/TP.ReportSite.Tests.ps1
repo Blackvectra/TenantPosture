@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.ReportSite.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: The multi-page report site (landing page, one page per workload, action-plan CSV) is
              a VIEW over existing findings. These tests pin that it preserves every finding, verdict
              and limitation; keeps requirement, observed configuration, NRG verdict and independent

@@ -2,7 +2,6 @@
 #
 # TP.LicenseServicePlans.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # License detection reads SERVICE PLANS (Config/license-service-plans.json),
 # not product part numbers. Unlicensed controls are taken out of the score, so

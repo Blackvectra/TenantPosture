@@ -2,7 +2,6 @@
 #
 # Publish-TPBaselineTenantComparison.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Render the tenant-versus-tenant NRG Security Baseline comparison
 #   (Get-TPBaselineTenantComparison) as Markdown, a self-contained HTML page

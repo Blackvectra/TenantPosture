@@ -3,7 +3,6 @@
 # Test-TPDnsLookupSucceeded.ps1
 # Dependencies: Get-TPObjectField
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Answers "did the DNS lookup for this record type actually complete?" for one
 # domain entry from the DNS collector.

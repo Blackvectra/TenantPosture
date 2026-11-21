@@ -2,7 +2,6 @@
 #
 # TP.PowerPlatformApi.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Power Platform (PPL-*) never collected. Microsoft documents
 # Microsoft.PowerApps.Administration.PowerShell as .NET Framework / Windows

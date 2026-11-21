@@ -5,7 +5,6 @@
 #               Uninstall-Module). No tenant calls of any kind.
 #
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Resolve the ONE environment condition Get-TPModuleHealth detects and
 #   could not previously fix: multiple installed versions of a Microsoft.Identity.Client

@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.Review106CA.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Regression tests for two Conditional Access defects found in review.
              D1: Graph returns includePlatforms ['all'] for "Any device"; that is not a
              platform narrowing unless platforms are also excluded. The collector now

@@ -2,7 +2,6 @@
 #
 # Get-TPDistributionListBaseline.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Load the distribution-list recommendation catalog
 #          (Config/distribution-list-baseline.json) and interpret the three NRG
 #          distribution-list standards in Config/tp-standards.json. One place

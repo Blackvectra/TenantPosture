@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPIntuneChecklist.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the Intune and endpoint checklist (Get-TPIntuneChecklist) as
 #   <base>-intune-checklist.html / .md: tenant settings, iOS / Android / macOS

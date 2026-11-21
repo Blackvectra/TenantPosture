@@ -2,7 +2,6 @@
 #
 # TP.SharePointSettings.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # SPO-1.2 .. SPO-1.5 each scored a DIFFERENT setting than the control's
 # title, description and citations name (SPO-1.2 "Default Sharing Link Not

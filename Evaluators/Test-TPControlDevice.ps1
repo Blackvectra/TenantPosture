@@ -2,7 +2,6 @@
 #
 # Test-TPControlDevice.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Turns endpoint check results into DEV-* findings, aggregated across
 #          the fleet.
 #

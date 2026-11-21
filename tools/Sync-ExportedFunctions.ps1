@@ -2,7 +2,6 @@
 #
 # Sync-ExportedFunctions.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Validates that FunctionsToExport in TenantPosture.psd1 matches
 # $script:ExportedFunctions in TenantPosture.psm1, and optionally rewrites the

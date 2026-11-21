@@ -4,7 +4,6 @@
 
 **Scope:** TenantPosture only. The sibling NLS-Assessment repo is the open-source CLI rebrand; a hosted SaaS portal is an NRG-commercial decision and is intentionally not mirrored.
 
-**Author:** Matthew Levorson · NRG Technology Services / NextLayerSec LLC.
 
 ---
 
@@ -121,7 +120,7 @@ The role check happens client-side on token claims AND server-side on every API 
 | Metadata + RBAC + audit | Azure Cosmos DB (serverless tier) | Partition key = tenantId means a single misconfigured query physically cannot return cross-tenant data. Serverless is pay-per-RU, cheap at our scale. |
 | Secrets | Azure Key Vault | Container Apps managed identity → Key Vault. App config never holds secrets. |
 | Logs / telemetry | Azure Monitor + Log Analytics workspace | Container Apps emits stdout/stderr; we tag every log with `tenantId` for per-tenant queries. |
-| Custom domain | `portal.example.net` | Free TLS via Static Web Apps' Apex domain support. |
+| Custom domain | `portal.example.com` | Free TLS via Static Web Apps' Apex domain support. |
 
 ---
 
@@ -141,7 +140,7 @@ The role check happens client-side on token claims AND server-side on every API 
   "status": "Completed",                      // Queued|Running|Completed|Failed
   "triggeredBy": {
     "upn": "admin@example.com",
-    "displayName": "Matt Levorson",
+    "displayName": "Jane Doe",
     "directoryRoles": ["Global Administrator"]
   },
   "toolVersion": "4.6.7",
@@ -252,12 +251,12 @@ Permission checks compose; if the user holds two roles, their permission set is 
 ### First-time onboarding (admin consent)
 
 ```
-1. Admin browses to portal.example.net
+1. Admin browses to portal.example.com
 2. UI says "Connect your Microsoft 365 tenant" → "Start"
 3. Browser → Microsoft Entra `/adminconsent` endpoint:
      ?client_id={nrgPortalClientId}
      &scope=https://graph.microsoft.com/.default
-     &redirect_uri=https://portal.example.net/onboarded
+     &redirect_uri=https://portal.example.com/onboarded
      &state={csrfNonce}
 4. Admin signs in to Entra (with their tenant credentials).
 5. Entra shows the consent dialog listing every application permission the app requests.
@@ -399,7 +398,7 @@ Scales roughly linearly with tenant count up to ~100 tenants; past that, move Co
 
 - An endpoint posture scanner. That belongs in a separate companion tool.
 - A SIEM / log analytics surface. Existing Sentinel / equivalent is the right home.
-- A ticketing system. Integrate with ConnectWise / HaloPSA, don't replace.
+- A ticketing system. Integrate with the PSA, don't replace it.
 
 ---
 
@@ -467,8 +466,8 @@ tp-portal/
 1. **Entra app registration.** Multi-tenant, application permissions for: `Directory.Read.All`, `Policy.Read.All`, `AuditLog.Read.All`, `SecurityEvents.Read.All`, `Reports.Read.All`, `Group.Read.All`, `Application.Read.All`, `RoleManagement.Read.All`, `User.Read.All`, `IdentityRiskyUser.Read.All`. Cert credential (not secret); 90-day rotation.
 2. **Azure subscription with budget alert at $50/mo.** Prevents runaway billing surprises.
 3. **Resource group `tp-portal-prod`** (and `tp-portal-staging` for the PR-preview backend).
-4. **Custom domain `portal.example.net`** — CNAME to Static Web Apps default URL.
-5. **Privacy policy + DPA template** published at `example.net/legal`.
+4. **Custom domain `portal.example.com`** — CNAME to Static Web Apps default URL.
+5. **Privacy policy + DPA template** published at `example.com/legal`.
 6. **Status page** (Azure Status hosted or third-party like Statuspage). Customers expect one once you're a SaaS.
 7. **Branch protection on `tp-portal/main`** — same posture as the CLI repos: require PR, status checks, signed commits, no force-push.
 8. **Monitoring dashboard in Azure Monitor** — scan success rate, p50/p95 scan duration, error rate by tenant, Cosmos RU consumption.
@@ -527,4 +526,4 @@ The portal is considered ready for first paying customer when:
 
 ---
 
-*Design owner: Matthew Levorson — TenantPosture. Next step (per the design conversation): scaffold the `tp-portal` repo with Wave 0 + Wave 1, in a separate session.*
+*Design owner: the maintainers. Next step (per the design conversation): scaffold the `tp-portal` repo with Wave 0 + Wave 1, in a separate session.*

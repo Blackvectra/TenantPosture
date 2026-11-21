@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.IREntryPoints.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Runs the two REAL incident-response entry points
              (Invoke-TPEmailAssessment.ps1, Invoke-TPSignInTriage.ps1) in fresh
              child processes against stand-in Microsoft Graph modules, and

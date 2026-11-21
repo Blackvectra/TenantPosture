@@ -23,8 +23,8 @@ This matches the structure CISA expects in the [Secure Software Development Atte
 | Task | Evidence |
 |---|---|
 | PO.2.1 — Create new roles and modify responsibilities to address security | Security Engineer role documented in `SECURITY.md`; CODEOWNERS file (`.github/CODEOWNERS`) routes security-sensitive paths to the engineer |
-| PO.2.2 — Provide role-based training | Internal; documented in NRG Technology Services / NextLayerSec LLC runbook (out of repo) |
-| PO.2.3 — Obtain upper management commitment | Project sponsorship is documented in NRG Technology Services / NextLayerSec LLC internal operations log |
+| PO.2.2 — Provide role-based training | Internal; documented in the maintainers' runbook (out of repo) |
+| PO.2.3 — Obtain upper management commitment | Project sponsorship is documented in the maintainers' internal operations log |
 
 ### PO.3 — Implement Supporting Toolchains
 
@@ -174,6 +174,6 @@ Everything here is grounded in this repository:
 
 | Review date | Reviewer | Notes |
 |---|---|---|
-| 2026-05-31 | NRG Technology Services / NextLayerSec LLC security engineering | Initial publication. Coverage: 22 of 22 SSDF tasks attested. |
+| 2026-05-31 | Maintainers | Initial publication. Coverage: 22 of 22 SSDF tasks attested. |
 
 *TenantPosture SSDF self-attestation v1.0 · NIST SP 800-218 v1.1 · CISA Secure Software Development Attestation Form 1.0 aligned*

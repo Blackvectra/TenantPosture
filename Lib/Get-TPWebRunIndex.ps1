@@ -2,7 +2,6 @@
 #
 # Get-TPWebRunIndex.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The run listing for the local web GUI (Start-TPWebServer): which assessment
 # runs exist under the output folder, what to call each, and whether it has a

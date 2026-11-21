@@ -2,7 +2,6 @@
 #
 # TP.RecipientClassification.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins Get-TPRecipientClass against the recipient shapes Exchange ACTUALLY
 # returns, not the clean addresses every previous fixture used.
@@ -25,7 +24,7 @@ BeforeAll {
     . (Join-Path $script:ModuleRoot 'Lib/Get-TPObjectField.ps1')
     . (Join-Path $script:ModuleRoot 'Lib/Get-TPRecipientClass.ps1')
 
-    $script:Accepted = @('example.net', 'contoso.onmicrosoft.com')
+    $script:Accepted = @('contoso.com', 'contoso.onmicrosoft.com')
 
     function Invoke-Classify {
         param([string] $R, [scriptblock] $Resolver)
@@ -41,18 +40,18 @@ Describe 'Get-TPRecipientClass — bracketed SMTP form (the regression)' {
     }
 
     It 'classifies an internal recipient in real EXO shape as Internal' {
-        Invoke-Classify '"Staff Member" [SMTP:staff@example.net]' | Should -Be 'Internal'
+        Invoke-Classify '"Staff Member" [SMTP:staff@contoso.com]' | Should -Be 'Internal'
     }
 
     It 'reads the address from the brackets, not the display half' {
         # Display half carries an internal-looking address; the real
         # destination in the brackets is external. Trusting the display half
         # is a false clean.
-        Invoke-Classify '"staff@example.net" [SMTP:attacker@evil.tld]' | Should -Be 'External'
+        Invoke-Classify '"staff@contoso.com" [SMTP:attacker@evil.tld]' | Should -Be 'External'
     }
 
     It 'is not fooled by the reverse — external-looking display, internal target' {
-        Invoke-Classify '"noreply@evil.tld" [SMTP:staff@example.net]' | Should -Be 'Internal'
+        Invoke-Classify '"noreply@evil.tld" [SMTP:staff@contoso.com]' | Should -Be 'Internal'
     }
 
     It 'matches the SMTP tag case-insensitively' {
@@ -67,7 +66,7 @@ Describe 'Get-TPRecipientClass — bare address forms' {
     }
 
     It 'classifies a bare internal address as Internal' {
-        Invoke-Classify 'staff@example.net' | Should -Be 'Internal'
+        Invoke-Classify 'staff@contoso.com' | Should -Be 'Internal'
     }
 
     It 'strips the smtp: prefix ForwardingSmtpAddress carries' {
@@ -80,7 +79,7 @@ Describe 'Get-TPRecipientClass — bare address forms' {
     }
 
     It 'is case-insensitive on the domain' {
-        Invoke-Classify 'staff@example.net' | Should -Be 'Internal'
+        Invoke-Classify 'staff@Contoso.COM' | Should -Be 'Internal'
         Invoke-Classify 'x@EVIL.TLD'                | Should -Be 'External'
     }
 
@@ -135,7 +134,7 @@ Describe 'Get-TPRecipientClass — legacy DN requires resolution' {
 
     It 'resolves a legacy DN that is an internal user' {
         Invoke-Classify '"Jane Smith" [EX:/o=ExchangeLabs/ou=x/cn=jsmith]' {
-            param($l) [pscustomobject]@{ PrimarySmtpAddress = 'jane@example.net' }
+            param($l) [pscustomobject]@{ PrimarySmtpAddress = 'jane@contoso.com' }
         } | Should -Be 'Internal'
     }
 
@@ -153,7 +152,7 @@ Describe 'Get-TPRecipientClass — legacy DN requires resolution' {
         # internal and misses the exfil path.
         Invoke-Classify '"Dual" [EX:/o=ExchangeLabs/ou=x/cn=dual]' {
             param($l) [pscustomobject]@{
-                PrimarySmtpAddress   = 'dual@example.net'
+                PrimarySmtpAddress   = 'dual@contoso.com'
                 ExternalEmailAddress = 'SMTP:dual@evil.tld'
             }
         } | Should -Be 'External'
@@ -177,7 +176,7 @@ Describe 'Get-TPRecipientClass — display names with no address' {
 
     It 'resolves a bare display name through the resolver' {
         Invoke-Classify 'Sales Team' {
-            param($l) [pscustomobject]@{ PrimarySmtpAddress = 'sales@example.net' }
+            param($l) [pscustomobject]@{ PrimarySmtpAddress = 'sales@contoso.com' }
         } | Should -Be 'Internal'
     }
 
@@ -231,7 +230,7 @@ Describe 'Get-TPRecipientClass — the label contract' {
         # If Get-AcceptedDomain failed we know nothing about the tenant's
         # domains. Calling every recipient internal there would be the same
         # false-clean bug one level up.
-        Get-TPRecipientClass -Recipient 'staff@example.net' -AcceptedDomains @() |
+        Get-TPRecipientClass -Recipient 'staff@contoso.com' -AcceptedDomains @() |
             Should -Be 'External'
     }
 }
@@ -241,7 +240,7 @@ Describe 'Get-TPRecipientClass — cache' {
     It 'memoises per recipient string and does not re-resolve' {
         $calls = 0
         $cache = @{}
-        $resolver = { param($l) $script:calls++; [pscustomobject]@{ PrimarySmtpAddress = 'j@example.net' } }
+        $resolver = { param($l) $script:calls++; [pscustomobject]@{ PrimarySmtpAddress = 'j@contoso.com' } }
         $script:calls = 0
         1..3 | ForEach-Object {
             Get-TPRecipientClass -Recipient '"J" [EX:/o=x/cn=j]' -AcceptedDomains $script:Accepted `

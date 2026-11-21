@@ -112,4 +112,4 @@ The point isn't that every step is perfect every time — it's that skipped step
 
 ---
 
-*Owner: NRG Technology Services / NextLayerSec LLC. Updated whenever the release process changes.*
+*Owner: the maintainers. Updated whenever the release process changes.*

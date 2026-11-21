@@ -2,7 +2,6 @@
 # Serve from any domain hosting TenantPosture at /.well-known/security.txt.
 
 Contact: https://github.com/Blackvectra/TenantPosture/security/advisories/new
-Contact: mailto:security@example.net
 Expires: 2027-05-31T00:00:00.000Z
 Policy: https://github.com/Blackvectra/TenantPosture/blob/main/docs/VULNERABILITY-DISCLOSURE-POLICY.md
 Preferred-Languages: en

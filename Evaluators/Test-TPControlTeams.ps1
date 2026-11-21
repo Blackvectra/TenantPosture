@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # Test-TPControlTeams.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Evaluates Microsoft Teams controls. Reads: Get-TPRawData -Key 'Teams'
 # (TMS-1.5 and TMS-3.4 read 'Purview'; TMS-1.6 reads the Entra guest-invite
 # setting from AAD-IdentityGovernance / AAD-AuthPolicies).

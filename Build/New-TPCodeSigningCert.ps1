@@ -5,8 +5,6 @@
 # certificate, stores it in the operator's CurrentUser cert store, and
 # emits the thumbprint so it can be plumbed into Build/Sign-Release.ps1.
 #
-# Author: Matthew Levorson / NRG Technology Services / NextLayerSec LLC
-#
 # WHY SELF-SIGNED (and when to upgrade)
 #   For in-house use the operator workstation trusts the certificate locally.
 #   That's sufficient when the tool only runs on machines the operator
@@ -30,7 +28,7 @@
 param(
     # Subject common name. Default is recognizable in the cert store and on
     # any signed artifact. Customize if you want per-operator identity
-    # (e.g. -Subject 'CN=TenantPosture Signing, OU=blackvectra').
+    # (e.g. -Subject 'CN=TenantPosture Signing, OU=operator').
     [Parameter()]
     [string] $Subject = 'CN=TenantPosture Internal Signing',
 

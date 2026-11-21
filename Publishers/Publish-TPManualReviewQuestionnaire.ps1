@@ -4,7 +4,6 @@
 # Dependencies: Get-TPManualReviewItems, python3/python + reportlab
 #               (optional, for the fillable PDF).
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Renders the controls.json manual-review questionnaire — the
 #          NoProgrammaticCheck and CollectionIncomplete buckets from
 #          Get-TPAssessmentScope.ps1, turned into a fillable client

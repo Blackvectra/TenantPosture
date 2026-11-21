@@ -3,9 +3,6 @@
 # Apply-TPAADMFA.ps1  (v4.6.3)
 # Remediates AAD-2.1: MFA required for all users via Conditional Access policy.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # CONSUMES : Finding object for ControlId 'AAD-2.1'
 # REQUIRES : Microsoft.Graph (Identity.SignIns)
 #            Connect-MgGraph must already be established by Apply-TPBaseline.

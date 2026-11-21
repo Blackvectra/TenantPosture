@@ -2,7 +2,6 @@
 #
 # TP.ClientRegistry.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # -RegisterApp records each onboarded tenant in Config/clients.json, whose
 # shape is { "clients": [ ... ] }. An unparseable file used to be replaced by

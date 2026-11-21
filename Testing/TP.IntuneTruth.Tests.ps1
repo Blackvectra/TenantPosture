@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.IntuneTruth.Tests.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Pins the Intune verdicts to what each Graph object means, driving the REAL
 # collectors with raw Graph shapes (Invoke-TPGraphRequest injected into
 # module scope). Every case produced a wrong verdict before this change.

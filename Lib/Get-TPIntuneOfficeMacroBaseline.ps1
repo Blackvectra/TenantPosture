@@ -2,7 +2,6 @@
 #
 # Get-TPIntuneOfficeMacroBaseline.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Judge the assigned Intune Office policies against the approved macro and
 #          active-content core of the CIS Microsoft Intune for Office Benchmark v1.1.0,
 #          Level 1 (Config/cis-intune-office-macro.json), for INT-2.6.

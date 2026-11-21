@@ -1,6 +1,5 @@
 # PSScriptAnalyzerSecurity.psd1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The security rules of PSScriptAnalyzer, run by tools/Invoke-TPSecurityAnalysis.ps1
 # (the "PowerShell Security Analysis" CI job) at every severity. Any finding

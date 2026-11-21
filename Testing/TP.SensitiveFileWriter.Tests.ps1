@@ -2,7 +2,6 @@
 #
 # TP.SensitiveFileWriter.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The first live Windows run after the handle-based sensitive writer (#136) ended at the
 # results write: "could not restrict access ... Attempted to perform an unauthorized

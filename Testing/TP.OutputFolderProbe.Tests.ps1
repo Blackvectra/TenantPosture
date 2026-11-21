@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 <#
     TP.OutputFolderProbe.Tests.ps1
-    NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Purpose: The output folder is proven to hold a protected file before any sign-in
              (Test-TPSensitiveOutputFolder), a refusal names the volume and the remedy,
              the probe file never survives, and every entry point probes before it connects.

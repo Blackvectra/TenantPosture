@@ -2,7 +2,6 @@
 #
 # Get-TPCoverageScore.ps1  (v4.10.1)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Canonical coverage-score helper. Returns the per-state count
 #          breakdown plus a normalized 0-100 score derived from the standard
 #          formula:

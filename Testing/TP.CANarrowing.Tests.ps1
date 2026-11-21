@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.CANarrowing.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Batch 1 of the 2026-10-31 coverage plan (docs/validation/batch-1-ca-narrowing.md).
              D1: a Conditional Access policy excluding guests or external users counted
              as covering everyone. D2: a policy limited to an authentication flow

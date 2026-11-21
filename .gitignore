@@ -42,3 +42,8 @@ Config/monthly-delta/*.psd1
 # Scanner output written by local runs of the DAST and image-scan steps.
 zap-wrk/
 trivy-out/
+
+# Practice profiles hold a practice's own contact data and stay private. Only
+# the sample profile is tracked.
+Config/profiles/*.psd1
+!Config/profiles/example.psd1

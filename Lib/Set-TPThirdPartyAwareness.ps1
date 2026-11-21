@@ -2,7 +2,6 @@
 #
 # Set-TPThirdPartyAwareness.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: When a client's phishing simulation and security awareness training
 #   run on a third-party platform (e.g. KnowBe4), take the check that assumes

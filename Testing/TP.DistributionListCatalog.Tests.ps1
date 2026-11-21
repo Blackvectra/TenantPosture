@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.DistributionListCatalog.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Integrity of the distribution-list recommendation catalog
              (Config/distribution-list-baseline.json) and of the two NRG standards
              it depends on (Config/tp-standards.json). Same discipline as the

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Invoke-TPMcpTool.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  The tools of the local, read-only MCP server (Start-TPMcpServer.ps1):
 #           their definitions (input and output schemas) and what each returns

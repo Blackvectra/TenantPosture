@@ -61,7 +61,6 @@
     .\Compare-TPTenantBaseline.ps1 -ResultsA .\a.json -ResultsB .\b.json -OutputPath .\out -Anonymize
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Exit codes: 0 success, 2 nothing to compare (a file carries no baseline
     controls), 4 fatal error.
 #>
