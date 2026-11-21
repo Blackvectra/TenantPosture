@@ -404,7 +404,7 @@ New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two r
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (515 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (516 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -863,4 +863,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 253 posture controls + EMAIL/SIGNIN IR heuristics · 515 exported functions · full Pester suite (147 suites) gating CI*
+*TenantPosture v4.14.3 · 253 posture controls + EMAIL/SIGNIN IR heuristics · 516 exported functions · full Pester suite (147 suites) gating CI*

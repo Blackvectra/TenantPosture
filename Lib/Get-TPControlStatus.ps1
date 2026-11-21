@@ -98,8 +98,9 @@ function Get-TPControlStatus {
                 'Error'     { $status = 'Not assessed';    $reason = 'The check errored, so the assessment did not establish whether this is configured.' }
                 default {
                     $status = 'Not assessed'
-                    $reason = if     ($detail -match 'upgrade opportunity')             { 'Not scored: the tenant is not licensed for it.' }
-                              elseif ($detail -match 'Third-party EDR declared')        { 'Declared handled by a third-party EDR; not verified by this tool.' }
+                    $adj = Get-TPFindingAdjustment -Detail $detail -State $state
+                    $reason = if     ($adj.LicenseGated)                               { 'Not scored: the tenant is not licensed for it.' }
+                              elseif ($adj.ThirdPartyEdr)                              { 'Declared handled by a third-party EDR; not verified by this tool.' }
                               elseif ($detail -match 'requires manual verification')    { 'No programmatic check; confirm by hand.' }
                               else                                                      { 'The run could not assess it; not evidence either way.' }
                 }

@@ -305,7 +305,8 @@ function Test-TPSecurityDefaultsVerdictDetail {
 
     if ([string]::IsNullOrEmpty($Detail)) { return $false }
     if ($Detail.StartsWith($script:TPSecurityDefaultsDetailPrefix, [System.StringComparison]::Ordinal)) { return $true }
-    return ($Detail -match 'upgrade opportunity') -and ($Detail -match ('Result before the license check: \w+ — ' + [regex]::Escape($script:TPSecurityDefaultsDetailPrefix)))
+    $gated = Get-TPFindingAdjustment -Detail $Detail
+    return [bool]($gated.LicenseGated -and $null -ne $gated.GatedDetail -and ([string]$gated.GatedDetail).StartsWith($script:TPSecurityDefaultsDetailPrefix, [System.StringComparison]::Ordinal))
 }
 
 function Get-TPFindingRemediation {

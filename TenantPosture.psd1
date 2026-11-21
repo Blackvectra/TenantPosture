@@ -129,6 +129,7 @@
         'Get-TPProfileDeclaration',
         'Set-TPLicenseGating',
         'Invoke-TPPostEvaluation',
+        'Get-TPFindingAdjustment',
         'Get-TPBaselineDefinition',
         'Get-TPBaselineRequiredControls',
         'ConvertTo-TPBaselineClientSlug',

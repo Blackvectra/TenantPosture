@@ -199,4 +199,48 @@ Describe 'License gating and the not-configured rule' {
             }
         }
     }
+
+    Context 'one reader of what the passes did (Get-TPFindingAdjustment)' {
+        It 'reads license gating''s wrapper, keeping the evaluator''s state and detail' {
+            $d = Get-TPFindingAdjustment -Detail "Not scored: this control requires X, which this tenant does not hold — surfaced as a licensing upgrade opportunity, not counted against the score. Result before the license check: Partial — Two of three users registered."
+            $d.LicenseGated | Should -BeTrue
+            $d.GatedState   | Should -Be 'Partial'
+            $d.GatedDetail  | Should -Be 'Two of three users registered.'
+        }
+        It 'reads an evaluator detail that spans lines whole (the awareness pass once did not)' {
+            $d = Get-TPFindingAdjustment -Detail "Not scored: x — surfaced as a licensing upgrade opportunity. Result before the license check: Gap — line one`nline two"
+            $d.GatedState  | Should -Be 'Gap'
+            $d.GatedDetail | Should -Be "line one`nline two"
+        }
+        It 'tells an evaluator that gated itself (no wrapper) from license gating' {
+            $d = Get-TPFindingAdjustment -Detail 'Defender for Office 365 Plan 1 is not held. Not scored as a gap — surfaced as a licensing upgrade opportunity.'
+            $d.LicenseGated | Should -BeTrue
+            $d.GatedState   | Should -BeNullOrEmpty
+        }
+        It 'reads the declarations and the approval only from the start of the detail' {
+            (Get-TPFindingAdjustment -Detail 'Third-party EDR declared: endpoint protection ...').ThirdPartyEdr | Should -BeTrue
+            (Get-TPFindingAdjustment -Detail 'Policy text that mentions Third-party EDR declared: later').ThirdPartyEdr | Should -BeFalse
+            (Get-TPFindingAdjustment -Detail 'Third-party security awareness declared: ...').ThirdPartyAwareness | Should -BeTrue
+            (Get-TPFindingAdjustment -Detail 'Approved emergency-access exceptions: one' -State 'Satisfied').EmergencyAccessApproved | Should -BeTrue
+            (Get-TPFindingAdjustment -Detail 'Approved emergency-access exceptions: one' -State 'Partial').EmergencyAccessApproved | Should -BeFalse
+        }
+        It 'reads nothing into an empty or plain detail' {
+            $d = Get-TPFindingAdjustment -Finding @{ State = 'Gap'; Detail = 'MFA is not required.' }
+            @($d.Values | Where-Object { $_ }) | Should -BeNullOrEmpty
+            (Get-TPFindingAdjustment -Finding $null).LicenseGated | Should -BeFalse
+        }
+        It 'is the only reader: no other module file matches the markers itself' {
+            # A private regex is how the readers drifted (one lacked the single-line
+            # flag). The writers and this reader may name the markers; nothing else.
+            $allowed = 'Lib[\\/](Get-TPFindingAdjustment|Set-TPLicenseGating|Set-TPThirdPartyEdr|Set-TPThirdPartyAwareness|Set-TPEmergencyAccessApproval|Invoke-TPPostEvaluation)\.ps1$'
+            $readerRx = "(-match|-like|-notmatch|\.Contains\(|\.StartsWith\()\s*[^\r\n]*(upgrade opportunit|TPUpgradeMarker|Third-party EDR declared|TPThirdPartyEdrMarker|Third-party security awareness declared|TPThirdPartyAwarenessMarker|Result before the license check)"
+            $roots = @('Lib', 'Collectors', 'Evaluators', 'Publishers', 'Email-IR', 'Mcp') | ForEach-Object { Join-Path $script:RepoRoot $_ }
+            $hits = @(Get-ChildItem -Path $roots -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -notmatch $allowed } |
+                    Select-String -Pattern $readerRx |
+                    Where-Object { $_.Line -notmatch '^\s*#' } |
+                    ForEach-Object { "$($_.Path):$($_.LineNumber)" })
+            $hits | Should -BeNullOrEmpty -Because "read through Get-TPFindingAdjustment instead: $($hits -join ', ')"
+        }
+    }
 }

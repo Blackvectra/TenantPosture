@@ -226,7 +226,7 @@ function Publish-TPAssessmentHTML {
     # the "upgrade opportunity" marker the evaluators place in the detail, so
     # unrelated NotApplicable findings (data-not-collected, no-devices, etc.) are
     # never mis-counted as license gaps.
-    foreach ($f in ($Findings | Where-Object { $_.State -eq 'Gap' -or ($_.State -eq 'NotApplicable' -and $_.Detail -match 'upgrade opportunity') })) {
+    foreach ($f in ($Findings | Where-Object { $_.State -eq 'Gap' -or ($_.State -eq 'NotApplicable' -and (Get-TPFindingAdjustment -Finding $_).LicenseGated) })) {
         $ctrl = $cdefs[$f.ControlId]
         if (-not $licKnown -and $f.State -eq 'Gap') { continue }
         if (& $licNotHeld $ctrl $f.ControlId $f) {

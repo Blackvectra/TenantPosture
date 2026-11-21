@@ -66,9 +66,10 @@ function Set-TPThirdPartyAwareness {
         $before = [string](Get-TPObjectField -Item $f -Key 'Detail' -Default '')
         if ($before.StartsWith($script:TPThirdPartyAwarenessMarker)) { continue }
         # Unwrap license gating's detail to the evaluator's own result.
-        if ($before -match 'upgrade opportunity' -and $before -match 'Result before the license check: (\w+)(?: — (.*))?$') {
-            $state  = $Matches[1]
-            $before = if ($Matches.Count -gt 2 -and $Matches[2]) { $Matches[2] } else { '' }
+        $gated = Get-TPFindingAdjustment -Detail $before -State $state
+        if ($gated.LicenseGated -and $null -ne $gated.GatedState) {
+            $state  = [string]$gated.GatedState
+            $before = [string]$gated.GatedDetail
         }
         $verify = $script:TPAwarenessChecks[$cid]
         $f.State        = 'NotApplicable'

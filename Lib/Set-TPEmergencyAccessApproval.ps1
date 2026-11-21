@@ -118,10 +118,11 @@ function Set-TPEmergencyAccessApproval {
         # otherwise the same record would give a live run and a republish different
         # answers. The gated CurrentValue names the license, not the control's state,
         # and is not kept.
-        if ($state -eq 'NotApplicable' -and $detail -match 'upgrade opportunity' -and $detail -match '(?s)Result before the license check: Partial(?: — (.*))?$') {
+        $gated = Get-TPFindingAdjustment -Detail $detail -State $state
+        if ($state -eq 'NotApplicable' -and $gated.LicenseGated -and $gated.GatedState -eq 'Partial') {
             $f.State        = 'Partial'
             $f.Severity     = 'Medium'
-            $f.Detail       = $(if ($Matches.Count -gt 1 -and $Matches[1]) { $Matches[1] } else { '' })
+            $f.Detail       = [string]$gated.GatedDetail
             $f.CurrentValue = ''
             $state = 'Partial'; $detail = [string]$f.Detail
         }

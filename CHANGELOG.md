@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **What the post-evaluation passes did is read in one place (`Lib/Get-TPFindingAdjustment.ps1`).** License gating,
+  the EDR and awareness declarations and the emergency-access approval record their work in the finding's Detail, and
+  ten readers matched that prose with their own regexes: some on "upgrade opportunity", two on the full marker, one
+  through a variable that might not exist. The scope classifier, the control status, the report site, the HTML report's
+  license section, the baseline view, the onboarding report, the Security Defaults check and the approval and awareness
+  passes now ask `Get-TPFindingAdjustment`, and a test fails on any other module file that matches the markers itself.
+  The Detail text is unchanged and stays the record. Two readings changed: the awareness pass now reads a gated
+  evaluator detail that spans lines whole (its regex lacked the single-line flag, so such a finding kept the license
+  marker inside the declaration, which its own rule forbids), and the control status recognizes the EDR declaration
+  only at the start of the Detail, where the pass writes it. The baseline view and the onboarding report matched the
+  full marker and now match "upgrade opportunity" like the rest; every writer uses the full marker, so no finding moves.
+  One function added to the export list (516).
 - **The post-evaluation passes run in one place (`Lib/Invoke-TPPostEvaluation.ps1`).** After the evaluators, the
   entry point runs the third-party EDR declaration, the awareness declaration, the emergency-access approval, license
   gating and (on a partial run) the selection filter. The order matters (a declared product must not be pitched the
