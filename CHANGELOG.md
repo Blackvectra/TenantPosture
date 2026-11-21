@@ -18,6 +18,17 @@
   - The handle-based sensitive file writer first failed on a live Windows run before any Windows CI job ran it, and
     the output-folder probe followed a 2026-10-15 live run on an exFAT drive that collected for six minutes and wrote
     nothing.
+  - The test gate's origin: a merge resolution dropped one closing brace in `TP.IdentityTruth.Tests.ps1`, the local
+    check read `FailedCount` 0 and approved it, and Pester on main then failed at parse.
+  - The EXO recipient resolver had left one deleted mailbox "not assessed" for months, and the 2026-10-15 live run
+    left two orphaned rules not assessed through module 3.x's blank-type not-found message.
+  - DEF-5.1: scoring the empty expiration date had made every tenant with a phishing-simulation spoof allow a High Gap
+    (2026-10-15 live run).
+  - The `${id}?` trap was found in the consented-app lookup, which reported every app unnamed.
+  - Review and scan labels dropped from rule leads: the 2026-10-09 web audit (Pode answering on its own), the
+    2026-10-11 client-app-type review, the 2026-10-13 scan (`EscMd` drift, questionnaire PDF), the 2026-10-15
+    device-compliance review. The ZAP job's first CI run judged with three rules the image never raised offline, and
+    Trivy's first run made the image drop root (DS-0002); OSV-Scanner's first run is recorded under its own entry.
   - The DNS probe-target fallback followed the 2026-10-15 live run, and the test gate followed CI runs 554 and 556
     (2026-10-15), already recorded in this file.
 
