@@ -84,13 +84,14 @@ Describe 'Third-party security awareness declaration' {
     }
 
     It 'runs before license gating on a live run, so gating leaves it alone' {
+        # Both paths run the passes through one pipeline, so the order is checked there
+        # once (TP.LicenseGating.Tests.ps1 drives the pipeline itself).
         $entry = Get-Content (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
-        $live = $entry.LastIndexOf('Set-TPThirdPartyAwareness -Product $ThirdPartyAwareness')
-        $live | Should -BeGreaterThan $entry.IndexOf('Invoke-TPEvaluatorSafe -EvaluatorFunction $ev')
-        $live | Should -BeLessThan $entry.LastIndexOf('Set-TPLicenseGating')
-        $replay = $entry.IndexOf('Set-TPThirdPartyAwareness -Product $ThirdPartyAwareness -Findings $findings')
-        $replay | Should -BeGreaterThan 0
-        $replay | Should -BeLessThan $entry.IndexOf('Set-TPLicenseGating -Findings $findings')
+        $entry.LastIndexOf('Invoke-TPPostEvaluation @postParams') | Should -BeGreaterThan $entry.IndexOf('Invoke-TPEvaluatorSafe -EvaluatorFunction $ev')
+        $entry.IndexOf('Invoke-TPPostEvaluation -Findings $findings') | Should -BeGreaterThan 0
+        $postSrc = Get-Content (Join-Path $script:RepoRoot 'Lib/Invoke-TPPostEvaluation.ps1') -Raw
+        $postSrc.IndexOf('Set-TPThirdPartyAwareness -Product') | Should -BeGreaterThan 0
+        $postSrc.IndexOf('Set-TPThirdPartyAwareness -Product') | Should -BeLessThan $postSrc.IndexOf('Set-TPLicenseGating @target')
     }
 
     It 'the scope section files it as declared third-party coverage, not a pass, advisory or license gate' {

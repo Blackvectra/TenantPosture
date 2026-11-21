@@ -1114,30 +1114,14 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
     if (-not $tenantTag) { $tenantTag = 'tenant' }
     $baseName = "$tenantTag-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
     Write-Host "  [+] Loaded $($findings.Count) findings" -ForegroundColor Green
-    if ($ThirdPartyEDR) {
-        $edrCount = Set-TPThirdPartyEdr -Product $ThirdPartyEDR -Findings $findings
-        $reportMetadata['ThirdPartyEDR'] = $ThirdPartyEDR
-        Write-Host "  [i] $edrCount Defender endpoint check(s) reported as covered by $ThirdPartyEDR (declared, not verified; not scored)" -ForegroundColor DarkGray
-    }
-    if ($ThirdPartyAwareness) {
-        $satCount = Set-TPThirdPartyAwareness -Product $ThirdPartyAwareness -Findings $findings
-        $reportMetadata['ThirdPartyAwareness'] = $ThirdPartyAwareness
-        Write-Host "  [i] $satCount phishing-simulation check(s) reported as run on $ThirdPartyAwareness (declared, not verified; not scored)" -ForegroundColor DarkGray
-    }
-    # Approved emergency-access exclusions (Config/baseline-exceptions/<tenant>.psd1,
-    # EmergencyAccess): a Conditional Access shortfall made only of principals on the
-    # tenant's current approval record is a permitted deviation, named, never silent.
-    # Before license gating, like the declarations.
-    $eaCount = Set-TPEmergencyAccessApproval -TenantDomain ([string]$reportMetadata.TenantDomain) -Findings $findings
-    if ($eaCount -gt 0) {
-        Write-Host "  [i] $eaCount Conditional Access finding(s) carry approved emergency-access exceptions (named in the finding; the exclusion stays visible)" -ForegroundColor DarkGray
-    }
-    # Same rule on republish (the license profile comes from the restored
-    # AAD-Inventory raw data; without it nothing is moved).
-    $licGated = Set-TPLicenseGating -Findings $findings
-    if ($licGated -gt 0) {
-        Write-Host "  [i] $licGated control(s) need a license this tenant does not hold — listed as upgrade opportunities, not scored" -ForegroundColor DarkGray
-    }
+    # The post-evaluation passes, in their one order (Lib/Invoke-TPPostEvaluation.ps1),
+    # over the loaded findings. The approval record is named by the domain the
+    # results file recorded; license gating reads the restored AAD-Inventory raw
+    # data and moves nothing without it.
+    $post = Invoke-TPPostEvaluation -Findings $findings -ThirdPartyEDR ([string]$ThirdPartyEDR) -ThirdPartyAwareness ([string]$ThirdPartyAwareness) -TenantDomain ([string]$reportMetadata.TenantDomain)
+    if ($ThirdPartyEDR)       { $reportMetadata['ThirdPartyEDR'] = $ThirdPartyEDR }
+    if ($ThirdPartyAwareness) { $reportMetadata['ThirdPartyAwareness'] = $ThirdPartyAwareness }
+    foreach ($line in $post.Messages) { Write-Host "  [i] $line" -ForegroundColor DarkGray }
     $skipCollection = $true
 } else {
     $skipCollection = $false
@@ -1512,40 +1496,20 @@ if (-not $skipCollection) {
         Invoke-TPEvaluatorSafe -EvaluatorFunction $ev
     }
 
-    if ($ThirdPartyEDR) {
-        $edrCount = Set-TPThirdPartyEdr -Product $ThirdPartyEDR
-        Write-Host "  [i] $edrCount Defender endpoint check(s) reported as covered by $ThirdPartyEDR (declared, not verified; not scored)" -ForegroundColor DarkGray
+    # The post-evaluation passes, in their one order (Lib/Invoke-TPPostEvaluation.ps1),
+    # over the findings in module state. The approval record is the CONNECTED
+    # tenant's. On a partial run, findings a shared evaluator emitted for controls
+    # the operator did not select (Test-TPControlDefender owns six) are dropped
+    # last, after every verdict-changing step, and recorded in the metadata.
+    $postParams = @{
+        ThirdPartyEDR       = [string]$ThirdPartyEDR
+        ThirdPartyAwareness = [string]$ThirdPartyAwareness
+        TenantDomain        = [string]$conn.TenantDomain
     }
-    if ($ThirdPartyAwareness) {
-        $satCount = Set-TPThirdPartyAwareness -Product $ThirdPartyAwareness
-        Write-Host "  [i] $satCount phishing-simulation check(s) reported as run on $ThirdPartyAwareness (declared, not verified; not scored)" -ForegroundColor DarkGray
-    }
-    # Approved emergency-access exclusions, from the CONNECTED tenant's record
-    # (Config/baseline-exceptions/<tenant>.psd1, EmergencyAccess): a Conditional
-    # Access shortfall made only of principals on the current approval record is a
-    # permitted deviation, named, never silent.
-    $eaCount = Set-TPEmergencyAccessApproval -TenantDomain ([string]$conn.TenantDomain)
-    if ($eaCount -gt 0) {
-        Write-Host "  [i] $eaCount Conditional Access finding(s) carry approved emergency-access exceptions (named in the finding; the exclusion stays visible)" -ForegroundColor DarkGray
-    }
-    # After the EDR and awareness declarations, so a Cortex client is not pitched Defender
-    # for Endpoint licenses for checks it does not need.
-    $licGated = Set-TPLicenseGating
-    if ($licGated -gt 0) {
-        Write-Host "  [i] $licGated control(s) need a license this tenant does not hold — listed as upgrade opportunities, not scored" -ForegroundColor DarkGray
-    }
-
-    # An evaluator can own several controls (Test-TPControlDefender owns six).
-    # Findings for controls the operator did not select are dropped here, after
-    # every verdict-changing step, and recorded in the metadata: never scored,
-    # never shown as a verdict.
-    $selectionDropped = @()
-    if ($null -ne $controlSelection) {
-        $selectionDropped = @(Select-TPSelectedFindings -SelectedControlIds @($controlSelection.SelectedControlIds))
-        if ($selectionDropped.Count -gt 0) {
-            Write-Host "  [i] $($selectionDropped.Count) control(s) evaluated alongside the selection by a shared evaluator were not selected; their findings are dropped, not scored: $($selectionDropped -join ', ')" -ForegroundColor DarkGray
-        }
-    }
+    if ($null -ne $controlSelection) { $postParams['SelectedControlIds'] = @($controlSelection.SelectedControlIds) }
+    $post = Invoke-TPPostEvaluation @postParams
+    $selectionDropped = @($post.SelectionDropped)
+    foreach ($line in $post.Messages) { Write-Host "  [i] $line" -ForegroundColor DarkGray }
 
     $findings = Get-TPFindings
     Write-Host "  [+] $($findings.Count) findings evaluated" -ForegroundColor Green

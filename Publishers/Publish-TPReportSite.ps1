@@ -40,10 +40,11 @@ function Get-TPFindingLimitKind {
     $state  = [string](Get-TPObjectField -Item $Finding -Key 'State' -Default '')
     if ($state -ne 'NotApplicable') { return 'Verdict' }
     $detail = [string](Get-TPObjectField -Item $Finding -Key 'Detail' -Default '')
-    if ($detail.StartsWith('Third-party EDR declared:')) { return 'Declaration' }
+    $adj = Get-TPFindingAdjustment -Detail $detail -State $state
+    if ($adj.ThirdPartyEdr) { return 'Declaration' }
     if ($detail -match 'requires manual verification|manual review required|no programmatic check') { return 'Manual' }
     if ($detail -match 'because (none|no [^,.;]*?) (is|are) (approved|configured)') { return 'StandardNotApproved' }
-    if ($detail -match 'upgrade opportunity') { return 'Licensing' }
+    if ($adj.LicenseGated) { return 'Licensing' }
     if ($detail -match 'not collected|was not collected|did not complete|did not run|not assessed|unavailable|could not be retrieved|could not be determined|no data returned|produced data|not returned|not found in collected data|not available|was not read|not read\b|403|Forbidden|consent') { return 'Collection' }
     return 'NotApplicable'
 }

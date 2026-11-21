@@ -496,7 +496,9 @@ Describe 'NRG Security Baseline — entry point and results contract' {
         $script:Entry | Should -Match '(?m)^\s*BaselineRegressions\s*=\s*\$baselineRegressions'
     }
     It 'resolves the baseline after license gating and the EDR declaration (it must see the same findings the report does)' {
-        $iGate = $script:Entry.LastIndexOf('Set-TPLicenseGating')
+        # License gating runs inside the post-evaluation pipeline.
+        $iGate = $script:Entry.LastIndexOf('Invoke-TPPostEvaluation')
+        $iGate | Should -BeGreaterThan 0
         $iBase = $script:Entry.IndexOf('Get-TPBaselineCompliance -Findings')
         $iBase | Should -BeGreaterThan $iGate
     }

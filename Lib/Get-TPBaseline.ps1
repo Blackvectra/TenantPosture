@@ -414,7 +414,6 @@ function Get-TPBaselineCompliance {
         if ([datetime]::TryParse([string]$v, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$out)) { return $out }
         return $null
     }
-    $upgradeMarker = if ((Get-Variable -Name TPUpgradeMarker -Scope Script -ErrorAction SilentlyContinue) -and $script:TPUpgradeMarker) { $script:TPUpgradeMarker } else { 'licensing upgrade opportunity' }
     $thirdPartyMarker = if ((Get-Variable -Name TPThirdPartyEdrMarker -Scope Script -ErrorAction SilentlyContinue) -and $script:TPThirdPartyEdrMarker) { $script:TPThirdPartyEdrMarker } else { 'Third-party EDR declared:' }
     # Optional collectors (opt-in, from Config/optional-collectors.json): an
     # unread evidence a control attributes to one resolves
@@ -536,7 +535,7 @@ function Get-TPBaselineCompliance {
             } else {
                 # NotApplicable: only the scope classifier's positive signals decide what kind.
                 $b = if ($bucket) { $bucket.Bucket } else { '' }
-                if ($b -eq 'LicenceBlocked' -or $detail -like "*$upgradeMarker*") {
+                if ($b -eq 'LicenceBlocked' -or (Get-TPFindingAdjustment -Detail $detail).LicenseGated) {
                     $r.ObservedState = 'NotApplicable'; $r.Constraint = 'LicenseBlocked'
                     $r.Reason = if ($detail) { $detail } else { 'This tenant does not hold the license the control requires.' }
                 } elseif ($b -in @('ThirdPartyAttested', 'NotApplicableToTenant')) {

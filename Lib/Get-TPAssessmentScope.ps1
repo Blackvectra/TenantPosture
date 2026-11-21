@@ -374,7 +374,8 @@ function Get-TPAssessmentScope {
         #    (Set-TPThirdPartyEdr). Declared, not verified: its own bucket,
         #    never mixed into "no automated test" or "could not collect".
         #    Set-TPThirdPartyAwareness (phishing simulation) shares the bucket.
-        if ($detail.StartsWith($script:TPThirdPartyEdrMarker) -or $detail.StartsWith($script:TPThirdPartyAwarenessMarker)) {
+        $adj = Get-TPFindingAdjustment -Detail $detail
+        if ($adj.ThirdPartyEdr -or $adj.ThirdPartyAwareness) {
             $thirdParty.Add([pscustomobject]$row)
             continue
         }
@@ -450,7 +451,7 @@ function Get-TPAssessmentScope {
         #    license (Test-TPSecurityDefaultsLicenseFree) is not license
         #    gated, so its "registration not collected" is a collection gap.
         $isLicence = $false
-        if ($detail -match 'upgrade opportunity') {
+        if ($adj.LicenseGated) {
             $isLicence = $true
         } elseif ($haveSkuData -and $row.Licence -and $row.Licence -notmatch '^Included' -and
                   (Get-Command Test-TPLicenseRequirementMet -ErrorAction SilentlyContinue)) {
@@ -536,12 +537,12 @@ function Get-TPAssessmentScope {
     # The declaration also rewrites endpoint (DEV-*) checks, which are not in
     # controls.json; count every declared finding so the sentence matches what
     # Set-TPThirdPartyEdr actually did (it said 3 while 8 were rewritten).
-    $declaredIds = @(@($Findings) | Where-Object { $null -ne $_ -and ([string](Get-TPObjectField -Item $_ -Key 'Detail' -Default '')).StartsWith($script:TPThirdPartyEdrMarker) } |
+    $declaredIds = @(@($Findings) | Where-Object { $null -ne $_ -and (Get-TPFindingAdjustment -Finding $_).ThirdPartyEdr } |
         ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'ControlId' -Default '') } | Where-Object { $_ } | Sort-Object -Unique)
     if ($declaredIds.Count -gt 0) {
         $limitations.Add("$($declaredIds.Count) Microsoft Defender endpoint check(s) were not scored because the assessor declared a third-party EDR provides endpoint protection for this client. Microsoft 365 cannot see that product, so this coverage is declared, not verified; confirm it in that product's console.")
     }
-    $awarenessIds = @(@($Findings) | Where-Object { $null -ne $_ -and ([string](Get-TPObjectField -Item $_ -Key 'Detail' -Default '')).StartsWith($script:TPThirdPartyAwarenessMarker) } |
+    $awarenessIds = @(@($Findings) | Where-Object { $null -ne $_ -and (Get-TPFindingAdjustment -Finding $_).ThirdPartyAwareness } |
         ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'ControlId' -Default '') } | Where-Object { $_ } | Sort-Object -Unique)
     if ($awarenessIds.Count -gt 0) {
         $limitations.Add("$($awarenessIds.Count) Microsoft Attack Simulation Training check(s) were not scored because the assessor declared a third-party platform runs phishing simulation and security awareness training for this client. Microsoft 365 cannot see that platform, so the program is declared, not verified; keep its campaign reports as evidence.")

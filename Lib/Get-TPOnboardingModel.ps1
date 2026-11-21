@@ -132,7 +132,6 @@ function Get-TPOnboardingModel {
     $defs = @{}
     foreach ($c in @(Get-TPControlDefinitions)) { $defs[[string]$c.ControlId] = $c }
     $sevRank = @{ Critical = 0; High = 1; Medium = 2; Low = 3; Informational = 4 }
-    $marker = if ((Get-Variable -Name TPUpgradeMarker -Scope Script -ErrorAction SilentlyContinue) -and $script:TPUpgradeMarker) { [string]$script:TPUpgradeMarker } else { 'licensing upgrade opportunity' }
 
     $worst = Get-TPControlWorstFindings -Findings @($Findings | Where-Object { $null -ne $_ })
     $item = {
@@ -161,7 +160,7 @@ function Get-TPOnboardingModel {
         $state = [string](Get-TPObjectField -Item $f -Key 'State' -Default '')
         if ($counts.Contains($state)) { $counts[$state]++ }
         if ($state -eq 'Satisfied') { $working.Add((& $item $cid $f)); continue }
-        if ($state -eq 'NotApplicable' -and ([string](Get-TPObjectField -Item $f -Key 'Detail' -Default '')).Contains($marker)) {
+        if ($state -eq 'NotApplicable' -and (Get-TPFindingAdjustment -Finding $f).LicenseGated) {
             $it = & $item $cid $f
             $it['Reason'] = 'License gating took it out of the score: the tenant does not hold the license it needs.'
             $licenseList.Add($it); continue
