@@ -2,7 +2,6 @@
 #
 # Test-TPDomainName.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The one definition of "a domain name this tool will act on". The web GUI's
 # run listing labels and Invoke-TPAssessment.ps1 -TenantDomain answer the same

@@ -196,4 +196,4 @@ A v4.9.0 release is considered ready when:
 
 ---
 
-*Design owner: NRG Technology Services / NextLayerSec LLC. This document supersedes `docs/ROADMAP-v4.7.md` and `docs/ROADMAP-v4.8.md`. Both source documents remain in place for git history but should not be modified going forward.*
+*Design owner: the maintainers. This document supersedes `docs/ROADMAP-v4.7.md` and `docs/ROADMAP-v4.8.md`. Both source documents remain in place for git history but should not be modified going forward.*

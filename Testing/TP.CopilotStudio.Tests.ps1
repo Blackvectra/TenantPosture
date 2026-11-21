@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.CopilotStudio.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Drives the real Copilot Studio collector (Invoke-TPCollectCopilotStudio)
 # against stand-ins for Graph context, the Power Platform admin API and the

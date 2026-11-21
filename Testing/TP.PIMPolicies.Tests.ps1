@@ -2,7 +2,6 @@
 #
 # TP.PIMPolicies.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins the PIM policy-to-role mapping and the privileged-role scoping of
 # AAD-3.3..3.6, plus the role-name-resolution guard behind AAD-10.2 / AAD-11.2.

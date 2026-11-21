@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     Get-TPControlStatus.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Check specific controls (for example those named on a ticket)
              against a results file and say whether each is in place, open,
              partly in place, or was not assessed and why.

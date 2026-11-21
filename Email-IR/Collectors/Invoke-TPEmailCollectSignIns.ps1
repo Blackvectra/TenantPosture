@@ -2,7 +2,6 @@
 #
 # Invoke-TPEmailCollectSignIns.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Collect tenant-wide sign-in data for incident-response triage.
 #          Admin scope (AuditLog.Read.All + IdentityRiskyUser.Read.All).
 #

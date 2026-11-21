@@ -3,9 +3,6 @@
 # Apply-TPEXOSmtpAuth.ps1  (v4.6.1)
 # Remediates EXO-1.2: Disable SMTP client authentication org-wide.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # CONSUMES : Finding object for ControlId 'EXO-1.2'
 # REQUIRES : ExchangeOnlineManagement.
 # CMDLETS  : Get-TransportConfig, Set-TransportConfig

@@ -885,4 +885,4 @@ Set-CsTeamsMessagingPolicy -Identity Global -AllowSecurityEndUserReporting $true
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

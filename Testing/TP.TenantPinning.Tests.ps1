@@ -2,7 +2,6 @@
 #
 # TP.TenantPinning.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # A scan run for a named tenant (-TenantDomain, or a client picked in the Web
 # GUI) must assess THAT tenant or nothing. Before this, interactive sign-in

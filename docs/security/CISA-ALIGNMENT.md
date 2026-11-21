@@ -41,7 +41,7 @@ BOD 18-01 mandates DMARC, DKIM, SPF, and HTTPS for federal executive branch doma
 
 ## Not a CISA Pledge Signatory
 
-NRG Technology Services / NextLayerSec LLC is not a signatory to the CISA Secure by Design pledge. This tool aligns with Secure by Design principles as a matter of engineering practice, not formal commitment.
+The TenantPosture project is not a signatory to the CISA Secure by Design pledge. This tool aligns with Secure by Design principles as a matter of engineering practice, not formal commitment.
 
 ---
 
@@ -57,4 +57,4 @@ NRG Technology Services / NextLayerSec LLC is not a signatory to the CISA Secure
 
 ---
 
-*TenantPosture v4.12.1 · NRG Technology Services / NextLayerSec LLC*
+*TenantPosture v4.12.1*

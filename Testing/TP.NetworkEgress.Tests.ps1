@@ -41,7 +41,6 @@ Describe 'Network egress surface' {
             'aka.ms'                        # Microsoft doc redirects
             'timestamp.digicert.com'       # Authenticode timestamp (release signing)
             'timestamp.sectigo.com'        # Authenticode timestamp (release signing)
-            'www.example.net'      # vendor branding link
         )
     }
 

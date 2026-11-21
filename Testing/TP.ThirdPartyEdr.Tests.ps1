@@ -2,7 +2,6 @@
 #
 # TP.ThirdPartyEdr.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # A client protected by a third-party EDR (e.g. Cortex XDR) read as "no
 # antivirus policy, no EDR, no attack surface reduction" — a Gap on every

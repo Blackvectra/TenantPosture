@@ -2,7 +2,6 @@
 #
 # Publish-TPImprovementPlan.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The NIST SP 800-53 Rev 5 improvement plan — what to do next, in
 #          what order, and what it will cost to do it.
 #
@@ -92,7 +91,7 @@ function Publish-TPImprovementPlan {
     $ceiling = $Plan['Ceiling']
 
     $brand   = if ($script:TPBrand) { $script:TPBrand } else { @{} }
-    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'NRG Technology Services' }
+    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'TenantPosture' }
 
     $tenant  = [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain'   -Default '')
     $date    = [string](Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default (Get-Date -Format 'yyyy-MM-dd'))

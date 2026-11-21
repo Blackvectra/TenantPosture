@@ -1192,4 +1192,4 @@ Microsoft Defender portal > Email & collaboration > Policies & rules > Threat po
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

@@ -2,7 +2,6 @@
 #
 # TP.PsLiteral.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # One quoting rule for generated PowerShell: a curly quote (U+2018..U+201B) ends a
 # single-quoted literal, so doubling the ASCII apostrophe alone is not enough. A

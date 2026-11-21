@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPHipaaClientReport.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the client-facing HIPAA Security Rule report
 #   (Get-TPHipaaClientReport) as <base>-hipaa-report.html in the shared report

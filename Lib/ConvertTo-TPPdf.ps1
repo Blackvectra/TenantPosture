@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # ConvertTo-TPPdf.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Print one of the tool's own self-contained HTML reports to PDF with
 #   the Chromium-based browser already on the workstation (Microsoft Edge on

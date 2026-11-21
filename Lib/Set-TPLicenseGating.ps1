@@ -2,7 +2,6 @@
 #
 # Set-TPLicenseGating.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: A control the tenant is not licensed for is an upgrade
 #   opportunity, not a failure. Move every Gap/Partial on such a control out

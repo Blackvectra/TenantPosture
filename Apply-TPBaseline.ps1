@@ -3,9 +3,6 @@
 # Apply-TPBaseline.ps1  (v4.6.3)
 # Interactive WRITE-MODE deployment tool for TenantPosture remediations.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # ============================================================================
 # WARNING: THIS TOOL MODIFIES TENANT CONFIGURATION.
 # ============================================================================
@@ -121,7 +118,6 @@ try {
 Write-Host ""
 Write-Host "================================================================" -ForegroundColor Red
 Write-Host " TenantPosture v$applyVersion — Apply-TPBaseline (WRITE MODE)" -ForegroundColor Red
-Write-Host " NRG Technology Services | NextLayerSec LLC"                   -ForegroundColor Red
 Write-Host "================================================================" -ForegroundColor Red
 if ($WhatIfPreference) {
     Write-Host " MODE: WhatIf / DryRun — NO changes will be made"          -ForegroundColor Yellow

@@ -2,7 +2,6 @@
 #
 # New-TPDistributionListRemediation.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Turn one recommendation into a REMEDIATION BUNDLE: the state this scan read,
 #          a check an administrator runs first, a preview, the apply command, a check
 #          afterwards, and a rollback that restores the state this scan CAPTURED. Also

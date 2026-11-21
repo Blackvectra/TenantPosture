@@ -120,7 +120,7 @@ Per-client reports plus `output\batch-summary-<timestamp>.md`.
 ### `Device\Invoke-TPDeviceCompliance.ps1` — runs ON the laptop, not here
 
 This one is different: you do not run it on your machine. It is pushed to
-endpoints by ConnectWise RMM (or an Intune platform script) and runs **as
+endpoints by an RMM tool (or an Intune platform script) and runs **as
 SYSTEM**. It is Windows PowerShell **5.1** — the only file in the repo that is —
 because stock Windows does not have 7.
 

@@ -2,7 +2,6 @@
 #
 # TP.WorkflowSecurity.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The GitHub Actions workflows are the supply chain of this tool: the release
 # job publishes the archive and signs its provenance. zizmor

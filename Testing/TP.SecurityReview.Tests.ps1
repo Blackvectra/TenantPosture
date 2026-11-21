@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.SecurityReview.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the client-facing security configuration review
 # (Lib/Get-TPSecurityReviewReport.ps1, Publishers/Publish-TPSecurityReviewReport.ps1,

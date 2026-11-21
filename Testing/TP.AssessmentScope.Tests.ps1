@@ -2,7 +2,6 @@
 #
 # TP.AssessmentScope.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins Get-TPAssessmentScope, the section that says which controls this run
 # did NOT reach a verdict on.

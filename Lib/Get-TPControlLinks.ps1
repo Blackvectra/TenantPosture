@@ -2,7 +2,6 @@
 #
 # Get-TPControlLinks.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Groups of controls that read the same tenant setting, so the score
 #          counts each group once (Config/control-links.json).
 #

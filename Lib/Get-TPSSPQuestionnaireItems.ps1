@@ -3,7 +3,6 @@
 # Get-TPSSPQuestionnaireItems.ps1
 # Dependencies: Get-TPObjectField, Get-TPSSPPosture output.
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Picks the SSP posture rows that still need a human answer and
 #          shapes each into a question, for Publish-TPSSPQuestionnaire to
 #          render as a fillable client questionnaire.

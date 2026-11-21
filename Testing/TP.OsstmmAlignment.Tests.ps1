@@ -2,8 +2,6 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0' }
 #
 # TP.OsstmmAlignment.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Pins the OSSTMM 3 alignment of the tool's own security testing:
 #   docs/security/osstmm-modules.json names every module A.1 to D.17 once

@@ -78,18 +78,17 @@ Describe 'TenantPosture License Detection — v4.6.2' {
                 Should -BeTrue
         }
 
-        It 'Replays the exact user-reported example.net tenant SKU set' {
-            # Captured from /root/.claude/uploads/.../nextlayersec20260525134902results.json
-            # AAD-Inventory.Data.SubscribedSkus
+        It 'Detects Business Premium with Entra ID P2, Defender for Office 365 Plan 2 and Copilot add-ons beside free and unrelated SKUs' {
+            # A synthetic SKU set (no tenant's real inventory): Business
+            # Premium as the base, stand-alone add-ons that raise the tier,
+            # and free or unrelated subscriptions that must not change it.
             $skus = @(
-                @{ SkuPartNumber = 'Microsoft_365_Copilot';     ServicePlans = @('M365_COPILOT_BUSINESS_CHAT') }
-                @{ SkuPartNumber = 'FLOW_FREE';                 ServicePlans = @('EXCHANGE_S_FOUNDATION') }
-                @{ SkuPartNumber = 'SPB';                       ServicePlans = @('AAD_PREMIUM','INTUNE_A','ATP_ENTERPRISE','MFA_PREMIUM','MDE_SMB','BPOS_S_DlpAddOn','RMS_S_PREMIUM','EXCHANGE_S_ARCHIVE_ADDON') }
-                @{ SkuPartNumber = 'THREAT_INTELLIGENCE_DEPT';  ServicePlans = @('THREAT_INTELLIGENCE','ATP_ENTERPRISE','MTP') }
-                @{ SkuPartNumber = 'AAD_PREMIUM_P2';            ServicePlans = @('AAD_PREMIUM','AAD_PREMIUM_P2','MFA_PREMIUM') }
-                @{ SkuPartNumber = 'RMSBASIC';                  ServicePlans = @('RMS_S_BASIC') }
-                @{ SkuPartNumber = 'Microsoft_Entra_Suite';     ServicePlans = @('AAD_PREMIUM_P2','Entra_Identity_Governance') }
-                @{ SkuPartNumber = 'POWERAPPS_DEV';             ServicePlans = @('POWERAPPS_DEV_VIRAL') }
+                @{ SkuPartNumber = 'Microsoft_365_Copilot';  ServicePlans = @('M365_COPILOT_BUSINESS_CHAT') }
+                @{ SkuPartNumber = 'FLOW_FREE';              ServicePlans = @('EXCHANGE_S_FOUNDATION') }
+                @{ SkuPartNumber = 'SPB';                    ServicePlans = @('AAD_PREMIUM','INTUNE_A','ATP_ENTERPRISE','MFA_PREMIUM','MDE_SMB','RMS_S_PREMIUM','EXCHANGE_S_ARCHIVE_ADDON') }
+                @{ SkuPartNumber = 'THREAT_INTELLIGENCE';    ServicePlans = @('THREAT_INTELLIGENCE','ATP_ENTERPRISE') }
+                @{ SkuPartNumber = 'AAD_PREMIUM_P2';         ServicePlans = @('AAD_PREMIUM','AAD_PREMIUM_P2','MFA_PREMIUM') }
+                @{ SkuPartNumber = 'POWER_BI_STANDARD';      ServicePlans = @('BI_AZURE_P0') }
             )
             $p = Get-TPTenantLicenseProfile -SubscribedSkus $skus
             $p.HasBusinessPremium | Should -BeTrue

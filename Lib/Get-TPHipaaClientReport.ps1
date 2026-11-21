@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPHipaaClientReport.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The client-facing HIPAA Security Rule report model: the readiness
 #   view (Get-TPHipaaReadiness) regrouped into what a client can act on, in

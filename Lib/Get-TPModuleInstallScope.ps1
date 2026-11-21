@@ -4,8 +4,6 @@
 # Dependencies: None (reads $env:PSModulePath + the current Windows identity;
 #               no tenant calls, no installs)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
-#
 # Purpose: Decide WHERE a fresh module install should land so it doesn't
 #   recreate the MSAL assembly-conflict condition Get-TPModuleHealth exists
 #   to detect. The CurrentUser module path lives under $HOME\Documents, and

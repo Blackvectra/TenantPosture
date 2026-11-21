@@ -4,7 +4,6 @@
 #
 # Dependencies: None (reads Config/controls.json + Config/framework-baselines/)
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Validate every framework crosswalk ID in controls.json against an
 #          authoritative, bug-worked-out reference. Today: SCuBA IDs vs the
 #          bundled CISA ScubaGear 2.0.0 baseline. Catches typos, nonexistent

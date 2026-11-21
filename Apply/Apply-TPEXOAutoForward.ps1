@@ -3,9 +3,6 @@
 # Apply-TPEXOAutoForward.ps1  (v4.6.1)
 # Remediates EXO-1.3: Block external auto-forwarding via the Default remote domain.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # CONSUMES : Finding object for ControlId 'EXO-1.3'
 # REQUIRES : ExchangeOnlineManagement.
 # CMDLETS  : Get-RemoteDomain, Set-RemoteDomain

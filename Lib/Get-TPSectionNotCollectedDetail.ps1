@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPSectionNotCollectedDetail.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Builds the Detail of a "section was not collected; not assessed" finding
 # and appends the reason the collector recorded for that section, so the

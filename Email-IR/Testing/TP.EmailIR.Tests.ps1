@@ -502,7 +502,7 @@ Describe 'NRG Email IR — Containment Runbook render (publisher)' {
             WindowDays        = 7
             ToolVersion       = '4.12.0'
             TenantId          = 'contoso.onmicrosoft.com'
-            Brand             = @{ CompanyName = 'NRG Technology Services' }
+            Brand             = @{ CompanyName = 'Example Managed IT' }
         }
         $findings = @(
             @{
@@ -530,7 +530,7 @@ Describe 'NRG Email IR — Containment Runbook render (publisher)' {
     }
 
     It 'Falls back to a manual-verify note when no inbox rules were flagged' {
-        $meta = @{ UserPrincipalName='bob@corp.com'; ToolVersion='4.12.0'; Brand=@{ CompanyName='NRG Technology Services' } }
+        $meta = @{ UserPrincipalName='bob@corp.com'; ToolVersion='4.12.0'; Brand=@{ CompanyName='Example Managed IT' } }
         $findings = @(
             @{ ControlId='EMAIL-2.1'; State='Satisfied'; Severity='High'; Category='Email'; Title='Outbound clean'; Detail='no IoCs' }
         )

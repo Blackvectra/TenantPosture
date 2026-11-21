@@ -2,7 +2,6 @@
 #
 # Connect-TPEmailServices.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Establish a delegated user-scope Microsoft Graph connection for
 #          incident response (NRG-Email). Distinct from Connect-TPServices,
 #          which establishes a 21-scope admin connection for the posture

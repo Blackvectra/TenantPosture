@@ -2,7 +2,6 @@
 #
 # TP.PurviewSections.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Six Purview evaluators (PVW-2.2, 2.3, 2.6, 4.2, 4.3, 4.4) read data no
 # collector gathered, so they could never produce a verdict — and PVW-4.3

@@ -2,8 +2,6 @@
 #
 # Get-TPIntuneChecklist.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The Intune and endpoint checklist, the way Maester checks it (owner,
 #   2026-10-28: "follow the way Maester does it"): tenant settings (MT.1053,

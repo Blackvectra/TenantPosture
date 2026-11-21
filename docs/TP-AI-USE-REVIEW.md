@@ -9,7 +9,7 @@ is not modified.
 
 ```powershell
 .\New-TPAiUseReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
-.\New-TPAiUseReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA -Profile nls
+.\New-TPAiUseReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA -Profile example
 ```
 
 | Parameter | Meaning |

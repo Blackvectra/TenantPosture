@@ -2,7 +2,6 @@
 #
 # TP.LicenseGating.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The scoring rule (owner's decision, 2026-09-25):
 #   - Licensed but not configured -> Gap. No half credit for what is not there.

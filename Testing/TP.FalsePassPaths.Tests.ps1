@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.FalsePassPaths.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Regression tests for the four unsupported-Satisfied paths found by the
              2026-10-11 review of main at 1f2f790. Fixtures use the raw shapes the
              collectors store, with every identifier replaced by a placeholder.

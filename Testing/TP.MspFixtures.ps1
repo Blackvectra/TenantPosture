@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.MspFixtures.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Fixture builders shared by TP.FleetDashboard, TP.RemediationProof
 #   and TP.OnboardingReport (dot-sourced; not a suite). They write results

@@ -59,7 +59,7 @@ Describe 'Publish-TPMonthlyReport' {
             ClientName     = 'Example Client'
             AssessmentDate = 'May 31, 2026'
             ToolVersion    = '4.11.0'
-            Brand          = @{ CompanyName = 'NRG Technology Services / NextLayerSec LLC' }
+            Brand          = @{ CompanyName = 'Example Managed IT' }
             Maturity       = @{
                 Tier=2; Score=50; CriticalGaps=1; HighGaps=1; ScoredControls=5
                 Satisfied=2; Partial=1; Gap=2; NotApplicable=1; ErrorFindings=0

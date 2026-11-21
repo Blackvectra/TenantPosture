@@ -2,7 +2,6 @@
 #
 # Get-TPMonitoringAddresses.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The NRG monitoring addresses an assessment is told to look for, and
 #          the check that an alert policy notifies one of them.
 #

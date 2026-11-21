@@ -2,7 +2,6 @@
 #
 # Test-TPControlDNS.ps1  (v4.6.1)
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Evaluates DNS email authentication + PKI hygiene controls.
 # SCORING ONLY — no DNS / HTTPS queries, reads from module state set by
@@ -307,7 +306,7 @@ function Test-TPControlDNSDMARC {
                         -CurrentValue $d.DMARC -RequiredValue 'sp=quarantine or sp=reject (or omit sp)'
                 } else {
                     $advice = if ($policy -eq 'quarantine') { ' p=reject is stronger: quarantined mail still reaches the user''s junk folder.' } else { '' }
-                    # The expected state also names the NRG reporting address (DMARCian) in rua.
+                    # The expected state also names the profile's reporting address in rua.
                     $ruaList = @(Get-TPDmarcReportAddresses -Record ([string]$d.DMARC))
                     $wanted  = @((Get-TPStandards).DmarcReportingAddresses)
                     $short = @(); $unknown = @()

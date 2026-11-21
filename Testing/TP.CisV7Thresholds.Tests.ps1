@@ -4,7 +4,6 @@
 #
 # Dependencies: TenantPosture.psm1 (evaluators, Set-TPRawData, Get-TPFindings)
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Pin the eight evaluators tightened on 2026-10-25 so each cites a CIS
 #          Microsoft 365 Foundations v7.0.0 recommendation honestly: every state
 #          the evaluator scores Satisfied must pass that recommendation's audit,

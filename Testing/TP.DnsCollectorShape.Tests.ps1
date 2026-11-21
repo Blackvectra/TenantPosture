@@ -2,7 +2,6 @@
 #
 # TP.DnsCollectorShape.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The DNS collector builds each per-domain entry as an [ordered] dictionary.
 # DNS-2.1 .. DNS-2.4 read that entry with "-is [hashtable]" (false for an

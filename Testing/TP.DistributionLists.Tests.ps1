@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.DistributionLists.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: The distribution-list scan (-DistributionListsOnly), end to end and
              read-only. The collector runs against a STUBBED Exchange boundary fed raw
              cmdlet shapes (omitted properties, string booleans, personal data on member

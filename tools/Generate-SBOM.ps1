@@ -130,7 +130,7 @@ $bom = [ordered]@{
         timestamp = (Get-Date).ToString('o')
         tools = @(
             [ordered]@{
-                vendor  = 'NRG Technology Services / NextLayerSec LLC'
+                vendor  = 'TenantPosture contributors'
                 name    = 'Generate-SBOM.ps1'
                 version = '1.0'
             }
@@ -145,8 +145,8 @@ $bom = [ordered]@{
                 @{ license = @{ id = 'Apache-2.0' } }
             )
             supplier = @{
-                name = 'NRG Technology Services / NextLayerSec LLC'
-                url  = @('https://www.example.net')
+                name = 'TenantPosture contributors'
+                url  = @('https://github.com/Blackvectra/TenantPosture')
             }
         }
     }

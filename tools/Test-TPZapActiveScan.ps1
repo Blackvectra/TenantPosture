@@ -20,8 +20,6 @@
     It prints each unreviewed alert as rule id, risk, name and the first
     instance's method and URL, never the evidence or the response body.
 
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
     Data: reads the report, the rules file and the output folder. No network.
 
 .PARAMETER ReportPath

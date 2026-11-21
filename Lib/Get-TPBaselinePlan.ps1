@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     Get-TPBaselinePlan.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Predict, BEFORE a run, how every required NRG Security Baseline
              control is expected to resolve — automatically assessable, manual,
              handled by a declared third-party product, dependent on an

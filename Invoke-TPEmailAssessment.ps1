@@ -72,7 +72,6 @@
     .\output\<upn>\<timestamp>-email-results.json    raw collected data
 
 .NOTES
-    NRG Technology Services / NextLayerSec LLC — example.net
     Read-only: all Graph and Exchange calls are GET/read-only.
     Exit codes: 0 success | 1 auth failure | 2 no findings |
                 3 partial collection | 4 fatal error | 10 critical IoC found.
@@ -138,7 +137,7 @@ $null = $resolvedOutput
 
 Write-Host ''
 Write-Host '═══════════════════════════════════════════════════════════' -ForegroundColor Cyan
-Write-Host ' NRG Email Account Assessment — Incident Response Mode'    -ForegroundColor Cyan
+Write-Host ' TenantPosture Email Account Assessment — Incident Response Mode'    -ForegroundColor Cyan
 Write-Host '═══════════════════════════════════════════════════════════' -ForegroundColor Cyan
 Write-Host ''
 Write-Host "  Target user      : $UserPrincipalName" -ForegroundColor White

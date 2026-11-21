@@ -2,7 +2,6 @@
 #
 # Invoke-TPEmailCollectMailbox.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Collect mailbox data for incident response — the compromised
 #          user's sent items, inbox (for phish hunting), inbox rules,
 #          mailbox forwarding settings, and recoverable items (the

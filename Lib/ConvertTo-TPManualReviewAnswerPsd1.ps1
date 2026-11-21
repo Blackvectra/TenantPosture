@@ -3,7 +3,6 @@
 # ConvertTo-TPManualReviewAnswerPsd1.ps1
 # Dependencies: ConvertTo-TPSSPPsd1String (Lib/ConvertTo-TPSSPAnswerPsd1.ps1).
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Serializes ONE control's manual-review answer into PowerShell Data
 #          Language text, mirroring ConvertTo-TPSSPAnswerPsd1.ps1 but for
 #          the controls.json manual-review answer shape (Status, Evidence,

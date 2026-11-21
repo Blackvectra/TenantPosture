@@ -2,7 +2,6 @@
 #
 # TP.Baseline.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The NRG Security Baseline is a desired-state view over the assessment.
 # The acceptance test for the whole feature is one question: if a collector
@@ -522,7 +521,7 @@ Describe 'NRG Security Baseline — report rendering' {
         $script:findings = Get-TPFindings
         $script:metadata = @{
             TenantDomain = 'contoso.onmicrosoft.com'; TenantId = '00000000-0000-0000-0000-000000000000'
-            Operator = 'assessor@example.net'; AssessmentDate = 'September 29, 2026'
+            Operator = 'assessor@msp.example'; AssessmentDate = 'September 29, 2026'
             AssessmentTime = '2026-09-29T00:00:00.0000000+00:00'; ToolVersion = '4.14.3'; QuickScan = $false
             BaselineVersion = '2.0'; TargetTier = 'Minimum'
         }

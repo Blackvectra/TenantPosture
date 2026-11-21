@@ -65,7 +65,7 @@ Describe 'Publish-TPAssessmentHTML end-to-end render' {
         $script:metadata    = @{
             TenantDomain   = 'contoso.onmicrosoft.com'
             TenantId       = '00000000-0000-0000-0000-000000000000'
-            Operator       = 'assessor@example.net'
+            Operator       = 'assessor@msp.example'
             AssessmentDate = 'July 30, 2026'
             AssessmentTime = '2026-07-30T00:00:00.0000000+00:00'
             ToolVersion    = '4.12.1'

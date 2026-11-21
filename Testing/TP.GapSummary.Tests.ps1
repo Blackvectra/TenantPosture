@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.GapSummary.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: 69 Gap controls are not 69 separate exposures. Get-TPGapSummary separates the distinct
              requirements from controls that restate another control's shortfall (Config/control-links.json
              "Views") and reports the controls already counted once because they read the same setting.

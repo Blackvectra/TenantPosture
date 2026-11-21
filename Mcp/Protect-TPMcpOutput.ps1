@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Protect-TPMcpOutput.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  What the local MCP server (Start-TPMcpServer.ps1) does to every value
 #           before it leaves the process: identities replaced with stable

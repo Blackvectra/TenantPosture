@@ -2,7 +2,6 @@
 #
 # TP.ThirdPartyAwareness.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # A client phishing-tested through a third-party platform (e.g. KnowBe4) read
 # as "users are never phishing-tested" on DEF-4.6, or as a Defender for Office

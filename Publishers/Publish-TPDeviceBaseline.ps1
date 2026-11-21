@@ -2,7 +2,6 @@
 #
 # Publish-TPDeviceBaseline.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The managed device BUILD STANDARD — what every device gets, in the
 #          order the work actually happens.
 #
@@ -87,7 +86,7 @@ function Publish-TPDeviceBaseline {
     try { foreach ($c in (Get-TPControlDefinitions)) { $cdefs[$c.ControlId] = [string]$c.Title } } catch { }
 
     $brand   = if ($script:TPBrand) { $script:TPBrand } else { @{} }
-    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'NRG Technology Services' }
+    $company = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'TenantPosture' }
     $title   = [string](Get-TPObjectField -Item $cfg -Key 'title'    -Default 'Managed Device Baseline')
     $sub     = [string](Get-TPObjectField -Item $cfg -Key 'subtitle' -Default '')
     if ($ClientName) { $title = "$title — $ClientName" }

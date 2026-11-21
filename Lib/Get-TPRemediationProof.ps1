@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPRemediationProof.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The proof-of-fix model: for the controls a re-check covered, what
 #   the tool observed before the fix and after it, from two saved results

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.AiUseReview.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the client-facing AI use readiness review (Config/ai-use-review.json,
 # Lib/Get-TPAiUseReview.ps1, Publishers/Publish-TPAiUseReview.ps1,
@@ -176,7 +174,7 @@ BeforeAll {
     $script:Rec   = Read-TPRunRecord -Path $script:MainPath
     $script:Facts = Read-TPAiUseFacts -Path $script:MainPath
     $script:Scope = Get-TPAiUseReviewScope -Path $script:MainPath
-    $script:M = Get-TPAiUseReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -ClientName 'Contoso <script>alert(1)</script> & Co' -PreparedBy 'NextLayerSec, LLC' -BlockerControlIds @('AAD-1.2', 'AAD-1.1', 'SPO-1.1', 'SPO-1.2', 'AAD-6.2', 'AAD-15.1', 'PVW-1.1', 'PPL-3.5', 'PPL-4.1', 'PPL-4.2')
+    $script:M = Get-TPAiUseReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -ClientName 'Contoso <script>alert(1)</script> & Co' -PreparedBy 'Example Managed IT, LLC' -BlockerControlIds @('AAD-1.2', 'AAD-1.1', 'SPO-1.1', 'SPO-1.2', 'AAD-6.2', 'AAD-15.1', 'PVW-1.1', 'PPL-3.5', 'PPL-4.1', 'PPL-4.2')
     $script:GroupOf = { param([string] $id) @($script:M.Groups.Keys | Where-Object { @($script:M.Groups[$_] | ForEach-Object ControlId) -contains $id }) }
     $script:ItemOf  = { param([string] $id) @($script:M.Groups.Values | ForEach-Object { $_ } | Where-Object { $_.ControlId -eq $id })[0] }
 

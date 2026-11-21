@@ -2,7 +2,6 @@
 #
 # Publish-TPSignInTriageReport.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Render the admin-scope sign-in triage report — HTML + Markdown.
 #          Shows the ranked-user list up front, then sign-in IoC findings,
 #          then (if deep-dived) per-user mailbox IR findings.
@@ -65,7 +64,7 @@ function Publish-TPSignInTriageReport {
 
     # Header values (pre-compute then escape; avoids inline-if-in-arg parsing)
     $brand     = if ((Get-TPObjectField -Item $Metadata -Key 'Brand' -Default $null))         { (Get-TPObjectField -Item $Metadata -Key 'Brand' -Default $null) } else { @{} }
-    $bnRaw     = if (Get-TPObjectField -Item $brand -Key 'CompanyName' -Default $null) { Get-TPObjectField -Item $brand -Key 'CompanyName' -Default '' } else { 'NRG Technology Services' }
+    $bnRaw     = if (Get-TPObjectField -Item $brand -Key 'CompanyName' -Default $null) { Get-TPObjectField -Item $brand -Key 'CompanyName' -Default '' } else { 'TenantPosture' }
     $adminRaw  = if ((Get-TPObjectField -Item $Metadata -Key 'ConnectedAdmin' -Default $null)){ (Get-TPObjectField -Item $Metadata -Key 'ConnectedAdmin' -Default $null) } else { 'unknown' }
     $tidRaw    = if ((Get-TPObjectField -Item $Metadata -Key 'TenantId' -Default $null))      { (Get-TPObjectField -Item $Metadata -Key 'TenantId' -Default $null) } else { 'unknown' }
     $assRaw    = if ((Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default $null)){ (Get-TPObjectField -Item $Metadata -Key 'AssessmentDate' -Default $null) } else { Get-Date -Format 'MMMM dd, yyyy HH:mm UTC' }

@@ -2,7 +2,6 @@
 #
 # Get-TPWebApiError.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The failure contract for the local web GUI's API (Start-TPWebServer), as a
 # pure table so it is tested without a server. Every refusal under /api/ is a

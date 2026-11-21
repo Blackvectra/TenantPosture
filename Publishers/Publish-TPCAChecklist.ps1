@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPCAChecklist.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the Conditional Access checklist (Get-TPCAChecklist) as
 #   <base>-ca-checklist.html / .md, and write the report-only policy files for

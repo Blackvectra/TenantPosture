@@ -2,7 +2,6 @@
 #
 # Get-TPEvidenceLimits.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Components of a control's expected state the assessment never establishes (Config/evidence-limits.json),
 #          so every surface that shows the control can say so briefly.
 #

@@ -2,7 +2,6 @@
 #
 # Get-TPBaselineTenantComparison.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Compare two DIFFERENT tenants against the NRG Security Baseline,
 #   offline, from the BaselineCompliance blocks of two results JSON files

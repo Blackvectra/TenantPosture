@@ -2,7 +2,6 @@
 #
 # New-TPProfile.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Create and list profiles. A profile (Config/profiles/<name>.psd1)
 #   holds one practice's data: company name and contact for the reports,

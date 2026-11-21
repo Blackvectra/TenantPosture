@@ -3,7 +3,6 @@
 #
 # TP.CollectorShapeRegressions.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Regression pins for a live-tenant run (2026-09-24, contoso tenant) that hit the
 # exact "Microsoft APIs OMIT optional properties" StrictMode landmine

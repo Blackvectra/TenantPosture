@@ -3,8 +3,6 @@
 # Invoke-TPCollectAADCAWhatIf.ps1
 # Dependencies: Invoke-TPCAWhatIfEvaluation, Get-TPRawData, Get-TPObjectField,
 #               Set-TPRawData, Register-TPException, Register-TPCoverage
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Simulate sign-ins with Microsoft's Conditional Access What If
 #   evaluation, the way Maester does (MT.1033 "users should be blocked from

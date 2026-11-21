@@ -2,7 +2,6 @@
 #
 # Resolve-TPWebRunPath.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The path guard for the local web GUI (Start-TPWebServer). This is the ONLY
 # place a request becomes a file path: a route passes the URL segments here and

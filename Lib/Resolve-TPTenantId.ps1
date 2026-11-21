@@ -2,7 +2,6 @@
 #
 # Resolve-TPTenantId.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Resolve a tenant's GUID from one of its domains via the public
 #          OpenID metadata endpoint, so a scan can be pinned to the tenant the
 #          operator asked for instead of whichever tenant they signed in to.

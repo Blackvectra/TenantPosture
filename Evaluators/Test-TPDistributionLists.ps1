@@ -2,7 +2,6 @@
 #
 # Test-TPDistributionLists.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Judge the distribution-list inventory (EXO-DistributionLists) against the
 #          recommendation catalog (Config/distribution-list-baseline.json) and emit
 #          the DL-* finding series. SCORING ONLY -- no API calls, and nothing here is

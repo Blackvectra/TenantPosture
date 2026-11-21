@@ -2,7 +2,6 @@
 #
 # Get-TPConditionalAccessView.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Reporting view of Conditional Access — every policy with its true
 #          state and a plain-English description, compared with Microsoft's

@@ -148,4 +148,4 @@ v4.7 and v4.8 land independently. If v4.7 F1 (maturity) is in by the time F13 sh
 
 ---
 
-*Design owner: NRG Technology Services / NextLayerSec LLC. Reviews before implementation begins. Companion: `docs/ROADMAP-v4.7.md`.*
+*Design owner: the maintainers. Reviews before implementation begins. Companion: `docs/ROADMAP-v4.7.md`.*

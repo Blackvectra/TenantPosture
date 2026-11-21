@@ -188,7 +188,7 @@
   - Its HIPAA Safeguard column read `FrameworkIds` off the control rows, which carry `References.HIPAA` and no
     such field; under StrictMode the read threw, was swallowed, and every row printed a dash. The citations now
     come from `Get-TPFrameworkCitations`, one line per section.
-  - `Publish-TPRemediationPlaybook` hard-coded "NRG Technology Services / NextLayerSec LLC" in the playbook and
+  - `Publish-TPRemediationPlaybook` hard-coded one practice's company name in the playbook and
     the executive summary. Both now print the brand recorded in the run's metadata (so a `-FromResults`
     republish keeps the profile the run used), then the loaded profile, then the neutral default.
   - `TP.MonthlyReport.Tests.ps1` and `TP.Profile.Tests.ps1` pin all three.
@@ -1513,7 +1513,7 @@
 
 - **Project contact is NextLayerSec's security address.** `SECURITY.md`, `CONTRIBUTING.md`, the disclosure
   policy, the OpenSSF notes, `CLAUDE.md` and `.oss-scanner/project.yaml` name `support@nextlayersec.dev`
-  as the project's contact in place of an NRG Technology Services mailbox, and the PGP reference to
+  as the project's contact in place of a practice mailbox, and the PGP reference to
   that company's security.txt is gone. The GitHub Security tab stays the preferred report channel.
   The NRG profile keeps its own addresses; nothing else changes.
 
@@ -1692,7 +1692,7 @@
   Defender actively. No policy assigned, or rules not read, is still excused.
 
 - **NRG standards approved.** The owner approved, on 2026-10-02: DNS-1.3's reporting address
-  (`dmarc@example.net`), DEF-2.3's blocked file types (Microsoft's 53 default common
+  (the practice's DMARC reporting mailbox), DEF-2.3's blocked file types (Microsoft's 53 default common
   attachments filter types), AAD-2.1's required Conditional Access templates (`block-legacy-auth`,
   `mfa-all-users`, `mfa-admins`, `mfa-azure-mgmt`, `block-device-code`), and INT-2.2's required ASR rules
   (Microsoft's three standard protection rules, keyed as a real tenant read reports them).
@@ -3863,7 +3863,7 @@ Three-layer security-program documentation aligned to CISA's published expectati
 - [`README.md`](README.md) — OpenSSF Best Practices + SSDF + CISA BOD 20-01 badges, security policy CTA above the fold
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — security-vulnerability reporting section, `security:` commit prefix convention
 
-Why this matters operationally: government / regulated-industry MSP buyers (NRG clients with CISA BOD 18-01 obligations) increasingly require a published VDP + SSDF attestation from every tool in their pipeline. This release lets the sales conversation point at the repo instead of having to handwave.
+Why this matters operationally: government / regulated-industry MSP buyers increasingly require a published VDP + SSDF attestation from every tool in their pipeline. This release lets the sales conversation point at the repo instead of having to handwave.
 
 ### Fixed — post-PR#13 code review hardening pass
 
@@ -4085,7 +4085,7 @@ Patch release closing the correctness sweep defined in `docs/CORRECTNESS-SWEEP-v
 ### Security / privacy
 
 - **`.gitignore` now excludes `output/`.** NRG had the same gap as NLS (only `Reports/` was excluded); future `Invoke-TPAssessment` runs would have started tracking output files. (Correction, 2026-10-04: this entry said NRG never had real client data committed. That was wrong: client assessment output was uploaded to `output/` on 2026-05-12 and 2026-05-18, removed from the tree on 2026-05-19 and 2026-05-26, and remains in git history.)
-- **Sample HTML sanitization.** `sample-report/example-assessment.html` had 7 occurrences of real personal domain `example.org` (secondary domain on the source tenant) and 2 admin display names rendered as `NRG Technology Services / NextLayerSec LLC` (collision from `Matthew Levorson → NRG Technology Services / NextLayerSec LLC` sanitization). Replaced with `example2.com` / `Admin 2` / `Admin 3`.
+- **Sample HTML sanitization.** `sample-report/example-assessment.html` had 7 occurrences of a real personal domain (secondary domain on the source tenant) and 2 admin display names rendered as the company brand string (collision from an over-broad name → company-brand sanitization). Replaced with `example2.com` / `Admin 2` / `Admin 3`.
 - **Branding/PII leaks** in initial NRG port surfaced and fixed: NRG phone number in `branding.psd1`, "North Dakota" geographic identifier in CLAUDE.md, real client names in sample configs.
 
 ### Release engineering

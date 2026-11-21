@@ -26,10 +26,9 @@
     Folder for the files. Default: the current folder's output\ subfolder.
 
 .EXAMPLE
-    .\New-TPScapView.ps1 -Path 'C:\Users\me\SCC\Sessions\2026-10-30_090000\Results\SCAP' -Profile nrg
+    .\New-TPScapView.ps1 -Path 'C:\Users\me\SCC\Sessions\2026-10-30_090000\Results\SCAP' -Profile example
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Data consumed: XCCDF / ARF files. Graph scopes / cmdlets used: none.
     Exit codes: 0 written, 2 no readable results, 4 fatal.
 #>

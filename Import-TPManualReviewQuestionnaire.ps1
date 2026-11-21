@@ -41,7 +41,6 @@
     .\Import-TPManualReviewQuestionnaire.ps1 -PdfPath .\output\example.com-manual-review-filled.pdf -ClientName example.com
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Exit codes: 0 success (including "nothing usable to import"), 1 bad
     input, 4 fatal error (Python/pypdf unavailable, PDF unreadable).
 #>

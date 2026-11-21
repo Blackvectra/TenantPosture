@@ -2,7 +2,6 @@
 #
 # Invoke-TPCollectDeviceCompliance.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Ingests the JSON result files written by
 #          Device/Invoke-TPDeviceCompliance.ps1 on the endpoints, and publishes
 #          them as the `Device-Compliance` raw-data key.

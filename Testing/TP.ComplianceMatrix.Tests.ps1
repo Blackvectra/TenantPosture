@@ -2,7 +2,6 @@
 #
 # TP.ComplianceMatrix.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Publish-TPComplianceMatrix had no test at all, and on a live -AllFiles run
 # it failed every time with "XLSX publish failed: The property 'BusinessRisk'

@@ -2,7 +2,6 @@
 #
 # ConvertTo-TPRedactedUrl.ps1  (v4.14.x)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Data-minimization helpers for what the incident-response mode
 #          writes. The mailbox collectors keep the URLs found in a message's
 #          bodyPreview because a link is an indicator; the host and path are

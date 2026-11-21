@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.CAChecklist.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the Conditional Access checklist (Lib/Get-TPCAChecklist.ps1,
 # Publishers/Publish-TPCAChecklist.ps1, Config/ca-checklist.json), the What If

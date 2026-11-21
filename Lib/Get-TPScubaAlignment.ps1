@@ -2,7 +2,6 @@
 #
 # Get-TPScubaAlignment.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Read Config/scuba-alignment.json: for every NRG control that cites a CISA
 #          ScubaGear rule, the current rule id, how well the NRG evaluator's coverage
 #          matches the rule (Equivalent / Partial / Manual / Unsupported), the rule's

@@ -1,7 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.DeviceTruth.Tests.ps1
-# NRG Technology Services / NextLayerSec LLC — Author: Matthew Levorson
 # Pins the endpoint (DEV-*) verdicts: one result per device (latest wins),
 # inventory checks never pass, and the endpoint script reads the effective
 # firewall store, the Group Policy RDP value and the LAPS backup directory.

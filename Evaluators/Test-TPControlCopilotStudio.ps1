@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Test-TPControlCopilotStudio.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Evaluate Copilot Studio agent security (PPL-4.1 to PPL-4.10) from
 # the derived facts the Copilot Studio collector stores.

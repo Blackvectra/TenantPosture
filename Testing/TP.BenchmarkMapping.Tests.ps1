@@ -2,7 +2,6 @@
 #
 # TP.BenchmarkMapping.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Every control is mapped to a configuration benchmark or says why it is not
 # (Config/benchmark-mappings.json, Get-TPBenchmarkMapping). The file is a claim

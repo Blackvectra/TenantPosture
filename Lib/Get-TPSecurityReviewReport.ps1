@@ -2,8 +2,6 @@
 #
 # Get-TPSecurityReviewReport.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty, Get-TPRunScope, Test-TPDomainName, ConvertTo-TPUtcDateTime
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The client-facing security configuration review: the Conditional
 #   Access checklist and the Intune and endpoint checklist (both Maester's

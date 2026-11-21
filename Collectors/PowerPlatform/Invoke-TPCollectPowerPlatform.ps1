@@ -2,7 +2,6 @@
 #
 # Invoke-TPCollectPowerPlatform.ps1  (v4.14.0)
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Collect Power Platform environments, DLP policies, tenant isolation
 # and tenant settings for assessment evaluation.

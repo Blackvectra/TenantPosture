@@ -2,7 +2,6 @@
 #
 # TP.QuestionnairePdfBounds.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # A filled questionnaire PDF comes back from the client by email: untrusted input,
 # handed to pypdf, which has shipped fixes for crafted files that loop or exhaust

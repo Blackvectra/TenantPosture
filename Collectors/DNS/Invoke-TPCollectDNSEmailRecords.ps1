@@ -4,7 +4,6 @@
 # Dependencies: Resolve-TPDns, Get-TPRawData, Set-TPRawData, Get-TPObjectField,
 #               Register-TPException, Register-TPCoverage, Test-TPSafeProbeTarget
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Sets:         DNS-EmailRecords (Data.Domains.<domain> with per-record LookupStatus
 #               and Errors — LookupStatus is this collector's SectionStatus)

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Get-TPChangeImpact.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Answer "if we fix this, what breaks, and for whom?" for every open
 #   finding of a run. Three lists:

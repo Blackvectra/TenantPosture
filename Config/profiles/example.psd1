@@ -1,8 +1,16 @@
+# Config/profiles/example.psd1
+#
+# A sample profile: copy it to Config/profiles/<your-name>.psd1 (or write one
+# with New-TPProfile) and select it with -Profile <your-name> or TP_PROFILE.
+# Every value here is a placeholder. It sets DefaultFramework to NIST to show
+# that a profile, not the entry point, decides which framework cards the report
+# shows; the tests load it for that reason. Profiles other than this one are
+# private (gitignored): they hold a practice's own contact data.
 @{
-    CompanyName    = 'NRG Technology Services'
-    Phone          = '***REMOVED***'
-    Website        = 'https://www.example.net'
-    Email          = 'security@example.net'
+    CompanyName    = 'Example Managed IT'
+    Phone          = ''
+    Website        = 'https://www.example.com'
+    Email          = 'security@example.com'
     Address        = ''
     CityStateZip   = ''
 
@@ -21,7 +29,7 @@
     # domain's DMARC rua (DNS-1.3), for example a DMARC analytics mailbox. This
     # is your own address, so it lives in the profile, not in the shared
     # Config/tp-standards.json. Empty means that component is not assessed.
-    DmarcReportingAddresses = @('dmarc@example.net')
+    DmarcReportingAddresses = @('dmarc@example.com')
 
     # Optional: the third-party EDR standardized across your clients (e.g.
     # 'Cortex XDR', 'CrowdStrike Falcon', 'SentinelOne'). It is the default

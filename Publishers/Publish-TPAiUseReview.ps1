@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPAiUseReview.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the client-facing AI use readiness review
 #   (Get-TPAiUseReview) as <base>-ai-use-review.html in the shared report

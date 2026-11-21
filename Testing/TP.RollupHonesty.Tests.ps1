@@ -2,7 +2,6 @@
 #
 # TP.RollupHonesty.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Numbers derived FROM findings must agree with the score. Found by audit:
 #   - the remediation roadmap and the NIST improvement plan made each

@@ -2,7 +2,6 @@
 #
 # Get-TPObjectField.ps1  (v4.10.1)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Shape-agnostic field reader that works against hashtables,
 #          OrderedDictionaries, and PSCustomObjects under StrictMode without
 #          throwing on missing keys. Returns the field value or the supplied

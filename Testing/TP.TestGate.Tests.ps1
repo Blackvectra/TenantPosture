@@ -2,7 +2,6 @@
 #
 # TP.TestGate.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # `FailedCount -eq 0` is not "the suite passed". A container that fails
 # DISCOVERY runs no tests, so it reports no failures: on 2026-10-15 a merge

@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     Set-TPFindingSubject.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Make a per-mailbox finding say WHOSE mailbox it describes and WHAT
              evidence supports it. The mailbox evaluators read one mailbox at a
              time and emit findings with no account on them; when the triage

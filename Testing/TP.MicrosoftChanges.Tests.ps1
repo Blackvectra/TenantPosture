@@ -2,8 +2,6 @@
 #
 # TP.MicrosoftChanges.Tests.ps1
 # TenantPosture
-# NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Pins Config/microsoft-changes.json, the sourced catalog of upcoming
 # Microsoft changes behind the onboarding report section "Coming Microsoft

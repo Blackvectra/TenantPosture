@@ -2,7 +2,6 @@
 #
 # Invoke-TPEmailCollectUserSecurity.ps1  (v4.12.1)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Collect the two persistence surfaces the mailbox collector can't
 #          see — OAuth consent grants and registered authentication methods.
 #          Attackers who phish a user routinely (a) trick them into consenting

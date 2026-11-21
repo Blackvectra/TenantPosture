@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.DeviceEvidence.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: An all-pass endpoint result is not, by itself, evidence the control
              works. Stale results are not counted as passes; each endpoint
              finding records how much of the fleet it covers; and the baseline

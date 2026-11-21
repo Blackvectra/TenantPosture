@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPFleetDashboard.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the fleet model (Get-TPFleetModel) as a self-contained HTML
 #   dashboard, a Markdown summary and a CSV with one row per client. INTERNAL:

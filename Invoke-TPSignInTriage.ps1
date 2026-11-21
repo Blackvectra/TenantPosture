@@ -86,7 +86,6 @@
     plus the per-user Email-IR reports for each deep-dived mailbox.
 
 .NOTES
-    NRG Technology Services / NextLayerSec LLC — example.net
     Read-only: all Graph and Exchange calls are GET/read-only.
     Required scopes: AuditLog.Read.All, IdentityRiskyUser.Read.All, and
     Mail.Read.All (only when a deep-dive runs).
@@ -172,7 +171,7 @@ $null = $resolvedOutput
 
 Write-Host ''
 Write-Host '═══════════════════════════════════════════════════════════' -ForegroundColor Cyan
-Write-Host ' NRG Sign-In Triage — Admin-Scope Incident Response'        -ForegroundColor Cyan
+Write-Host ' TenantPosture Sign-In Triage — Admin-Scope Incident Response'        -ForegroundColor Cyan
 Write-Host '═══════════════════════════════════════════════════════════' -ForegroundColor Cyan
 Write-Host ''
 Write-Host "  Window                : $WindowDays day(s) of sign-ins"            -ForegroundColor White

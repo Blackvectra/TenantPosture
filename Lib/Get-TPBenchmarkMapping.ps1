@@ -3,7 +3,6 @@
 # Get-TPBenchmarkMapping.ps1
 # Dependencies: Get-TPObjectField
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose:  One view of which configuration benchmark each control is mapped
 #           to: CIS Microsoft 365 Foundations and CISA ScubaGear from

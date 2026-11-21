@@ -2,7 +2,6 @@
 #
 # Test-TPEmailControls.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Evaluators for the NRG Email Account Assessment (incident-response
 #          mode). Consumes mailbox data collected by
 #          Invoke-TPEmailCollectMailbox, scores findings, and ranks the most

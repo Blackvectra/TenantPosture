@@ -2,7 +2,6 @@
 #
 # Set-TPSensitiveFileAcl.ps1  (v4.6.2)
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Restrict the ACL on a sensitive output file (assessment baseline
 #   JSON, apply rollback log, apply results JSON/MD) to current user +

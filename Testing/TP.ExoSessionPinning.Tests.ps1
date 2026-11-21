@@ -2,7 +2,6 @@
 #
 # TP.ExoSessionPinning.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Exchange Online and Security & Compliance sessions both export cmdlets such
 # as Get-AdminAuditLogConfig. With both connected, an unqualified call runs the

@@ -2,7 +2,6 @@
 #
 # TP.WorkloadSkip.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purview was skipped unless -IncludePurview was given, because of a crash in
 # ExchangeOnlineManagement 3.4.0 (2023); the batch runner never passed the

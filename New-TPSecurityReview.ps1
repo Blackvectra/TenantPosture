@@ -33,10 +33,9 @@
     Write the HTML only.
 
 .EXAMPLE
-    .\New-TPSecurityReview.ps1 -ResultsPath .\output\contoso-20261028-090000-results.json -ClientName 'Contoso Ltd' -Profile nls
+    .\New-TPSecurityReview.ps1 -ResultsPath .\output\contoso-20261028-090000-results.json -ClientName 'Contoso Ltd' -Profile example
 
 .NOTES
-    Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
     Data consumed: one -results.json. Graph scopes / cmdlets used: none.
     Exit codes: 0 success (a PDF that could not be printed is reported, the HTML
     is still written), 4 refused or fatal.

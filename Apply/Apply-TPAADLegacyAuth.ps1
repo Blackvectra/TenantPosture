@@ -3,9 +3,6 @@
 # Apply-TPAADLegacyAuth.ps1  (v4.6.3)
 # Remediates AAD-1.1: Block legacy authentication via Conditional Access policy.
 #
-# NRG Technology Services | NextLayerSec LLC
-# Author: Matthew Levorson
-#
 # CONSUMES : Finding object for ControlId 'AAD-1.1'
 # REQUIRES : Microsoft.Graph (Identity.SignIns)
 #            Connect-MgGraph must already be established by Apply-TPBaseline.

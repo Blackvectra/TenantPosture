@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.FleetDashboard.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards New-TPFleetDashboard.ps1, Lib/Get-TPFleetModel.ps1 and
 # Publishers/Publish-TPFleetDashboard.ps1: the offline fleet view across every

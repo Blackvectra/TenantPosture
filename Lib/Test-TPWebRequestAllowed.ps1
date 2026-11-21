@@ -2,7 +2,6 @@
 #
 # Test-TPWebRequestAllowed.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # The request policy for the local web GUI (Start-TPWebServer), as one pure
 # function so it is tested without a server. The server binds 127.0.0.1 only,

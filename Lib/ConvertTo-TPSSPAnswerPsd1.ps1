@@ -3,7 +3,6 @@
 # ConvertTo-TPSSPAnswerPsd1.ps1
 # Dependencies: none.
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Serializes ONE requirement's answer into the exact PowerShell Data
 #          Language text Config/ssp/*.psd1 already uses, for
 #          Import-TPSSPQuestionnaire.ps1 to write. Import-PowerShellDataFile

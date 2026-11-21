@@ -3,7 +3,6 @@
 # Test-TPSectionCollected.ps1
 # Dependencies: Get-TPNestedProperty
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Answers the one question that stands between a collector failure and
 #          a false clean bill of health: did THIS section of the raw data
 #          actually get collected?

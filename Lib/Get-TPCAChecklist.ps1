@@ -3,8 +3,6 @@
 # Get-TPCAChecklist.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty, Test-TPLicenseRequirementMet,
 #               Get-TPSecurityDefaultsState
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: The Conditional Access checklist, the way Maester checks it (owner's
 #   decision 2026-10-28: "follow the way Maester does it"). Three kinds of row:

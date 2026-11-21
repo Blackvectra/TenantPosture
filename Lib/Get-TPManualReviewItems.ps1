@@ -3,7 +3,6 @@
 # Get-TPManualReviewItems.ps1
 # Dependencies: Get-TPObjectField, Get-TPControlDefinitions, Get-TPAssessmentScope output.
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Turns the two dangerous buckets Get-TPAssessmentScope.ps1 sorts
 #          controls.json controls into — NoProgrammaticCheck (no automated
 #          test exists, or the check ran and could not reach a verdict) and

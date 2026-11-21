@@ -2,7 +2,6 @@
 #
 # Get-TPEffectiveCoverage.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Judge COMBINED coverage of a protection that is delivered by one or more
 #          scoped policies (Conditional Access, Defender preset rules). A policy that
 #          excludes someone is not automatically a gap: another qualifying policy may

@@ -2,7 +2,6 @@
 #
 # Resolve-TPDns.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: resolve public DNS records reliably from any host, for the DNS
 #   email-auth controls (SPF/DKIM/DMARC/MTA-STS/TLS-RPT/CAA/DNSSEC).

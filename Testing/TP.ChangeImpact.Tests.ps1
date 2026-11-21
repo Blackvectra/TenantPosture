@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.ChangeImpact.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the change-impact view (Lib/Get-TPChangeImpact.ps1,
 # Publishers/Publish-TPChangeImpact.ps1, Config/change-impact.json):

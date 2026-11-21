@@ -2,7 +2,6 @@
 #
 # TP.CAPolicyTiers.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins the three-tier verdict for the "is there a Conditional Access policy
 # doing X" controls AAD-11.4, AAD-11.7, AAD-11.8 and AAD-11.9:

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.IntuneChecklist.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the Intune and endpoint checklist (Lib/Get-TPIntuneChecklist.ps1,
 # Publishers/Publish-TPIntuneChecklist.ps1, Config/intune-checklist.json) and

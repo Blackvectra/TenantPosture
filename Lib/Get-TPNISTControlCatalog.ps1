@@ -2,7 +2,6 @@
 #
 # Get-TPNISTControlCatalog.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Loads Config/nist-800-53-catalog.json — the official Rev 5 titles for
 #          the 800-53 controls this assessment touches, plus the full 20-family
 #          list — and answers title lookups for the standalone NIST matrix.

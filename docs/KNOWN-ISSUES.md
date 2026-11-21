@@ -282,7 +282,8 @@ Kept unchanged by the citation corrections (PR #122) and recorded in
 - A single-page report in the ScubaGear layout (today's single page is `*-assessment.html`; the
   ScubaGear-style layout is the multi-page report site).
 
-## NLS is a profile
+## Practices are profiles
 
-There is no separate NLS codebase. `-Profile nls` (`Config/profiles/nls.psd1`) runs this tool for the
-NextLayerSec practice; the retired NLS-Assessment repository receives no ports.
+There is no separate codebase per practice. Each practice runs this tool through its own profile
+(`Config/profiles/<name>.psd1`), which is private and gitignored; `Config/profiles/example.psd1` is
+the tracked sample.

@@ -2,7 +2,6 @@
 #
 # TP.MarkdownSafe.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # One Markdown escape for tenant-derived text, used by every Markdown
 # publisher: no link, image, code span, heading or HTML element can be formed

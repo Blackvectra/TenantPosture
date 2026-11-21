@@ -2,8 +2,6 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0' }
 #
 # TP.Fuzz.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Mutation fuzzing of every parser that reads untrusted input (a
 #   results JSON from another workstation, an MCP client's JSON-RPC line, a

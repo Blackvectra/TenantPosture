@@ -2,7 +2,6 @@
 #
 # Invoke-TPDistributionListScan.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: The -DistributionListsOnly run, end to end: sign in to Exchange Online ONLY,
 #          collect the distribution lists and the tenant-wide filtering bypasses,
 #          evaluate them into DL-* findings, and write the worksheet (text and CSV).

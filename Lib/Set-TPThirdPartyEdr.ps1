@@ -2,7 +2,6 @@
 #
 # Set-TPThirdPartyEdr.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: When a client's endpoint protection is a third-party EDR (e.g.
 #   Cortex XDR), take the checks that assume Microsoft Defender is the

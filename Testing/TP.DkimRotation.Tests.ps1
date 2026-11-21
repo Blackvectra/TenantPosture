@@ -2,7 +2,6 @@
 #
 # TP.DkimRotation.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # DNS-2.1 must say, for every domain, when its DKIM key was last rotated.
 # The 10-02 run on a real tenant reported only "3906 days old" for a key

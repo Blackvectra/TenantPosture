@@ -2,7 +2,6 @@
 #
 # TP.ReportConsistency.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Two pairs of controls in one live-tenant report gave different numbers for
 # the same fact, and in each pair one number was wrong:

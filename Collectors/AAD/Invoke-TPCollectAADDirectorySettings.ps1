@@ -3,8 +3,6 @@
 # Invoke-TPCollectAADDirectorySettings.ps1
 # Dependencies: Invoke-TPGraphRequest, Get-TPGraphAllPages, Get-TPObjectField,
 #               Set-TPRawData, Register-TPException, Register-TPCoverage
-# NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose:  Reads the Entra ID group-creation and device-registration settings
 #           the CIS Microsoft 365 Foundations v7.0.0 5.1.3.x and 5.1.4.x

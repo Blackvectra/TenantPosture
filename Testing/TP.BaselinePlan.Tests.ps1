@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.BaselinePlan.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Pins the baseline plan (Get-TPBaselinePlan): every required
              control lands in exactly one expected bucket; licensing that was
              not read is Unknown, never assumed held or blocked; a declared
@@ -245,7 +244,7 @@ Describe 'NRG baseline plan — rendered beside the compliance view' {
         $script:Cmp = Compare-TPBaselinePlan -Plan $script:Plan -Compliance $script:Compliance
         $script:Meta = @{
             TenantDomain = 'contoso.onmicrosoft.com'; TenantId = '00000000-0000-0000-0000-000000000000'
-            Operator = 'assessor@example.net'; AssessmentDate = 'September 29, 2026'
+            Operator = 'assessor@msp.example'; AssessmentDate = 'September 29, 2026'
             AssessmentTime = '2026-09-29T00:00:00.0000000+00:00'; ToolVersion = '4.14.3'; QuickScan = $false
             BaselineVersion = '1.0'; TargetTier = 'Standard'
         }

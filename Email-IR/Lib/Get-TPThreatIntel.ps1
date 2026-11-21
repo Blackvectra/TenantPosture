@@ -2,7 +2,6 @@
 #
 # Get-TPThreatIntel.ps1  (v4.12.0)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Lightweight threat-intelligence helpers for NRG-IR. No API keys
 #          required for the MVP — uses public, unauthenticated endpoints:
 #

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.ScapView.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards the SCAP results view (Lib/Get-TPScapView.ps1,
 # Publishers/Publish-TPScapView.ps1, New-TPScapView.ps1, -ScapResults):

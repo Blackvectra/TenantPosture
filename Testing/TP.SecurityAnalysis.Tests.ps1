@@ -2,7 +2,6 @@
 #
 # TP.SecurityAnalysis.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # PSScriptAnalyzer's security rules (Invoke-Expression, plain-text passwords,
 # unencrypted authentication, broken hashes) are Warning severity, and the

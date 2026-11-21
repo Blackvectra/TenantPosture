@@ -2,7 +2,6 @@
 #
 # Test-TPControlMailFlow.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The three mail-path controls the tool was missing — connectors,
 #          transport-rule contents, and the Tenant Allow/Block List.
 #

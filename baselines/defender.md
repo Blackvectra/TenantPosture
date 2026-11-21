@@ -885,4 +885,4 @@ Microsoft Defender portal > Settings > Email & collaboration > Microsoft Teams p
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

@@ -2,7 +2,6 @@
 #
 # Get-TPProfileDeclaration.ps1  (v4.14.x)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: A product the active PROFILE declares the practice runs for every client
 #          (EdrStack: the third-party EDR; AwarenessStack: the phishing-simulation
 #          platform). Declared by the assessor, never verified: the checks that

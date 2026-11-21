@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPSecurityReviewReport.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the client security review (Get-TPSecurityReviewReport) as
 #   <base>-security-review.html in the shared report theme and, with -Pdf, a

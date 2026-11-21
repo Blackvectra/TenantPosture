@@ -2,7 +2,6 @@
 #
 # TP.ExternalShapes.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins the OMITTED-PROPERTY shapes the Microsoft APIs actually return.
 #

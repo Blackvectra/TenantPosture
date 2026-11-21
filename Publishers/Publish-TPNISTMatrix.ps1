@@ -2,7 +2,6 @@
 #
 # Publish-TPNISTMatrix.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Standalone NIST SP 800-53 Rev 5 compliance matrix — a single-framework
 #          deliverable for clients who are assessed against 800-53 and do not
 #          want to read their posture out of a multi-framework report.
@@ -15,7 +14,7 @@
 #
 #          Emits Markdown always, and XLSX when openpyxl is available. Markdown
 #          is not a fallback of convenience — it is the form that pastes into a
-#          ConnectWise ticket and diffs between runs. The XLSX is the artifact
+#          ticket and diffs between runs. The XLSX is the artifact
 #          an assessor works down while collecting evidence.
 #
 # Inputs:  -Metadata     tenant/report metadata (TenantDomain, AssessmentDate...).

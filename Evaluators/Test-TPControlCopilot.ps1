@@ -2,7 +2,6 @@
 #
 # Test-TPControlCopilot.ps1  (v4.6.1)
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Purpose: Evaluators for Microsoft 365 Copilot and AI governance controls.
 # Reads raw data set by Invoke-TPCollectM365Copilot (key 'M365Copilot').

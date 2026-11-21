@@ -2,7 +2,6 @@
 <#
 .SYNOPSIS
     New-TPReportSite.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: Build the multi-page HTML report site (landing page, one page per workload, action-plan
              CSV) from an EXISTING results JSON. Connects to nothing, collects nothing, changes no
              verdict. Optionally places an independent ScubaGear scan beside each mapped control.

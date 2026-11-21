@@ -2,7 +2,6 @@
 #
 # Get-TPAvSettings.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Read the Microsoft Defender Antivirus settings INT-1.5 names (real-time
 #          protection, cloud-delivered protection, potentially unwanted application
 #          protection) from a Settings Catalog policy's settings payload.

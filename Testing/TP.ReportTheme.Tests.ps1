@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.ReportTheme.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards Lib/Get-TPReportTheme.ps1, the one look shared by the fleet
 # dashboard, the proof of fix and the onboarding report:

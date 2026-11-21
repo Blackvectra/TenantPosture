@@ -2,7 +2,6 @@
 #
 # Start-TPWebServer.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Local web GUI for the TenantPosture tool. Pode-backed loopback server on
 # 127.0.0.1 (never exposed to the network) that lets the operator:

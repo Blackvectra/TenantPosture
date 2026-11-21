@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # Publish-TPChangeImpact.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Purpose: Render the change-impact model (Get-TPChangeImpact) as
 #   <base>-change-impact.html / .md: what can be fixed now, what needs planning,

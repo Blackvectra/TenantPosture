@@ -2,8 +2,6 @@
 #
 # TP.PowerShellLifecycle.Tests.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
-#
 # Purpose: Pin Get-TPPowerShellSupportStatus and Config/powershell-lifecycle.json: the
 #   dates are Microsoft's (PowerShell Support Lifecycle page), the warning fires before
 #   and after end of support and never on a supported release, a preview is never called

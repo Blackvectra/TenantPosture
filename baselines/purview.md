@@ -565,4 +565,4 @@ Purview > Records management > File plan > Create a label that marks items as a 
 
 ---
 
-*Generated from `Config/controls.json` · NRG Technology Services / NextLayerSec LLC*
+*Generated from `Config/controls.json`*

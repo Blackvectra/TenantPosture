@@ -290,4 +290,4 @@ Sequenced to minimize cross-feature merge conflicts. Each row is its own PR per 
 
 ---
 
-*Design owner: NRG Technology Services / NextLayerSec LLC. Review before implementation begins.*
+*Design owner: the maintainers. Review before implementation begins.*

@@ -1,8 +1,6 @@
 #Requires -Version 7.0
 #
 # TP.McpServer.Tests.ps1
-# TenantPosture — NRG Technology Services / NextLayerSec LLC
-# Author: Matthew Levorson
 #
 # Guards Start-TPMcpServer.ps1 and Mcp/: the local, read-only Model Context
 # Protocol server over saved assessment results.

@@ -2,7 +2,6 @@
 #
 # Publish-TPDeviceGuide.ps1
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: NIST SP 800-53 Rev 5 device and endpoint GUIDE — reference material,
 #          not an assessment.
 #
@@ -81,7 +80,7 @@ function Publish-TPDeviceGuide {
         throw 'nist-physical.json could not be loaded — device guide not generated.'
     }
     $brand    = if ($script:TPBrand) { $script:TPBrand } else { @{} }
-    $company  = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'NRG Technology Services' }
+    $company  = if ($brand['CompanyName']) { [string]$brand['CompanyName'] } else { 'TenantPosture' }
     $client   = if ($ClientName) { $ClientName } else { '' }
     $date     = Get-Date -Format 'MMMM dd, yyyy'
 

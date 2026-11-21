@@ -2,7 +2,6 @@
 #
 # Connect-TPExchangeOnly.ps1
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Sign in to Exchange Online ONLY, for the distribution-list scan
 #          (Invoke-TPAssessment.ps1 -DistributionListsOnly). It connects to no Graph,
 #          no Security & Compliance (Purview), no Teams and no SharePoint, so a scan

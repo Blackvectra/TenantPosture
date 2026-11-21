@@ -3,7 +3,6 @@
 # ConvertTo-TPSSPClientSlug.ps1
 # Dependencies: none.
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: The ONE place that turns a client name/domain into the filename
 #          Config/ssp/<slug>.psd1 answers files live at. Get-TPSSPAnswers and
 #          Import-TPSSPQuestionnaire.ps1 both need to resolve the exact same

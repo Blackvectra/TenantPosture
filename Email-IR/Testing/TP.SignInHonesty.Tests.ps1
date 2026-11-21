@@ -3,7 +3,6 @@
 <#
 .SYNOPSIS
     TP.SignInHonesty.Tests.ps1 — TenantPosture
-    Author: Matthew Levorson
     Purpose: A sign-in triage conclusion states what it rests on. Failed or
              truncated reads make the result "not cleared", never "clean"; a
              Critical heuristic is "critical indicators", never a "confirmed

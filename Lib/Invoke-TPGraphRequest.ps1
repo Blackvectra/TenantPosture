@@ -5,7 +5,6 @@
 # Dependencies: Microsoft.Graph.Authentication (Invoke-MgGraphRequest)
 #
 # TenantPosture
-# Author: Matthew Levorson
 # Purpose: Thin, shape-pinning proxy over Invoke-MgGraphRequest. Forces
 #          -OutputType HashTable so every collector reads a stable, StrictMode-
 #          safe object shape regardless of the installed Microsoft.Graph SDK

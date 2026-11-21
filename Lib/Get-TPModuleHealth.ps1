@@ -3,8 +3,6 @@
 # Get-TPModuleHealth.ps1
 # Dependencies: None (reads Get-Module + the current AppDomain; no tenant calls)
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
-#
 # Purpose: Detect the environment condition that produces the single most common
 #   failure in Microsoft-365 PowerShell assessment tools (ours and CISA's
 #   ScubaGear alike): the Microsoft.Identity.Client (MSAL) ASSEMBLY conflict.

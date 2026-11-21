@@ -5,7 +5,6 @@
 #               Get-TPSSPConfigFile,
 #               Config/hipaa-security-rule.json
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
 # Purpose: Builds the HIPAA Security Rule readiness view. Every standard and
 #          implementation specification of 45 CFR Part 164 Subpart C, marked
 #          Required or Addressable, joined to whatever this Microsoft 365

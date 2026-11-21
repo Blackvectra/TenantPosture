@@ -24,7 +24,7 @@ Each row below names the OpenSSF criterion ID, what we do, and where the evidenc
 | ID | Criterion | Status | Evidence |
 |---|---|---|---|
 | `description_good` | Project description provided | ✓ | `README.md` opening paragraph |
-| `interact` | Mechanism to interact / report issues | ✓ | GitHub Issues + Security advisories + `support@nextlayersec.dev` |
+| `interact` | Mechanism to interact / report issues | ✓ | GitHub Issues + Security advisories |
 | `contribution` | Contribution requirements documented | ✓ | `CONTRIBUTING.md` |
 | `contribution_requirements` | Specific contribution requirements | ✓ | `CONTRIBUTING.md` + PR template (`.github/PULL_REQUEST_TEMPLATE.md`) |
 
@@ -50,7 +50,7 @@ Each row below names the OpenSSF criterion ID, what we do, and where the evidenc
 | `enhancement_responses` | Acknowledge enhancement requests | ✓ | Issue templates exist; maintainer responds |
 | `report_archive` | Bug reports + responses archived | ✓ | GitHub retains issues + comments indefinitely |
 | `vulnerability_report_process` | Vulnerability reporting documented | ✓ | `SECURITY.md` |
-| `vulnerability_report_private` | Private reporting channel | ✓ | GitHub Security advisories + `support@nextlayersec.dev` |
+| `vulnerability_report_private` | Private reporting channel | ✓ | GitHub Security advisories |
 | `vulnerability_report_response` | Response within 14 days | ✓ | 3-day acknowledgement SLA |
 
 ### Quality
@@ -109,7 +109,7 @@ Each row below names the OpenSSF criterion ID, what we do, and where the evidenc
 Highlights of criteria we already meet:
 
 - `governance` — `CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md` cover the governance model.
-- `dco_or_cla` — All commits authored by NRG Technology Services / NextLayerSec LLC or contributors who have agreed to repository terms.
+- `dco_or_cla` — All commits authored by the maintainers or contributors who have agreed to repository terms.
 - `roles_responsibilities` — `.github/CODEOWNERS` (to be added in this PR).
 - `access_continuity` — Repo is in the `Blackvectra` org with multiple admins; no bus factor of 1.
 - `bus_factor` — N/A for now (MSP-internal); will revisit if community expands.

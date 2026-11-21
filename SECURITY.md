@@ -41,7 +41,7 @@ We follow a **coordinated vulnerability disclosure** model aligned to NIST SP 80
 
 **Preferred (private):** Open a private security advisory via the repository's [Security tab → "Report a vulnerability"](https://github.com/Blackvectra/TenantPosture/security/advisories/new). This routes the report directly to the maintainers, keeps it private until coordinated disclosure, and produces a CVE if applicable.
 
-**Alternative (email):** `support@nextlayersec.dev`. Subject line: `[TenantPosture SECURITY] <one-line summary>`.
+Private security advisories are the only reporting channel; there is no security mailbox.
 
 **Do NOT** open a public GitHub issue, post in a forum, or disclose on social media until the coordinated-disclosure window has closed.
 
@@ -99,14 +99,14 @@ If 90 days elapse from triage without a fix, we will publish the advisory with t
 
 ## Safe Harbor
 
-NRG Technology Services / NextLayerSec LLC considers good-faith security research that complies with this policy to be **authorized activity** and will not pursue legal action against researchers who:
+The maintainers consider good-faith security research that complies with this policy to be **authorized activity** and will not pursue legal action against researchers who:
 
 - Make a good-faith effort to avoid privacy violations, destruction of data, and interruption or degradation of services
 - Do not exploit a discovered vulnerability beyond what's necessary to confirm it
 - Do not exfiltrate any data and stop testing as soon as a vulnerability is confirmed
 - Do not publicly disclose the vulnerability before we have had a chance to fix it (per the SLA above)
 - Report only to the channels listed in this document
-- Do not engage in social engineering or physical attacks against NRG Technology Services / NextLayerSec LLC employees
+- Do not engage in social engineering or physical attacks against the maintainers or anyone running the tool
 
 Researchers who comply with this policy will be acknowledged in the advisory (with consent) and in this repository's `SECURITY-CREDITS.md` if/when one is created.
 

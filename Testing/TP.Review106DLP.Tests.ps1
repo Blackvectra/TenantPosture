@@ -2,7 +2,6 @@
 #
 # TP.Review106DLP.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Regression tests for review #106 (DLP and preset scope verdicts):
 #   D1  a failed DLP policy read (or a rule whose parent policy is unknown) left every

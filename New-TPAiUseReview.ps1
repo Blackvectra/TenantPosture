@@ -6,8 +6,6 @@
 
 .DESCRIPTION
     New-TPAiUseReview.ps1
-    TenantPosture — NRG Technology Services / NextLayerSec LLC
-    Author: Matthew Levorson
 
     An offline view over one -results.json: what the assessment observed about
     Microsoft Copilot entitlement and seats and Copilot Studio agents, which

@@ -3,8 +3,6 @@
 # TenantPosture.psm1  (version sourced from TenantPosture.psd1 at runtime)
 # Module loader — dot-sources all functions from Lib, Collectors, Evaluators, Publishers.
 #
-# Author: Matthew Levorson, NRG Technology Services / NextLayerSec LLC
-#
 # SECURITY HARDENING (v4.5.5):
 #   - StrictMode Latest: catches uninitialized variables, property access on $null
 #   - EAP Stop at module scope: dot-source failures surface immediately

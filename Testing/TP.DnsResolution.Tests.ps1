@@ -2,7 +2,6 @@
 #
 # TP.DnsResolution.Tests.ps1
 # TenantPosture
-# Author: Matthew Levorson
 #
 # Pins Resolve-TPDns against the DoH response shapes that are NOT a clean
 # answer, which is where it previously guessed.
