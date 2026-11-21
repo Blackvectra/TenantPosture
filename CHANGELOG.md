@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **[Docs] `CLAUDE.md` is split into a short always-loaded core and topic docs under `docs/agent/`.** The core
+  keeps what the tool is, the counts the doc-accuracy suites pin, ten named honesty principles, the coding standards,
+  the security requirements and a topic map whose lines name the change that should send an agent to each doc; every
+  other rule moved verbatim to one of sixteen topic docs, so no rule, owner decision or reason was dropped. Fixed while
+  moving: the data flow named a `Get-TPBaselineTier` function that does not exist (the score is `Get-TPCoverageScore`
+  over `Get-TPScoringFindings`, the label `Get-TPMaturityTier`, the baseline `Get-TPBaselineCompliance`); the file
+  inventories of `Lib/`, `Collectors/`, `Evaluators/` and `Publishers/` are replaced by each folder's role; the
+  duplicated "Intune: existence is not enforcement" paragraph is kept once; and the endpoint compliance script is
+  described as run locally by an administrator in an elevated session, not RMM-deployed. Incident notes taken out of
+  the rule text (the rules stay):
+  - The sign-in evidence read ran unbounded for 15 minutes on the 2026-10-30 live run, which is why it has a time budget.
+  - DEF-4.4 and PVW-4.1 had each been filed as manual for about a year although the deciding fact was readable.
+  - The Teams-last connection order was found on the first MSI-build live run (2026-09-29).
+  - The handle-based sensitive file writer first failed on a live Windows run before any Windows CI job ran it, and
+    the output-folder probe followed a 2026-10-15 live run on an exFAT drive that collected for six minutes and wrote
+    nothing.
+  - The DNS probe-target fallback followed the 2026-10-15 live run, and the test gate followed CI runs 554 and 556
+    (2026-10-15), already recorded in this file.
+
 - **What the post-evaluation passes did is read in one place (`Lib/Get-TPFindingAdjustment.ps1`).** License gating,
   the EDR and awareness declarations and the emergency-access approval record their work in the finding's Detail, and
   ten readers matched that prose with their own regexes: some on "upgrade opportunity", two on the full marker, one
