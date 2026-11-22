@@ -14,7 +14,8 @@
 #   (BuiltInControls 'mfa' OR AuthStrengthId set), returns AlreadyCompliant.
 #
 # CREATED POLICY (when applied):
-#   DisplayName  : NRG-Require-MFA-All-Users
+#   DisplayName  : TP-Require-MFA-All-Users (Get-TPApplyPolicyName); an existing
+#                  TP-* or legacy NRG-* MFA policy counts as present
 #   State        : enabledForReportingButNotEnforced  (report-only by default —
 #                  operator MUST promote to enabled after excluding break-glass
 #                  accounts and validating impact)
@@ -35,10 +36,11 @@ function Apply-TPAADMFA {
         [Parameter(Mandatory)] [object] $Finding
     )
 
-    $controlId = 'AAD-2.1'
+    $controlId  = 'AAD-2.1'
+    $policyName = Get-TPApplyPolicyName -BaseName 'Require-MFA-All-Users'
     $result = [ordered]@{
         ControlId = $controlId
-        Action    = 'Create CA policy: NRG-Require-MFA-All-Users (report-only)'
+        Action    = "Create CA policy: $policyName (report-only)"
         Status    = 'Pending'
         Before    = $null
         After     = $null
@@ -56,11 +58,11 @@ function Apply-TPAADMFA {
             return [PSCustomObject]$result
         }
 
-        # ── M-Idempotency: also match NRG-created policies by displayName, not
+        # ── M-Idempotency: also match Apply-created policies (TP-*, or legacy NRG-*) by displayName, not
         # just by shape. If our previous report-only policy was renamed AND its
         # state is something other than enabled, the shape-only match below
         # wouldn't recognize it and we'd create a duplicate. Treat any
-        # NRG-* policy that targets All users with MFA as compliant for
+        # TP-*/NRG-* policy that targets All users with MFA as compliant for
         # apply purposes (regardless of state). The operator can still
         # promote / tune it via portal.
         #
@@ -75,7 +77,7 @@ function Apply-TPAADMFA {
             $builtInCtrls = Get-TPNestedProperty -Object $_ -Path 'GrantControls.BuiltInControls' -Default @()
             $authStrengId = Get-TPNestedProperty -Object $_ -Path 'GrantControls.AuthenticationStrength.Id' -Default ''
             $authStrIdAlt = Get-TPNestedProperty -Object $_ -Path 'GrantControls.AuthStrengthId' -Default ''
-            $_.DisplayName -like 'NRG-*' -and
+            (Test-TPApplyOwnedPolicyName -DisplayName ([string](Get-TPNestedProperty -Object $_ -Path 'DisplayName' -Default ''))) -and
             (@($includeUsers) -contains 'All') -and
             (
                 (@($builtInCtrls) -contains 'mfa') -or
@@ -108,15 +110,16 @@ function Apply-TPAADMFA {
 
         if ($compliant.Count -gt 0) {
             $result.Status = 'AlreadyCompliant'
+            $result.Action = "Enabled MFA policy for all users found ($($compliant[0].DisplayName)) — nothing created."
             $result.After  = $result.Before
             return [PSCustomObject]$result
         }
 
-        # An NRG-* MFA-shape policy already exists (likely report-only awaiting
+        # A TP-*/NRG-* MFA-shape policy already exists (likely report-only awaiting
         # operator promotion). Do NOT create a duplicate.
         if ($nrgOwned.Count -gt 0) {
             $result.Status = 'AlreadyCompliant'
-            $result.Action = "Existing NRG-* MFA policy found ($($nrgOwned[0].DisplayName), state $($nrgOwned[0].State)) — no duplicate created."
+            $result.Action = "Existing MFA policy found ($($nrgOwned[0].DisplayName), state $($nrgOwned[0].State)) — no duplicate created."
             $result.After  = $result.Before
             return [PSCustomObject]$result
         }
@@ -147,14 +150,14 @@ function Apply-TPAADMFA {
         }
 
         $target = "Tenant Conditional Access policies"
-        $action = "Create CA policy 'NRG-Require-MFA-All-Users' (state: enabledForReportingButNotEnforced; excludeUsers=$($excludeUsers.Count), excludeGroups=$($excludeGroups.Count))"
+        $action = "Create CA policy '$policyName' (state: enabledForReportingButNotEnforced; excludeUsers=$($excludeUsers.Count), excludeGroups=$($excludeGroups.Count))"
         if (-not $PSCmdlet.ShouldProcess($target, $action)) {
             $result.Status = 'Skipped'
             return [PSCustomObject]$result
         }
 
         $policyBody = @{
-            displayName = 'NRG-Require-MFA-All-Users'
+            displayName = $policyName
             state       = 'enabledForReportingButNotEnforced'
             conditions  = @{
                 clientAppTypes = @('all')
