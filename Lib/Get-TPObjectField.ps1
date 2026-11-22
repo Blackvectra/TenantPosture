@@ -18,6 +18,9 @@
 #
 # Outputs: The field value, or -Default. Never throws.
 #
+# Also here: Test-TPFieldPresent, whether a field is present at all whatever its
+#   value (moved from Evaluators/Test-TPControl-AAD.ps1 so Lib helpers can use it).
+#
 # Why a new helper vs extending Get-TPSafeProperty:
 #   Get-TPSafeProperty (Lib/Add-TPFinding.ps1) is property-only — it reads
 #   PSObject.Properties and returns Default for hashtables. Six+ evaluators
@@ -144,4 +147,16 @@ function ConvertTo-TPDurationHours {
     if ($Matches['m']) { $hours += [double]::Parse($Matches['m'], $inv) / 60 }
     if ($Matches['s']) { $hours += [double]::Parse($Matches['s'], $inv) / 3600 }
     return $hours
+}
+
+# Is a field present on a collected object, whatever its value? Separates "the
+# collector wrote an empty list" from "a results file from before the field was
+# collected" (Get-TPObjectField returns an empty array as $null, so it cannot).
+function Test-TPFieldPresent {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Item, [Parameter(Mandatory)] [string] $Key)
+    if ($null -eq $Item) { return $false }
+    if ($Item -is [System.Collections.IDictionary]) { return [bool]$Item.Contains($Key) }
+    return ($null -ne $Item.PSObject.Properties[$Key])
 }
