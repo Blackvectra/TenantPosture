@@ -2,6 +2,7 @@
 #
 # Get-TPCAChecklist.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty, Test-TPLicenseRequirementMet,
+#               the policy facts in Get-TPCAPolicyFacts.ps1,
 #               Get-TPSecurityDefaultsState
 #
 # Purpose: The Conditional Access checklist, the way Maester checks it (owner's
@@ -120,27 +121,31 @@ function Get-TPCAChecklist {
     $azureManagement = '797f4846-ba00-4fd7-ba43-dac1f8f63013'
     $guestTypes = @('internalGuest', 'b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'otherExternalUser', 'serviceProvider')
 
-    # ── Policy facts, read the same way for every check ─────────────────────
-    $state     = { param($Pol) [string](& $field $Pol 'State' '') }
+    # ── Policy facts: read through Lib/Get-TPCAPolicyFacts.ps1, the one reader
+    # every Conditional Access judgment shares. The checks below JUDGE those
+    # facts the way Maester does (owner's decision 2026-10-28), which is not
+    # effective coverage: $allUsers and $allApps are "the include list holds
+    # All", whatever the exclusions, exactly as Maester reads them.
+    $state     = { param($Pol) Get-TPCAPolicyState -Policy $Pol }
     $name      = { param($Pol) [string](& $field $Pol 'DisplayName' '') }
-    $grants    = { param($Pol) @(& $list $Pol 'GrantControls.BuiltInControls') }
-    $incUsers  = { param($Pol) @(& $list $Pol 'Conditions.Users.IncludeUsers') }
-    $incRoles  = { param($Pol) @(& $list $Pol 'Conditions.Users.IncludeRoles' | ForEach-Object { $_.ToLowerInvariant() }) }
-    $excRoles  = { param($Pol) @(& $list $Pol 'Conditions.Users.ExcludeRoles' | ForEach-Object { $_.ToLowerInvariant() }) }
-    $incApps   = { param($Pol) @(& $list $Pol 'Conditions.Applications.Include') }
-    $clientApp = { param($Pol) @(& $list $Pol 'Conditions.ClientAppTypes') }
-    $allUsers  = { param($Pol) & $has (& $incUsers $Pol) 'All' }
-    $allApps   = { param($Pol) & $has (& $incApps $Pol) 'All' }
+    $grants    = { param($Pol) @(Get-TPCABuiltInGrantControls -Policy $Pol) }
+    $incUsers  = { param($Pol) @(Get-TPCAIncludedUsers -Policy $Pol) }
+    $incRoles  = { param($Pol) @(Get-TPCAIncludedRoles -Policy $Pol | ForEach-Object { $_.ToLowerInvariant() }) }
+    $excRoles  = { param($Pol) @(Get-TPCAExcludedRoles -Policy $Pol | ForEach-Object { $_.ToLowerInvariant() }) }
+    $incApps   = { param($Pol) @(Get-TPCAIncludedApps -Policy $Pol) }
+    $clientApp = { param($Pol) @(Get-TPCAClientAppTypes -Policy $Pol) }
+    $allUsers  = { param($Pol) Test-TPCAAllUsers -Policy $Pol }
+    $allApps   = { param($Pol) Test-TPCAAllApps -Policy $Pol }
     $riskOnly  = { param($Pol)
         $g = @(& $grants $Pol)
         (& $has $g 'passwordChange') -or (& $has $g 'riskRemediation') -or
-        @(& $list $Pol 'Conditions.UserRiskLevels').Count -gt 0 -or @(& $list $Pol 'Conditions.SignInRiskLevels').Count -gt 0
+        @(Get-TPCAUserRiskLevels -Policy $Pol).Count -gt 0 -or @(Get-TPCASignInRiskLevels -Policy $Pol).Count -gt 0
     }
     $requiresMfa = { param($Pol)
         $g = @(& $grants $Pol)
         $strength = [string](& $field $Pol 'GrantControls.AuthStrengthRequirementsSatisfied' '')
         $strengthId = [string](& $field $Pol 'GrantControls.AuthStrengthId' '')
-        (& $has $g 'mfa') -or $strength -eq 'mfa' -or ($strengthId -and -not $strength) -or @(& $list $Pol 'GrantControls.CustomControls').Count -gt 0
+        (& $has $g 'mfa') -or $strength -eq 'mfa' -or ($strengthId -and -not $strength) -or @(Get-TPCACustomGrantControls -Policy $Pol).Count -gt 0
     }
     $coversAdminRoles = { param($Pol)
         $inc = @(& $incRoles $Pol); $exc = @(& $excRoles $Pol); $everyone = & $allUsers $Pol
@@ -175,10 +180,10 @@ function Get-TPCAChecklist {
             (& $has (& $list $Pol 'Conditions.Locations.Include') 'All') -and $trusted
         }
         'MT.1012' = { param($Pol)
-            $levels = & $list $Pol 'Conditions.SignInRiskLevels'
+            $levels = @(Get-TPCASignInRiskLevels -Policy $Pol)
             (-not (& $has (& $grants $Pol) 'passwordChange')) -and (& $requiresMfa $Pol) -and (& $allUsers $Pol) -and (& $allApps $Pol) -and (& $has $levels 'high') -and (& $has $levels 'medium')
         }
-        'MT.1013' = { param($Pol) (& $has (& $grants $Pol) 'passwordChange') -and (& $allUsers $Pol) -and (& $allApps $Pol) -and (& $has (& $list $Pol 'Conditions.UserRiskLevels') 'high') }
+        'MT.1013' = { param($Pol) (& $has (& $grants $Pol) 'passwordChange') -and (& $allUsers $Pol) -and (& $allApps $Pol) -and (& $has @(Get-TPCAUserRiskLevels -Policy $Pol) 'high') }
         'MT.1014' = { param($Pol)
             $g = @(& $grants $Pol)
             $device = @($g | Where-Object { $_ -in @('compliantDevice', 'domainJoinedDevice') })

@@ -1,0 +1,127 @@
+#Requires -Version 7.0
+#
+# Get-TPCAPolicyFacts.ps1
+#
+# Purpose: The one place that reads Conditional Access policy FACTS: primitive
+#   readings of a single policy (its state, its grant controls and grant
+#   alternatives, whether it targets all users and all resources, the users,
+#   roles and resources it includes or excludes, its client app types, its
+#   risk-level conditions, its sign-in frequency). A fact says what the policy
+#   object holds; it never decides whether that is enough. Judgments stay with
+#   their owners: the scored evaluators (Evaluators/Test-TPControl*.ps1), the
+#   effective-coverage helpers (Lib/Get-TPEffectiveCoverage.ps1), the CA view
+#   (Lib/Get-TPConditionalAccessView.ps1), What If (Lib/Invoke-TPCAWhatIf.ps1)
+#   and the Maester-style checklist (Lib/Get-TPCAChecklist.ps1) all read
+#   through these functions and judge on their own terms.
+#   Module scope only (not exported), like the other Lib helpers.
+# Dependencies: Get-TPNestedProperty, Get-TPObjectField, Test-TPFieldPresent.
+# Data keys consumed / set: none (each function takes one policy object, in the
+#   shape Invoke-TPCollectAADCAPolicies stores). Graph scopes / cmdlets: none.
+
+# ── Conditional Access reading helpers ───────────────────────────────────────
+# A grant with operator OR is satisfied by ANY of its controls, so "requires
+# MFA" holds only when every alternative is MFA (or an authentication
+# strength). "compliantDevice OR mfa" requires neither. A custom control
+# (grantControls.customAuthenticationFactors, a third-party MFA provider) is
+# an alternative like any other: "mfa OR custom control" lets the custom
+# provider satisfy the grant, so it does not require Entra MFA; left out of
+# this list, that grant read as MFA mandatory.
+function Get-TPCAGrantAlternatives {
+    [CmdletBinding()]
+    param([AllowNull()] $Policy)
+    $builtIn = @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.BuiltInControls' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    $alts = [System.Collections.Generic.List[string]]::new()
+    foreach ($b in $builtIn) { $alts.Add($b) }
+    if ([string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.AuthStrengthId' -Default '')) { $alts.Add('authStrength') }
+    foreach ($t in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.TermsOfUse' -Default @() | Where-Object { $_ })) { $alts.Add('termsOfUse') }
+    foreach ($c in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.CustomControls' -Default @() | Where-Object { $_ })) { $alts.Add('customControl') }
+    $op = [string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.Operator' -Default '')
+    [pscustomobject]@{ Operator = $(if ($alts.Count -le 1) { 'AND' } else { $op.ToUpperInvariant() }); Controls = @($alts) }
+}
+
+function Test-TPCAGrantRequires {
+    <# True when satisfying the grant NECESSARILY involves one of $Any. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Policy, [Parameter(Mandatory)] [string[]] $Any)
+    $g = Get-TPCAGrantAlternatives -Policy $Policy
+    if ($g.Controls.Count -eq 0) { return $false }
+    if ($g.Operator -eq 'OR') { return (@($g.Controls | Where-Object { $_ -notin $Any }).Count -eq 0) }
+    return (@($g.Controls | Where-Object { $_ -in $Any }).Count -gt 0)
+}
+
+function Test-TPCAAllUsers {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Policy)
+    return (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.IncludeUsers' -Default @()) -contains 'All')
+}
+
+function Test-TPCAAllApps {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Policy)
+    return (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Include' -Default @()) -contains 'All')
+}
+
+# ── Raw lists ────────────────────────────────────────────────────────────────
+# Each returns the stored strings of one policy field: $null and empty entries
+# dropped, every entry a [string], an absent field an empty array (absent is
+# "nothing listed", which the CALLER judges: a fact does not decide whether a
+# missing condition means "not read").
+function Get-TPCAPolicyList {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([AllowNull()] $Policy, [Parameter(Mandatory)] [string] $Path)
+    return @(Get-TPNestedProperty -Object $Policy -Path $Path -Default @() | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { [string]$_ })
+}
+
+function Get-TPCAPolicyState {
+    <# The policy's stored state ('enabled', 'enabledForReportingButNotEnforced', 'disabled'), or '' when absent. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Policy)
+    return [string](Get-TPNestedProperty -Object $Policy -Path 'State' -Default '')
+}
+
+function Get-TPCABuiltInGrantControls { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'GrantControls.BuiltInControls') }
+function Get-TPCACustomGrantControls  { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'GrantControls.CustomControls') }
+function Get-TPCAIncludedUsers        { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.Users.IncludeUsers') }
+function Get-TPCAIncludedRoles        { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.Users.IncludeRoles') }
+function Get-TPCAExcludedRoles        { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.Users.ExcludeRoles') }
+function Get-TPCAIncludedApps         { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.Applications.Include') }
+function Get-TPCAClientAppTypes       { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.ClientAppTypes') }
+function Get-TPCAUserRiskLevels       { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.UserRiskLevels') }
+function Get-TPCASignInRiskLevels     { [CmdletBinding()] [OutputType([string[]])] param([AllowNull()] $Policy) return @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.SignInRiskLevels') }
+
+# Every client app type a policy can select. CIS Microsoft 365 v7.0.0 audits the
+# risk policies (5.2.2.6, 5.2.2.7) as scoped to every client app, so a policy that
+# leaves some out is reported, not counted toward the CIS requirement.
+function Get-TPCAAllClientAppTypes {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    return @('browser', 'mobileAppsAndDesktopClients', 'exchangeActiveSync', 'other')
+}
+
+function Get-TPCASignInFrequencyEveryTime {
+    <#
+    .SYNOPSIS
+        'EveryTime' when a policy's sign-in frequency session control is on and set to every
+        time, 'Other' when it is off, absent or periodic, 'NotRead' when a results file
+        predates the read (no SignInFrequency key, or an enabled control with neither a
+        FrequencyInterval nor a Type to tell the two apart).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Policy)
+    $sc = Get-TPObjectField -Item $Policy -Key 'SessionControls' -Default $null
+    if (-not (Test-TPFieldPresent -Item $sc -Key 'SignInFrequency')) { return 'NotRead' }
+    $sif = Get-TPObjectField -Item $sc -Key 'SignInFrequency' -Default $null
+    if ($null -eq $sif -or (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $false) -ne $true) { return 'Other' }
+    if (Test-TPFieldPresent -Item $sif -Key 'FrequencyInterval') {
+        return $(if ([string](Get-TPObjectField -Item $sif -Key 'FrequencyInterval' -Default '') -eq 'everyTime') { 'EveryTime' } else { 'Other' })
+    }
+    if ([string](Get-TPObjectField -Item $sif -Key 'Type' -Default '')) { return 'Other' }
+    return 'NotRead'
+}

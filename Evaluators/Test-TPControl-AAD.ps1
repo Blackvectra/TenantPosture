@@ -180,63 +180,8 @@ function Get-TPPIMScopedPolicies {
     return [pscustomobject]@{ Scoped = $true; Policies = @($priv) }
 }
 
-# ── Conditional Access reading helpers ───────────────────────────────────────
-# A grant with operator OR is satisfied by ANY of its controls, so "requires
-# MFA" holds only when every alternative is MFA (or an authentication
-# strength). "compliantDevice OR mfa" requires neither. A custom control
-# (grantControls.customAuthenticationFactors, a third-party MFA provider) is
-# an alternative like any other: "mfa OR custom control" lets the custom
-# provider satisfy the grant, so it does not require Entra MFA; left out of
-# this list, that grant read as MFA mandatory.
-function Get-TPCAGrantAlternatives {
-    [CmdletBinding()]
-    param([AllowNull()] $Policy)
-    $builtIn = @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.BuiltInControls' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
-    $alts = [System.Collections.Generic.List[string]]::new()
-    foreach ($b in $builtIn) { $alts.Add($b) }
-    if ([string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.AuthStrengthId' -Default '')) { $alts.Add('authStrength') }
-    foreach ($t in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.TermsOfUse' -Default @() | Where-Object { $_ })) { $alts.Add('termsOfUse') }
-    foreach ($c in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.CustomControls' -Default @() | Where-Object { $_ })) { $alts.Add('customControl') }
-    $op = [string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.Operator' -Default '')
-    [pscustomobject]@{ Operator = $(if ($alts.Count -le 1) { 'AND' } else { $op.ToUpperInvariant() }); Controls = @($alts) }
-}
-
-function Test-TPCAGrantRequires {
-    <# True when satisfying the grant NECESSARILY involves one of $Any. #>
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([AllowNull()] $Policy, [Parameter(Mandatory)] [string[]] $Any)
-    $g = Get-TPCAGrantAlternatives -Policy $Policy
-    if ($g.Controls.Count -eq 0) { return $false }
-    if ($g.Operator -eq 'OR') { return (@($g.Controls | Where-Object { $_ -notin $Any }).Count -eq 0) }
-    return (@($g.Controls | Where-Object { $_ -in $Any }).Count -gt 0)
-}
-
-# Is a field present on a collected object, whatever its value? Separates "the
-# collector wrote an empty list" from "a results file from before the field was
-# collected" (Get-TPObjectField returns an empty array as $null, so it cannot).
-function Test-TPFieldPresent {
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([AllowNull()] $Item, [Parameter(Mandatory)] [string] $Key)
-    if ($null -eq $Item) { return $false }
-    if ($Item -is [System.Collections.IDictionary]) { return [bool]$Item.Contains($Key) }
-    return ($null -ne $Item.PSObject.Properties[$Key])
-}
-
-function Test-TPCAAllUsers {
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([AllowNull()] $Policy)
-    return (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.IncludeUsers' -Default @()) -contains 'All')
-}
-
-function Test-TPCAAllApps {
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([AllowNull()] $Policy)
-    return (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Include' -Default @()) -contains 'All')
-}
+# The Conditional Access policy facts (grant alternatives, all users / all apps,
+# client app types, sign-in frequency) live in Lib/Get-TPCAPolicyFacts.ps1.
 
 function Get-SafeProp {
     param($obj, [string]$prop, $default = $null)
@@ -723,38 +668,6 @@ function Get-TPRiskCoverageVerdict {
         foreach ($o in @($cv.AffectedObjects)) { if ($seen.Add("$([string]$o.Principal)|$([string]$o.Sentence)")) { $ao += $o } }
     }
     return [ordered]@{ Verified = $v; Shortfalls = $s; NotEstablished = $u; AffectedObjects = $ao }
-}
-
-# Every client app type a policy can select. CIS Microsoft 365 v7.0.0 audits the
-# risk policies (5.2.2.6, 5.2.2.7) as scoped to every client app, so a policy that
-# leaves some out is reported, not counted toward the CIS requirement.
-function Get-TPCAAllClientAppTypes {
-    [CmdletBinding()]
-    [OutputType([string[]])]
-    param()
-    return @('browser', 'mobileAppsAndDesktopClients', 'exchangeActiveSync', 'other')
-}
-
-function Get-TPCASignInFrequencyEveryTime {
-    <#
-    .SYNOPSIS
-        'EveryTime' when a policy's sign-in frequency session control is on and set to every
-        time, 'Other' when it is off, absent or periodic, 'NotRead' when a results file
-        predates the read (no SignInFrequency key, or an enabled control with neither a
-        FrequencyInterval nor a Type to tell the two apart).
-    #>
-    [CmdletBinding()]
-    [OutputType([string])]
-    param([AllowNull()] $Policy)
-    $sc = Get-TPObjectField -Item $Policy -Key 'SessionControls' -Default $null
-    if (-not (Test-TPFieldPresent -Item $sc -Key 'SignInFrequency')) { return 'NotRead' }
-    $sif = Get-TPObjectField -Item $sc -Key 'SignInFrequency' -Default $null
-    if ($null -eq $sif -or (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $false) -ne $true) { return 'Other' }
-    if (Test-TPFieldPresent -Item $sif -Key 'FrequencyInterval') {
-        return $(if ([string](Get-TPObjectField -Item $sif -Key 'FrequencyInterval' -Default '') -eq 'everyTime') { 'EveryTime' } else { 'Other' })
-    }
-    if ([string](Get-TPObjectField -Item $sif -Key 'Type' -Default '')) { return 'Other' }
-    return 'NotRead'
 }
 
 function Get-TPCisRiskPolicyCheck {
