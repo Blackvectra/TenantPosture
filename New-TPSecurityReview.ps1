@@ -13,8 +13,10 @@
     The review groups every check into: recommended next steps (with what to
     change), ready to turn on (a report-only policy exists), in place, and not
     checked. Page one says it is a point-in-time configuration review, not an
-    audit or a compliance determination. No account name, policy name or
-    command is printed.
+    audit or a compliance determination. No policy name or command is printed.
+    Accounts are named only in the Account lifecycle section (leavers and
+    direct access, when the results file carries it), by display name and UPN
+    only, up to 25 per check with the total.
 
     A partial (-ControlId) or quick (-Quick) run is refused (exit 4), and so is
     an incident-response output or a results file without the checklists.
@@ -96,7 +98,7 @@ try {
         Write-Host '  [!] That file is an incident-response output, not an assessment. Nothing was written.' -ForegroundColor Yellow
         exit 4
     }
-    $model = Get-TPSecurityReviewReport -CAChecklist $run.CAChecklist -IntuneChecklist $run.IntuneChecklist -Metadata $run.Metadata -ClientName $ClientName -PreparedBy $PreparedBy
+    $model = Get-TPSecurityReviewReport -CAChecklist $run.CAChecklist -IntuneChecklist $run.IntuneChecklist -AccountLifecycle $run.AccountLifecycle -Metadata $run.Metadata -ClientName $ClientName -PreparedBy $PreparedBy
     Write-Host ''
     if (-not $model.Available) {
         Write-Host "  [!] $($model.Note)" -ForegroundColor Yellow

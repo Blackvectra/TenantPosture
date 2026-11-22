@@ -210,6 +210,8 @@
         'Publish-TPCAChecklist',
         'Get-TPIntuneChecklist',
         'Publish-TPIntuneChecklist',
+        'Get-TPAccountLifecycle',
+        'Publish-TPAccountLifecycle',
         'Get-TPScapView',
         'Publish-TPScapView',
         'Get-TPSecurityReviewReport',
