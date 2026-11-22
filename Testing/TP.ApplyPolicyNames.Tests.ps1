@@ -123,6 +123,17 @@ function New-MgIdentityConditionalAccessPolicy {
         @($hits) | Should -BeNullOrEmpty
     }
 
+    It 'names an enabled third-party policy it found instead of a create action' {
+        $p = & $script:Policy 'ACME-Block-Legacy-Authentication' 'Legacy'
+        $p.State = 'enabled'
+        $r = & $script:Run @($p)
+        $res = & $script:ResultFor $r 'AAD-1.1'
+        $res.Status | Should -Be 'AlreadyCompliant' -Because $r.Console
+        $res.Action | Should -Match 'ACME-Block-Legacy-Authentication'
+        $r.Console  | Should -Not -Match 'Found : Create'
+        $r.Created  | Should -Not -Contain 'TP-Block-Legacy-Authentication'
+    }
+
     It 'does not treat a third-party prefix as owned' {
         $r = & $script:Run @(& $script:Policy 'ACME-Block-Legacy-Authentication' 'Legacy')
         (& $script:ResultFor $r 'AAD-1.1').Status | Should -Be 'Applied' -Because $r.Console
