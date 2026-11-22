@@ -27,9 +27,11 @@ Describe 'Name guard — former practice name' {
 
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
 
-        # Whole-word or word-prefix match, any case: NRG, nrg, NRGBaseline, NRG-1.
-        # A leading word boundary keeps strings like "energy" or "SNRG" out.
-        $script:NamePattern = [regex]::new('\bnrg', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        # Word or word-prefix match: any case when not preceded by a letter or
+        # digit (NRG, nrg, NRGBaseline, NRG-1, Get_NRG), plus the name as a
+        # capitalized identifier part (TPNRGBaseline, TPNrgBaseline). Lowercase
+        # inside a word ("enrgy") is not counted.
+        $script:NamePattern = [regex]::new('(?i:(?<![A-Za-z0-9])nrg)|(?<=[A-Za-z0-9])N(?:RG|rg)')
 
         # Whole files exempt from the guard (repo-relative, forward slashes).
         $script:NameGuardAllowFiles = @(
@@ -93,6 +95,7 @@ Describe 'Name guard — former practice name' {
         foreach ($g in $byFile) {
             $n = ($g.Group | Measure-Object -Property Count -Sum).Sum
             Write-Host ("  NameGuard {0,5}  {1}" -f $n, $g.Name)
+            foreach ($h in $g.Group) { Write-Host ("    {0}:{1}" -f $h.Path, $h.Line) }
         }
         Write-Host ("NameGuard: {0} occurrence(s) of the former practice name in {1} file(s) outside the allowlist" -f $script:Total, $byFile.Count)
 
