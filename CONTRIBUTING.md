@@ -70,6 +70,7 @@ assessment needs. You only need those to run against a tenant.
 ./tools/Invoke-TPSecurityAnalysis.ps1          # security rules, any severity
 ./tools/Sync-ExportedFunctions.ps1 -Validate   # the one export list is valid
 python3 tools/Test-MarkdownDocs.py             # code fences and relative links
+./tools/Test-TPNoClientData.ps1                # no client output, certificates or unreviewed mail domains
 ```
 
 Use the gate, not a bare `Invoke-Pester`: a test file that fails to parse runs
