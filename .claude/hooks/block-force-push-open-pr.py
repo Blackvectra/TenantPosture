@@ -63,6 +63,22 @@ def unknown_option(a):
     return a.startswith("-") and "=" not in a and not FORCE.match(a) and a not in NOVALUE and not re.fullmatch(r"-[fuvqnd46]+", a)
 
 
+# Long options git accepts by any unambiguous prefix (--mir is --mirror). An ambiguous prefix makes
+# git refuse the command, so reading it as the riskier option only blocks a push git would not run.
+LONG = ("--mirror", "--all", "--branches", "--force-with-lease", "--force-if-includes", "--force", "--repo")
+
+
+def canon(a):
+    """The full name of an abbreviated long option, keeping any =value."""
+    name, eq, val = a.partition("=")
+    if not a.startswith("--") or len(name) < 3 or name in NOVALUE or name in LONG:
+        return a
+    for full in LONG:
+        if full.startswith(name):
+            return full + eq + val
+    return a
+
+
 def git_config(key, cwd):
     return run(["git", "config", "--get-all", key], cwd).stdout.split()
 
@@ -105,7 +121,8 @@ def branches_of(refspecs, remote, cwd):
         dst = spec.lstrip("+").split(":")[-1]
         if dst in ("HEAD", "@"):
             dst = current_branch(cwd)
-        dst = re.sub(r"^refs/heads/", "", dst)
+        # git resolves a short name through refs/<name> before refs/heads/<name>, so heads/x is branch x.
+        dst = re.sub(r"^(refs/)?heads/", "", dst)
         if "*" in dst:
             # refs/heads/*:refs/heads/* pushes every branch that matches the pattern.
             block(f"Force-push blocked: the refspec '{spec}' is a pattern that can push many branches, and each one's pull requests are not checked. Name the branches, or run it yourself.")
@@ -165,6 +182,7 @@ def main():
     shell_dir, saved, prev = None, [], 0
     # A git switch or checkout earlier in the command changes which branch HEAD names when the push runs.
     head_moved = False
+    config_moved = False
     analyzed, pushes = False, 0
     for argv, d, sub in parts:
         while d > prev:
@@ -206,9 +224,13 @@ def main():
         # symbolic-ref, rebase...) may change which branch HEAD names when the push runs.
         if i < len(argv) and argv[i] not in ("push", "status", "log", "diff", "show", "add", "commit", "fetch", "rev-parse", "ls-files", "ls-remote", "grep", "blame"):
             head_moved = True
+        # git remote set-url / rename and git config can change where a later push goes, which the
+        # hook's own lookups (run before the command) would not see.
+        if i < len(argv) and argv[i] in ("remote", "config"):
+            config_moved = True
         if i >= len(argv) or argv[i] != "push":
             continue
-        args = argv[i + 1:]
+        args = [canon(a) for a in argv[i + 1:]]
         pushes += 1
         # --mirror force-updates every ref without a force flag, so it counts as forced.
         if "--mirror" in args:
@@ -253,6 +275,8 @@ def main():
         # --repo names the destination outside the positional arguments the hook reads.
         if any(a.startswith("--repo") for a in args):
             block("Force-push blocked: --repo sets the destination, which the hook does not resolve. Name the remote as an argument, or run it yourself.")
+        if config_moved:
+            block("Force-push blocked: an earlier git remote or git config in the command may change where this push goes, so the destination could not be resolved. Run them separately, or run it yourself.")
         if cwd is UNKNOWN:
             block("Force-push blocked: an earlier cd in the command could not be followed, so the repository being pushed could not be resolved. Run it yourself if it is intended.")
         if any(a in ("--all", "--branches") for a in args):

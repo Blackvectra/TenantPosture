@@ -531,6 +531,18 @@ exit 0
             (Invoke-Hook -Command 'GIT_DIR=/elsewhere/.git git push --force origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
         }
 
+        It 'blocks a forced push after git remote set-url in the same command' {
+            (Invoke-Hook -Command 'git remote set-url origin /elsewhere.git; git push --force origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'resolves a heads/ short name to the branch it pushes' {
+            (Invoke-Hook -Command 'git push --force origin heads/feature' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'treats an abbreviated --mirror as --mirror' {
+            (Invoke-Hook -Command 'git push --mir origin' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
