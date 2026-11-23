@@ -122,9 +122,11 @@ def main():
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
         sys.exit(0)
     # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
-    # A part next to | or a single & runs in its own subprocess, so a cd there does not carry over.
+    # A part next to | or a single & runs in its own subprocess, so a cd there does not carry over,
+    # and a part after && or || (or before ||) may not run at all, so a cd there is unresolved too.
     parts, cur, depth, skip, last = [], [], 0, False, ""
     piped = lambda t: t in ("|", "&", "|&")
+    cond = lambda t, nxt: piped(t) or piped(nxt) or t in ("&&", "||") or nxt == "||"
     for t in tokens:
         if skip:
             skip = False
@@ -132,14 +134,18 @@ def main():
         # A redirection (>, 2>&1, <) does not end the command: drop it and its target word.
         if t and set(t) <= set("<>&") and ("<" in t or ">" in t):
             skip = not t.endswith("&")
+            # `2>/dev/null` lexes as `2` `>`: the descriptor belongs to the redirection, but `2 > x`
+            # makes 2 an argument. The two cannot be told apart, so leave a word the push check blocks on.
+            if cur and cur[-1].isdigit():
+                cur[-1] = "#fd"
             continue
         if t and all(c in "();<>|&" for c in t):
-            parts.append((cur, depth, piped(t) or piped(last)))
+            parts.append((cur, depth, cond(last, t)))
             cur, last = [], t
             depth += t.count("(") - t.count(")")
         else:
             cur.append(t)
-    parts.append((cur, depth, piped(last)))
+    parts.append((cur, depth, cond(last, "")))
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
     shell_dir, saved, prev = None, [], 0
@@ -198,7 +204,8 @@ def main():
             if cwd is UNKNOWN:
                 continue
             # A mirror remote pushes every ref, so one branch check cannot cover it.
-            if any(v.lower() == "true" for v in git_config(f"remote.{r}.mirror", cwd)):
+            # Read as a boolean, so 1, yes and on count as true the way git counts them.
+            if "true" in run(["git", "config", "--type=bool", "--get-all", f"remote.{r}.mirror"], cwd).stdout.split():
                 block(f"Force-push blocked: remote '{r}' is configured as a mirror, so this push force-updates every branch. Push the branches one at a time, or run it yourself.")
             if not any(v.startswith("+") for v in git_config(f"remote.{r}.push", cwd)):
                 continue
