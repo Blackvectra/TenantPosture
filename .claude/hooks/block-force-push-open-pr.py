@@ -98,8 +98,8 @@ def main():
     # Split on every shell control operator (&&, ||, ;, |, &, parentheses, newlines), so a
     # push inside a subshell, pipeline or background job is still seen.
     try:
-        # A backslash-newline continues the line in Bash, so join it before newlines become separators.
-        lex = shlex.shlex(re.sub(r"\\\r?\n", " ", cmd).replace("\n", " ; "), posix=True, punctuation_chars=True)
+        # Bash deletes a backslash-newline outright (even inside a word), so remove it before newlines become separators.
+        lex = shlex.shlex(re.sub(r"\\\r?\n", "", cmd).replace("\n", " ; "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         # No comment handling: shlex would cut `feature#fix` at the '#', which bash keeps as one
         # word. Reading a real comment as a command can only block, never allow.
@@ -111,7 +111,9 @@ def main():
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
         sys.exit(0)
     # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
-    parts, cur, depth, skip = [], [], 0, False
+    # A part next to | or a single & runs in its own subprocess, so a cd there does not carry over.
+    parts, cur, depth, skip, last = [], [], 0, False, ""
+    piped = lambda t: t in ("|", "&", "|&")
     for t in tokens:
         if skip:
             skip = False
@@ -121,17 +123,17 @@ def main():
             skip = not t.endswith("&")
             continue
         if t and all(c in "();<>|&" for c in t):
-            parts.append((cur, depth))
-            cur = []
+            parts.append((cur, depth, piped(t) or piped(last)))
+            cur, last = [], t
             depth += t.count("(") - t.count(")")
         else:
             cur.append(t)
-    parts.append((cur, depth))
+    parts.append((cur, depth, piped(last)))
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
     shell_dir, saved, prev = None, [], 0
     analyzed, pushes = False, 0
-    for argv, d in parts:
+    for argv, d, sub in parts:
         while d > prev:
             saved.append(shell_dir)
             prev += 1
@@ -140,7 +142,7 @@ def main():
             prev -= 1
         if argv and argv[0] in ("cd", "pushd", "popd"):
             target = argv[1] if len(argv) > 1 else "~"
-            if argv[0] == "popd" or target == "-" or "$" in target or "`" in target or shell_dir is UNKNOWN:
+            if sub or argv[0] == "popd" or target == "-" or "$" in target or "`" in target or shell_dir is UNKNOWN:
                 shell_dir = UNKNOWN
             else:
                 shell_dir = os.path.join(shell_dir or os.getcwd(), os.path.expanduser(target))
@@ -155,6 +157,9 @@ def main():
         while i < len(argv) and argv[i].startswith("-"):
             if argv[i] == "-c" and i + 1 < len(argv):
                 inline.append(argv[i + 1])
+            # --git-dir and --work-tree pick another repository, which the lookups would not see.
+            if argv[i].startswith(("--git-dir", "--work-tree")):
+                cwd = UNKNOWN
             if argv[i] == "-C" and i + 1 < len(argv):
                 cwd = UNKNOWN if cwd is UNKNOWN else os.path.join(cwd or os.getcwd(), argv[i + 1])
             i += 2 if argv[i] in ("-c", "-C") else 1
