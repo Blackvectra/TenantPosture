@@ -148,9 +148,10 @@ def main():
         if skip:
             skip = False
             continue
-        # A redirection (>, 2>&1, <) does not end the command: drop it and its target word.
+        # A redirection (>, 2>&1, <) does not end the command: drop it and its target word,
+        # including the descriptor after >& or <& (the 1 in 2>&1).
         if t and set(t) <= set("<>&") and ("<" in t or ">" in t):
-            skip = not t.endswith("&")
+            skip = True
             continue
         if t and all(c in "();<>|&" for c in t):
             parts.append((cur, depth, cond(last, t)))
@@ -162,6 +163,8 @@ def main():
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
     shell_dir, saved, prev = None, [], 0
+    # A git switch or checkout earlier in the command changes which branch HEAD names when the push runs.
+    head_moved = False
     analyzed, pushes = False, 0
     for argv, d, sub in parts:
         while d > prev:
@@ -196,6 +199,8 @@ def main():
             if argv[i] == "-C" and i + 1 < len(argv):
                 cwd = UNKNOWN if cwd is UNKNOWN else os.path.join(cwd or os.getcwd(), argv[i + 1])
             i += 2 if argv[i] in ("-c", "-C", "--config-env") else 1
+        if i < len(argv) and argv[i] in ("switch", "checkout"):
+            head_moved = True
         if i >= len(argv) or argv[i] != "push":
             continue
         args = argv[i + 1:]
@@ -248,7 +253,19 @@ def main():
         if any(a in ("--all", "--branches") for a in args):
             block("Force-push blocked: --all rewrites every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
         rest = [a for a in args if not a.startswith("-")]
+        # The pushed branch and the default remote follow HEAD, which an earlier switch or checkout moves.
+        if head_moved and (len(rest) < 2 or any(a.lstrip("+").split(":")[0] in ("", "HEAD", "@") for a in rest[1:])):
+            block("Force-push blocked: an earlier git switch or checkout in the command changes the current branch, so the branch this push updates could not be resolved. Name the branch, or run it yourself.")
         remote = rest[0] if rest else default_remote(cwd)
+        # A URL can be rewritten by url.<base>.insteadOf or pushInsteadOf, so its real destination may differ.
+        if re.search(r"[:/]", remote):
+            rw = run(["git", "config", "--get-regexp", r"^url\..*\.(push)?insteadof$"], cwd)
+            if rw.returncode not in (0, 1):
+                block("Force-push blocked: could not read the URL rewrite configuration, so the destination could not be resolved. Run it yourself if it is intended.")
+            for line in rw.stdout.splitlines():
+                val = line.partition(" ")[2]
+                if val and remote.startswith(val):
+                    block(f"Force-push blocked: the URL {remote!r} is rewritten by url.*.insteadOf configuration, so the destination could not be resolved. Name the remote, or run it yourself.")
         # The remote may be a name (resolved in the command's own directory) or a URL. A push
         # goes to the push URLs (remote.<name>.pushurl when set), which can differ from the fetch URL.
         urls = [remote] if re.search(r"[:/]", remote) else run(["git", "remote", "get-url", "--push", "--all", remote], cwd).stdout.split()

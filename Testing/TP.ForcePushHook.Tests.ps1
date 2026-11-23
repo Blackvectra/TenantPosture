@@ -505,6 +505,24 @@ exit 0
             (Invoke-Hook -Command 'git --config-env=remote.origin.mirror=TEST_MIRROR push origin').ExitCode | Should -Be 2
         }
 
+        It 'checks the current branch behind a descriptor duplication' {
+            (Invoke-Hook -Command 'git push --force origin 2>&1' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'blocks an implicit push after a branch switch in the same command' {
+            (Invoke-Hook -Command 'git switch other && git push --force origin' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a URL that configuration rewrites' {
+            & $script:Git -C $script:Repo config url.https://github.com/example/protected.git.insteadOf https://github.com/example/clean.git
+            try {
+                $r = Invoke-Hook -Command 'git push --force https://github.com/example/clean.git feature' -OpenBranch 'other'
+            } finally {
+                & $script:Git -C $script:Repo config --remove-section url.https://github.com/example/protected.git
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
