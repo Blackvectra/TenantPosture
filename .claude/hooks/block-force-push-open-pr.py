@@ -10,6 +10,7 @@ stderr text goes back to the agent. Fails closed: when the open-PR lookup cannot
 the force-push is blocked and the person can run it themselves.
 """
 import json
+import glob
 import os
 import re
 import shlex
@@ -96,7 +97,9 @@ def default_remote(cwd):
         val = git_config(key, cwd)
         if val:
             return val[0]
-    return "origin"
+    # With no setting, git uses the only configured remote when there is exactly one, else origin.
+    names = run(["git", "remote"], cwd).stdout.split()
+    return names[0] if len(names) == 1 else "origin"
 
 
 def branches_of(refspecs, remote, cwd):
@@ -145,7 +148,7 @@ def main():
         tokens = list(lex)
     except ValueError:
         # Unbalanced quotes are common in heredocs; block only when a forced git push could be in it.
-        if re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
+        if re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s--mir|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
         sys.exit(0)
     # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
@@ -239,6 +242,14 @@ def main():
         # the hook would read as one literal name. git's own @{...} has no comma or .., so it stays allowed.
         if any(re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", a) for a in args):
             block("Force-push blocked: an argument holds a shell brace expansion, so the destination could not be resolved. Write each remote and branch out, or run it yourself.")
+        # Bash pathname expansion (? and [...]) can turn a word into a file name that is also a branch.
+        # * is also a refspec wildcard, so it blocks only when it matches a file where the push runs.
+        for a in args:
+            if "?" in a or "[" in a or ("*" in a and (cwd is UNKNOWN or glob.glob(os.path.join(glob.escape(cwd or os.getcwd()), a)))):
+                block(f"Force-push blocked: the argument {a!r} may be expanded by the shell into file names, so the destination could not be resolved. Write the branch out, or run it yourself.")
+        # push -u / --set-upstream changes branch.<b>.merge, which a later push in the command may follow.
+        if any(a == "--set-upstream" or (re.match(r"^-[a-zA-Z]+$", a) and "u" in a) for a in args):
+            config_moved = True
         # --mirror force-updates every ref without a force flag, so it counts as forced.
         if "--mirror" in args:
             block("Force-push blocked: --mirror force-updates every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
@@ -340,7 +351,7 @@ def main():
     # eval) still shows its marker in the raw text, so it blocks rather than passing unread.
     # The raw count also catches a nested push beside one the parser did analyze.
     raw = len(re.findall(r"\bgit\b[^;&|\n()]*?\bpush\b", cmd))
-    if (not analyzed or raw > pushes) and re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
+    if (not analyzed or raw > pushes) and re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s--mir|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
         block("Force-push check blocked: the command looks like a forced git push the hook could not parse reliably (a redirection, bash -c or eval?). Run it yourself if it is intended.")
     sys.exit(0)
 
