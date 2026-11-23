@@ -60,6 +60,16 @@ def implicit_branch(remote, cwd):
     block(f"Force-push blocked: push.default={mode} may push several branches, and each one's pull requests are not checked. Name the branch, or run it yourself.")
 
 
+def default_remote(cwd):
+    """The remote a `git push` with no repository argument writes to, in Git's own order."""
+    cur = current_branch(cwd)
+    for key in (f"branch.{cur}.pushRemote", "remote.pushDefault", f"branch.{cur}.remote"):
+        val = git_config(key, cwd)
+        if val:
+            return val[0]
+    return "origin"
+
+
 def branches_of(refspecs, remote, cwd):
     """Remote branch names the refspecs of a `git push` write to."""
     if not refspecs:
@@ -136,26 +146,30 @@ def main():
         if i >= len(argv) or argv[i] != "push":
             continue
         args = argv[i + 1:]
+        # --mirror force-updates every ref without a force flag, so it counts as forced.
+        if "--mirror" in args:
+            block("Force-push blocked: --mirror force-updates every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
             continue
         if cwd is UNKNOWN:
             block("Force-push blocked: an earlier cd in the command could not be followed, so the repository being pushed could not be resolved. Run it yourself if it is intended.")
-        if any(a in ("--all", "--mirror", "--branches") for a in args):
-            block("Force-push blocked: --all/--mirror rewrites every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
+        if any(a in ("--all", "--branches") for a in args):
+            block("Force-push blocked: --all rewrites every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
         rest = [a for a in args if not a.startswith("-")]
-        remote = rest[0] if rest else "origin"
+        remote = rest[0] if rest else default_remote(cwd)
         # The remote may be a name (resolved in the command's own directory) or a URL. A push
         # goes to the push URLs (remote.<name>.pushurl when set), which can differ from the fetch URL.
         urls = [remote] if re.search(r"[:/]", remote) else run(["git", "remote", "get-url", "--push", "--all", remote], cwd).stdout.split()
         if not urls:
             block(f"Force-push blocked: could not read the push URL of remote '{remote}', so open pull requests could not be checked. Run it yourself if it is intended.")
-        repos = []
+        repos, pushed = [], set()
         for url in urls:
             m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$", url)
             if not m:
                 block(f"Force-push blocked: could not tell which GitHub repository remote '{remote}' is ({url!r}), so open pull requests could not be checked. Run it yourself if it is intended.")
             repo = m.group(1)
+            pushed.add(repo.lower())
             # A fork's branch usually heads a PR in the parent repository, not in the fork.
             p = run(["gh", "api", f"repos/{repo}", "--jq", ".parent.full_name // empty"])
             if p.returncode != 0:
@@ -164,15 +178,18 @@ def main():
         for br in branches_of(rest[1:], remote, cwd):
             for rp in repos:
                 # head: in search is a prefix match (head:change also finds change-docs), so each
-                # hit's real head branch is read and compared exactly.
-                r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "-f", "per_page=100", "--jq", ".items[].number"])
+                # hit's real head branch is read and compared exactly, on every page. A PR in the
+                # parent may come from another fork, so its head repository must be one pushed to.
+                r = run(["gh", "api", "--paginate", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "-f", "per_page=100", "--jq", ".items[].number"])
                 if r.returncode != 0:
                     block(f"Force-push blocked: could not check open pull requests for branch '{br}' ({r.stderr.strip()[:200]}). Run it yourself if it is intended.")
                 for num in r.stdout.split():
-                    h = run(["gh", "api", f"repos/{rp}/pulls/{num}", "--jq", ".head.ref"])
+                    h = run(["gh", "api", f"repos/{rp}/pulls/{num}", "--jq", '(.head.repo.full_name // "") + " " + .head.ref'])
                     if h.returncode != 0:
                         block(f"Force-push blocked: could not read pull request {num} in {rp} ({h.stderr.strip()[:200]}). Run it yourself if it is intended.")
-                    if h.stdout.strip() == br:
+                    head_repo, _, head_ref = h.stdout.rstrip("\n").partition(" ")
+                    # A deleted head fork reads as "": unknown, so it blocks.
+                    if head_ref == br and (not head_repo or head_repo.lower() in pushed):
                         block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {rp}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
     sys.exit(0)
 
