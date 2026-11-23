@@ -443,6 +443,32 @@ exit 0
             (Invoke-Hook -Command "git push --fo\`nrce origin feature" -OpenBranch 'feature').ExitCode | Should -Be 2
         }
 
+        It 'blocks an option whose next word could be read as a refspec' {
+            (Invoke-Hook -Command 'git push --force origin --recurse-submodules no' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'allows an option written with =value' {
+            (Invoke-Hook -Command 'git push --force origin --recurse-submodules=no feature' -OpenBranch 'other').ExitCode | Should -Be 0
+        }
+
+        It 'blocks an inline -c that makes an unforced push a mirror' {
+            (Invoke-Hook -Command 'git -c remote.origin.mirror=true push origin').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a shell comment among the arguments' {
+            (Invoke-Hook -Command 'git push --force origin #note' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a source-only refspec when the remote maps push refspecs' {
+            & $script:Git -C $script:Repo config remote.origin.push 'refs/heads/local:refs/heads/feature'
+            try {
+                $r = Invoke-Hook -Command 'git push --force origin local' -OpenBranch 'feature'
+            } finally {
+                & $script:Git -C $script:Repo config --unset remote.origin.push
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
