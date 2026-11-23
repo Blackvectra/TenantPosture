@@ -367,6 +367,18 @@ exit 0
             @($r.GhCalls -match 'search/issues').Count | Should -Be 0
         }
 
+        It 'blocks a shell variable as the destination branch' {
+            $r = Invoke-Hook -Command 'branch=feature; git push --force origin "$branch"'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
+        It 'blocks an inline -c that changes the push URL' {
+            $r = Invoke-Hook -Command 'git -c remote.origin.pushurl=https://github.com/other/repo.git push --force origin feature'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
