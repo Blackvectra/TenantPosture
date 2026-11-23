@@ -23,20 +23,30 @@ def block(msg):
     sys.exit(2)
 
 
-def run(args):
-    return subprocess.run(args, capture_output=True, text=True, timeout=30)
+def run(args, cwd=None):
+    # A missing tool or a hung lookup must block, not crash: a crash exits 1, which does not block.
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=30, cwd=cwd)
+    except (OSError, subprocess.SubprocessError) as e:
+        block(f"Force-push blocked: '{args[0]}' could not run ({e}), so open pull requests could not be checked. Run it yourself if it is intended.")
 
 
-def branches_of(argv):
-    """Remote branch names a `git push` argv writes to."""
-    rest = [a for a in argv if not a.startswith("-")]
-    refspecs = rest[1:]  # rest[0] is the remote
+def current_branch(cwd):
+    cur = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd).stdout.strip()
+    if not cur or cur == "HEAD":
+        block("Force-push blocked: HEAD is detached, so the destination branch could not be resolved. Run it yourself if it is intended.")
+    return cur
+
+
+def branches_of(refspecs, cwd):
+    """Remote branch names the refspecs of a `git push` write to."""
     if not refspecs:
-        cur = run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
-        return [cur] if cur and cur != "HEAD" else []
+        return [current_branch(cwd)]
     out = []
     for spec in refspecs:
         dst = spec.lstrip("+").split(":")[-1]
+        if dst in ("HEAD", "@"):
+            dst = current_branch(cwd)
         dst = re.sub(r"^refs/heads/", "", dst)
         if dst:
             out.append(dst)
@@ -58,8 +68,10 @@ def main():
         if len(argv) < 2:
             continue
         # skip `git -c k=v ...` options to find the subcommand
-        i = 1
+        i, cwd = 1, None
         while i < len(argv) and argv[i].startswith("-"):
+            if argv[i] == "-C" and i + 1 < len(argv):
+                cwd = argv[i + 1]
             i += 2 if argv[i] in ("-c", "-C") else 1
         if i >= len(argv) or argv[i] != "push":
             continue
@@ -67,12 +79,17 @@ def main():
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
             continue
-        url = run(["git", "remote", "get-url", "origin"]).stdout.strip()
-        m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?$", url)
+        if any(a in ("--all", "--mirror", "--branches") for a in args):
+            block("Force-push blocked: --all/--mirror rewrites every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
+        rest = [a for a in args if not a.startswith("-")]
+        remote = rest[0] if rest else "origin"
+        # The remote may be a name (resolved in the command's own directory) or a URL.
+        url = remote if re.search(r"[:/]", remote) else run(["git", "remote", "get-url", remote], cwd).stdout.strip()
+        m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$", url)
         if not m:
-            block(f"Force-push blocked: could not tell which GitHub repository origin is ({url!r}), so open pull requests could not be checked. Run it yourself if it is intended.")
+            block(f"Force-push blocked: could not tell which GitHub repository remote '{remote}' is ({url!r}), so open pull requests could not be checked. Run it yourself if it is intended.")
         repo = m.group(1)
-        for br in branches_of(args):
+        for br in branches_of(rest[1:], cwd):
             r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{repo} is:pr is:open head:{br}", "--jq", ".total_count"])
             if r.returncode != 0:
                 block(f"Force-push blocked: could not check open pull requests for branch '{br}' ({r.stderr.strip()[:200]}). Run it yourself if it is intended.")
