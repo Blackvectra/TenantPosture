@@ -431,6 +431,18 @@ exit 0
             (Invoke-Hook -Command 'git push origin feature 2>&1' -OpenBranch 'feature').ExitCode | Should -Be 0
         }
 
+        It 'blocks a forced push with --git-dir' {
+            (Invoke-Hook -Command 'git --git-dir=/other/.git push --force origin feature' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'does not carry a cd inside a pipeline over to a later push' {
+            (Invoke-Hook -Command 'cd /tmp | cat; git push --force origin feature' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a force flag split by a line continuation' {
+            (Invoke-Hook -Command "git push --fo\`nrce origin feature" -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
