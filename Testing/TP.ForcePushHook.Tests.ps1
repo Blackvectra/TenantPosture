@@ -266,5 +266,30 @@ esac
             $r.ExitCode | Should -Be 2
             ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets .*head:feature '
         }
+
+        It 'resolves the push in the directory an earlier cd moved to' {
+            $r = Invoke-Hook -Command "cd '$($script:Repo)' && git push --force origin feature" -OpenBranch 'feature' -Cwd $script:Tmp
+            $r.ExitCode | Should -Be 2
+            ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets .*head:feature '
+        }
+
+        It 'blocks when an earlier cd cannot be followed (<Cd>)' -ForEach @(
+            @{ Cd = 'cd -' }, @{ Cd = 'cd $OTHER' }, @{ Cd = 'popd' }
+        ) {
+            $r = Invoke-Hook -Command "$Cd && git push --force origin feature"
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
+        It 'checks the push URL when it differs from the fetch URL' {
+            & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
+            try {
+                $r = Invoke-Hook -Command 'git push --force origin feature'
+            } finally {
+                & $script:Git -C $script:Repo config --unset-all remote.origin.pushurl
+            }
+            ($r.GhCalls -join "`n") | Should -Match 'repo:acme/push-target '
+            ($r.GhCalls -join "`n") | Should -Not -Match 'repo:acme/widgets is:'
+        }
     }
 }

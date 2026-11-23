@@ -16,6 +16,7 @@ import shlex
 import subprocess
 import sys
 
+UNKNOWN = object()
 FORCE = re.compile(r"^(--force|--force-with-lease(=.*)?|--force-if-includes|-f|-[a-zA-Z]*f[a-zA-Z]*)$")
 
 
@@ -108,16 +109,26 @@ def main():
         else:
             cur.append(t)
     parts.append(cur)
+    # A `cd` earlier in the command moves where a later git runs. None means the hook's own
+    # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
+    shell_dir = None
     for argv in parts:
+        if argv and argv[0] in ("cd", "pushd", "popd"):
+            target = argv[1] if len(argv) > 1 else "~"
+            if argv[0] == "popd" or target == "-" or "$" in target or "`" in target or shell_dir is UNKNOWN:
+                shell_dir = UNKNOWN
+            else:
+                shell_dir = os.path.join(shell_dir or os.getcwd(), os.path.expanduser(target))
+            continue
         while argv and argv[0] != "git":
             argv.pop(0)
         if len(argv) < 2:
             continue
         # skip `git -c k=v ...` options to find the subcommand
-        i, cwd = 1, None
+        i, cwd = 1, shell_dir
         while i < len(argv) and argv[i].startswith("-"):
             if argv[i] == "-C" and i + 1 < len(argv):
-                cwd = argv[i + 1]
+                cwd = UNKNOWN if cwd is UNKNOWN else os.path.join(cwd or os.getcwd(), argv[i + 1])
             i += 2 if argv[i] in ("-c", "-C") else 1
         if i >= len(argv) or argv[i] != "push":
             continue
@@ -125,21 +136,28 @@ def main():
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
             continue
+        if cwd is UNKNOWN:
+            block("Force-push blocked: an earlier cd in the command could not be followed, so the repository being pushed could not be resolved. Run it yourself if it is intended.")
         if any(a in ("--all", "--mirror", "--branches") for a in args):
             block("Force-push blocked: --all/--mirror rewrites every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
         rest = [a for a in args if not a.startswith("-")]
         remote = rest[0] if rest else "origin"
-        # The remote may be a name (resolved in the command's own directory) or a URL.
-        url = remote if re.search(r"[:/]", remote) else run(["git", "remote", "get-url", remote], cwd).stdout.strip()
-        m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$", url)
-        if not m:
-            block(f"Force-push blocked: could not tell which GitHub repository remote '{remote}' is ({url!r}), so open pull requests could not be checked. Run it yourself if it is intended.")
-        repo = m.group(1)
-        # A fork's branch usually heads a PR in the parent repository, not in the fork.
-        p = run(["gh", "api", f"repos/{repo}", "--jq", ".parent.full_name // empty"])
-        if p.returncode != 0:
-            block(f"Force-push blocked: could not read repository {repo} ({p.stderr.strip()[:200]}), so open pull requests could not be checked. Run it yourself if it is intended.")
-        repos = [repo] + [x for x in p.stdout.split() if x != repo]
+        # The remote may be a name (resolved in the command's own directory) or a URL. A push
+        # goes to the push URLs (remote.<name>.pushurl when set), which can differ from the fetch URL.
+        urls = [remote] if re.search(r"[:/]", remote) else run(["git", "remote", "get-url", "--push", "--all", remote], cwd).stdout.split()
+        if not urls:
+            block(f"Force-push blocked: could not read the push URL of remote '{remote}', so open pull requests could not be checked. Run it yourself if it is intended.")
+        repos = []
+        for url in urls:
+            m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$", url)
+            if not m:
+                block(f"Force-push blocked: could not tell which GitHub repository remote '{remote}' is ({url!r}), so open pull requests could not be checked. Run it yourself if it is intended.")
+            repo = m.group(1)
+            # A fork's branch usually heads a PR in the parent repository, not in the fork.
+            p = run(["gh", "api", f"repos/{repo}", "--jq", ".parent.full_name // empty"])
+            if p.returncode != 0:
+                block(f"Force-push blocked: could not read repository {repo} ({p.stderr.strip()[:200]}), so open pull requests could not be checked. Run it yourself if it is intended.")
+            repos += [x for x in [repo] + p.stdout.split() if x not in repos]
         for br in branches_of(rest[1:], remote, cwd):
             for rp in repos:
                 r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "--jq", ".total_count"])
