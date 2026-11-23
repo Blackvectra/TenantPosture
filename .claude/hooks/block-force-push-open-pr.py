@@ -58,6 +58,11 @@ NOVALUE = {"--force-if-includes", "--no-force-if-includes", "--set-upstream", "-
            "--no-signed", "--no-recurse-submodules"}
 
 
+def unknown_option(a):
+    """An option the hook does not know to take no separate value, so the next word may be its value."""
+    return a.startswith("-") and "=" not in a and not FORCE.match(a) and a not in NOVALUE and not re.fullmatch(r"-[fuvqnd46]+", a)
+
+
 def git_config(key, cwd):
     return run(["git", "config", "--get-all", key], cwd).stdout.split()
 
@@ -180,14 +185,17 @@ def main():
         # skip `git -c k=v ...` options to find the subcommand
         i, cwd, inline = 1, shell_dir, []
         while i < len(argv) and argv[i].startswith("-"):
-            if argv[i] == "-c" and i + 1 < len(argv):
+            if argv[i] in ("-c", "--config-env") and i + 1 < len(argv):
                 inline.append(argv[i + 1])
+            # --config-env=<name>=<envvar> overrides configuration the way -c does.
+            if argv[i].startswith("--config-env="):
+                inline.append(argv[i].split("=", 1)[1])
             # --git-dir and --work-tree pick another repository, which the lookups would not see.
             if argv[i].startswith(("--git-dir", "--work-tree")):
                 cwd = UNKNOWN
             if argv[i] == "-C" and i + 1 < len(argv):
                 cwd = UNKNOWN if cwd is UNKNOWN else os.path.join(cwd or os.getcwd(), argv[i + 1])
-            i += 2 if argv[i] in ("-c", "-C") else 1
+            i += 2 if argv[i] in ("-c", "-C", "--config-env") else 1
         if i >= len(argv) or argv[i] != "push":
             continue
         args = argv[i + 1:]
@@ -204,7 +212,9 @@ def main():
             # A configured `remote.<r>.push` with a + refspec, or remote.<r>.mirror, makes a plain
             # push forced. Refspecs on the command line replace the configured ones.
             rest = [a for a in args if not a.startswith("-")]
-            if len(rest) > 1:
+            # An option that may take the next word as its value (--recurse-submodules no) makes the
+            # positional count unreliable, so configured forcing is still checked below.
+            if len(rest) > 1 and not any(unknown_option(a) for a in args):
                 continue
             if any(a.startswith("--repo") for a in args):
                 continue
@@ -225,7 +235,7 @@ def main():
         # An option that takes its value as the next word (--recurse-submodules no, -o x) would make
         # that value look like a refspec. Only options known to take no separate value are read.
         for a in args:
-            if a.startswith("-") and "=" not in a and not FORCE.match(a) and a not in NOVALUE and not re.fullmatch(r"-[fuvqnd46]+", a):
+            if unknown_option(a):
                 block(f"Force-push blocked: the option '{a}' is not one the hook knows, and it may take the next word as its value, so the destination could not be resolved. Use --option=value, or run it yourself.")
         # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
         if any("$" in a or "`" in a for a in args):

@@ -491,6 +491,20 @@ exit 0
             $r.ExitCode | Should -Be 2
         }
 
+        It 'checks a configured mirror behind a push option value' {
+            & $script:Git -C $script:Repo config remote.origin.mirror true
+            try {
+                $r = Invoke-Hook -Command 'git push origin --recurse-submodules no'
+            } finally {
+                & $script:Git -C $script:Repo config --unset remote.origin.mirror
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
+        It 'blocks a --config-env that changes remote configuration' {
+            (Invoke-Hook -Command 'git --config-env=remote.origin.mirror=TEST_MIRROR push origin').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
