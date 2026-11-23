@@ -1980,15 +1980,15 @@
     {
       "ControlId": "AAD-4.2",
       "Title": "External Collaboration Settings Restricted",
-      "Description": "Users cannot create new tenants and legacy MSOL PowerShell is blocked.",
-      "BusinessRisk": "Unrestricted external collaboration settings enable shadow IT tenant creation and legacy protocol abuse.",
+      "Description": "Non-admin users cannot create new tenants.",
+      "BusinessRisk": "Letting any user create a tenant enables shadow IT tenants outside the organization's security controls.",
       "Severity": "Medium",
       "Workload": "AAD",
       "Category": "Identity",
       "Automated": true,
       "CollectorDependency": "AAD-IdentityGovernance",
       "EvaluatorFunction": "Test-TPControlAADExternalCollab",
-      "Remediation": "Entra ID > User settings > Restrict non-admin users from creating tenants. Block MSOL PowerShell via authorization policy.",
+      "Remediation": "Entra ID > User settings > Restrict non-admin users from creating tenants > Yes.",
       "References": {
         "CISControls": [
           "6.8"
