@@ -776,13 +776,13 @@
         "AAD-IdentityGovernance"
       ],
       "EvidenceSource": "Assessment control AAD-4.2 (AAD-IdentityGovernance)",
-      "ExpectedState": "CIS 5.1.2.3: Ensure 'Restrict non-admin users from creating tenants' is set to 'Yes'. Checked as: Users cannot create new tenants and legacy MSOL PowerShell is blocked.",
+      "ExpectedState": "CIS 5.1.2.3: Ensure 'Restrict non-admin users from creating tenants' is set to 'Yes'. Checked as: Non-admin users cannot create new tenants.",
       "SlaClass": "Standard",
       "DependsOn": [],
       "FreshnessClass": "Weekly",
       "EffectivenessCheck": "No effectiveness check is defined for this requirement; configuration only.",
       "EffectivenessCapability": "NotCollected",
-      "Reason": "Unrestricted external collaboration settings enable shadow IT tenant creation and legacy protocol abuse.",
+      "Reason": "Letting any user create a tenant enables shadow IT tenants outside the organization's security controls.",
       "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 5.1.2.3 (E3 Level 1 / E5 Level 1), the profile this tier adopts."
     },
     {

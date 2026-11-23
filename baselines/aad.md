@@ -492,13 +492,13 @@ Entra ID > External Identities > External collaboration settings > Guest invite 
 **License required:** Included (all plans)
 
 **Description:**
-Users cannot create new tenants and legacy MSOL PowerShell is blocked.
+Non-admin users cannot create new tenants.
 
 **Business risk:**
-Unrestricted external collaboration settings enable shadow IT tenant creation and legacy protocol abuse.
+Letting any user create a tenant enables shadow IT tenants outside the organization's security controls.
 
 **Remediation:**
-Entra ID > User settings > Restrict non-admin users from creating tenants. Block MSOL PowerShell via authorization policy.
+Entra ID > User settings > Restrict non-admin users from creating tenants > Yes.
 
 **Framework mappings:**
 
