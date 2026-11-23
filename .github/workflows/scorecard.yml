@@ -40,7 +40,6 @@ jobs:
     if: ${{ github.event.repository.private == false }}
     permissions:
       security-events: write  # upload the SARIF results to Code Scanning
-      actions: read  # upload-sarif reads the workflow run; without it the upload fails
       id-token: write  # publish results and get a badge (OIDC)
       contents: read  # read the repository
       actions: read  # read workflow runs for the token-permissions and CI checks
