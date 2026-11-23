@@ -170,13 +170,16 @@ def main():
             else:
                 shell_dir = os.path.join(shell_dir or os.getcwd(), os.path.expanduser(target))
             continue
-        # /usr/bin/git and git.exe are git too.
+        # /usr/bin/git and git.exe are git too. A GIT_* assignment before it (GIT_DIR=..., GIT_CONFIG_*)
+        # picks another repository or configuration, which the hook's own lookups would not see.
+        env_git = False
         while argv and re.sub(r"\.exe$", "", os.path.basename(argv[0]), flags=re.I) != "git":
+            env_git = env_git or bool(re.match(r"GIT_\w*=", argv[0]))
             argv.pop(0)
         if len(argv) < 2:
             continue
         # skip `git -c k=v ...` options to find the subcommand
-        i, cwd, inline = 1, shell_dir, []
+        i, cwd, inline = 1, (UNKNOWN if env_git else shell_dir), []
         while i < len(argv) and argv[i].startswith("-"):
             if argv[i] in ("-c", "--config-env") and i + 1 < len(argv):
                 inline.append(argv[i + 1])
@@ -189,7 +192,9 @@ def main():
             if argv[i] == "-C" and i + 1 < len(argv):
                 cwd = UNKNOWN if cwd is UNKNOWN else os.path.join(cwd or os.getcwd(), argv[i + 1])
             i += 2 if argv[i] in ("-c", "-C", "--config-env") else 1
-        if i < len(argv) and argv[i] in ("switch", "checkout"):
+        # Any earlier git command except a few known not to move HEAD (switch, checkout, branch -m,
+        # symbolic-ref, rebase...) may change which branch HEAD names when the push runs.
+        if i < len(argv) and argv[i] not in ("push", "status", "log", "diff", "show", "add", "commit", "fetch", "rev-parse", "ls-files", "ls-remote", "grep", "blame"):
             head_moved = True
         if i >= len(argv) or argv[i] != "push":
             continue
@@ -245,7 +250,7 @@ def main():
         rest = [a for a in args if not a.startswith("-")]
         # The pushed branch and the default remote follow HEAD, which an earlier switch or checkout moves.
         if head_moved and (len(rest) < 2 or any(a.lstrip("+").split(":")[0] in ("", "HEAD", "@") for a in rest[1:])):
-            block("Force-push blocked: an earlier git switch or checkout in the command changes the current branch, so the branch this push updates could not be resolved. Name the branch, or run it yourself.")
+            block("Force-push blocked: an earlier git command (switch, checkout, branch -m...) may change the current branch, so the branch this push updates could not be resolved. Name the branch, or run it yourself.")
         remote = rest[0] if rest else default_remote(cwd)
         # A URL can be rewritten by url.<base>.insteadOf or pushInsteadOf, so its real destination may differ.
         if re.search(r"[:/]", remote):
