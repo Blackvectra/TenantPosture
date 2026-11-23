@@ -1236,10 +1236,6 @@
     "AAD-11.6": {
       "Reason": "ScubaGear 2.0.0 section 8 covers guest access, invitations and allowed domains, not inbound trust; the DISA Entra ID STIG V1R1 has no cross-tenant rule; the Zero Trust checks include only 'Outbound cross-tenant access settings are configured' (outbound B2B collaboration blocked by default), a different setting, and 'Guest access is protected by strong authentication methods', which suggests accepting the MFA claim for vetted partners rather than recommending it off. No benchmark states the default inbound-trust value the evaluator requires."
     },
-    "AAD-11.10": {
-      "Reason": "ScubaGear 2.0.0 MS.AAD.9.1v1 is the item, but this control is looser (Partial in Config/scuba-alignment.json): it names agent exclusions instead of requiring them approved, and scores a report-only policy Partial where ScubaGear fails it.",
-      "EarnBy": "Fail on unapproved agent exclusions and on report-only, matching AIAgentsBaseCheck."
-    },
     "AAD-11.8": {
       "Reason": "ScubaGear 2.0.0 and the Zero Trust checks have no Terms of Use item. Near-miss: DISA STIG V-270209 (ENTR-ID-000150) requires the DOD Notice and Consent banner in the company branding sign-in page text, a different setting (organizational branding signInPageText), not a CA Terms of Use grant; a tenant with a ToU policy and no banner passes here and fails the STIG.",
       "EarnBy": "Not this control: V-270209 would need a separate check of /organization/{id}/branding signInPageText for the banner text (DoD tenants only)."
