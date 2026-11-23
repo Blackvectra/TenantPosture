@@ -49,10 +49,30 @@ def current_branch(cwd):
     return cur
 
 
-def branches_of(refspecs, cwd):
+def git_config(key, cwd):
+    return run(["git", "config", "--get-all", key], cwd).stdout.split()
+
+
+def implicit_branch(remote, cwd):
+    """The branch a `git push` with no refspec writes to, per push.default and the remote's config."""
+    cur = current_branch(cwd)
+    if git_config(f"remote.{remote}.push", cwd):
+        block(f"Force-push blocked: remote '{remote}' has configured push refspecs, so the destination branch could not be resolved. Name the branch, or run it yourself.")
+    mode = (git_config("push.default", cwd) or ["simple"])[0]
+    if mode in ("upstream", "tracking"):
+        merge = git_config(f"branch.{cur}.merge", cwd)
+        if not merge:
+            block(f"Force-push blocked: push.default={mode} but branch '{cur}' has no upstream, so the destination could not be resolved. Name the branch, or run it yourself.")
+        return re.sub(r"^refs/heads/", "", merge[0])
+    if mode in ("simple", "current"):
+        return cur
+    block(f"Force-push blocked: push.default={mode} may push several branches, and each one's pull requests are not checked. Name the branch, or run it yourself.")
+
+
+def branches_of(refspecs, remote, cwd):
     """Remote branch names the refspecs of a `git push` write to."""
     if not refspecs:
-        return [current_branch(cwd)]
+        return [implicit_branch(remote, cwd)]
     out = []
     for spec in refspecs:
         dst = spec.lstrip("+").split(":")[-1]
@@ -69,11 +89,26 @@ def main():
         cmd = json.load(sys.stdin).get("tool_input", {}).get("command", "")
     except (ValueError, AttributeError):
         sys.exit(0)
-    for part in re.split(r"&&|\|\||;|\n", cmd):
-        try:
-            argv = shlex.split(part)
-        except ValueError:
-            continue
+    # Split on every shell control operator (&&, ||, ;, |, &, parentheses, newlines), so a
+    # push inside a subshell, pipeline or background job is still seen.
+    try:
+        lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        # Unbalanced quotes are common in heredocs; block only when a forced git push could be in it.
+        if re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
+            block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
+        sys.exit(0)
+    parts, cur = [], []
+    for t in tokens:
+        if t and all(c in "();<>|&" for c in t):
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    parts.append(cur)
+    for argv in parts:
         while argv and argv[0] != "git":
             argv.pop(0)
         if len(argv) < 2:
@@ -100,12 +135,18 @@ def main():
         if not m:
             block(f"Force-push blocked: could not tell which GitHub repository remote '{remote}' is ({url!r}), so open pull requests could not be checked. Run it yourself if it is intended.")
         repo = m.group(1)
-        for br in branches_of(rest[1:], cwd):
-            r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{repo} is:pr is:open head:{br}", "--jq", ".total_count"])
-            if r.returncode != 0:
-                block(f"Force-push blocked: could not check open pull requests for branch '{br}' ({r.stderr.strip()[:200]}). Run it yourself if it is intended.")
-            if r.stdout.strip() not in ("", "0"):
-                block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {repo}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
+        # A fork's branch usually heads a PR in the parent repository, not in the fork.
+        p = run(["gh", "api", f"repos/{repo}", "--jq", ".parent.full_name // empty"])
+        if p.returncode != 0:
+            block(f"Force-push blocked: could not read repository {repo} ({p.stderr.strip()[:200]}), so open pull requests could not be checked. Run it yourself if it is intended.")
+        repos = [repo] + [x for x in p.stdout.split() if x != repo]
+        for br in branches_of(rest[1:], remote, cwd):
+            for rp in repos:
+                r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "--jq", ".total_count"])
+                if r.returncode != 0:
+                    block(f"Force-push blocked: could not check open pull requests for branch '{br}' ({r.stderr.strip()[:200]}). Run it yourself if it is intended.")
+                if r.stdout.strip() not in ("", "0"):
+                    block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {rp}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
     sys.exit(0)
 
 
