@@ -26,7 +26,8 @@ Describe 'Force-push hook (.claude/hooks/block-force-push-open-pr.py)' {
 
         # Fake gh: FAKE_GH_MODE=fail exits 1, =hang sleeps; otherwise a search naming
         # head:<FAKE_GH_OPEN> returns PR 7 (any head: search does with FAKE_GH_PREFIX_HIT, as
-        # GitHub's prefix match does), and pulls/7 reports FAKE_GH_OPEN as its head branch. A repos/<r> lookup prints
+        # GitHub's prefix match does), and pulls/7 reports FAKE_GH_OPEN as its head branch, in
+        # FAKE_GH_HEAD_REPO (default acme/widgets; none: a deleted fork). A repos/<r> lookup prints
         # FAKE_GH_PARENT as the fork's parent (empty: not a fork).
         $gh = Join-Path $script:FakeBin 'gh'
         Set-Content -LiteralPath $gh -Value @'
@@ -37,7 +38,9 @@ case "$FAKE_GH_MODE" in
   hang) sleep 30; exit 0 ;;
 esac
 case "$*" in
-  *"/pulls/"*) printf '%s\n' "$FAKE_GH_OPEN"; exit 0 ;;
+  *"/pulls/"*)
+    repo="${FAKE_GH_HEAD_REPO:-acme/widgets}"; [ "$repo" = none ] && repo=''
+    printf '%s %s\n' "$repo" "$FAKE_GH_OPEN"; exit 0 ;;
   *"api repos/"*) printf '%s\n' "$FAKE_GH_PARENT"; exit 0 ;;
 esac
 case "$*" in
@@ -312,6 +315,50 @@ exit 0
             }
             $r.ExitCode | Should -Be 0
             @($r.GhCalls -match 'pulls/7').Count | Should -Be 1
+        }
+
+        It 'blocks git push --mirror, which force-updates without a force flag' {
+            $r = Invoke-Hook -Command 'git push --mirror origin' -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
+        It 'checks the remote the current branch tracks when no remote is named' {
+            & $script:Git -C $script:Repo config branch.feature.remote fork
+            $env:FAKE_GH_HEAD_REPO = 'someone/widgets-fork'
+            try {
+                $r = Invoke-Hook -Command 'git push --force' -OpenBranch 'feature'
+            } finally {
+                $env:FAKE_GH_HEAD_REPO = $null
+                & $script:Git -C $script:Repo config --unset branch.feature.remote
+            }
+            $r.ExitCode | Should -Be 2
+            ($r.GhCalls -join "`n") | Should -Match 'repo:someone/widgets-fork '
+        }
+
+        It 'reads every page of the open-PR search' {
+            $r = Invoke-Hook -Command 'git push --force origin feature'
+            @($r.GhCalls -match 'search/issues' -match '--paginate').Count | Should -Be 1
+        }
+
+        It 'allows a push when the open PR with that branch name comes from another fork' {
+            $env:FAKE_GH_HEAD_REPO = 'bob/widgets'
+            try {
+                $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature'
+            } finally {
+                $env:FAKE_GH_HEAD_REPO = $null
+            }
+            $r.ExitCode | Should -Be 0
+        }
+
+        It 'blocks when the open PR head fork was deleted' {
+            $env:FAKE_GH_HEAD_REPO = 'none'
+            try {
+                $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature'
+            } finally {
+                $env:FAKE_GH_HEAD_REPO = $null
+            }
+            $r.ExitCode | Should -Be 2
         }
 
         It 'checks the push URL when it differs from the fetch URL' {
