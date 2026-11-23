@@ -40,6 +40,14 @@ def current_branch(cwd):
     return cur
 
 
+# git push options that take no separate value, so the next word is still a positional argument.
+NOVALUE = {"--force-if-includes", "--no-force-if-includes", "--set-upstream", "--verbose", "--quiet",
+           "--verify", "--no-verify", "--progress", "--no-progress", "--porcelain", "--dry-run",
+           "--atomic", "--no-atomic", "--tags", "--follow-tags", "--no-follow-tags", "--thin",
+           "--no-thin", "--ipv4", "--ipv6", "--all", "--branches", "--prune", "--delete", "--signed",
+           "--no-signed", "--no-recurse-submodules"}
+
+
 def git_config(key, cwd):
     return run(["git", "config", "--get-all", key], cwd).stdout.split()
 
@@ -76,6 +84,9 @@ def branches_of(refspecs, remote, cwd):
         return [implicit_branch(remote, cwd)]
     out = []
     for spec in refspecs:
+        # A refspec without ':' goes where remote.<r>.push maps its source, which may be another branch.
+        if ":" not in spec and git_config(f"remote.{remote}.push", cwd):
+            block(f"Force-push blocked: remote '{remote}' has configured push refspecs that can map '{spec}' to another branch, so the destination could not be resolved. Write the refspec as src:dst, or run it yourself.")
         dst = spec.lstrip("+").split(":")[-1]
         if dst in ("HEAD", "@"):
             dst = current_branch(cwd)
@@ -170,6 +181,10 @@ def main():
         # --mirror force-updates every ref without a force flag, so it counts as forced.
         if "--mirror" in args:
             block("Force-push blocked: --mirror force-updates every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
+        # `git -c remote.x.pushurl=...` (or .mirror, .push) changes where and how the push goes, and
+        # can force it with no force flag, but the hook's own git lookups read the stored configuration.
+        if any(re.match(r"(remote|branch|push|url)\.", c, re.I) for c in inline):
+            block("Force-push blocked: an inline -c option changes remote, branch or push configuration, so the destination could not be resolved. Run it yourself if it is intended.")
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
             # A configured `remote.<r>.push` with a + refspec, or remote.<r>.mirror, makes a plain
@@ -188,10 +203,15 @@ def main():
             if not any(v.startswith("+") for v in git_config(f"remote.{r}.push", cwd)):
                 continue
         analyzed = True
-        # `git -c remote.x.pushurl=...` changes where the push goes, but the hook's own git
-        # lookups would read the stored configuration instead.
-        if any(re.match(r"(remote|branch|push|url)\.", c, re.I) for c in inline):
-            block("Force-push blocked: an inline -c option changes remote, branch or push configuration, so the destination could not be resolved. Run it yourself if it is intended.")
+        # A word starting with # begins a shell comment, which drops the words after it. The hook
+        # keeps # inside a branch name, so a comment here cannot be told apart and blocks.
+        if any(a.startswith("#") for a in args):
+            block("Force-push blocked: an argument starts with '#', which may be a shell comment, so the destination could not be resolved. Remove the comment, or run it yourself.")
+        # An option that takes its value as the next word (--recurse-submodules no, -o x) would make
+        # that value look like a refspec. Only options known to take no separate value are read.
+        for a in args:
+            if a.startswith("-") and "=" not in a and not FORCE.match(a) and a not in NOVALUE and not re.fullmatch(r"-[fuvqnd46]+", a):
+                block(f"Force-push blocked: the option '{a}' is not one the hook knows, and it may take the next word as its value, so the destination could not be resolved. Use --option=value, or run it yourself.")
         # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
         if any("$" in a or "`" in a for a in args):
             block("Force-push blocked: an argument holds a shell expansion, so the destination could not be resolved. Write the remote and branch out, or run it yourself.")
