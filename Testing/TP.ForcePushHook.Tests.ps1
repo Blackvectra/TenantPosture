@@ -25,7 +25,8 @@ Describe 'Force-push hook (.claude/hooks/block-force-push-open-pr.py)' {
         New-Item -ItemType Directory -Path $script:Repo, $script:FakeBin, $script:NoGhBin -Force | Out-Null
 
         # Fake gh: FAKE_GH_MODE=fail exits 1, =hang sleeps; otherwise prints 1 when the query
-        # names head:<FAKE_GH_OPEN> (an open PR) and 0 when it does not.
+        # names head:<FAKE_GH_OPEN> (an open PR) and 0 when it does not. A repos/<r> lookup prints
+        # FAKE_GH_PARENT as the fork's parent (empty: not a fork).
         $gh = Join-Path $script:FakeBin 'gh'
         Set-Content -LiteralPath $gh -Value @'
 #!/bin/sh
@@ -33,6 +34,9 @@ printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 case "$FAKE_GH_MODE" in
   fail) echo 'HTTP 401' >&2; exit 1 ;;
   hang) sleep 30; exit 0 ;;
+esac
+case "$*" in
+  *"api repos/"*) printf '%s\n' "$FAKE_GH_PARENT"; exit 0 ;;
 esac
 case "$*" in
   *"head:$FAKE_GH_OPEN "*|*"head:$FAKE_GH_OPEN") echo 1 ;;
@@ -100,10 +104,30 @@ esac
             (Invoke-Hook -Command $Command -OpenBranch 'feature').ExitCode | Should -Be 2
         }
 
+        It 'blocks a force-push inside <Shape>' -ForEach @(
+            @{ Shape = 'a subshell'; Command = '(git push --force origin feature)' }
+            @{ Shape = 'a pipeline'; Command = 'git status --short | git push --force origin feature' }
+            @{ Shape = 'a background job'; Command = 'git status & git push --force origin feature' }
+        ) {
+            (Invoke-Hook -Command $Command -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'allows an unparsable commit message that only mentions a push' {
+            # An apostrophe in a heredoc leaves the quotes unbalanced; the hook once blocked this.
+            $r = Invoke-Hook -Command "git commit -F - <<'EOF'`nthe fork's push target`nEOF`ngit push origin feature" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 0
+        }
+
+        It 'blocks an unparsable command that holds a forced git push' {
+            $r = Invoke-Hook -Command "echo it's && git push --force origin feature" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'could not be parsed'
+        }
+
         It 'allows a force-push to a branch with no open pull request' {
             $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'other'
             $r.ExitCode | Should -Be 0
-            $r.GhCalls.Count | Should -Be 1
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 1
         }
 
         It 'allows <Command> without asking gh' -ForEach @(
@@ -129,7 +153,7 @@ esac
         It 'blocks when gh exits nonzero' {
             $r = Invoke-Hook -Command 'git push --force origin feature' -Mode 'fail'
             $r.ExitCode | Should -Be 2
-            $r.Stderr | Should -Match 'could not check'
+            $r.Stderr | Should -Match 'could not (check|read)'
         }
 
         It 'blocks when gh hangs past the lookup timeout' {
@@ -167,25 +191,25 @@ esac
         ) {
             $r = Invoke-Hook -Command "git push --force origin $Refspec" -OpenBranch 'feature'
             $r.ExitCode | Should -Be 2
-            $r.GhCalls | Should -Match 'head:feature '
+            ($r.GhCalls -join "`n") | Should -Match 'head:feature '
         }
 
         It 'uses the current branch when no refspec is given' {
             $r = Invoke-Hook -Command 'git push --force' -OpenBranch 'feature'
             $r.ExitCode | Should -Be 2
-            $r.GhCalls | Should -Match 'repo:acme/widgets .*head:feature '
+            ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets .*head:feature '
         }
 
         It 'checks the destination of src:dst, not the source' {
             $r = Invoke-Hook -Command 'git push --force origin feature:refs/heads/release' -OpenBranch 'release'
             $r.ExitCode | Should -Be 2
-            $r.GhCalls | Should -Match 'head:release '
+            ($r.GhCalls -join "`n") | Should -Match 'head:release '
         }
 
         It 'checks every branch named in one push' {
             $r = Invoke-Hook -Command 'git push --force origin one two' -OpenBranch 'two'
             $r.ExitCode | Should -Be 2
-            $r.GhCalls.Count | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 2
         }
 
         It 'blocks when HEAD is detached and the destination is the current branch' {
@@ -198,23 +222,49 @@ esac
             }
             $r.ExitCode | Should -Be 2
             $r.Stderr | Should -Match 'detached'
-            $r.GhCalls.Count | Should -Be 0
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
+        It 'checks the configured push destination when no refspec is given (push.default=upstream)' {
+            & $script:Git -C $script:Repo checkout -q -b local
+            & $script:Git -C $script:Repo config branch.local.remote origin
+            & $script:Git -C $script:Repo config branch.local.merge refs/heads/pr-branch
+            & $script:Git -C $script:Repo config push.default upstream
+            try {
+                $r = Invoke-Hook -Command 'git push --force origin' -OpenBranch 'pr-branch'
+            } finally {
+                & $script:Git -C $script:Repo config --unset push.default
+                & $script:Git -C $script:Repo checkout -q feature
+            }
+            $r.ExitCode | Should -Be 2
+            ($r.GhCalls -join "`n") | Should -Match 'head:pr-branch '
+        }
+
+        It 'also checks the parent repository of a fork' {
+            # The fake gh reports widgets-fork's parent as acme/widgets, where the PR is open.
+            $env:FAKE_GH_PARENT = 'acme/widgets'
+            try {
+                $r = Invoke-Hook -Command 'git push --force fork feature'
+            } finally {
+                $env:FAKE_GH_PARENT = $null
+            }
+            ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets '
         }
 
         It 'looks up the repository of the named remote' {
             $r = Invoke-Hook -Command 'git push --force fork feature'
-            $r.GhCalls | Should -Match 'repo:someone/widgets-fork '
+            ($r.GhCalls -join "`n") | Should -Match 'repo:someone/widgets-fork '
         }
 
         It 'looks up the repository of a remote given as a URL' {
             $r = Invoke-Hook -Command 'git push --force https://github.com/other/thing.git feature'
-            $r.GhCalls | Should -Match 'repo:other/thing '
+            ($r.GhCalls -join "`n") | Should -Match 'repo:other/thing '
         }
 
         It 'resolves the remote and branch in the -C directory, not the working directory' {
             $r = Invoke-Hook -Command "git -C '$($script:Repo)' push --force" -OpenBranch 'feature' -Cwd $script:Tmp
             $r.ExitCode | Should -Be 2
-            $r.GhCalls | Should -Match 'repo:acme/widgets .*head:feature '
+            ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets .*head:feature '
         }
     }
 }
