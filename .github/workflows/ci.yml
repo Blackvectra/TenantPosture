@@ -120,6 +120,7 @@ jobs:
       # bottom of this job. Without it, the SARIF upload silently no-ops and
       # PowerShell findings never reach the Code Scanning UI.
       security-events: write  # upload the PSScriptAnalyzer SARIF to Code Scanning
+      actions: read  # upload-sarif reads the workflow run; without it the upload fails
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -238,6 +239,7 @@ jobs:
     permissions:
       contents: read  # read the repository
       security-events: write  # upload the security-rule SARIF to Code Scanning
+      actions: read  # upload-sarif reads the workflow run; without it the upload fails
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
