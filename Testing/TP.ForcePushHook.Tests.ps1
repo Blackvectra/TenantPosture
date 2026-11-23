@@ -523,6 +523,14 @@ exit 0
             $r.ExitCode | Should -Be 2
         }
 
+        It 'blocks an implicit push after a branch rename in the same command' {
+            (Invoke-Hook -Command 'git branch -m other; git push --force origin' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a GIT_DIR assignment that selects another repository' {
+            (Invoke-Hook -Command 'GIT_DIR=/elsewhere/.git git push --force origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
