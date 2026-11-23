@@ -4849,6 +4849,37 @@
       }
     },
     {
+      "ControlId": "AAD-11.10",
+      "Title": "Risky Agent Identities Blocked by Conditional Access",
+      "Description": "An enabled Conditional Access policy blocks all agent identities at high agent risk on all resources.",
+      "BusinessRisk": "An AI agent identity that Entra ID Protection rates high risk (compromised, misused or behaving anomalously) keeps its access to tenant data and can act at machine speed until someone revokes it by hand.",
+      "Severity": "High",
+      "Workload": "AAD",
+      "Category": "Identity",
+      "Automated": true,
+      "CollectorDependency": "AAD-CAPolicies",
+      "EvaluatorFunction": "Test-TPControlAADRiskyAgentsBlocked",
+      "Remediation": "Entra admin center > Conditional Access > New policy: Target resources > Agents > All agent identities; Target resources > All resources; Conditions > Agent risk > High; Grant > Block access. Run in report-only first, then turn On. Requires Microsoft Agent 365 (or Microsoft 365 E7) with Entra ID P2 for agent risk.",
+      "LicenseRequirement": "Agent 365 + Entra ID P2",
+      "References": {
+        "CISControls": [
+          "6.8",
+          "5.4"
+        ],
+        "CIS": "",
+        "NIST": "AC-2, AC-3, SI-4",
+        "CMMC": "AC.L1-3.1.1",
+        "MITRE": [
+          "T1078.004"
+        ],
+        "SCuBA": "MS.AAD.9.1v1",
+        "HIPAA": "§164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "PCIDSS": "Req 7.2",
+        "ISO27001": "A.5.15, A.8.2"
+      }
+    },
+    {
       "ControlId": "DEF-4.1",
       "Title": "DLP Policy Covers All Key Workloads",
       "Description": "DLP policies are active for Exchange, SharePoint, OneDrive, and Teams simultaneously.",
@@ -5645,7 +5676,7 @@
     {
       "ControlId": "PPL-3.5",
       "Title": "Copilot Interaction Audit Logging Active",
-      "Description": "Unified Audit Log ingestion is enabled and a Purview retention policy explicitly covers Copilot interactions so prompts/responses are searchable beyond platform-default retention.",
+      "Description": "Unified Audit Log ingestion is enabled and a Purview retention policy explicitly covers Copilot interactions so the interaction content (prompts and responses, kept in a hidden mailbox folder and reached through eDiscovery or DSPM for AI) is kept beyond platform-default retention. Audit records who used Copilot, when, where and which resources were accessed, never the prompt or response text.",
       "BusinessRisk": "Without Copilot interaction logging, an insider using Copilot to extract sensitive data leaves no audit trail — the interaction is functionally invisible to security and compliance teams.",
       "Severity": "High",
       "Workload": "PPL",
@@ -5653,7 +5684,7 @@
       "Automated": true,
       "CollectorDependency": "M365Copilot",
       "EvaluatorFunction": "Test-TPControlAICopilotInteractionData",
-      "Remediation": "Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Copilot interactions are searchable in Purview > Content explorer and Audit > Search.",
+      "Remediation": "Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it.",
       "LicenseRequirement": "Included (all plans)",
       "References": {
         "CISControls": [

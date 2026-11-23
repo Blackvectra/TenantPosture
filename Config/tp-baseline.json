@@ -518,7 +518,7 @@
         "M365Copilot"
       ],
       "EvidenceSource": "Assessment control PPL-3.5 (M365Copilot)",
-      "ExpectedState": "CIS 3.1.1: Ensure Microsoft 365 audit log search is Enabled. Checked as: Unified Audit Log ingestion is enabled and a Purview retention policy explicitly covers Copilot interactions so prompts/responses are searchable beyond platform-default retention. This control checks part of the recommendation; the rest is a separate manual row.",
+      "ExpectedState": "CIS 3.1.1: Ensure Microsoft 365 audit log search is Enabled. Checked as: Unified Audit Log ingestion is enabled and a Purview retention policy explicitly covers Copilot interactions so the interaction content (prompts and responses, kept in a hidden mailbox folder and reached through eDiscovery or DSPM for AI) is kept beyond platform-default retention. Audit records who used Copilot, when, where and which resources were accessed, never the prompt or response text. This control checks part of the recommendation; the rest is a separate manual row.",
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

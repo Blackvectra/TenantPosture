@@ -1406,6 +1406,37 @@ CA policy > Users > Select Workload identities > Apply conditions and access con
 
 ---
 
+### AAD-11.10 — Risky Agent Identities Blocked by Conditional Access
+
+**Severity:** High  |  **Category:** Identity  |  **Automated:** Yes
+
+**License required:** Agent 365 + Entra ID P2
+
+**Description:**
+An enabled Conditional Access policy blocks all agent identities at high agent risk on all resources.
+
+**Business risk:**
+An AI agent identity that Entra ID Protection rates high risk (compromised, misused or behaving anomalously) keeps its access to tenant data and can act at machine speed until someone revokes it by hand.
+
+**Remediation:**
+Entra admin center > Conditional Access > New policy: Target resources > Agents > All agent identities; Target resources > All resources; Conditions > Agent risk > High; Grant > Block access. Run in report-only first, then turn On. Requires Microsoft Agent 365 (or Microsoft 365 E7) with Entra ID P2 for agent risk.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-2, AC-3, SI-4 |
+| CIS Controls v8.1 | 6.8, 5.4 |
+| CISA SCuBA | MS.AAD.9.1v1 |
+| CMMC 2.0 | AC.L1-3.1.1 |
+| ISO/IEC 27001:2022 | A.5.15, A.8.2 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.312(a)(1) |
+| PCI DSS | Req 7.2 |
+| MITRE ATT&CK | T1078.004 |
+
+---
+
 ### AAD-12.1 — Users Without MFA — Named List
 
 **Severity:** Critical  |  **Category:** Identity  |  **Automated:** Yes

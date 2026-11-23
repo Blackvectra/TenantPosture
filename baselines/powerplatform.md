@@ -330,13 +330,13 @@ Power Platform Admin Center > Copilot Studio > Policies > Require admin approval
 **License required:** M365 Business Premium or E3+
 
 **Description:**
-Unified Audit Log ingestion is enabled and a Purview retention policy explicitly covers Copilot interactions so prompts/responses are searchable beyond platform-default retention.
+Unified Audit Log ingestion is enabled and a Purview retention policy explicitly covers Copilot interactions so the interaction content (prompts and responses, kept in a hidden mailbox folder and reached through eDiscovery or DSPM for AI) is kept beyond platform-default retention. Audit records who used Copilot, when, where and which resources were accessed, never the prompt or response text.
 
 **Business risk:**
 Without Copilot interaction logging, an insider using Copilot to extract sensitive data leaves no audit trail — the interaction is functionally invisible to security and compliance teams.
 
 **Remediation:**
-Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Copilot interactions are searchable in Purview > Content explorer and Audit > Search.
+Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it.
 
 **Framework mappings:**
 
