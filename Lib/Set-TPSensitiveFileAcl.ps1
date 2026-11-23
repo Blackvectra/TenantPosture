@@ -231,6 +231,17 @@ function Set-TPSensitiveFileContent {
     $fs = $null
     try {
         if ($IsWindows) { $fs = New-TPSensitiveFileStream -Path $tmp }
+        elseif (-not $stageDir) {
+            # Created 0600 by open(2) itself (UnixCreateMode, .NET 7, the same gate as
+            # the handle path), so no other account can open it between the create and
+            # the fchmod below; a descriptor opened in that window would keep reading.
+            $opts = [System.IO.FileStreamOptions]::new()
+            $opts.Mode = [System.IO.FileMode]::CreateNew
+            $opts.Access = [System.IO.FileAccess]::ReadWrite
+            $opts.Share = [System.IO.FileShare]::None
+            $opts.UnixCreateMode = [System.IO.UnixFileMode]'UserRead, UserWrite'
+            $fs = [System.IO.FileStream]::new($tmp, $opts)
+        }
         else { $fs = [System.IO.FileStream]::new($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) }
         # A file that cannot be hardened is not written: tenant data never lands
         # under the folder's inherited permissions.

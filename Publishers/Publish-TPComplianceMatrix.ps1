@@ -237,7 +237,6 @@ from openpyxl.styles import (Font, PatternFill, Alignment, Border, Side,
 from openpyxl.utils import get_column_letter
 
 data_path = sys.argv[1]
-out_path  = sys.argv[2]
 
 with open(data_path, encoding='utf-8') as f:
     d = json.load(f)
@@ -652,8 +651,14 @@ if lic_rows:
     build_findings_sheet(wb, 'License Gaps', lic_rows,
         [('Control ID',16),('Title',36),('State',12),('Severity',10),('License',32),('Remediation',40)])
 
-wb.save(out_path)
-print(f"XLSX saved: {out_path}")
+# The workbook goes back to PowerShell on stdout, never to disk from here: a file
+# openpyxl creates takes the output folder's inherited permissions, so another
+# local account could open it before any later ACL call. PowerShell writes the
+# bytes through Set-TPSensitiveFileContent, owner-only from the first byte.
+import base64, io
+buf = io.BytesIO()
+wb.save(buf)
+print('TPXLSX:' + base64.b64encode(buf.getvalue()).decode('ascii'))
 '@
 
         # Audit fix (v4.6.x MED #4): py helper also co-located with the XLSX
@@ -662,11 +667,27 @@ print(f"XLSX saved: {out_path}")
         # cleanup and removes the TEMP-race surface entirely.
         try {
             $null = $pyScript
-            $result = Invoke-TPPython -Python $pythonCmd -Script $pyScript -Arguments @($tmpJson, $OutputPath)
+            $result = Invoke-TPPython -Python $pythonCmd -Script $pyScript -Arguments @($tmpJson)
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "XLSX generation failed: $result"
             } else {
-                Write-Verbose "XLSX: $result"
+                # The workbook arrives base64-encoded on one marked stdout line (stderr is
+                # merged into $result, so a library warning can sit beside it). A writer
+                # failure stays the warning it was when openpyxl wrote the file itself.
+                $line = @($result | Where-Object { $_ -is [string] -and $_.StartsWith('TPXLSX:') }) | Select-Object -Last 1
+                if (-not $line) {
+                    Write-Warning "XLSX generation failed: the Python helper returned no workbook. $result"
+                } else {
+                    try {
+                        # A bare file name lands in PowerShell's current folder, as it did when
+                        # Python (started there) saved it; .NET alone would use the process folder.
+                        $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+                        Set-TPSensitiveFileContent -Path $target -Bytes ([Convert]::FromBase64String($line.Substring(7)))
+                        Write-Verbose "XLSX saved: $target"
+                    } catch {
+                        Write-Warning "XLSX generation failed: $($_.Exception.Message)"
+                    }
+                }
             }
         } finally {
         }

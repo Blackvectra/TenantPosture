@@ -69,4 +69,19 @@ Describe 'Sensitive file writer' {
             { [System.IO.FileSystemAclExtensions]::SetAccessControl($fs, $sec) } | Should -Throw -ExpectedMessage '*unauthorized operation*'
         } finally { $fs.Dispose() }
     }
+
+    # The temp file used to be created 0644 under the usual umask and narrowed by fchmod
+    # only afterward; a descriptor another local account opened in that window kept reading
+    # everything written later. With the fchmod stubbed out, only the create mode is left
+    # to make the file owner-only, so this goes red if creation is ever 0644 again.
+    It 'on Linux/macOS the file is owner-only from creation, not only after the fchmod' -Skip:$IsWindows {
+        if (-not (& (Get-Module TenantPosture) { Test-TPHandleModeSupported })) { Set-ItResult -Skipped -Because 'pwsh before 7.3 stages in an owner-only folder instead'; return }
+        Mock -ModuleName TenantPosture Set-TPSensitiveHandleAcl { $true }
+        $d = Join-Path $TestDrive 'create'; New-Item -ItemType Directory -Path $d -Force | Out-Null
+        $p = Join-Path $d 'results.json'
+        Set-TPSensitiveFileContent -Path $p -Content 'x'
+        Should -Invoke -ModuleName TenantPosture Set-TPSensitiveHandleAcl -Times 1 -Exactly
+        Test-Path -LiteralPath $p -PathType Leaf | Should -BeTrue
+        ([int][System.IO.File]::GetUnixFileMode($p) -band 0x3F) | Should -Be 0 -Because 'no group or other bit may exist at any point'
+    }
 }
