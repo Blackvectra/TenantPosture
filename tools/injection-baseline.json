@@ -43,7 +43,7 @@
       "Rule": "InjectionRisk.UnsafeEscaping",
       "Text": "([string]$s.Body) -replace '<br>',\"`n\" -replace '<[^>]+>',''",
       "Count": 1,
-      "Reason": "Turns HTML line breaks into newlines and strips tags for Markdown text; nothing is quoted for a parser, and the result is escaped by the Markdown publisher before output."
+      "Reason": "Turns HTML line breaks into newlines and strips tags for the Markdown copy of the runbook steps; nothing is quoted for a parser. The result is not Markdown-escaped, so only bodies holding the tool's own text and the UPN (pattern-validated by Invoke-TPEmailAssessment.ps1) take this path; step 4's flagged inbox rules are built from the raw rule fields through ConvertTo-TPMarkdownSafe instead."
     },
     {
       "Path": "Email-IR/Publishers/Publish-TPSignInTriageReport.ps1",
