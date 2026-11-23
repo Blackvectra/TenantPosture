@@ -141,8 +141,10 @@ def main():
         if len(argv) < 2:
             continue
         # skip `git -c k=v ...` options to find the subcommand
-        i, cwd = 1, shell_dir
+        i, cwd, inline = 1, shell_dir, []
         while i < len(argv) and argv[i].startswith("-"):
+            if argv[i] == "-c" and i + 1 < len(argv):
+                inline.append(argv[i + 1])
             if argv[i] == "-C" and i + 1 < len(argv):
                 cwd = UNKNOWN if cwd is UNKNOWN else os.path.join(cwd or os.getcwd(), argv[i + 1])
             i += 2 if argv[i] in ("-c", "-C") else 1
@@ -155,6 +157,13 @@ def main():
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
             continue
+        # `git -c remote.x.pushurl=...` changes where the push goes, but the hook's own git
+        # lookups would read the stored configuration instead.
+        if any(re.match(r"(remote|branch|push|url)\.", c, re.I) for c in inline):
+            block("Force-push blocked: an inline -c option changes remote, branch or push configuration, so the destination could not be resolved. Run it yourself if it is intended.")
+        # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
+        if any("$" in a or "`" in a for a in args):
+            block("Force-push blocked: an argument holds a shell expansion, so the destination could not be resolved. Write the remote and branch out, or run it yourself.")
         if cwd is UNKNOWN:
             block("Force-push blocked: an earlier cd in the command could not be followed, so the repository being pushed could not be resolved. Run it yourself if it is intended.")
         if any(a in ("--all", "--branches") for a in args):
