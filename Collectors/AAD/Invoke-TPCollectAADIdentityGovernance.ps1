@@ -105,7 +105,8 @@ function Invoke-TPCollectAADIdentityGovernance {
                 DefaultUserRolePermissions   = @{
                     AllowedToCreateApps      = [bool](Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $true)
                     AllowedToCreateGroups    = [bool](Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $true)
-                    AllowedToCreateTenants   = [bool](Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $true)
+                    # Kept as returned: absent is $null (unknown), never the default (AAD-4.2).
+                    AllowedToCreateTenants   = (Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $null)
                 }
                 PermissionGrantPolicies      = $permGrant
                 BlockMsolPowerShell          = (Get-TPObjectField -Item $extCollab -Key 'blockMsolPowerShell' -Default $null)

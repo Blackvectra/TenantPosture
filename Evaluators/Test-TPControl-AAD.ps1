@@ -1315,14 +1315,18 @@ function Test-TPControlAADExternalCollab {
         return
     }
     $collab = Get-TPNestedProperty -Object $gov -Path 'Data.ExternalCollab'
-    $gaps = @()
-    if (Get-TPNestedProperty -Object $collab -Path 'DefaultUserRolePermissions.AllowedToCreateTenants') { $gaps += 'Users can create new tenants' }
+    # allowedToCreateTenants is the only judged setting (CIS 5.1.2.3). Only a
+    # real boolean is a verdict: $null (not returned) or any other shape is
+    # unknown, never the Microsoft default, and a string is never [bool]-cast.
     # blockMsolPowerShell is no longer scored: Microsoft retired the MSOnline
     # module (April-May 2025), so the setting no longer gates any access.
-    if ($gaps.Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'External collaboration settings properly restricted.'
+    $create = Get-TPNestedProperty -Object $collab -Path 'DefaultUserRolePermissions.AllowedToCreateTenants'
+    if ($create -isnot [bool]) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'allowedToCreateTenants was not returned by the authorization policy; not assessed.'
+    } elseif (-not $create) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Non-admin users cannot create new tenants (allowedToCreateTenants = false).' -CurrentValue 'false' -RequiredValue 'false'
     } else {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "External collab gaps: $($gaps -join '; ')" -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Users can create new tenants (allowedToCreateTenants = true).' -CurrentValue 'true' -RequiredValue 'false' -Remediation $ctrl.Remediation
     }
 }
 
