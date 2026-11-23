@@ -49,3 +49,6 @@ trivy-out/
 # the sample profile is tracked.
 Config/profiles/*.psd1
 !Config/profiles/example.psd1
+
+# Python bytecode (the force-push hook is compiled when checked)
+__pycache__/
