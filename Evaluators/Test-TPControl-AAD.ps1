@@ -1419,10 +1419,11 @@ function Test-TPControlAADUserAppReg {
         $authPol = Get-TPRawData -Key 'AAD-AuthPolicies'
         $canCreateRaw = Get-TPNestedProperty -Object $authPol -Path 'Data.AuthorizationPolicy.DefaultUserRolePermissions.AllowedToCreateApps' -Default $null
     }
-    if ($null -eq $canCreateRaw) {
+    # Only a real boolean is a verdict; [bool]'false' is $true.
+    if ($canCreateRaw -isnot [bool]) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The user app-registration setting (defaultUserRolePermissions.allowedToCreateApps) was not collected; not assessed.'; return
     }
-    $canCreate = [bool]$canCreateRaw
+    $canCreate = $canCreateRaw
     if (-not $canCreate) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Users cannot register applications. Only admins can create app registrations.'
     } else {

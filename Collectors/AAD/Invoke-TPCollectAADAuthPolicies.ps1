@@ -119,14 +119,15 @@ function Invoke-TPCollectAADAuthPolicies {
                 $result.Data.AuthorizationPolicy = @{
                     Id                           = [string](Get-TPObjectField -Item $authPol -Key 'id' -Default '')
                     AllowInvitesFrom             = [string](Get-TPObjectField -Item $authPol -Key 'allowInvitesFrom' -Default 'unknown')
-                    AllowedToSignUpEmailBasedSubscriptions = [bool](Get-TPObjectField -Item $authPol -Key 'allowedToSignUpEmailBasedSubscriptions' -Default $true)
-                    AllowedToUseSSPR             = [bool](Get-TPObjectField -Item $authPol -Key 'allowedToUseSSPR' -Default $true)
+                    AllowedToSignUpEmailBasedSubscriptions = (Get-TPObjectField -Item $authPol -Key 'allowedToSignUpEmailBasedSubscriptions' -Default $null)
+                    AllowedToUseSSPR             = (Get-TPObjectField -Item $authPol -Key 'allowedToUseSSPR' -Default $null)
                     BlockMsolPowerShell           = (Get-TPObjectField -Item $authPol -Key 'blockMsolPowerShell' -Default $null)
+                    # Kept as returned: an omitted property is $null (unknown), never a default.
                     DefaultUserRolePermissions    = @{
-                        AllowedToCreateApps        = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $true)
-                        AllowedToCreateGroups      = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $true)
-                        AllowedToCreateTenants     = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $true)
-                        AllowedToReadBitlockerKeys = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice' -Default $true)
+                        AllowedToCreateApps        = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $null)
+                        AllowedToCreateGroups      = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $null)
+                        AllowedToCreateTenants     = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $null)
+                        AllowedToReadBitlockerKeys = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice' -Default $null)
                     }
                     GuestUserRoleId              = [string](Get-TPObjectField -Item $authPol -Key 'guestUserRoleId' -Default '')
                     PermissionGrantPoliciesAssigned = $permGrant

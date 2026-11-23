@@ -100,12 +100,12 @@ function Invoke-TPCollectAADIdentityGovernance {
                 # Not returned is unknown, never "everyone" (that default scored
                 # a Gap on tenants whose read simply lacked the field).
                 AllowInvitesFrom             = [string](Get-TPObjectField -Item $extCollab -Key 'allowInvitesFrom' -Default '')
-                AllowedToSignUpEmailBased    = [bool](Get-TPObjectField -Item $extCollab -Key 'allowedToSignUpEmailBasedSubscriptions' -Default $true)
+                AllowedToSignUpEmailBased    = (Get-TPObjectField -Item $extCollab -Key 'allowedToSignUpEmailBasedSubscriptions' -Default $null)
                 GuestUserRoleId              = [string](Get-TPObjectField -Item $extCollab -Key 'guestUserRoleId' -Default '')
                 DefaultUserRolePermissions   = @{
-                    AllowedToCreateApps      = [bool](Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $true)
-                    AllowedToCreateGroups    = [bool](Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $true)
-                    # Kept as returned: absent is $null (unknown), never the default (AAD-4.2).
+                    AllowedToCreateApps      = (Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $null)
+                    AllowedToCreateGroups    = (Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $null)
+                    # Kept as returned: absent is $null (unknown), never the default (AAD-4.2, AAD-6.1).
                     AllowedToCreateTenants   = (Get-TPNestedProperty -Object $extCollab -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $null)
                 }
                 PermissionGrantPolicies      = $permGrant
