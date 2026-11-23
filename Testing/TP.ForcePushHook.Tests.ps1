@@ -543,6 +543,10 @@ exit 0
             (Invoke-Hook -Command 'git push --mir origin' -OpenBranch 'other').ExitCode | Should -Be 2
         }
 
+        It 'checks a branch literally named heads/<name>' {
+            (Invoke-Hook -Command 'git push --force origin heads/protected' -OpenBranch 'heads/protected').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {

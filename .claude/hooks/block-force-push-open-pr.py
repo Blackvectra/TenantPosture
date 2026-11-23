@@ -121,8 +121,11 @@ def branches_of(refspecs, remote, cwd):
         dst = spec.lstrip("+").split(":")[-1]
         if dst in ("HEAD", "@"):
             dst = current_branch(cwd)
-        # git resolves a short name through refs/<name> before refs/heads/<name>, so heads/x is branch x.
-        dst = re.sub(r"^(refs/)?heads/", "", dst)
+        dst = re.sub(r"^refs/heads/", "", dst)
+        # heads/x is branch x when that exists (git tries refs/<name> first), else a branch named
+        # heads/x, so both are checked.
+        if dst.startswith("heads/"):
+            out.append(dst[len("heads/"):])
         if "*" in dst:
             # refs/heads/*:refs/heads/* pushes every branch that matches the pattern.
             block(f"Force-push blocked: the refspec '{spec}' is a pattern that can push many branches, and each one's pull requests are not checked. Name the branches, or run it yourself.")
@@ -248,9 +251,10 @@ def main():
             # positional count unreliable, so configured forcing is still checked below.
             if len(rest) > 1 and not any(unknown_option(a) for a in args):
                 continue
-            if any(a.startswith("--repo") for a in args):
-                continue
-            r = rest[0] if rest else default_remote(cwd)
+            repo = [a for a in args if a.startswith("--repo")]
+            if repo and not all(a.startswith("--repo=") for a in repo):
+                block("Force-push blocked: --repo with a separate value names the destination outside the arguments the hook reads, so a configured mirror or forced refspec could not be checked. Use --repo=<remote>, or run it yourself.")
+            r = repo[-1].partition("=")[2] if repo else (rest[0] if rest else default_remote(cwd))
             if cwd is UNKNOWN:
                 continue
             # A mirror remote pushes every ref, so one branch check cannot cover it.
