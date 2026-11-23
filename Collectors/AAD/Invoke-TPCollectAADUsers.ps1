@@ -79,7 +79,11 @@ function Invoke-TPCollectAADUsers {
                     Id                       = [string]$u.id
                     DisplayName              = [string]$u.displayName
                     UserPrincipalName        = [string]$u.userPrincipalName
-                    AccountEnabled           = [bool]($u.accountEnabled ?? $false)
+                    # Tri-state: not returned is unknown, never "disabled"
+                    # (a $false here dropped the account from EXO-2.6 and the
+                    # lifecycle views). Read through Get-TPObjectField: a dot
+                    # read of an omitted property throws under StrictMode.
+                    AccountEnabled           = $(if ($null -ne ($ae = Get-TPObjectField -Item $u -Key 'accountEnabled' -Default $null)) { [bool]$ae } else { $null })
                     UserType                 = [string]($u.userType ?? 'Member')
                     OnPremisesSyncEnabled    = $u.onPremisesSyncEnabled  # $null = cloud-only
                     LicenseCount             = @($u.assignedLicenses ?? @()).Count
