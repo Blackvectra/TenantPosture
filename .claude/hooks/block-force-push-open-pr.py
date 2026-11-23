@@ -110,7 +110,9 @@ def main():
     # push inside a subshell, pipeline or background job is still seen.
     try:
         # Bash deletes a backslash-newline outright (even inside a word), so remove it before newlines become separators.
-        lex = shlex.shlex(re.sub(r"\\\r?\n", "", cmd).replace("\n", " ; "), posix=True, punctuation_chars=True)
+        # A word of digits right before < or > is the redirection's descriptor (2>/dev/null), which
+        # shlex would split off as an argument, so drop it; `2 > x` keeps 2 as an argument.
+        lex = shlex.shlex(re.sub(r"(^|(?<=[\s;&|()]))\d+(?=[<>])", "", re.sub(r"\\\r?\n", "", cmd)).replace("\n", " ; "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         # No comment handling: shlex would cut `feature#fix` at the '#', which bash keeps as one
         # word. Reading a real comment as a command can only block, never allow.
@@ -134,10 +136,6 @@ def main():
         # A redirection (>, 2>&1, <) does not end the command: drop it and its target word.
         if t and set(t) <= set("<>&") and ("<" in t or ">" in t):
             skip = not t.endswith("&")
-            # `2>/dev/null` lexes as `2` `>`: the descriptor belongs to the redirection, but `2 > x`
-            # makes 2 an argument. The two cannot be told apart, so leave a word the push check blocks on.
-            if cur and cur[-1].isdigit():
-                cur[-1] = "#fd"
             continue
         if t and all(c in "();<>|&" for c in t):
             parts.append((cur, depth, cond(last, t)))
