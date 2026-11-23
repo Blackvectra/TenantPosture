@@ -575,6 +575,10 @@ exit 0
             (Invoke-Hook -Command 'git push --force origin feat?re' -OpenBranch 'other').ExitCode | Should -Be 2
         }
 
+        It 'blocks a forced push after a cd inside an if block' {
+            (Invoke-Hook -Command 'if true; then cd /elsewhere; fi; git push --force origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
