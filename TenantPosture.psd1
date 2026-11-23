@@ -322,6 +322,7 @@
         'Test-TPControlAADPrivilegedWorkstation',
         'Test-TPControlAADTermsOfUse',
         'Test-TPControlAADWorkloadIdentityCA',
+        'Test-TPControlAADRiskyAgentsBlocked',
         'Test-TPControlDNSSPF',
         'Test-TPControlDNSDKIM',
         'Test-TPControlDNSDMARC',

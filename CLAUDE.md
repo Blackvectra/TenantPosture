@@ -9,13 +9,13 @@ This file is the always-loaded core: what the tool is, the honesty principles ev
 
 ## What This Tool Does
 
-TenantPosture runs agentlessly against any Microsoft 365 tenant, collects security configuration data via Microsoft Graph and Exchange Online PowerShell, evaluates 253 controls against a license-aware baseline, and produces an interactive HTML report with executive summary, compliance matrix, attack scenario analysis, and NRG services pitch. It is a read-only assessment — it never modifies tenant configuration.
+TenantPosture runs agentlessly against any Microsoft 365 tenant, collects security configuration data via Microsoft Graph and Exchange Online PowerShell, evaluates 254 controls against a license-aware baseline, and produces an interactive HTML report with executive summary, compliance matrix, attack scenario analysis, and NRG services pitch. It is a read-only assessment — it never modifies tenant configuration.
 
 The entry points: `Invoke-TPAssessment.ps1` runs against a single tenant interactively. `Invoke-TPBatchAssessment.ps1` runs against all clients defined in `Config/clients.json` sequentially using GDAP delegated access, producing per-client reports and a batch summary. `Invoke-TPSignInTriage.ps1` (v4.12.0) runs admin-scope sign-in IoC triage to rank likely-compromised users. `Invoke-TPEmailAssessment.ps1` (v4.12.0) runs a per-user mailbox incident-response deep-dive. `Compare-TPTenantBaseline.ps1` is a standalone offline tool, not an assessment: it compares two tenants' results JSON files against the NRG Security Baseline and connects to nothing. `New-TPFleetDashboard.ps1` (every client's saved runs on one page) and `New-TPRemediationProof.ps1` (a proof-of-fix certificate from two runs of one tenant) are offline in the same way.
 
 The v4.12.0 Email-IR mode lives in the top-level `Email-IR/` subtree (`Lib/`, `Collectors/`, `Evaluators/`, `Publishers/`, `Testing/`), auto-loaded by the psm1 `$loadOrder`. Its evaluators use `EMAIL-*` and `SIGNIN-*` control IDs and are not in `Config/controls.json` — they are heuristic IoC checks, not baseline controls.
 
-253 total controls across 9 workloads: Azure AD / Entra ID (AAD, 67), Exchange Online (EXO, 38), Defender for Office 365 (DEF, 28), Microsoft Teams (TMS, 28), SharePoint Online (SPO, 25), Purview / Compliance (PVW, 18), Microsoft Intune (INT, 18), Power Platform (PPL, 21), Email Auth DNS (DNS, 10). Severity breakdown: 13 Critical, 105 High, 94 Medium, 41 Low.
+254 total controls across 9 workloads: Azure AD / Entra ID (AAD, 68), Exchange Online (EXO, 38), Defender for Office 365 (DEF, 28), Microsoft Teams (TMS, 28), SharePoint Online (SPO, 25), Purview / Compliance (PVW, 18), Microsoft Intune (INT, 18), Power Platform (PPL, 21), Email Auth DNS (DNS, 10). Severity breakdown: 13 Critical, 106 High, 94 Medium, 41 Low.
 
 ## Repository Layout
 

@@ -246,6 +246,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | AAD-11.7 | Privileged Access Workstation or Device Scope for Admins | Medium | M365 Business Premium or Entra ID P1 + Intune | — | **Assessment-only** |
 | AAD-11.8 | Terms of Use Policy Enforced | Low | M365 Business Premium or Entra ID P1 | — | **Assessment-only** |
 | AAD-11.9 | Workload Identity Conditional Access Policy | Medium | Entra Workload Identities Premium (add-on) | — | **Assessment-only** |
+| AAD-11.10 | Risky Agent Identities Blocked by Conditional Access | High | Agent 365 + Entra ID P2 | — | **Assessment-only** |
 | DEF-4.1 | DLP Policy Covers All Key Workloads | High | M365 Business Premium or E3+ | 3.2.1 | **Minimum** |
 | DEF-4.2 | DLP Policy Uses Sensitive Information Types | High | M365 Business Premium or E3+ | 3.2.1 | **Minimum** |
 | DEF-4.3 | Risky OAuth Application Alerts Configured | High | Included (all plans) | — | **Assessment-only** |
