@@ -95,24 +95,35 @@ def main():
     try:
         lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        # No comment handling: shlex would cut `feature#fix` at the '#', which bash keeps as one
+        # word. Reading a real comment as a command can only block, never allow.
+        lex.commenters = ""
         tokens = list(lex)
     except ValueError:
         # Unbalanced quotes are common in heredocs; block only when a forced git push could be in it.
         if re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
         sys.exit(0)
-    parts, cur = [], []
+    # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
+    parts, cur, depth = [], [], 0
     for t in tokens:
         if t and all(c in "();<>|&" for c in t):
-            parts.append(cur)
+            parts.append((cur, depth))
             cur = []
+            depth += t.count("(") - t.count(")")
         else:
             cur.append(t)
-    parts.append(cur)
+    parts.append((cur, depth))
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
-    shell_dir = None
-    for argv in parts:
+    shell_dir, saved, prev = None, [], 0
+    for argv, d in parts:
+        while d > prev:
+            saved.append(shell_dir)
+            prev += 1
+        while d < prev:
+            shell_dir = saved.pop() if saved else UNKNOWN
+            prev -= 1
         if argv and argv[0] in ("cd", "pushd", "popd"):
             target = argv[1] if len(argv) > 1 else "~"
             if argv[0] == "popd" or target == "-" or "$" in target or "`" in target or shell_dir is UNKNOWN:

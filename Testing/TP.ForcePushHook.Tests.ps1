@@ -281,6 +281,17 @@ esac
             @($r.GhCalls -match 'search/issues').Count | Should -Be 0
         }
 
+        It 'resolves the push in the original directory after a subshell cd' {
+            $r = Invoke-Hook -Command "(cd '$($script:Tmp)' && git status); git push --force origin feature" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets .*head:feature '
+        }
+
+        It 'keeps a # inside an unquoted branch name' {
+            $r = Invoke-Hook -Command 'git push --force origin feature#fix' -OpenBranch 'feature#fix'
+            $r.ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
