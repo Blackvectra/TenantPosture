@@ -96,6 +96,81 @@ Describe 'AI readiness' {
         }
     }
 
+    # AAD-11.10 (CISA SCuBA MS.AAD.9.1v1, "Risky AI agents SHALL be blocked").
+    # Microsoft's policy: Agents > All agent identities, All resources, Agent risk
+    # = High, Block (https://learn.microsoft.com/entra/identity/conditional-access/policy-agent-block-high-risk).
+    # Graph beta: conditions.agentIdRiskLevels (a multivalued flags enum, read as
+    # "medium,high") and conditions.clientApplications.includeAgentIdServicePrincipals,
+    # where "All agent identities" is the literal "All" (ScubaGear v2.0.0
+    # AADConfig.rego, AIAgentsBaseCheck, which also accepts the resource scope
+    # "AllAgentIdResources" and requires client app types "all").
+    Context 'AAD-11.10 risky agents blocked by Conditional Access' {
+        BeforeAll {
+            function script:AgentPol { param([string] $State = 'enabled', [object] $Agents = @('All'), [object] $Risk = @('high'), [string[]] $Grant = @('block'), [string[]] $Apps = @('All'), [string[]] $Excluded = @(), [string[]] $ClientAppTypes = @('all'), [switch] $NoAgentKey)
+                $ca = @{ IncludeServicePrincipals = @(); ExcludeServicePrincipals = @() }
+                if (-not $NoAgentKey) { $ca['IncludeAgentIdServicePrincipals'] = @($Agents); $ca['ExcludeAgentIdServicePrincipals'] = @($Excluded) }
+                @{ Id = [guid]::NewGuid().Guid; DisplayName = "Agents $State"; State = $State
+                   Conditions = @{ Applications = @{ Include = $Apps; Exclude = @() }; Users = @{ IncludeUsers = @() }
+                                   ClientApplications = $ca; AgentIdRiskLevels = @($Risk); ClientAppTypes = $ClientAppTypes }
+                   GrantControls = @{ BuiltInControls = $Grant } }
+            }
+            function script:Aad1110 { param([object[]] $Policies, [string] $Beta = 'Collected')
+                Clear-TPState
+                Set-TPRawData -Key 'AAD-CAPolicies' -Data ([ordered]@{ CollectorId = 'AAD-CAPolicies'; Success = $true; Data = @{
+                    Policies = @($Policies); SectionStatus = @{ PolicyCompleteness = $Beta; TokenProtection = $Beta } } })
+                Test-TPControlAADRiskyAgentsBlocked | Out-Null
+                @(Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-11.10' })[0]
+            }
+        }
+        It 'an enabled policy blocking all agent identities at high agent risk on all resources is Satisfied' {
+            (Aad1110 @(AgentPol)).State | Should -Be 'Satisfied'
+        }
+        It 'reads the flags-enum serialization "medium,high"' {
+            (Aad1110 @(AgentPol -Risk 'medium,high')).State | Should -Be 'Satisfied'
+        }
+        It 'a report-only policy is Partial' {
+            (Aad1110 @(AgentPol -State 'enabledForReportingButNotEnforced')).State | Should -Be 'Partial'
+        }
+        It 'a policy for selected agent identities only is named, not counted' {
+            $f = Aad1110 @(AgentPol -Agents @('5b1c7a52-0000-4000-8000-000000000001'))
+            $f.State | Should -Be 'Gap'
+            $f.Detail | Should -Match 'selected agent identities'
+        }
+        It 'the all-agent-resources scope counts as ScubaGear counts it' {
+            (Aad1110 @(AgentPol -Apps @('AllAgentIdResources'))).State | Should -Be 'Satisfied'
+        }
+        It 'a policy on selected resources only is not counted' {
+            (Aad1110 @(AgentPol -Apps @('00000003-0000-0000-c000-000000000000'))).State | Should -Be 'Gap'
+        }
+        It 'a policy limited to some client app types is not counted' {
+            (Aad1110 @(AgentPol -ClientAppTypes @('browser'))).State | Should -Be 'Gap'
+        }
+        It 'excluded agent identities are named on the finding' {
+            $f = Aad1110 @(AgentPol -Excluded @('5b1c7a52-0000-4000-8000-0000000000aa'))
+            $f.Detail | Should -Match 'exclude'
+            $f.Detail | Should -Match '5b1c7a52-0000-4000-8000-0000000000aa'
+        }
+        It 'a policy that requires something other than block is not counted' {
+            (Aad1110 @(AgentPol -Grant @('mfa'))).State | Should -Be 'Gap'
+        }
+        It 'no agent-risk policy is a Gap' {
+            (Aad1110 @()).State | Should -Be 'Gap'
+        }
+        It 'when the beta policy read did not complete, it is not assessed' {
+            (Aad1110 @() -Beta 'Failed').State | Should -Be 'NotApplicable'
+        }
+        It 'a results file from before agent targeting was read is not assessed' {
+            (Aad1110 @(AgentPol -NoAgentKey)).State | Should -Be 'NotApplicable'
+        }
+        It 'the control is gated on Agent 365 and Entra ID P2 service plans' {
+            $c = Get-TPControlById -ControlId 'AAD-11.10'
+            $rules = (Get-Content (Join-Path $script:Root 'Config/license-service-plans.json') -Raw | ConvertFrom-Json -AsHashtable).requirements[$c.LicenseRequirement]
+            ($rules | ForEach-Object { $_ }) | Should -Contain 'AGENT_365'
+            ($rules | ForEach-Object { $_ }) | Should -Contain 'AAD_PREMIUM_P2'
+            $c.References.SCuBA | Should -Match 'MS\.AAD\.9\.1v1'
+        }
+    }
+
     Context 'PPL-3.5 control text' {
         It 'the control text does not say audit makes prompts searchable' {
             $c = Get-TPControlById -ControlId 'PPL-3.5'

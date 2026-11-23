@@ -2869,3 +2869,69 @@ function Test-TPControlAADWorkloadIdentityCA {
         -MissingDetail "no Conditional Access policy blocks workload identities (service principals) on service principal risk.$otherNote" `
         -RequiredValue 'Enabled CA policy including service principals, with service principal risk levels selected, that blocks access'
 }
+
+
+function Test-TPControlAADRiskyAgentsBlocked {
+    [CmdletBinding()] param()
+    # CISA SCuBA MS.AAD.9.1v1, "Risky AI agents SHALL be blocked". Microsoft's
+    # policy: Agents > All agent identities, All resources, Agent risk = High,
+    # Grant = Block (https://learn.microsoft.com/entra/identity/conditional-access/policy-agent-block-high-risk).
+    # Graph beta: conditions.agentIdRiskLevels is a flags enum that can read
+    # "medium,high"; targeting is conditions.clientApplications.includeAgentIdServicePrincipals.
+    $cid = 'AAD-11.10'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    if ((Get-TPSecurityDefaultsState) -eq $true) {
+        Add-TPSecurityDefaultsFinding -ControlId $cid -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -State 'Gap' -Severity $ctrl.Severity `
+            -Detail 'No Conditional Access policy blocks risky agent identities: Security Defaults has no agent policy, and Conditional Access does not apply while it is on.' `
+            -CurrentValue 'Security Defaults enabled; no Conditional Access policy in force' -RequiredValue 'Enabled CA policy blocking all agent identities at high agent risk' `
+            -Remediation $ctrl.Remediation -NeedsConditionalAccess
+        return
+    }
+    $ca = Get-TPRawData -Key 'AAD-CAPolicies'
+    if (-not $ca -or -not $ca.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'CA data not collected'; return
+    }
+    # Agent risk and agent targeting are read only from the beta policy list.
+    $ss = Get-TPObjectField -Item $ca.Data -Key 'SectionStatus' -Default $null
+    $beta = if ($ss) { [string](Get-TPObjectField -Item $ss -Key 'PolicyCompleteness' -Default 'Collected') } else { 'Collected' }
+    if ($beta -ne 'Collected') {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The beta Conditional Access policy list, the only read that returns agent identity targeting and agent risk, did not complete ($beta). Not assessed."
+        return
+    }
+    $pols = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ })
+    $live = @($pols | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced') })
+    $cap = { param($p) Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications' -Default $null }
+    if (@($live | Where-Object { $c = & $cap $_; -not $c -or -not (Test-TPFieldPresent -Item $c -Key 'IncludeAgentIdServicePrincipals') }).Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'Agent identity targeting was not recorded on the Conditional Access policies (a results file from before it was collected), so whether any policy blocks risky agents is not known. Not assessed.'
+        return
+    }
+    # The flags enum arrives as an array or as one comma-separated string.
+    $riskOf = { param($p) @(@(Get-TPNestedProperty -Object $p -Path 'Conditions.AgentIdRiskLevels' -Default @()) | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }) }
+    $agentsOf = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.IncludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ }) }
+    # Matches ScubaGear v2.0.0's MS.AAD.9.1v1 check (AADConfig.rego,
+    # AIAgentsBaseCheck): resources "All" or "AllAgentIdResources", client app
+    # types "all", agent risk includes high, grant block, and agent identities
+    # include the literal "All" (All agent identities). A GUID list is selected
+    # agents, which leaves every other agent unprotected.
+    $blocksHigh = { param($p) (& $riskOf $p) -contains 'high' -and @(Get-TPNestedProperty -Object $p -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' -and
+                              @(@(Get-TPNestedProperty -Object $p -Path 'Conditions.Applications.Include' -Default @()) | Where-Object { $_ -in @('All','AllAgentIdResources') }).Count -gt 0 -and
+                              @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientAppTypes' -Default @('all')) -contains 'all' }
+    $allAgents = { param($p) @(& $agentsOf $p) -contains 'All' }
+    $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?') }
+    $selected = @($live | Where-Object { (& $blocksHigh $_) -and -not (& $allAgents $_) -and @(& $agentsOf $_).Count -gt 0 } | ForEach-Object { & $nameOf $_ })
+    $note = if ($selected.Count) { " Not counted (blocks high-risk agents for selected agent identities only): $($selected -join ', ')." } else { '' }
+    # Excluded agents are not protected by the policy; name them (ScubaGear
+    # fails a policy whose agent exclusions are not approved in its config).
+    $excl = @($live | Where-Object { (& $blocksHigh $_) -and (& $allAgents $_) } | ForEach-Object {
+        $p = $_; $ids = @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.ExcludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
+        if ($ids.Count) { "$(& $nameOf $p) excludes $($ids -join ', ')" } })
+    if ($excl.Count) { $note += " Agent identities excluded from the block, and so unprotected (confirm each exclusion is intended): $($excl -join '; ')." }
+    Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $pols `
+        -Match { (& $blocksHigh $_) -and (& $allAgents $_) } `
+        -What 'A risky-agent block policy' `
+        -EnabledDetail "Conditional Access blocks all agent identities at high agent risk on all resources.$note" `
+        -MissingDetail "no Conditional Access policy blocks all agent identities at high agent risk on all resources.$note" `
+        -RequiredValue 'Enabled CA policy: all agent identities, all resources, agent risk High, grant Block'
+}

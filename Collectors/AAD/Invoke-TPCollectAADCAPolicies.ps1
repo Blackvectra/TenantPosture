@@ -136,6 +136,11 @@ function Invoke-TPCollectAADCAPolicies {
                         ClientApplications = @{
                             IncludeServicePrincipals = @(& $g 'conditions.clientApplications.includeServicePrincipals')
                             ExcludeServicePrincipals = @(& $g 'conditions.clientApplications.excludeServicePrincipals')
+                            # Agent identities (beta only; filled from the beta list
+                            # below, AAD-11.10 reads them). A results file from before
+                            # this read has no key at all.
+                            IncludeAgentIdServicePrincipals = @(& $g 'conditions.clientApplications.includeAgentIdServicePrincipals')
+                            ExcludeAgentIdServicePrincipals = @(& $g 'conditions.clientApplications.excludeAgentIdServicePrincipals')
                         }
                         # Service principal risk levels (workload identity risk
                         # policies, AAD-11.9). Empty when the policy sets none; a
@@ -202,6 +207,7 @@ function Invoke-TPCollectAADCAPolicies {
                     -Headers @{ Prefer = 'include-unknown-enum-members' })
                 $byId = @{}
                 $agentRisk = @{}
+                $agentInc = @{}; $agentExc = @{}
                 $knownIds = @{}
                 foreach ($pol in $result.Data.Policies) { $knownIds[[string]$pol['Id']] = $true }
                 $betaOnly = [System.Collections.Generic.List[string]]::new()
@@ -210,6 +216,10 @@ function Invoke-TPCollectAADCAPolicies {
                     $ssi = Get-TPNestedProperty -Object $bp -Path 'sessionControls.secureSignInSession.isEnabled' -Default $null
                     if ($id) { $byId[$id] = $ssi }
                     if ($id) { $agentRisk[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.agentIdRiskLevels' -Default @() | Where-Object { $_ }) }
+                    if ($id) {
+                        $agentInc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.includeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
+                        $agentExc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.excludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
+                    }
                     if ($id -and -not $knownIds.ContainsKey($id)) {
                         $extra = & $projectPolicy $bp
                         $extra['Source'] = 'beta'
@@ -224,6 +234,10 @@ function Invoke-TPCollectAADCAPolicies {
                     $polId = [string]$pol['Id']
                     if ($byId.ContainsKey($polId) -and $null -ne $byId[$polId]) { $pol['SessionControls']['SecureSignInSession'] = [bool]$byId[$polId] }
                     if ($agentRisk.ContainsKey($polId)) { $pol['Conditions']['AgentIdRiskLevels'] = @($agentRisk[$polId]) }
+                    if ($agentInc.ContainsKey($polId)) {
+                        $pol['Conditions']['ClientApplications']['IncludeAgentIdServicePrincipals'] = @($agentInc[$polId])
+                        $pol['Conditions']['ClientApplications']['ExcludeAgentIdServicePrincipals'] = @($agentExc[$polId])
+                    }
                 }
                 $result.Data.SectionStatus['TokenProtection'] = 'Collected'
             } catch {

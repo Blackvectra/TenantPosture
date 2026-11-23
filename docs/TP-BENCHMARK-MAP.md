@@ -2,7 +2,7 @@
 
 Generated from `Config/controls.json` (CIS Microsoft 365 and ScubaGear citations), `Config/scuba-alignment.json` and `Config/benchmark-mappings.json` on 2026-10-26; `Get-TPBenchmarkMapping` returns the same view and `Testing/TP.BenchmarkMapping.Tests.ps1` fails when a control is in neither list.
 
-**197 of 253 controls are mapped to at least one configuration benchmark; 56 are not, each with the reason.** A control cites a benchmark item only when its evaluator judges the setting the item audits and every state it scores Satisfied passes that audit: a similar topic is not enough, so a control with no such item is listed below rather than given a near-miss. Relations: Equivalent (same setting and threshold), Subset (part of what the item requires; the rest is named in the mapping file), Stricter (passes only when the item passes, can fail where it passes); ScubaGear relations are the ones recorded in `Config/scuba-alignment.json`.
+**197 of 254 controls are mapped to at least one configuration benchmark; 57 are not, each with the reason.** A control cites a benchmark item only when its evaluator judges the setting the item audits and every state it scores Satisfied passes that audit: a similar topic is not enough, so a control with no such item is listed below rather than given a near-miss. Relations: Equivalent (same setting and threshold), Subset (part of what the item requires; the rest is named in the mapping file), Stricter (passes only when the item passes, can fail where it passes); ScubaGear relations are the ones recorded in `Config/scuba-alignment.json`.
 
 Control frameworks (NIST SP 800-53, CIS Controls v8.1, CMMC, ISO 27001, SOC 2, HIPAA, PCI DSS, MITRE ATT&CK) are mapped separately in `References` and are not configuration benchmarks.
 
@@ -276,6 +276,7 @@ CIS benchmark text is licensed and is not reproduced; only recommendation number
 
 | Control | Title | Why no benchmark item applies | Fixable |
 |---|---|---|---|
+| AAD-11.10 | Risky Agent Identities Blocked by Conditional Access | ScubaGear 2.0.0 MS.AAD.9.1v1 is the item, but this control is looser (Partial in Config/scuba-alignment.json): it names agent exclusions instead of requiring them approved, and scores a report-only policy Partial where ScubaGear fails it. | Yes |
 | AAD-11.5 | Continuous Access Evaluation Strict Mode | No configuration benchmark recommends CAE strict enforcement as a value. |  |
 | AAD-11.6 | Cross-Tenant Inbound Trust Settings Restricted | ScubaGear 2.0.0 section 8 covers guest access, invitations and allowed domains, not inbound trust; the DISA Entra ID STIG V1R1 has no cross-tenant rule; the Zero Trust checks include only 'Outbound cross-tenant access settings are configured' (outbound B2B collaboration blocked by default), a different setting, and 'Guest access is protected by strong authentication methods', which suggests accepting the MFA claim for vetted partners rather than recommending it off. |  |
 | AAD-11.8 | Terms of Use Policy Enforced | ScubaGear 2.0.0 and the Zero Trust checks have no Terms of Use item. | Yes |
