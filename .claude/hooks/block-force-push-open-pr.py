@@ -133,6 +133,7 @@ def main():
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
     shell_dir, saved, prev = None, [], 0
+    analyzed = False
     for argv, d in parts:
         while d > prev:
             saved.append(shell_dir)
@@ -168,7 +169,16 @@ def main():
             block("Force-push blocked: --mirror force-updates every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
-            continue
+            # A configured `remote.<r>.push` with a + refspec, or remote.<r>.mirror, makes a plain
+            # push forced. Refspecs on the command line replace the configured ones.
+            rest = [a for a in args if not a.startswith("-")]
+            if len(rest) > 1:
+                continue
+            r = rest[0] if rest else default_remote(cwd)
+            if cwd is UNKNOWN or not (any(v.startswith("+") for v in git_config(f"remote.{r}.push", cwd))
+                                      or any(v.lower() == "true" for v in git_config(f"remote.{r}.mirror", cwd))):
+                continue
+        analyzed = True
         # `git -c remote.x.pushurl=...` changes where the push goes, but the hook's own git
         # lookups would read the stored configuration instead.
         if any(re.match(r"(remote|branch|push|url)\.", c, re.I) for c in inline):
@@ -215,6 +225,10 @@ def main():
                     # A deleted head fork reads as "": unknown, so it blocks.
                     if head_ref == br and (not head_repo or head_repo.lower() in pushed):
                         block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {rp}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
+    # Backstop: a forced push the parser did not reach (behind a redirection, inside bash -c or
+    # eval) still shows its marker in the raw text, so it blocks rather than passing unread.
+    if not analyzed and re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
+        block("Force-push check blocked: the command looks like a forced git push the hook could not parse reliably (a redirection, bash -c or eval?). Run it yourself if it is intended.")
     sys.exit(0)
 
 

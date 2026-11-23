@@ -389,6 +389,25 @@ exit 0
             $r.ExitCode | Should -Be 2
         }
 
+        It 'blocks a forced push it cannot parse: <Command>' -TestCases @(
+            @{ Command = 'git push >/dev/null --force origin feature' }
+            @{ Command = "bash -c 'git push --force origin feature'" }
+            @{ Command = "eval 'git push -f origin feature'" }
+        ) {
+            param($Command)
+            (Invoke-Hook -Command $Command -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'treats a configured + push refspec as forced' {
+            & $script:Git -C $script:Repo config remote.origin.push '+refs/heads/feature:refs/heads/feature'
+            try {
+                $r = Invoke-Hook -Command 'git push origin' -OpenBranch 'feature'
+            } finally {
+                & $script:Git -C $script:Repo config --unset remote.origin.push
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
