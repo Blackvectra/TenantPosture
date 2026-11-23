@@ -1,0 +1,190 @@
+{
+  "description": "Mail and tenant domains reviewed as fixtures or placeholders, each with the reason it is not client data. Read by tools/Test-TPNoClientData.ps1 (Testing/TP.NoClientData.Tests.ps1): a domain in a tracked file that is not reserved, not a known service and not listed here fails, and an entry nothing matches fails as stale. Matched exactly; *.onmicrosoft.com names are judged by their tenant label. Add an entry only after reading every occurrence; replacing the address with a placeholder (contoso.com, *.example) is better.",
+  "reviewed": "2026-11-22",
+  "entries": [
+    {
+      "domain": "a.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "adatum.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "b.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "badco.com",
+      "reason": "Fictitious attacker sender in Email-IR test fixtures (a typosquat or bad-sender shape the heuristics must flag); not a client."
+    },
+    {
+      "domain": "client.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "client.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "contoso-sentinel.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "contoso.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "contoso.crm.dynamics.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "contoso.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "corp.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "corp.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "domain.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "example-farms.com",
+      "reason": "Test fixture in TP.RecipientClassification.Tests.ps1 (farmer@example-farms.com) for an external SMTP recipient; a placeholder, not a client."
+    },
+    {
+      "domain": "example.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "example2.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "fabrikam.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "fabrikam.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "gmail.com",
+      "reason": "Public webmail provider used as the external forwarding target in test fixtures (someone@/attacker@/frank@ addresses); no real mailbox is named."
+    },
+    {
+      "domain": "hostile.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "joined.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "leftover.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "litware.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "microsft-onlne.com",
+      "reason": "Fictitious attacker sender in Email-IR test fixtures (a typosquat or bad-sender shape the heuristics must flag); not a client."
+    },
+    {
+      "domain": "msp.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "newco.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "nextlayersec.dev",
+      "reason": "The owner's own public contact domain (support@ address in .oss-scanner/project.yaml and an old CHANGELOG entry)."
+    },
+    {
+      "domain": "northwind.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "orgonly.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "other.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "otherbad.com",
+      "reason": "Fictitious attacker sender in Email-IR test fixtures (a typosquat or bad-sender shape the heuristics must flag); not a client."
+    },
+    {
+      "domain": "partner.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "protonmail.com",
+      "reason": "Public webmail provider used as the external forwarding target in test fixtures (someone@/attacker@/frank@ addresses); no real mailbox is named."
+    },
+    {
+      "domain": "scan-tenant.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "shape.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "t.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "tenant.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "up.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "upn.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "vendor.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "wingtip.onmicrosoft.com",
+      "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
+    },
+    {
+      "domain": "x.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "x.onmicrosoft.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "x.org",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    },
+    {
+      "domain": "yahoo.com",
+      "reason": "Public webmail provider used as the external forwarding target in test fixtures (someone@/attacker@/frank@ addresses); no real mailbox is named."
+    },
+    {
+      "domain": "your-domain.com",
+      "reason": "Generic placeholder used in test fixtures and documentation examples; names no real organization or tenant."
+    }
+  ]
+}

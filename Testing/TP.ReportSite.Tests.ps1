@@ -300,4 +300,21 @@ Describe 'Report site files are owner-only and a results file cannot steer file 
         # The finding itself is still reported, under an unrecognized workload.
         (Get-ChildItem -LiteralPath $site -Filter '*.html' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n" | Should -Match 'onmouseover=&#39;alert'
     }
+    It 'a control ID from a results file is HTML-encoded in the landing page limitations list, and a normal control ID is unchanged' {
+        $mk = { param($id) @{ ControlId = $id; State = 'NotApplicable'; Severity = 'High'; Category = 'X'; Title = 't'; Detail = 'The data was not collected; not assessed.'; CurrentValue = ''; RequiredValue = ''; FrameworkIds = ''; Remediation = '' } }
+        $hostileId = "AAD-1.1<img src=x onerror=`"alert('x')`">&"
+        $site = Join-Path $script:Tmp 'site-limitations-hostile'
+        $null = Publish-TPReportSite -Metadata $script:Meta -Findings @((& $mk $hostileId), (& $mk 'AAD-11.3')) -OutputPath $site
+        $idx = Get-Content -LiteralPath (Join-Path $site 'index.html') -Raw
+        $line = [regex]::Match($idx, "<li><b>2</b> Collection failures \(evidence not read\): [^\n]*?</li>").Value
+        $line | Should -Not -BeNullOrEmpty -Because 'both findings are collection limitations'
+        $line | Should -Match ([regex]::Escape([System.Net.WebUtility]::HtmlEncode($hostileId)))
+        $line | Should -Match 'AAD-11\.3'
+        $idx | Should -Not -Match '<img'
+        $idx | Should -Not -Match 'onerror="'
+        # Normal control IDs render exactly as before.
+        $site2 = Join-Path $script:Tmp 'site-limitations-normal'
+        $null = Publish-TPReportSite -Metadata $script:Meta -Findings @((& $mk 'AAD-8.2'), (& $mk 'AAD-11.3')) -OutputPath $site2
+        (Get-Content -LiteralPath (Join-Path $site2 'index.html') -Raw) | Should -Match ([regex]::Escape('<li><b>2</b> Collection failures (evidence not read): AAD-11.3, AAD-8.2</li>'))
+    }
 }
