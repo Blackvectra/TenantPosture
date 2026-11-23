@@ -235,6 +235,10 @@ def main():
         if config_moved:
             block("Force-push blocked: an earlier git remote or git config in the command may change where or how this push goes, so it could not be checked. Run them separately, or run it yourself.")
         pushes += 1
+        # Bash brace expansion ({a,b} or {1..3}) turns one word into several refspecs or remotes, which
+        # the hook would read as one literal name. git's own @{...} has no comma or .., so it stays allowed.
+        if any(re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", a) for a in args):
+            block("Force-push blocked: an argument holds a shell brace expansion, so the destination could not be resolved. Write each remote and branch out, or run it yourself.")
         # --mirror force-updates every ref without a force flag, so it counts as forced.
         if "--mirror" in args:
             block("Force-push blocked: --mirror force-updates every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
@@ -254,9 +258,11 @@ def main():
             repo = [a for a in args if a.startswith("--repo")]
             if repo and not all(a.startswith("--repo=") for a in repo):
                 block("Force-push blocked: --repo with a separate value names the destination outside the arguments the hook reads, so a configured mirror or forced refspec could not be checked. Use --repo=<remote>, or run it yourself.")
-            r = repo[-1].partition("=")[2] if repo else (rest[0] if rest else default_remote(cwd))
+            # An unresolved repository (unfollowed cd, GIT_DIR=...) may configure a mirror or forced
+            # refspec the hook cannot read, which forces this push without a flag.
             if cwd is UNKNOWN:
-                continue
+                block("Force-push blocked: the repository being pushed could not be resolved (an unfollowed cd or a GIT_* variable), so a configured mirror or forced refspec could not be checked. Run it yourself if it is intended.")
+            r = repo[-1].partition("=")[2] if repo else (rest[0] if rest else default_remote(cwd))
             # A mirror remote pushes every ref, so one branch check cannot cover it.
             # Read as a boolean, so 1, yes and on count as true the way git counts them.
             if "true" in run(["git", "config", "--type=bool", "--get-all", f"remote.{r}.mirror"], cwd).stdout.split():
