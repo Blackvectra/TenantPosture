@@ -98,7 +98,8 @@ def main():
     # Split on every shell control operator (&&, ||, ;, |, &, parentheses, newlines), so a
     # push inside a subshell, pipeline or background job is still seen.
     try:
-        lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        # A backslash-newline continues the line in Bash, so join it before newlines become separators.
+        lex = shlex.shlex(re.sub(r"\\\r?\n", " ", cmd).replace("\n", " ; "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         # No comment handling: shlex would cut `feature#fix` at the '#', which bash keeps as one
         # word. Reading a real comment as a command can only block, never allow.
@@ -136,7 +137,8 @@ def main():
             else:
                 shell_dir = os.path.join(shell_dir or os.getcwd(), os.path.expanduser(target))
             continue
-        while argv and argv[0] != "git":
+        # /usr/bin/git and git.exe are git too.
+        while argv and re.sub(r"\.exe$", "", os.path.basename(argv[0]), flags=re.I) != "git":
             argv.pop(0)
         if len(argv) < 2:
             continue
