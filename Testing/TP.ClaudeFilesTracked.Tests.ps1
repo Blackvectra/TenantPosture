@@ -23,7 +23,9 @@ Describe 'Files under .claude/ that the repository refers to are tracked' {
 
     It 'every .claude/ path named in a tracked file or the settings file is tracked' {
         # CHANGELOG.md is a historical record: an entry may name a path another change adds or removes.
-        $sources = @($script:Tracked | Where-Object { $_ -match '\.(md|json|ps1|psm1|psd1|py|ya?ml)$' -and $_ -ne 'CHANGELOG.md' })
+        # This file names paths as examples, not as references, so it is not scanned either.
+        $self = 'Testing/TP.ClaudeFilesTracked.Tests.ps1'
+        $sources = @($script:Tracked | Where-Object { $_ -match '\.(md|json|ps1|psm1|psd1|py|ya?ml)$' -and $_ -notin 'CHANGELOG.md', $self })
         $settings = '.claude/settings.json'
         if ((Test-Path -LiteralPath (Join-Path $script:Root $settings)) -and $sources -notcontains $settings) { $sources += $settings }
 
