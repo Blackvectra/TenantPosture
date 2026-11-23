@@ -121,8 +121,15 @@ def main():
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
         sys.exit(0)
     # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
-    parts, cur, depth = [], [], 0
+    parts, cur, depth, skip = [], [], 0, False
     for t in tokens:
+        if skip:
+            skip = False
+            continue
+        # A redirection (>, 2>&1, <) does not end the command: drop it and its target word.
+        if t and set(t) <= set("<>&") and ("<" in t or ">" in t):
+            skip = not t.endswith("&")
+            continue
         if t and all(c in "();<>|&" for c in t):
             parts.append((cur, depth))
             cur = []
@@ -133,7 +140,7 @@ def main():
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
     shell_dir, saved, prev = None, [], 0
-    analyzed = False
+    analyzed, pushes = False, 0
     for argv, d in parts:
         while d > prev:
             saved.append(shell_dir)
@@ -164,6 +171,7 @@ def main():
         if i >= len(argv) or argv[i] != "push":
             continue
         args = argv[i + 1:]
+        pushes += 1
         # --mirror force-updates every ref without a force flag, so it counts as forced.
         if "--mirror" in args:
             block("Force-push blocked: --mirror force-updates every branch, and each one's pull requests are not checked. Push the branches one at a time, or run it yourself.")
@@ -174,9 +182,15 @@ def main():
             rest = [a for a in args if not a.startswith("-")]
             if len(rest) > 1:
                 continue
+            if any(a.startswith("--repo") for a in args):
+                continue
             r = rest[0] if rest else default_remote(cwd)
-            if cwd is UNKNOWN or not (any(v.startswith("+") for v in git_config(f"remote.{r}.push", cwd))
-                                      or any(v.lower() == "true" for v in git_config(f"remote.{r}.mirror", cwd))):
+            if cwd is UNKNOWN:
+                continue
+            # A mirror remote pushes every ref, so one branch check cannot cover it.
+            if any(v.lower() == "true" for v in git_config(f"remote.{r}.mirror", cwd)):
+                block(f"Force-push blocked: remote '{r}' is configured as a mirror, so this push force-updates every branch. Push the branches one at a time, or run it yourself.")
+            if not any(v.startswith("+") for v in git_config(f"remote.{r}.push", cwd)):
                 continue
         analyzed = True
         # `git -c remote.x.pushurl=...` changes where the push goes, but the hook's own git
@@ -186,6 +200,9 @@ def main():
         # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
         if any("$" in a or "`" in a for a in args):
             block("Force-push blocked: an argument holds a shell expansion, so the destination could not be resolved. Write the remote and branch out, or run it yourself.")
+        # --repo names the destination outside the positional arguments the hook reads.
+        if any(a.startswith("--repo") for a in args):
+            block("Force-push blocked: --repo sets the destination, which the hook does not resolve. Name the remote as an argument, or run it yourself.")
         if cwd is UNKNOWN:
             block("Force-push blocked: an earlier cd in the command could not be followed, so the repository being pushed could not be resolved. Run it yourself if it is intended.")
         if any(a in ("--all", "--branches") for a in args):
@@ -227,7 +244,9 @@ def main():
                         block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {rp}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
     # Backstop: a forced push the parser did not reach (behind a redirection, inside bash -c or
     # eval) still shows its marker in the raw text, so it blocks rather than passing unread.
-    if not analyzed and re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
+    # The raw count also catches a nested push beside one the parser did analyze.
+    raw = len(re.findall(r"\bgit\b[^;&|\n()]*?\bpush\b", cmd))
+    if (not analyzed or raw > pushes) and re.search(r"\bgit\b.*\bpush\b.*(\s--force|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+)", cmd, re.S):
         block("Force-push check blocked: the command looks like a forced git push the hook could not parse reliably (a redirection, bash -c or eval?). Run it yourself if it is intended.")
     sys.exit(0)
 

@@ -408,6 +408,29 @@ exit 0
             $r.ExitCode | Should -Be 2
         }
 
+        It 'blocks a nested push beside a parsed one' {
+            $r = Invoke-Hook -Command "git push --force origin scratch; bash -c 'git push --force origin feature'" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+        }
+
+        It 'blocks a forced push with --repo' {
+            (Invoke-Hook -Command 'git push --force --repo=upstream' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a push to a remote configured as a mirror' {
+            & $script:Git -C $script:Repo config remote.origin.mirror true
+            try {
+                $r = Invoke-Hook -Command 'git push origin'
+            } finally {
+                & $script:Git -C $script:Repo config --unset remote.origin.mirror
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
+        It 'allows an unforced push with a redirection' {
+            (Invoke-Hook -Command 'git push origin feature 2>&1' -OpenBranch 'feature').ExitCode | Should -Be 0
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
