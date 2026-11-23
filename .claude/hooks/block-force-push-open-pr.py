@@ -188,9 +188,15 @@ def main():
         while d < prev:
             shell_dir = saved.pop() if saved else UNKNOWN
             prev -= 1
+        # Shell keywords (then, do, else, {, !, ...) start a segment inside a compound command; a cd
+        # there runs only on some paths, so it leaves the directory unresolved like a conditional cd.
+        kw = False
+        while argv and argv[0] in ("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "{", "}", "!", "time", "select", "function"):
+            argv.pop(0)
+            kw = True
         if argv and argv[0] in ("cd", "pushd", "popd"):
             target = argv[1] if len(argv) > 1 else "~"
-            if sub or argv[0] == "popd" or target == "-" or "$" in target or "`" in target or shell_dir is UNKNOWN:
+            if sub or kw or argv[0] == "popd" or target == "-" or "$" in target or "`" in target or shell_dir is UNKNOWN:
                 shell_dir = UNKNOWN
             else:
                 shell_dir = os.path.join(shell_dir or os.getcwd(), os.path.expanduser(target))
