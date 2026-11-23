@@ -361,6 +361,12 @@ exit 0
             $r.ExitCode | Should -Be 2
         }
 
+        It 'blocks a wildcard refspec, which can push many branches' {
+            $r = Invoke-Hook -Command 'git push --force origin refs/heads/*:refs/heads/*'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {

@@ -90,6 +90,9 @@ def branches_of(refspecs, remote, cwd):
         if dst in ("HEAD", "@"):
             dst = current_branch(cwd)
         dst = re.sub(r"^refs/heads/", "", dst)
+        if "*" in dst:
+            # refs/heads/*:refs/heads/* pushes every branch that matches the pattern.
+            block(f"Force-push blocked: the refspec '{spec}' is a pattern that can push many branches, and each one's pull requests are not checked. Name the branches, or run it yourself.")
         if not dst:
             # `:` and `+:` push every matching branch, like --all.
             block("Force-push blocked: the refspec ':' pushes every matching branch, and each one's pull requests are not checked. Name the branches, or run it yourself.")
