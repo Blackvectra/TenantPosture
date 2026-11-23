@@ -240,7 +240,7 @@ function Invoke-TPCollectAADAuthPolicies {
                 -ErrorAction Stop
             if ($consentPol) {
                 $result.Data.AdminConsentPolicy = @{
-                    IsEnabled = [bool](Get-TPObjectField -Item $consentPol -Key 'isEnabled' -Default $false)
+                    IsEnabled = (Get-TPObjectField -Item $consentPol -Key 'isEnabled' -Default $null)
                     Reviewers = @(Get-TPObjectField -Item $consentPol -Key 'reviewers' -Default @())
                 }
             }
@@ -377,7 +377,7 @@ function Invoke-TPCollectAADAuthPolicies {
                 # under StrictMode at the first absent intermediate. Every
                 # nested read below goes through Get-TPNestedProperty.
                 $result.Data.CrossTenantAccess = @{
-                    IsServiceDefault = [bool](Get-TPNestedProperty -Object $ctap -Path 'isServiceDefault' -Default $true)
+                    IsServiceDefault = (Get-TPNestedProperty -Object $ctap -Path 'isServiceDefault' -Default $null)
                     InboundB2B  = @{
                         ApplicationsAccessType  = [string](Get-TPNestedProperty -Object $ctap -Path 'b2bCollaborationInbound.applications.accessType' -Default 'unknown')
                         ApplicationsTargets     = @(Get-TPNestedProperty -Object $ctap -Path 'b2bCollaborationInbound.applications.targets' -Default @())
@@ -395,9 +395,9 @@ function Invoke-TPCollectAADAuthPolicies {
                         UsersGroupsAccessType  = [string](Get-TPNestedProperty -Object $ctap -Path 'b2bDirectConnectInbound.usersAndGroups.accessType' -Default 'unknown')
                     }
                     InboundTrust = @{
-                        IsMfaAccepted               = [bool](Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isMfaAccepted' -Default $false)
-                        IsCompliantDeviceAccepted   = [bool](Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false)
-                        IsHybridAzureADJoinedDeviceAccepted = [bool](Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false)
+                        IsMfaAccepted               = (Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isMfaAccepted' -Default $null)
+                        IsCompliantDeviceAccepted   = (Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $null)
+                        IsHybridAzureADJoinedDeviceAccepted = (Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $null)
                     }
                 }
             }

@@ -125,7 +125,7 @@ function Invoke-TPCollectAADIdentityGovernance {
                 -Uri 'https://graph.microsoft.com/v1.0/policies/adminConsentRequestPolicy' `
                 -ErrorAction Stop
             $result.Data.ConsentPolicy = @{
-                IsEnabled = [bool](Get-TPObjectField -Item $consentPol -Key 'isEnabled' -Default $false)
+                IsEnabled = (Get-TPObjectField -Item $consentPol -Key 'isEnabled' -Default $null)
                 Version   = [int](Get-TPObjectField -Item $consentPol -Key 'version' -Default 0)
                 Reviewers = @(Get-TPObjectField -Item $consentPol -Key 'reviewers' -Default @())
             }
@@ -380,12 +380,14 @@ function Invoke-TPCollectAADIdentityGovernance {
                 # satisfies the requirement; the enablement rule is always present,
                 # so checking the context rule only in its absence never ran.
                 $mfaViaEnablement = [bool]($enabledRuleNames -contains 'MultiFactorAuthentication')
-                $mfaViaAuthCtx    = [bool](Get-TPObjectField -Item $authContextRule -Key 'isEnabled' -Default $false)
+                # isEnabled as returned: a context rule without it is unknown, not off.
+                $mfaViaAuthCtx    = Get-TPObjectField -Item $authContextRule -Key 'isEnabled' -Default $null
+                if ($mfaViaAuthCtx -isnot [bool]) { $mfaViaAuthCtx = $null }
                 @{
                     PolicyId              = [string]$policy.id
                     DisplayName           = [string]$policy.displayName
                     ScopeId               = [string]$policy.scopeId
-                    RequiresMFA           = if ($enablementRule -or $authContextRule) { $mfaViaEnablement -or $mfaViaAuthCtx } else { $null }
+                    RequiresMFA           = if ($mfaViaEnablement -or $mfaViaAuthCtx -eq $true) { $true } elseif ($authContextRule -and $null -eq $mfaViaAuthCtx) { $null } elseif ($enablementRule -or $authContextRule) { $false } else { $null }
                     # The two routes kept apart (AAD-3.3): an authentication
                     # context is MFA only when the Conditional Access policy that
                     # targets its claim value requires MFA, which the evaluator
@@ -394,7 +396,7 @@ function Invoke-TPCollectAADIdentityGovernance {
                     AuthContextEnabled    = if ($authContextRule) { $mfaViaAuthCtx } else { $null }
                     AuthContextClaimValue = [string](Get-TPObjectField -Item $authContextRule -Key 'claimValue' -Default '')
                     RequiresJustification = if ($enablementRule) { [bool]($enabledRuleNames -contains 'Justification') } else { $null }
-                    RequiresApproval      = if ($approvalRule) { [bool](Get-TPNestedProperty -Object $approvalRule -Path 'setting.isApprovalRequired' -Default $false) } else { $null }
+                    RequiresApproval      = if ($approvalRule) { $ar = Get-TPNestedProperty -Object $approvalRule -Path 'setting.isApprovalRequired' -Default $null; if ($ar -is [bool]) { $ar } else { $null } } else { $null }
                     # The ISO 8601 duration as Graph returned it (PT8H, PT30M, PT1H30M,
                     # P1D) and the hours it allows. 'PT(\d+)H' read PT30M as nothing
                     # and PT4H30M as 4; ConvertTo-TPDurationHours reads every part

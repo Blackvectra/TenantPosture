@@ -1560,7 +1560,12 @@ function Test-TPControlAADAdminConsentWorkflow {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'ConsentPolicy was not collected; not assessed.'
         return
     }
-    $consentEnabled = [bool](Get-TPNestedProperty -Object $gov -Path 'Data.ConsentPolicy.IsEnabled' -Default $false)
+    # Judged only when Graph returned a boolean: an omitted isEnabled is unknown.
+    $consentEnabled = Get-TPNestedProperty -Object $gov -Path 'Data.ConsentPolicy.IsEnabled' -Default $null
+    if ($consentEnabled -isnot [bool]) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'adminConsentRequestPolicy did not return isEnabled; not assessed.'
+        return
+    }
     if ($consentEnabled) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Admin consent workflow enabled — users can request app access via approval process.'
     } else {
@@ -2721,12 +2726,19 @@ function Test-TPControlAADCrossTenantAccess {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The cross-tenant access default policy was not returned; not assessed. Verify in Entra ID > External Identities > Cross-tenant access settings that inbound defaults do not trust MFA or device compliance from other tenants.'
         return
     }
-    $trustsMFA    = [bool](Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsMfaAccepted' -Default $false)
-    $trustsDevice = [bool](Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsCompliantDeviceAccepted' -Default $false)
-    if (-not $trustsMFA -and -not $trustsDevice) {
+    # Either trust returned true is a Gap; Satisfied needs both returned false.
+    # An omitted value is unknown, and defaulting it to false was a false pass.
+    $trustsMFA    = Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsMfaAccepted' -Default $null
+    $trustsDevice = Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsCompliantDeviceAccepted' -Default $null
+    $anyTrusted = ($trustsMFA -eq $true) -or ($trustsDevice -eq $true)
+    if (-not $anyTrusted -and ($trustsMFA -isnot [bool] -or $trustsDevice -isnot [bool])) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The cross-tenant default policy did not return its inbound MFA and device trust settings; not assessed.'
+        return
+    }
+    if (-not $anyTrusted) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Cross-tenant default inbound settings do not trust external MFA or device compliance claims.'
     } else {
-        $trusted = @(); if ($trustsMFA) { $trusted += 'MFA' }; if ($trustsDevice) { $trusted += 'Device Compliance' }
+        $trusted = @(); if ($trustsMFA -eq $true) { $trusted += 'MFA' }; if ($trustsDevice -eq $true) { $trusted += 'Device Compliance' }
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Default inbound cross-tenant trust accepts: $($trusted -join ', ') from all external tenants. An attacker in any tenant could satisfy your MFA/compliance requirements using their own tenant's weaker controls." -CurrentValue "Trusts: $($trusted -join ', ')" -RequiredValue 'No trust of external MFA or device compliance by default' -Remediation $ctrl.Remediation
     }
 }
