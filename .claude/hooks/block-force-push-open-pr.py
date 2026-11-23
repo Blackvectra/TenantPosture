@@ -120,7 +120,9 @@ def main():
     # push inside a subshell, pipeline or background job is still seen.
     try:
         # Bash deletes a backslash-newline outright (even inside a word), so remove it before newlines become separators.
-        lex = shlex.shlex(re.sub(r"\\\r?\n", "", cmd).replace("\n", " ; "), posix=True, punctuation_chars=True)
+        # A word of digits right before < or > is the redirection's descriptor (2>/dev/null), which
+        # shlex would split off as an argument, so drop it; `2 > x` keeps 2 as an argument.
+        lex = shlex.shlex(re.sub(r"(^|(?<=[\s;&|()]))\d+(?=[<>])", "", re.sub(r"\\\r?\n", "", cmd)).replace("\n", " ; "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         # No comment handling: shlex would cut `feature#fix` at the '#', which bash keeps as one
         # word. Reading a real comment as a command can only block, never allow.
@@ -132,9 +134,11 @@ def main():
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a force-push in it could not be ruled out. Run it yourself if it is intended.")
         sys.exit(0)
     # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
-    # A part next to | or a single & runs in its own subprocess, so a cd there does not carry over.
+    # A part next to | or a single & runs in its own subprocess, so a cd there does not carry over,
+    # and a part after && or || (or before ||) may not run at all, so a cd there is unresolved too.
     parts, cur, depth, skip, last = [], [], 0, False, ""
     piped = lambda t: t in ("|", "&", "|&")
+    cond = lambda t, nxt: piped(t) or piped(nxt) or t in ("&&", "||") or nxt == "||"
     for t in tokens:
         if skip:
             skip = False
@@ -144,12 +148,12 @@ def main():
             skip = not t.endswith("&")
             continue
         if t and all(c in "();<>|&" for c in t):
-            parts.append((cur, depth, piped(t) or piped(last)))
+            parts.append((cur, depth, cond(last, t)))
             cur, last = [], t
             depth += t.count("(") - t.count(")")
         else:
             cur.append(t)
-    parts.append((cur, depth, piped(last)))
+    parts.append((cur, depth, cond(last, "")))
     # A `cd` earlier in the command moves where a later git runs. None means the hook's own
     # directory; UNKNOWN means a cd the hook could not follow (cd -, a variable, pushd/popd).
     shell_dir, saved, prev = None, [], 0
@@ -208,7 +212,8 @@ def main():
             if cwd is UNKNOWN:
                 continue
             # A mirror remote pushes every ref, so one branch check cannot cover it.
-            if any(v.lower() == "true" for v in git_config(f"remote.{r}.mirror", cwd)):
+            # Read as a boolean, so 1, yes and on count as true the way git counts them.
+            if "true" in run(["git", "config", "--type=bool", "--get-all", f"remote.{r}.mirror"], cwd).stdout.split():
                 block(f"Force-push blocked: remote '{r}' is configured as a mirror, so this push force-updates every branch. Push the branches one at a time, or run it yourself.")
             if not any(v.startswith("+") for v in git_config(f"remote.{r}.push", cwd)):
                 continue

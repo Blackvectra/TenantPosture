@@ -469,6 +469,28 @@ exit 0
             $r.ExitCode | Should -Be 2
         }
 
+        It 'reads a descriptor redirection as part of the redirection' {
+            (Invoke-Hook -Command 'git push --force origin 2>/dev/null' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'allows a forced push with a descriptor redirection to a branch with no open PR' {
+            (Invoke-Hook -Command 'git push --force origin feature 2>/dev/null' -OpenBranch 'other').ExitCode | Should -Be 0
+        }
+
+        It 'does not carry a cd that may not run over to a later push' {
+            (Invoke-Hook -Command 'false && cd /tmp; git push --force origin feature' -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a push to a mirror remote set with a git true value other than true' {
+            & $script:Git -C $script:Repo config remote.origin.mirror 1
+            try {
+                $r = Invoke-Hook -Command 'git push origin'
+            } finally {
+                & $script:Git -C $script:Repo config --unset remote.origin.mirror
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {
