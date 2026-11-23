@@ -80,8 +80,10 @@ def branches_of(refspecs, remote, cwd):
         if dst in ("HEAD", "@"):
             dst = current_branch(cwd)
         dst = re.sub(r"^refs/heads/", "", dst)
-        if dst:
-            out.append(dst)
+        if not dst:
+            # `:` and `+:` push every matching branch, like --all.
+            block("Force-push blocked: the refspec ':' pushes every matching branch, and each one's pull requests are not checked. Name the branches, or run it yourself.")
+        out.append(dst)
     return out
 
 
@@ -171,11 +173,17 @@ def main():
             repos += [x for x in [repo] + p.stdout.split() if x not in repos]
         for br in branches_of(rest[1:], remote, cwd):
             for rp in repos:
-                r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "--jq", ".total_count"])
+                # head: in search is a prefix match (head:change also finds change-docs), so each
+                # hit's real head branch is read and compared exactly.
+                r = run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "-f", "per_page=100", "--jq", ".items[].number"])
                 if r.returncode != 0:
                     block(f"Force-push blocked: could not check open pull requests for branch '{br}' ({r.stderr.strip()[:200]}). Run it yourself if it is intended.")
-                if r.stdout.strip() not in ("", "0"):
-                    block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {rp}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
+                for num in r.stdout.split():
+                    h = run(["gh", "api", f"repos/{rp}/pulls/{num}", "--jq", ".head.ref"])
+                    if h.returncode != 0:
+                        block(f"Force-push blocked: could not read pull request {num} in {rp} ({h.stderr.strip()[:200]}). Run it yourself if it is intended.")
+                    if h.stdout.strip() == br:
+                        block(f"Force-push blocked: branch '{br}' is the head of an open pull request in {rp}. Rewriting it replaces that PR's commits. Push to a new branch instead, or close the PR first.")
     sys.exit(0)
 
 

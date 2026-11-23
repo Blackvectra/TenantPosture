@@ -24,8 +24,9 @@ Describe 'Force-push hook (.claude/hooks/block-force-push-open-pr.py)' {
         $script:GhLog = Join-Path $script:Tmp 'gh.log'
         New-Item -ItemType Directory -Path $script:Repo, $script:FakeBin, $script:NoGhBin -Force | Out-Null
 
-        # Fake gh: FAKE_GH_MODE=fail exits 1, =hang sleeps; otherwise prints 1 when the query
-        # names head:<FAKE_GH_OPEN> (an open PR) and 0 when it does not. A repos/<r> lookup prints
+        # Fake gh: FAKE_GH_MODE=fail exits 1, =hang sleeps; otherwise a search naming
+        # head:<FAKE_GH_OPEN> returns PR 7 (any head: search does with FAKE_GH_PREFIX_HIT, as
+        # GitHub's prefix match does), and pulls/7 reports FAKE_GH_OPEN as its head branch. A repos/<r> lookup prints
         # FAKE_GH_PARENT as the fork's parent (empty: not a fork).
         $gh = Join-Path $script:FakeBin 'gh'
         Set-Content -LiteralPath $gh -Value @'
@@ -36,12 +37,14 @@ case "$FAKE_GH_MODE" in
   hang) sleep 30; exit 0 ;;
 esac
 case "$*" in
+  *"/pulls/"*) printf '%s\n' "$FAKE_GH_OPEN"; exit 0 ;;
   *"api repos/"*) printf '%s\n' "$FAKE_GH_PARENT"; exit 0 ;;
 esac
 case "$*" in
-  *"head:$FAKE_GH_OPEN "*|*"head:$FAKE_GH_OPEN") echo 1 ;;
-  *) echo 0 ;;
+  *"head:$FAKE_GH_OPEN "*|*"head:$FAKE_GH_OPEN") echo 7 ;;
+  *"head:"*) [ -n "$FAKE_GH_PREFIX_HIT" ] && echo 7 ;;
 esac
+exit 0
 '@
         & chmod +x $gh
         # A PATH with git and python but no gh at all.
@@ -290,6 +293,25 @@ esac
         It 'keeps a # inside an unquoted branch name' {
             $r = Invoke-Hook -Command 'git push --force origin feature#fix' -OpenBranch 'feature#fix'
             $r.ExitCode | Should -Be 2
+        }
+
+        It 'blocks the matching refspec (<Spec>) without looking anything up' -ForEach @(
+            @{ Spec = ':' }, @{ Spec = '+:' }
+        ) {
+            $r = Invoke-Hook -Command "git push --force origin $Spec" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls -match 'search/issues').Count | Should -Be 0
+        }
+
+        It 'allows a branch whose name only starts the same as an open PR head' {
+            $env:FAKE_GH_PREFIX_HIT = '1'
+            try {
+                $r = Invoke-Hook -Command 'git push --force origin change' -OpenBranch 'change-docs'
+            } finally {
+                $env:FAKE_GH_PREFIX_HIT = $null
+            }
+            $r.ExitCode | Should -Be 0
+            @($r.GhCalls -match 'pulls/7').Count | Should -Be 1
         }
 
         It 'checks the push URL when it differs from the fetch URL' {
