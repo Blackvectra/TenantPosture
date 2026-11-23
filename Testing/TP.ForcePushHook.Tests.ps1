@@ -547,6 +547,14 @@ exit 0
             (Invoke-Hook -Command 'git push --force origin heads/protected' -OpenBranch 'heads/protected').ExitCode | Should -Be 2
         }
 
+        It 'blocks an unforced push after a git config change in the same command' {
+            (Invoke-Hook -Command 'git config remote.origin.mirror true; git push origin' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'blocks a forced push after an exported GIT_DIR' {
+            (Invoke-Hook -Command 'export GIT_DIR=/other/.git; git push --force origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
         It 'checks the push URL when it differs from the fetch URL' {
             & $script:Git -C $script:Repo remote set-url --push origin https://github.com/acme/push-target.git
             try {

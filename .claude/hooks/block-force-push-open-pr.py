@@ -186,6 +186,7 @@ def main():
     # A git switch or checkout earlier in the command changes which branch HEAD names when the push runs.
     head_moved = False
     config_moved = False
+    env_moved = False
     analyzed, pushes = False, 0
     for argv, d, sub in parts:
         while d > prev:
@@ -203,10 +204,15 @@ def main():
             continue
         # /usr/bin/git and git.exe are git too. A GIT_* assignment before it (GIT_DIR=..., GIT_CONFIG_*)
         # picks another repository or configuration, which the hook's own lookups would not see.
+        # A GIT_* name anywhere outside a git command (export GIT_DIR=..., declare -x, unset) may change
+        # the repository every later git command uses, so it stays unresolved for the rest of the command.
         env_git = False
         while argv and re.sub(r"\.exe$", "", os.path.basename(argv[0]), flags=re.I) != "git":
-            env_git = env_git or bool(re.match(r"GIT_\w*=", argv[0]))
+            env_git = env_git or bool(re.search(r"\bGIT_\w*", argv[0]))
             argv.pop(0)
+        if env_git and len(argv) < 2:
+            env_moved = True
+        env_git = env_git or env_moved
         if len(argv) < 2:
             continue
         # skip `git -c k=v ...` options to find the subcommand
@@ -234,6 +240,10 @@ def main():
         if i >= len(argv) or argv[i] != "push":
             continue
         args = [canon(a) for a in argv[i + 1:]]
+        # Checked before the unforced shortcut: a pending config change can make a plain push forced
+        # (remote.<r>.mirror), which the hook's lookups, run before the command, would not see.
+        if config_moved:
+            block("Force-push blocked: an earlier git remote or git config in the command may change where or how this push goes, so it could not be checked. Run them separately, or run it yourself.")
         pushes += 1
         # --mirror force-updates every ref without a force flag, so it counts as forced.
         if "--mirror" in args:
@@ -279,8 +289,6 @@ def main():
         # --repo names the destination outside the positional arguments the hook reads.
         if any(a.startswith("--repo") for a in args):
             block("Force-push blocked: --repo sets the destination, which the hook does not resolve. Name the remote as an argument, or run it yourself.")
-        if config_moved:
-            block("Force-push blocked: an earlier git remote or git config in the command may change where this push goes, so the destination could not be resolved. Run them separately, or run it yourself.")
         if cwd is UNKNOWN:
             block("Force-push blocked: an earlier cd in the command could not be followed, so the repository being pushed could not be resolved. Run it yourself if it is intended.")
         if any(a in ("--all", "--branches") for a in args):
