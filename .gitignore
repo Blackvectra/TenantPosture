@@ -28,6 +28,8 @@ Thumbs.db
 # ignored. Only reviewed project skills are tracked, each re-included by name:
 # a new skill stays ignored until it is reviewed and listed here.
 .claude/*
+!.claude/settings.json
+!.claude/hooks/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/tp-verify/
