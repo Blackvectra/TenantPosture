@@ -1,0 +1,1079 @@
+{
+  "description": "Reviewed boolean-defaulted field reads in Collectors/ and Evaluators/, held by Testing/TP.BoolDefault.Tests.ps1.",
+  "entries": [
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADAppPermissions.ps1",
+      "Text": "Enabled = [bool](Get-TPNestedProperty -Object $sp -Path 'accountEnabled' -Default $true)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADCAPolicies.ps1",
+      "Text": "IsTrusted = [bool](Get-TPObjectField -Item $_ -Key 'isTrusted' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADCAWhatIf.ps1",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADCAWhatIf.ps1",
+      "Text": "if ($null -eq $usersRaw -or -not [bool](Get-TPObjectField -Item $usersRaw -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADRoles.ps1",
+      "Text": "IsBuiltIn = [bool](Get-TPObjectField -Item $rd -Key 'isBuiltIn' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADRoles.ps1",
+      "Text": "IsEnabled = [bool](Get-TPObjectField -Item $rd -Key 'isEnabled' -Default $true)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
+      "Text": "IsAdmin = [bool](Get-TPObjectField -Item $r -Key 'isAdmin' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
+      "Text": "IsMfaCapable = [bool](Get-TPObjectField -Item $r -Key 'isMfaCapable' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
+      "Text": "IsMfaRegistered = [bool](Get-TPObjectField -Item $r -Key 'isMfaRegistered' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
+      "Text": "IsPasswordlessCapable = [bool](Get-TPObjectField -Item $r -Key 'isPasswordlessCapable' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/AI/Invoke-TPCollectM365Copilot.ps1",
+      "Text": "$ualOn = [bool](Get-TPObjectField -Item $auditCfg -Key 'UnifiedAuditLogIngestionEnabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Device/Invoke-TPCollectDeviceCompliance.ps1",
+      "Text": "Elevated = [bool] (Get-TPObjectField -Item $obj -Key 'Elevated' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "ActionOnError = [bool](Get-TPObjectField -Item $_ -Key 'ActionOnError' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "AllowClickThrough = [bool](Get-TPObjectField -Item $_ -Key 'AllowClickThrough' -Default $true)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "AnyBlockEnabled = @($saPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Action' -Default 'Allow') -eq 'Block' -and (Get-TPObjectField -Item $_ -Key 'Enable' -Default $false) }).Count -gt 0",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "DeliverMessageAfterScan = [bool](Get-TPObjectField -Item $_ -Key 'DeliverMessageAfterScan' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "DisableUrlRewrite = [bool](Get-TPObjectField -Item $_ -Key 'DisableUrlRewrite' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "Enable = [bool](Get-TPObjectField -Item $_ -Key 'Enable' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "EnabledNonDefaultCount = @($saPolicies | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -and (Get-TPObjectField -Item $_ -Key 'Enable' -Default $false) -eq $true }).Count",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "EnabledNonDefaultCount = @($slPolicies | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -and (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $false) }).Count",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "EnableForInternalSenders = [bool](Get-TPObjectField -Item $_ -Key 'EnableForInternalSenders' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "EnableSafeLinksForEmail = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "EnableSafeLinksForOffice = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForOffice' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "EnableSafeLinksForTeams = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForTeams' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "IsDefault = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)",
+      "Count": 4,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "Redirect = [bool](Get-TPObjectField -Item $_ -Key 'Redirect' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "ScanUrls = [bool](Get-TPObjectField -Item $_ -Key 'ScanUrls' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
+      "Text": "TrackClicks = [bool](Get-TPObjectField -Item $_ -Key 'TrackClicks' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDistributionLists.ps1",
+      "Text": "$hasExc = if (Test-TPDlHasField -Item $_ -Key 'HasExceptions') { [bool](Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $true) }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDistributionLists.ps1",
+      "Text": "if ($cfRaw -and [bool](Get-TPObjectField -Item $cfRaw -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectDistributionLists.ps1",
+      "Text": "IsDefault = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)",
+      "Count": 3,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "$licRecon = Get-TPObjectField -Item $mbx -Key 'LicenseReconciliationNeeded' -Default $false",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "$lit = [bool](Get-TPObjectField -Item $m -Key 'LitigationHoldEnabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "$skuAsg = Get-TPObjectField -Item $mbx -Key 'SkuAssigned' -Default $false",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "Enabled = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "IsTransportRuleScoped = [bool](Get-TPObjectField -Item $_ -Key 'IsTransportRuleScoped' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "NoExpiration = [bool]($(if ($allow) { ($null -ne $neverValues) -and ($neverValues -contains $val) } else { Get-TPObjectField -Item $i -Key 'NoExpiration' -Default $false }))",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "RequireTls = [bool](Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "RestrictDomainsToIPAddresses = [bool](Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "TestMode = [bool](Get-TPObjectField -Item $_ -Key 'TestMode' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
+      "Text": "Where-Object { (Get-TPObjectField -Item $_ -Key 'AuditBypassEnabled' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "AllEnabled = (@($mailboxes | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'AuditEnabled' -Default $false) }).Count -eq 0)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "AuditDisabled = [bool](Get-TPObjectField -Item $org -Key 'AuditDisabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "AuditEnabled = [bool](Get-TPObjectField -Item $sample -Key 'AuditEnabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "AutoForwardEnabled = [bool](Get-TPObjectField -Item $tc -Key 'AutoForwardEnabled' -Default $true)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "Enabled = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "EnableExternalSenderTag = [bool](Get-TPObjectField -Item $_ -Key 'EnableExternalSenderTag' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "IsDefault = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)",
+      "Count": 3,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "NotifyOutboundSpam = [bool](Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
+      "Text": "OAuth2ClientProfileEnabled= [bool](Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1",
+      "Text": "if ($r) { $blocks += @{ Platform = $plat; PlatformBlocked = [bool](Get-TPObjectField -Item $r -Key 'platformBlocked' -Default $false); PersonalBlocked = [bool](Get-TPObjectField -Item $r -Key 'personalDeviceEnrollmentBlocked' -Default $false); OsMinimumVersion = [string](Get-TPObjectField -Item $r -Key 'osMinimumVersion' -Default '') } }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1",
+      "Text": "if ($single) { $blocks += @{ Platform = [string](Get-TPObjectField -Item $p -Key 'platformType' -Default ''); PlatformBlocked = [bool](Get-TPObjectField -Item $single -Key 'platformBlocked' -Default $false); PersonalBlocked = [bool](Get-TPObjectField -Item $single -Key 'personalDeviceEnrollmentBlocked' -Default $false); OsMinimumVersion = [string](Get-TPObjectField -Item $single -Key 'osMinimumVersion' -Default '') } }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/PowerPlatform/Invoke-TPCollectCopilotStudio.ps1",
+      "Text": "$managed = [bool](Get-TPObjectField -Item $b -Key 'ismanaged' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/PowerPlatform/Invoke-TPCollectCopilotStudio.ps1",
+      "Text": "$ppOk = $pp -and (Get-TPObjectField -Item $pp -Key 'Success' -Default $false) -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/PowerPlatform/Invoke-TPCollectPowerPlatform.ps1",
+      "Text": "IsDisabled = [bool](Get-TPNestedProperty -Object $iso -Path 'properties.isDisabled' -Default $true)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "AdminAuditLogEnabled = [bool](Get-TPObjectField -Item $audit -Key 'AdminAuditLogEnabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "BlockAccess = $(if ($null -eq (Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $null)) { $null } else { [bool](Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $false) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "Disabled = [bool] (Get-TPObjectField -Item $a -Key 'Disabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "Disabled = [bool] (Get-TPObjectField -Item $r -Key 'Disabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "IsRecordLabel = [bool](Get-TPObjectField -Item $_ -Key 'IsRecordLabel' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "Regulatory = [bool](Get-TPObjectField -Item $_ -Key 'Regulatory' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
+      "Text": "UnifiedAuditLogIngestionEnabled = [bool](Get-TPObjectField -Item $audit -Key 'UnifiedAuditLogIngestionEnabled' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'Synced' -Default $false) -ne $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "(Get-TPObjectField -Item $a -Key 'IsPriv' -Default $false) -eq $true -or",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "} elseif ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "$candidates = @($allGAs | Where-Object { $_.CAExcluded -eq $false -and -not $_.Synced -and (Get-TPObjectField -Item $_ -Key 'BlockingExcluded' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "$nearMiss = @($allGAs | Where-Object { $_.CAExcluded -eq $false -and -not $_.Synced -and (Get-TPObjectField -Item $_ -Key 'BlockingExcluded' -Default $false) -ne $true } | ForEach-Object {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "$syncedN = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'Synced' -Default $false) -eq $true }).Count",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "$trusted = @($locs | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsTrusted' -Default $false) -eq $true }).Count",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "foreach ($d in $defs) { if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true) { $privIds[[string](Get-TPObjectField -Item $d -Key 'Id' -Default '')] = $true } }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if (-not $ca -or -not (Get-TPObjectField -Item $ca -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if (-not $ca -or (Get-TPObjectField -Item $ca -Key 'Success' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true -and -not $anyShortEnabled -and -not $listIncomplete) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ((Get-TPObjectField -Item $b -Key 'CAExcluded' -Default $false) -eq $true -and -not (Get-TPObjectField -Item $b -Key 'Synced' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or (Get-TPObjectField -Item $d -Key 'IsPrivileged' -Default $false) -eq $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ($d -and (Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ($null -eq $sif -or (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $false) -ne $true) { return $null }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ($null -ne $pb -and (Get-TPObjectField -Item $pb -Key 'IsEnabled' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $pb -Key 'Mode' -Default '') -eq 'never') { return 'Never' }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ($rid -and ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or $flag -eq $true)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ($roleRaw -and (Get-TPObjectField -Item $roleRaw -Key 'Success' -Default $false) -eq $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Text": "$fwd = @($allFwd | Where-Object { Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Text": "elseif ((Get-TPObjectField -Item $acct -Key 'AccountEnabled' -Default $false) -eq $true) { $enabledShared += $mb }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Text": "if ((Get-TPObjectField -Item $inv.Data -Key 'SignInActivityLicensed' -Default $true) -eq $false) {",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Text": "IsMfaRegistered = [bool]($rec -and (Get-TPObjectField -Item $rec -Key 'IsMfaRegistered' -Default $false))",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Text": "IsMfaRegistered = [bool](Get-TPObjectField -Item $_ -Key 'IsMfaRegistered' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlAppPermissions.ps1",
+      "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
+      "Text": "} elseif (-not (Get-TPObjectField -Item $rsp -Key 'Available' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
+      "Text": "} elseif (-not (Get-TPObjectField -Item $rsp -Key 'Exists' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
+      "Text": "if (-not $def -or -not (Get-TPObjectField -Item $def -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
+      "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) { return $null }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilot.ps1",
+      "Text": "$planesRead = (Get-TPObjectField -Item $p -Key 'PlanesRead' -Default $false) -eq $true",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilot.ps1",
+      "Text": "if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels') -and (Get-TPObjectField -Item $d -Key 'LabelsRead' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$managed = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsManaged' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$ok = $raw -and (Get-TPObjectField -Item $raw -Key 'Success' -Default $false) -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$open = @($nodes | Where-Object { (Get-TPObjectField -Item $_ -Key 'Undetermined' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$published = @($view.Agents | Where-Object { (Get-TPObjectField -Item $_ -Key 'Published' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Active' })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$risky = @($nodes | Where-Object { (Get-TPObjectField -Item $_ -Key 'Risky' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$tools = @(@(Get-TPObjectField -Item $a -Key 'EmailTools' -Default @()) | Where-Object { $_ -and (Get-TPObjectField -Item $_ -Key 'AIControlled' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$usersRead = $users -and (Get-TPObjectField -Item $users -Key 'Success' -Default $false) -and ($null -eq $usersStatus -or [string]$usersStatus -eq 'Collected')",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$view.Agents = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsManaged' -Default $false) -ne $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
+      "Text": "$view.Dataverse = @($view.Environments | Where-Object { (Get-TPObjectField -Item $_ -Key 'HasDataverse' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "(Get-TPObjectField -Item $p -Key 'IsBuiltInProtection' -Default $false) -eq $true -or $name -eq 'Built-In Protection Policy') {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "$office = { param($p) (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForOffice' -Default $false) -eq $true -or (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForO365' -Default $false) -eq $true }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "$prKnown = [bool](Get-TPObjectField -Item $pr -Key 'Available' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "$protRead = (Get-TPObjectField -Item $pa -Key 'ProtectionRead' -Default $false) -eq $true",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if (-not $mf -or -not (Get-TPObjectField -Item $mf -Key 'Available' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if (-not $pr -or (Get-TPObjectField -Item $pr -Key 'Available' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if (-not $sim -or -not (Get-TPObjectField -Item $sim -Key 'Available' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if ((Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $false) -eq $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if ((Get-TPObjectField -Item $p -Key 'IsDefault' -Default $false) -eq $true -or",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if ((Get-TPObjectField -Item $pa -Key 'Available' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if ((Get-TPObjectField -Item $r -Key 'HasExceptions' -Default $true) -ne $false) { return $false }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDevice.ps1",
+      "Text": "if ([bool](Get-TPObjectField -Item $c -Key 'Inventory' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDevice.ps1",
+      "Text": "if ([bool](Get-TPObjectField -Item $d -Key 'Conflict' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDevice.ps1",
+      "Text": "if ($intune -and (Get-TPObjectField -Item $intune -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDNS.ps1",
+      "Text": "} elseif (-not $d.MTASTS.Mode -and (Get-TPObjectField -Item $d.MTASTS -Key 'PolicyHostMissing' -Default $false) -eq $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEntraAuthMethods.ps1",
+      "Text": "if ((Get-TPObjectField -Item $beta -Key 'AuthenticatorConfigReturned' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEntraDirectory.ps1",
+      "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlExchangeCis.ps1",
+      "Text": "if (-not $mf -or (Get-TPObjectField -Item $mf -Key 'Available' -Default $false) -ne $true) {",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlExchangeCis.ps1",
+      "Text": "if ((Get-TPObjectField -Item $tp -Key 'Available' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "-not (Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false) -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "-not (Get-TPObjectField -Item $_ -Key 'IsUnresolved' -Default $false) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "-not [bool](Get-TPObjectField -Item $_ -Key 'Disabled' -Default $false) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "-Pass { param($p) (Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $false) -eq $true } `",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "-Value { param($p) \"HonorDmarcPolicy = $([bool](Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $false))\" } `",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'IsOrphaned' -Default $false) -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false) -eq $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "[bool](Get-TPObjectField -Item $_ -Key 'AutoForwardEnabled' -Default $false) } |",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$bypass = if ($inv -and (Get-TPObjectField -Item $inv -Key 'Success' -Default $false)) { Get-TPMailboxAuditBypassState -Inventory $inv } else { $null }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$capped = (Get-TPNestedProperty -Object $inv -Path 'Data.Stats.ScanLimitReached' -Default $false) -eq $true",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$disabledExt = @($rules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $true) -eq $false })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$enabledOrphaned = @($orphanedRules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $true) -ne $false }).Count",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$fwd = @($allFwd | Where-Object { Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$listed = { param($p) (Get-TPObjectField -Item $p -Key 'EnableTargetedUserProtection' -Default $false) -eq $true -and @(& $users $p).Count -gt 0 }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$namedAllow = @($remotes | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -ne $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$on = (Get-TPObjectField -Item $rule -Key 'Enabled' -Default $true) -eq $true",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$remoteBlocked = -not [bool](Get-TPObjectField -Item $wildcardRemote -Key 'AutoForwardEnabled' -Default $true)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$unresolvedRules = @($allRules | Where-Object { Get-TPObjectField -Item $_ -Key 'IsUnresolved' -Default $false })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$unsigned = @($domains | Where-Object { -not $cfgByDomain.ContainsKey($_) -or -not [bool](Get-TPObjectField -Item $cfgByDomain[$_] -Key 'Enabled' -Default $false) -or ((& $status $_) -and (& $status $_) -ne 'Valid') })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "$wildcardRemote = $remotes | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -eq $true } | Select-Object -First 1",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "if (-not (Get-TPObjectField -Item $atp -Key 'Available' -Default $false) -or $null -eq $on) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "if (-not $ap -or -not (Get-TPObjectField -Item $ap -Key 'Available' -Default $false)) {",
+      "Count": 3,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -eq $true }) | Select-Object -First 1",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Text": "$returned = (Get-TPObjectField -Item $p -Key 'Returned' -Default $false) -eq $true",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Text": "if ((Get-TPObjectField -Item $def -Key 'Found' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
+      "Text": "$enabledIn = @($inbound | Where-Object { Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
+      "Text": "$enabledOut = @($outbound | Where-Object { Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
+      "Text": "$permanent = @($other | Where-Object { [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) -and [bool](Get-TPObjectField -Item $_ -Key 'NoExpiration' -Default $false) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
+      "Text": "$unread = @($other | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
+      "Text": "if (-not (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
+      "Text": "if (Get-TPObjectField -Item $c -Key 'TestMode' -Default $false) { $name = \"$name (test mode)\" }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Text": "} elseif ((Get-TPObjectField -Item $iso -Key 'IsDisabled' -Default $true) -eq $false) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Text": "if (-not (Get-TPObjectField -Item $d -Key 'DLPAvailable' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Text": "if (-not (Get-TPObjectField -Item $ppl.Data -Key 'DLPAvailable' -Default $true) -or -not (Test-TPSectionCollected $ppl 'DLPPolicies')) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Text": "$allEnforced = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false) -eq $true -and ((& $modeOf $_) -eq 'Enable' -or -not (& $modeOf $_)) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Text": "$mbxRead = [bool](Get-TPObjectField -Item $p -Key 'ReviewMailboxRead' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Text": "$unreadRules = @($pr | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'RuleXmlRead' -Default $false) })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Text": "$usersOk = ($null -ne $usersRaw -and (Get-TPObjectField -Item $usersRaw -Key 'Success' -Default $false) -eq $true -and $rows.Count -gt 0)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Text": "if ((Get-TPObjectField -Item $licProfile -Key 'HasLicenseData' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlRecoverability.ps1",
+      "Text": "$holdsKnown = $withoutHold -ge 0 -and (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $true) -ne $false",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlRecoverability.ps1",
+      "Text": "if ($none -gt 0 -and (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $true) -eq $false) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Text": "$attest = [bool](Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Text": "$notify = [bool](Get-TPObjectField -Item $sp -Key 'NotifyOwnersWhenItemsReshared' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Text": "$required = [bool](Get-TPObjectField -Item $shell -Key 'ExternalUserExpirationRequired' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Text": "$required = [bool](Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Text": "$required = [bool](Get-TPObjectField -Item $sp -Key 'ExternalUserExpirationRequired' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Text": "$enabledTeams = @($teamsPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false) -eq $true })",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Text": "if ($bc -and (Get-TPObjectField -Item $bc -Key 'AllowBroadcastScheduling' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $bc -Key 'BroadcastAttendeeVisibilityMode' -Default '') -eq 'Everyone') {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "} elseif (-not [bool](Get-TPObjectField -Item $l -Key 'ModeratedByKnown' -Default $false) -or -not [bool](Get-TPObjectField -Item $l -Key 'OwnersKnown' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "$allowedKnown = [bool](Get-TPObjectField -Item $l -Key 'AllowedSendersKnown' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "$conditionsKnown = [bool](Get-TPObjectField -Item $Rule -Key 'ConditionsKnown' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "$rulesNote = if (-not [bool](Get-TPObjectField -Item $bypass -Key 'AntiSpamRulesRead' -Default $false)) { ' The anti-spam rules were not read, so whether a custom policy is applied to anyone is unknown and its entries are counted.' } else { '' }",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "$rulesRead = [bool](Get-TPObjectField -Item $bypass -Key 'AntiSpamRulesRead' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "$trunc = [bool](Get-TPObjectField -Item $l -Key 'MembersTruncated' -Default $false)",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "if (-not [bool](Get-TPObjectField -Item $l -Key 'OwnersKnown' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "if (-not $raw -or -not [bool](Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "if ([bool](Get-TPObjectField -Item $limits -Key 'ListsTruncated' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+    }
+  ]
+}
