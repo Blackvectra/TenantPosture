@@ -10,12 +10,23 @@ stderr text goes back to the agent. Fails closed: when the open-PR lookup cannot
 the force-push is blocked and the person can run it themselves.
 """
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
 
 FORCE = re.compile(r"^(--force|--force-with-lease(=.*)?|--force-if-includes|-f|-[a-zA-Z]*f[a-zA-Z]*)$")
+
+
+def lookup_timeout():
+    # Seconds before a git or gh call counts as hung. TP_HOOK_TIMEOUT exists so the test suite
+    # can exercise a hang quickly; a timeout always blocks, so any value fails closed.
+    try:
+        t = float(os.environ.get("TP_HOOK_TIMEOUT", ""))
+    except ValueError:
+        return 30
+    return t if t > 0 else 30
 
 
 def block(msg):
@@ -26,7 +37,7 @@ def block(msg):
 def run(args, cwd=None):
     # A missing tool or a hung lookup must block, not crash: a crash exits 1, which does not block.
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=30, cwd=cwd)
+        return subprocess.run(args, capture_output=True, text=True, timeout=lookup_timeout(), cwd=cwd)
     except (OSError, subprocess.SubprocessError) as e:
         block(f"Force-push blocked: '{args[0]}' could not run ({e}), so open pull requests could not be checked. Run it yourself if it is intended.")
 
