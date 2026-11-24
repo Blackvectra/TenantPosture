@@ -60,3 +60,21 @@ _Avoid_: exclusion, waiver
 **Disposition**:
 Whether a baseline row stands as observed or under an approved exception.
 _Avoid_: adjustment
+
+## Deliverables
+
+**Operator copy**:
+Everything a run writes, including the results file with real user identities. It stays with whoever ran the assessment and feeds comparisons over time.
+_Avoid_: raw output, internal copy
+
+**Client copy**:
+What is handed to the assessed organization. User identities in it are redacted unless redaction is turned off for that run.
+_Avoid_: report (for this meaning), export
+
+**Credibility bug**:
+Anything a reader can see in a deliverable that contradicts the deliverable itself or the evidence behind it.
+_Avoid_: cosmetic bug, display issue
+
+**Security Baseline**:
+The desired-state standard a tenant is judged against, separate from the score. It carries no company name in any deliverable.
+_Avoid_: NRG Security Baseline, NRG baseline
