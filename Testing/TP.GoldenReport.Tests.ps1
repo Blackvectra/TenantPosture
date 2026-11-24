@@ -44,7 +44,6 @@ Describe 'Golden report: a fictional tenant end to end, the four credibility inv
         $script:KnownDefects = @{
             CriticalTile  = 295
             Totals        = 296
-            CurrentValue  = 297
             Evidence      = 298
         }
         $script:IssueBase = 'https://github.com/Blackvectra/TenantPosture/issues/'
