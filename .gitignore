@@ -30,6 +30,8 @@ Thumbs.db
 # an ignored path with only a hint; Testing/TP.ClaudeFilesTracked.Tests.ps1 fails
 # when a tracked file names a .claude/ path that is not tracked.
 .claude/*
+!.claude/settings.json
+!.claude/hooks/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/tp-verify/
@@ -49,3 +51,6 @@ trivy-out/
 # the sample profile is tracked.
 Config/profiles/*.psd1
 !Config/profiles/example.psd1
+
+# Python bytecode (the force-push hook is compiled when checked)
+__pycache__/
