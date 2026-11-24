@@ -263,6 +263,11 @@ def main():
         # can force it with no force flag, but the hook's own git lookups read the stored configuration.
         if any(re.match(r"(remote|branch|push|url)\.", c, re.I) for c in inline):
             block("Force-push blocked: an inline -c option changes remote, branch or push configuration, so the destination could not be resolved. Run it yourself if it is intended.")
+        # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
+        # Checked before the unforced shortcut, since "$remote" may name a mirror remote whose
+        # configured forcing the lookup below would miss under its literal name.
+        if any("$" in a or "`" in a for a in args):
+            block("Force-push blocked: an argument holds a shell expansion, so the destination could not be resolved. Write the remote and branch out, or run it yourself.")
         forced = any(FORCE.match(a) or a.startswith("+") for a in args)
         if not forced:
             # A configured `remote.<r>.push` with a + refspec, or remote.<r>.mirror, makes a plain
@@ -296,9 +301,6 @@ def main():
         for a in args:
             if unknown_option(a):
                 block(f"Force-push blocked: the option '{a}' is not one the hook knows, and it may take the next word as its value, so the destination could not be resolved. Use --option=value, or run it yourself.")
-        # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
-        if any("$" in a or "`" in a for a in args):
-            block("Force-push blocked: an argument holds a shell expansion, so the destination could not be resolved. Write the remote and branch out, or run it yourself.")
         # --repo names the destination outside the positional arguments the hook reads.
         if any(a.startswith("--repo") for a in args):
             block("Force-push blocked: --repo sets the destination, which the hook does not resolve. Name the remote as an argument, or run it yourself.")
@@ -333,7 +335,7 @@ def main():
             repo = m.group(1)
             pushed.add(repo.lower())
             # A fork's branch usually heads a PR in the parent repository, not in the fork.
-            p = run(["gh", "api", f"repos/{repo}", "--jq", ".parent.full_name // empty"])
+            p = run(["gh", "api", "--hostname", "github.com", f"repos/{repo}", "--jq", ".parent.full_name // empty"])
             if p.returncode != 0:
                 block(f"Force-push blocked: could not read repository {repo} ({p.stderr.strip()[:200]}), so open pull requests could not be checked. Run it yourself if it is intended.")
             repos += [x for x in [repo] + p.stdout.split() if x not in repos]
@@ -342,11 +344,11 @@ def main():
                 # head: in search is a prefix match (head:change also finds change-docs), so each
                 # hit's real head branch is read and compared exactly, on every page. A PR in the
                 # parent may come from another fork, so its head repository must be one pushed to.
-                r = run(["gh", "api", "--paginate", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "-f", "per_page=100", "--jq", ".items[].number"])
+                r = run(["gh", "api", "--hostname", "github.com", "--paginate", "-X", "GET", "search/issues", "-f", f"q=repo:{rp} is:pr is:open head:{br}", "-f", "per_page=100", "--jq", ".items[].number"])
                 if r.returncode != 0:
                     block(f"Force-push blocked: could not check open pull requests for branch '{br}' ({r.stderr.strip()[:200]}). Run it yourself if it is intended.")
                 for num in r.stdout.split():
-                    h = run(["gh", "api", f"repos/{rp}/pulls/{num}", "--jq", '(.head.repo.full_name // "") + " " + .head.ref'])
+                    h = run(["gh", "api", "--hostname", "github.com", f"repos/{rp}/pulls/{num}", "--jq", '(.head.repo.full_name // "") + " " + .head.ref'])
                     if h.returncode != 0:
                         block(f"Force-push blocked: could not read pull request {num} in {rp} ({h.stderr.strip()[:200]}). Run it yourself if it is intended.")
                     head_repo, _, head_ref = h.stdout.rstrip("\n").partition(" ")
