@@ -1559,7 +1559,10 @@ if (-not $skipCollection) {
 # Delta) can render the same classification. Failure is logged + surfaced
 # via the summary banner so a missing badge doesn't slip past the operator.
 try {
-    $reportMetadata['Maturity'] = Get-TPMaturityTier -Findings $findings -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null)
+    # Collection records (#298): an attempted collector that failed or came
+    # back partial makes the tier provisional; a -Skip flag does not.
+    $reportMetadata['Maturity'] = Get-TPMaturityTier -Findings $findings -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null) `
+        -Coverage (Get-TPCoverage) -RawData (Get-TPRawData)
     # One set of totals (#296): the control counts every surface prints come
     # from Get-TPAssessmentScope, called with the arguments the HTML header
     # uses. The coverage helper's Total/NotApplicable count finding IDs that

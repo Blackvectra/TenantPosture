@@ -43,7 +43,6 @@ Describe 'Golden report: a fictional tenant end to end, the four credibility inv
         # the change that fixes it; a listed invariant that passes fails the test.
         $script:KnownDefects = @{
             CurrentValue  = 297
-            Evidence      = 298
         }
         $script:IssueBase = 'https://github.com/Blackvectra/TenantPosture/issues/'
 
