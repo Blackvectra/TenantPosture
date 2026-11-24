@@ -1560,6 +1560,19 @@ if (-not $skipCollection) {
 # via the summary banner so a missing badge doesn't slip past the operator.
 try {
     $reportMetadata['Maturity'] = Get-TPMaturityTier -Findings $findings -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null)
+    # One set of totals (#296): the control counts every surface prints come
+    # from Get-TPAssessmentScope, called with the arguments the HTML header
+    # uses. The coverage helper's Total/NotApplicable count finding IDs that
+    # are not baseline controls (DEV-* endpoint checks) and fold linked
+    # controls, so they disagreed with the header; they are replaced here.
+    $totalsScope = Get-TPAssessmentScope -Findings $findings `
+        -LicenseProfile $(try { Get-TPTenantLicenseProfile } catch { $null }) `
+        -QuickScan:([bool](Get-TPObjectField -Item $reportMetadata -Key 'QuickScan' -Default $false)) `
+        -SelectedControls (Get-TPSelectedControlIds -Metadata $reportMetadata)
+    if ($totalsScope -and $totalsScope.Available) {
+        $reportMetadata['Maturity']['NotApplicable']  = $totalsScope.UnscoredControls
+        $reportMetadata['Maturity']['Total']          = $totalsScope.TotalControls
+    }
 } catch {
     Write-Warning "Maturity-tier classification failed: $($_.Exception.Message)"
     $reportMetadata['MaturityError'] = $_.Exception.Message
@@ -2350,14 +2363,15 @@ Write-Host "  Not Applicable $($s.NA)"                                         -
 if ($s.Error -gt 0) {
     Write-Host "  Error          $($s.Error) (collector failures — excluded from score)" -ForegroundColor Magenta
 }
-# Controls that read the same setting count once (Config/control-links.json),
-# so the scored total can be below the number of distinct controls reported.
-$distinctControls = @($findings | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'ControlId' -Default '') } | Where-Object { $_ } | Sort-Object -Unique).Count
-$notes = @()
-if ($distinctControls -gt $footerCount) { $notes += "$distinctControls controls reported; controls that read the same setting count once" }
-if ($findings.Count -gt $distinctControls) { $notes += "$($findings.Count) findings: some controls report once per domain or object" }
-$perInstance = if ($notes.Count -gt 0) { " ($($notes -join '; '))" } else { '' }
-Write-Host "  Total          $footerCount scored$perInstance"                  -ForegroundColor White
+# Total is the control count from Get-TPAssessmentScope (#296), the number the
+# HTML header prints. A finding count differs from it (DNS and named-object
+# checks report once per domain or object), so it is labeled as findings.
+$m = if ($reportMetadata.Contains('Maturity')) { $reportMetadata['Maturity'] } else { $null }
+$totalControls = if ($m -and $m.Contains('Total')) { [int]$m['Total'] } else { $footerCount }
+Write-Host "  Total          $totalControls controls"                          -ForegroundColor White
+if ($findings.Count -ne $totalControls) {
+    Write-Host "                 $($findings.Count) findings (some controls report once per domain or object)" -ForegroundColor DarkGray
+}
 Write-Host "  Output         $OutputPath"                                      -ForegroundColor White
 $selNotice = Format-TPControlSelectionNotice -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null)
 if ($selNotice) { Write-Host "  $selNotice" -ForegroundColor Yellow }

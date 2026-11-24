@@ -43,7 +43,6 @@ Describe 'Golden report: a fictional tenant end to end, the four credibility inv
         # the change that fixes it; a listed invariant that passes fails the test.
         $script:KnownDefects = @{
             CriticalTile  = 295
-            Totals        = 296
             CurrentValue  = 297
             Evidence      = 298
         }
