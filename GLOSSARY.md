@@ -78,3 +78,19 @@ _Avoid_: cosmetic bug, display issue
 **Security Baseline**:
 The desired-state standard a tenant is judged against, separate from the score. It carries no company name in any deliverable.
 _Avoid_: NRG Security Baseline, NRG baseline
+
+**Pseudonym**:
+A stand-in that replaces a user identity in the client copy. The same person gets the same pseudonym throughout one client's deliverables, and only the operator copy can map it back.
+_Avoid_: anonymized ID, masked name
+
+**Client set**:
+The single archive holding the client copy of one assessment of one client.
+_Avoid_: bundle, package, export
+
+**Branding profile**:
+The only source of any company name or services content a client can see. The default profile is neutral and carries none.
+_Avoid_: theme, NRG profile
+
+**Evidence complete**:
+Every collector the run attempted finished its reads. A collector skipped on purpose does not count against it; a failed or partial one does, and the maturity label is provisional until it holds.
+_Avoid_: collection succeeded, full coverage
