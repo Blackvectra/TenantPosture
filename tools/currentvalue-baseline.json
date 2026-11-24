@@ -1,0 +1,768 @@
+{
+  "description": "Reviewed Add-TPFinding verdicts in Evaluators/ that pass no -CurrentValue, held by Testing/TP.CurrentValue.Tests.ps1.",
+  "entries": [
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADAdminConsentWorkflow",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADAdminConsentWorkflow",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADBreakGlass",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADBreakGlass",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADCrossTenantAccess",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADGuestInvite",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADGuestPermissions",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADPIMApproval",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADPIMJustification",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADPIMJustification",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADPIMMFA",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADRiskyServicePrincipals",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Function": "Test-TPControlAADUserAppReg",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Function": "Test-TPControlInventoryExternalForwarding",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Function": "Test-TPControlInventoryMailboxAuditDisabled",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Function": "Test-TPControlInventoryMFAUsers",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Function": "Test-TPControlInventorySharedMailboxSignIn",
+      "State": "Satisfied",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
+      "Function": "Test-TPControlInventorySMTPAuthUsers",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Function": "Test-TPControlDefenderAlertNotification",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Function": "Test-TPControlDefenderAttackSim",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Function": "Test-TPControlDefenderCommonAttachments",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Function": "Test-TPControlDefenderDLPWorkloads",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Function": "Test-TPControlDefenderEndpointDLP",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Function": "Test-TPControlDefenderRiskyAppAlerts",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDNS.ps1",
+      "Function": "Test-TPControlDNSDKIM",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDNS.ps1",
+      "Function": "Test-TPControlDNSDNSSEC",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlDNS.ps1",
+      "Function": "Test-TPControlDNSTLSRPT",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOAlertForwarding",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOAlertVolume",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOAuditDisabledMailboxes",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOConnectionFilter",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOCustomerLockbox",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXODKIM",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOInboxRulesForwarding",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOMailboxAudit",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOMailboxForwarding",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOModernAuth",
+      "State": "Satisfied",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOPerUserAudit",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOPriorityAccountProtection",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOSafeSenderOverride",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOSharedMailbox",
+      "State": "Satisfied",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOSmtpAuth",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Function": "Test-TPControlEXOSmtpAuthExceptions",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntune",
+      "State": "Gap",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntune",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneAppConfig",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneAppConfig",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneASR",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneASR",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneEDR",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneFirewall",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneMacEncryption",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneMacEncryption",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneMobilePIN",
+      "State": "Gap",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneMobilePIN",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneMobilePIN",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneUpdateCompliance",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneUpdateCompliance",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneWindowsHello",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneWindowsLAPS",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlIntune.ps1",
+      "Function": "Test-TPControlIntuneWindowsUpdate",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPowerPlatform",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPowerPlatform",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPPLAutomate",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPPLAutomate",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPPLConnectorClassification",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPPLPowerApps",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
+      "Function": "Test-TPControlPPLPowerApps",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurview",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewAuditRetention",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewAuditRetention",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewAutoLabel",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewAutoLabel",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewInfoBarriers",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewInfoBarriers",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewLabelsPublished",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewLabelsPublished",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewLabelsPublished",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewRecordsManagement",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewRecordsManagement",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlPurview.ps1",
+      "Function": "Test-TPControlPurviewRetention",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSharePoint",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPO3PStorage",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPODomainSync",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPODomainSync",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOEmailAttestation",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOGuestExpiry",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOLinkExpiration",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOOneDriveSync",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOOneDriveSync",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOReauth",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
+      "Function": "Test-TPControlSPOSharingNotifications",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeams3PStorage",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsAnonymousStart",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsAutoAdmit",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsBroadChannel",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsChatCopy",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsEmailIntegration",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsExternalChat",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsExternalChat",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsExternalChat",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsFederationAllowlist",
+      "State": "Satisfied",
+      "Count": 2,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsLiveEvents",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsMeetingChat",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsPSTN",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsRecordingRetention",
+      "State": "Gap",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsRecordingRetention",
+      "State": "Partial",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsRecordingRetention",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlTeams.ps1",
+      "Function": "Test-TPControlTeamsWatermarks",
+      "State": "Satisfied",
+      "Count": 1,
+      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
+    }
+  ]
+}
