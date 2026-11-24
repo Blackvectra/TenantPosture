@@ -79,12 +79,12 @@ def implicit_branch(remote, cwd):
     cur = current_branch(cwd)
     if git_config(f"remote.{remote}.push", cwd):
         block(f"Force-push blocked: remote '{remote}' has configured push refspecs, so the destination branch could not be resolved. Name the branch, or run it yourself.")
-    mode = (git_config("push.default", cwd) or ["simple"])[0]
+    mode = (git_config("push.default", cwd) or ["simple"])[-1]
     if mode in ("upstream", "tracking"):
         merge = git_config(f"branch.{cur}.merge", cwd)
         if not merge:
             block(f"Force-push blocked: push.default={mode} but branch '{cur}' has no upstream, so the destination could not be resolved. Name the branch, or run it yourself.")
-        return re.sub(r"^refs/heads/", "", merge[0])
+        return re.sub(r"^refs/heads/", "", merge[-1])
     if mode in ("simple", "current"):
         return cur
     block(f"Force-push blocked: push.default={mode} may push several branches, and each one's pull requests are not checked. Name the branch, or run it yourself.")
@@ -96,7 +96,8 @@ def default_remote(cwd):
     for key in (f"branch.{cur}.pushRemote", "remote.pushDefault", f"branch.{cur}.remote"):
         val = git_config(key, cwd)
         if val:
-            return val[0]
+            # Single-valued keys: git uses the last (most local) value, as `git config --get` does.
+            return val[-1]
     # With no setting, git uses the only configured remote when there is exactly one, else origin.
     names = run(["git", "remote"], cwd).stdout.split()
     return names[0] if len(names) == 1 else "origin"
