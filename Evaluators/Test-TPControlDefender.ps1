@@ -9,14 +9,30 @@
 #
 
 # ── Policies in force ────────────────────────────────────────────────────────
-# Exchange Online applies, per recipient: a custom policy whose RULE is
-# enabled and matches them, else an enabled preset (Standard / Strict, turned
-# on by its protection-policy RULE), else the default / Built-in protection
-# policy. Evaluating the default policy alone reported its settings for
-# recipients a preset or custom policy actually governs, and evaluating "any
-# policy" counted a custom policy whose rule is off. This returns the set that
-# can actually apply; the default drops out only when an enabled rule provably
-# covers every accepted domain with no exceptions.
+# Exchange Online applies ONE policy per recipient, by Microsoft's documented
+# order of precedence: the Strict preset, then the Standard preset, then
+# custom policies by rule Priority (lowest number first), then the default /
+# Built-in protection policy. A preset is on when its protection-policy RULE
+# is enabled. Evaluating the default policy alone reported its settings for
+# recipients a preset or custom policy governs, and evaluating "any policy"
+# counted a custom policy whose rule is off. This returns the set that can
+# actually apply: a tier drops out only when an enabled rule above it provably
+# covers every accepted domain with no exceptions; when scopes cannot be
+# compared, the lower policy is kept (it may still apply to someone).
+# Whether a preset is on is known per kind: EOP when the preset rules were
+# read, ATP (Defender for Office 365) only when its rules were read too
+# (PresetRules.ATPRead); unknown keeps the preset policy in force.
+# Whether the Defender for Office 365 preset rules (Get-ATPProtectionPolicyRule)
+# were read. ATPRead is absent from older results: a result without it that holds
+# Defender rules evidently read them; one that holds none cannot say.
+function Test-TPPresetATPRulesRead {
+    [CmdletBinding()] param([AllowNull()] $PresetRules)
+    if (-not $PresetRules) { return $false }
+    $raw = Get-TPObjectField -Item $PresetRules -Key 'ATPRead' -Default $null
+    if ($null -ne $raw) { return ($raw -eq $true) }
+    return (@(Get-TPObjectField -Item $PresetRules -Key 'ATP' -Default @()).Count -gt 0)
+}
+
 function Get-TPInForcePolicies {
     [CmdletBinding()]
     param(
@@ -31,6 +47,11 @@ function Get-TPInForcePolicies {
     $def = Get-TPRawData -Key 'Defender-Policies'
     $pr  = Get-TPNestedProperty -Object $def -Path 'Data.PresetRules' -Default $null
     $prKnown = [bool](Get-TPObjectField -Item $pr -Key 'Available' -Default $false)
+    if ($prKnown -and $PresetKind -eq 'ATP') {
+        # The ATP rules are read separately and can fail (no Defender for Office
+        # 365, or the cmdlet hidden): an empty list then is unread, not "off".
+        $prKnown = Test-TPPresetATPRulesRead -PresetRules $pr
+    }
     $presetRules = @(if ($prKnown) { @(Get-TPObjectField -Item $pr -Key $PresetKind -Default @()) })
     $presetOn = @{ Standard = $false; Strict = $false }
     foreach ($r in $presetRules) {
@@ -56,9 +77,12 @@ function Get-TPInForcePolicies {
         return (@($accepted | Where-Object { $_ -notin $doms }).Count -eq 0)
     }
 
-    $inForce  = [System.Collections.Generic.List[object]]::new()
+    $presetTier = @{ Strict = [System.Collections.Generic.List[object]]::new(); Standard = [System.Collections.Generic.List[object]]::new() }
+    $custom   = [System.Collections.Generic.List[object]]::new()   # @{ Policy; Priorities (enabled rules; $null = unknown) }
     $fallback = [System.Collections.Generic.List[object]]::new()
-    $everyone = $false
+    $presetCovers = @{ Strict = $false; Standard = $false }
+    $coverPriority = $null    # lowest Priority of an enabled custom rule that covers everyone
+    $customCovers  = $false
     foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
         $name = [string](Get-TPObjectField -Item $p -Key 'Name' -Default '')
         $type = [string](Get-TPObjectField -Item $p -Key 'RecommendedPolicyType' -Default '')
@@ -69,19 +93,43 @@ function Get-TPInForcePolicies {
         $preset = if ($type -in @('Standard','Strict')) { $type } elseif ($name -match '^(Standard|Strict) Preset Security Policy') { $Matches[1] } else { '' }
         if ($preset) {
             if (-not $prKnown -or $presetOn[$preset]) {
-                $inForce.Add($p)
-                foreach ($r in $presetRules) { if ([string](Get-TPObjectField -Item $r -Key 'Name' -Default '') -match $preset -and (& $coversAll $r)) { $everyone = $true } }
+                $presetTier[$preset].Add($p)
+                foreach ($r in $presetRules) { if ([string](Get-TPObjectField -Item $r -Key 'Name' -Default '') -match $preset -and (& $coversAll $r)) { $presetCovers[$preset] = $true } }
             }
             continue
         }
-        if ($null -eq $Rules) { $inForce.Add($p); continue }   # rules not collected: cannot tell, keep it
+        if ($null -eq $Rules) { $custom.Add(@{ Policy = $p; Priorities = $null }); continue }   # rules not collected: cannot tell, keep it
         $mine = @(@($Rules) | Where-Object { [string](Get-TPObjectField -Item $_ -Key $RulePolicyKey -Default '') -eq $name })
-        if (@($mine | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Enabled' }).Count -gt 0) {
-            $inForce.Add($p)
-            foreach ($r in $mine) { if (& $coversAll $r) { $everyone = $true } }
+        $on   = @($mine | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Enabled' })
+        if ($on.Count -eq 0) { continue }
+        $prios = [System.Collections.Generic.List[object]]::new()
+        foreach ($r in $on) {
+            $n = 0
+            $prio = if ([int]::TryParse([string](Get-TPObjectField -Item $r -Key 'Priority' -Default ''), [ref]$n)) { $n } else { $null }
+            $prios.Add($prio)
+            if (& $coversAll $r) {
+                $customCovers = $true
+                if ($null -ne $prio -and ($null -eq $coverPriority -or $prio -lt $coverPriority)) { $coverPriority = $prio }
+            }
         }
+        $custom.Add(@{ Policy = $p; Priorities = $prios.ToArray() })
     }
-    if (-not $everyone) { foreach ($f in $fallback) { $inForce.Add($f) } }
+
+    $inForce = [System.Collections.Generic.List[object]]::new()
+    foreach ($p in $presetTier.Strict) { $inForce.Add($p) }
+    if ($presetCovers.Strict) { return @($inForce) }
+    foreach ($p in $presetTier.Standard) { $inForce.Add($p) }
+    if ($presetCovers.Standard) { return @($inForce) }
+    foreach ($c in $custom) {
+        # Shadowed only when EVERY enabled rule of the policy is provably below
+        # (higher Priority number than) a rule that covers everyone; an unknown
+        # priority keeps it.
+        $pr2 = $c.Priorities
+        $shadowed = ($null -ne $coverPriority) -and ($null -ne $pr2) -and @($pr2).Count -gt 0 -and
+                    (@(@($pr2) | Where-Object { $null -eq $_ -or $_ -le $coverPriority }).Count -eq 0)
+        if (-not $shadowed) { $inForce.Add($c.Policy) }
+    }
+    if (-not $customCovers) { foreach ($f in $fallback) { $inForce.Add($f) } }
     return @($inForce)
 }
 
@@ -262,8 +310,7 @@ function Test-TPControlDefenderPresetPolicies {
     # Safe Links, Safe Attachments, impersonation). One rule on is a preset half applied. ATPRead
     # (absent from older results) says whether the Defender rules were asked for; a result without
     # it that holds Defender rules evidently read them, one that holds none cannot say.
-    $atpReadRaw = Get-TPObjectField -Item $pr -Key 'ATPRead' -Default $null
-    $atpRead = if ($null -ne $atpReadRaw) { $atpReadRaw -eq $true } else { $atpRules.Count -gt 0 }
+    $atpRead = Test-TPPresetATPRulesRead -PresetRules $pr
     $presetNames = @($allOn | ForEach-Object { & $prName $_ } | Sort-Object -Unique)
     $fullNames = @(); $halfShort = @(); $halfUnknown = @()
     foreach ($pn in $presetNames) {

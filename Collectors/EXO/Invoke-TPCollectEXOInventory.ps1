@@ -620,7 +620,14 @@ function Invoke-TPCollectEXOInventory {
                     SenderDomains    = @(Get-TPObjectField -Item $_ -Key 'SenderDomains' -Default @()) | ForEach-Object { [string]$_ }
                     SenderIPAddresses= @(Get-TPObjectField -Item $_ -Key 'SenderIPAddresses' -Default @()) | ForEach-Object { [string]$_ }
                     RequireTls       = [bool](Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $false)
-                    RestrictDomainsToIPAddresses = [bool](Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $false)
+                    # Tri-state: a property the cmdlet did not return is unknown, not "off".
+                    RestrictDomainsToIPAddresses = $(if ($null -ne ($v = Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $null)) { [bool]$v } else { $null })
+                    # A connector can instead be scoped to the sending server's TLS
+                    # certificate (hybrid and partner connectors): the certificate
+                    # subject is the sender check, so SenderDomains '*' and no IP
+                    # range is not "accepts any domain from anywhere".
+                    TlsSenderCertificateName     = [string](Get-TPObjectField -Item $_ -Key 'TlsSenderCertificateName' -Default '')
+                    RestrictDomainsToCertificate = $(if ($null -ne ($v = Get-TPObjectField -Item $_ -Key 'RestrictDomainsToCertificate' -Default $null)) { [bool]$v } else { $null })
                     WhenCreated      = [string](Get-TPObjectField -Item $_ -Key 'WhenCreated')
                 }
             })
@@ -680,6 +687,13 @@ function Invoke-TPCollectEXOInventory {
                     # A rule that routes through a named connector is the other
                     # way mail leaves without a forwarding flag anywhere.
                     RouteMessageOutboundConnector = [string](Get-TPObjectField -Item $_ -Key 'RouteMessageOutboundConnector')
+                    # The other actions that hand a message (or a copy) to another
+                    # recipient: Bcc-style adds, an incident report carrying the
+                    # original, and moderation (the moderator receives the message).
+                    AddToRecipients        = @(Get-TPObjectField -Item $_ -Key 'AddToRecipients'        -Default @()) | ForEach-Object { [string]$_ }
+                    GenerateIncidentReport = @(Get-TPObjectField -Item $_ -Key 'GenerateIncidentReport' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ }
+                    IncidentReportContent  = @(Get-TPObjectField -Item $_ -Key 'IncidentReportContent'  -Default @()) | ForEach-Object { [string]$_ }
+                    ModerateMessageByUser  = @(Get-TPObjectField -Item $_ -Key 'ModerateMessageByUser'  -Default @()) | ForEach-Object { [string]$_ }
                     # SCL -1 skips spam filtering outright.
                     SetSCL       = [string](Get-TPObjectField -Item $_ -Key 'SetSCL')
                     WhenChanged  = [string](Get-TPObjectField -Item $_ -Key 'WhenChanged')

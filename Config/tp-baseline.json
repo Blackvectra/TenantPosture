@@ -1740,7 +1740,7 @@
         "EXO-Inventory"
       ],
       "EvidenceSource": "Exchange Online PowerShell: mailboxes, inbox rules, connectors, transport rules (Invoke-TPCollectEXOInventory)",
-      "ExpectedState": "CIS 6.2.1: Ensure all forms of mail forwarding are blocked and/or disabled. Checked as: No enabled transport rule redirects, blind-copies or copies mail to a recipient outside the tenant. This control checks part of the recommendation; the rest is a separate manual row.",
+      "ExpectedState": "CIS 6.2.1: Ensure all forms of mail forwarding are blocked and/or disabled. Checked as: No enforced transport rule redirects, copies, adds a recipient, moderates or routes mail to a destination outside the tenant, and no rule sends an incident report outside it. This control checks part of the recommendation; the rest is a separate manual row.",
       "SlaClass": "Critical",
       "DependsOn": [],
       "FreshnessClass": "Daily",

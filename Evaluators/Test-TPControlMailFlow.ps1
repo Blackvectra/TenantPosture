@@ -115,6 +115,7 @@ function Test-TPControlEXOMailFlowConnectors {
     # Connectors are legitimate infrastructure. The finding is never "you have
     # a connector" — it is the specific weakenings that make one dangerous.
     $concerns = [System.Collections.Generic.List[object]]::new()
+    $certNames = [System.Collections.Generic.List[string]]::new()
     foreach ($c in $enabledIn) {
         $name = [string](Get-TPObjectField -Item $c -Key 'Name')
         if (-not (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false)) {
@@ -126,7 +127,16 @@ function Test-TPControlEXOMailFlowConnectors {
         # never recognized.
         $doms = @(@(Get-TPObjectField -Item $c -Key 'SenderDomains' -Default @()) | ForEach-Object {
             (([string]$_) -replace '^[A-Za-z]+:', '' -replace ';\d+$', '').Trim() } | Where-Object { $_ })
-        if ($ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)) {
+        # A connector scoped to the sending server's TLS certificate checks the
+        # sender by certificate subject (hybrid and partner connectors), so no
+        # IP range and SenderDomains '*' is not "accepts any domain". Either
+        # RestrictDomainsToCertificate, or RequireTls with a certificate name,
+        # is that scoping; an unread property is not evidence of it.
+        $certName = [string](Get-TPObjectField -Item $c -Key 'TlsSenderCertificateName' -Default '')
+        $certScoped = ((Get-TPObjectField -Item $c -Key 'RestrictDomainsToCertificate' -Default $null) -eq $true) -or
+                      ($certName -and (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false) -eq $true)
+        if ($certScoped) { $certNames.Add("$name (certificate $(if ($certName) { $certName } else { 'subject not read' }))") }
+        elseif ($ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Scoped to no sender IP range and no specific sender domain — accepts mail claiming any domain from anywhere.' })
         }
     }
@@ -144,17 +154,18 @@ function Test-TPControlEXOMailFlowConnectors {
     }
 
     $summary = "$($enabledIn.Count) inbound, $($enabledOut.Count) outbound connector(s) enabled"
+    $certNote = if ($certNames.Count -gt 0) { " Scoped by sender TLS certificate: $(@($certNames) -join '; ')." } else { '' }
     if ($concerns.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity 'Informational' -FrameworkIds $cit -CurrentValue $summary `
-            -Detail "$summary, each TLS-enforced and scoped. Confirm every one is expected — a connector nobody recognizes is durable persistence that survives a password reset." `
+            -Detail "$summary, each TLS-enforced and scoped.$certNote Confirm every one is expected — a connector nobody recognizes is durable persistence that survives a password reset." `
             -AffectedObjects (@($enabledIn + $enabledOut))
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity $ctrl.Severity -FrameworkIds $cit `
             -CurrentValue "$summary; $($concerns.Count) weakening(s)" `
             -RequiredValue 'Every enabled connector TLS-enforced, scoped to known senders/recipients, and recognized' `
-            -Detail "$summary. $($concerns.Count) configuration weakening(s) found: $((@($concerns | ForEach-Object { "$($_.Connector) ($($_.Direction)) — $($_.Issue)" }) | Select-Object -First 5) -join ' ')" `
+            -Detail "$summary. $($concerns.Count) configuration weakening(s) found: $((@($concerns | ForEach-Object { "$($_.Connector) ($($_.Direction)) — $($_.Issue)" }) | Select-Object -First 5) -join ' ')$certNote" `
             -Remediation $ctrl.Remediation -AffectedObjects $concerns.ToArray()
     }
 }
@@ -194,33 +205,76 @@ function Test-TPControlEXOTransportRuleContents {
         return
     }
 
+    # Named outbound connectors, for rules that route through one. Read only
+    # when that section completed: a connector "not found" in a list that was
+    # never read is unknown, not missing.
+    $connectorsRead = Test-TPSectionCollected $inv 'MailFlowConnectors'
+    $outByName = @{}
+    foreach ($c in @(Get-TPNestedProperty -Object $inv -Path 'Data.OutboundConnectors' -Default @())) {
+        $outByName[[string](Get-TPObjectField -Item $c -Key 'Name')] = $c
+    }
+
     $flagged   = [System.Collections.Generic.List[object]]::new()
     $unknown   = [System.Collections.Generic.List[object]]::new()
     $scl       = [System.Collections.Generic.List[object]]::new()
+    $testMode  = [System.Collections.Generic.List[string]]::new()
     foreach ($r in $active) {
         $name = [string](Get-TPObjectField -Item $r -Key 'Name')
-        foreach ($verb in @('RedirectMessageTo', 'BlindCopyTo', 'CopyTo')) {
+        # Audit / AuditAndNotify is test mode: Exchange evaluates the rule and
+        # logs it but does not run its delivery actions, so they move no mail.
+        # An incident report is generated in every mode. A rule with no Mode
+        # (older results) is judged as enforced, the cautious reading.
+        $mode = [string](Get-TPObjectField -Item $r -Key 'Mode' -Default '')
+        $enforced = (-not $mode -or $mode -eq 'Enforce')
+        $verbs = [System.Collections.Generic.List[string]]::new()
+        if ($enforced) { $verbs.AddRange([string[]]@('RedirectMessageTo', 'BlindCopyTo', 'CopyTo', 'AddToRecipients', 'ModerateMessageByUser')) }
+        $verbs.Add('GenerateIncidentReport')
+        $testHit = $false
+        foreach ($verb in @('RedirectMessageTo', 'BlindCopyTo', 'CopyTo', 'AddToRecipients', 'ModerateMessageByUser', 'GenerateIncidentReport')) {
             foreach ($rcpt in @(Get-TPObjectField -Item $r -Key $verb -Default @())) {
+                if (-not $rcpt) { continue }
                 $ext = Test-TPRecipientIsExternal -Recipient ([string]$rcpt) -AcceptedDomains $domains
+                if (-not $verbs.Contains($verb)) { if ($ext -ne $false) { $testHit = $true }; continue }
                 if ($ext -eq $true) {
                     $flagged.Add(@{ Rule = $name; Action = $verb; Recipient = [string]$rcpt })
-                } elseif ($null -eq $ext -and $rcpt) {
+                } elseif ($null -eq $ext) {
                     # A display name or DN we cannot resolve to a domain. Named,
                     # not counted as a pass or a failure.
                     $unknown.Add(@{ Rule = $name; Action = $verb; Recipient = [string]$rcpt })
                 }
             }
         }
+        $route = [string](Get-TPObjectField -Item $r -Key 'RouteMessageOutboundConnector' -Default '')
+        if ($route -and -not $enforced) { $testHit = $true }
+        elseif ($route) {
+            # Routing through a connector sends mail wherever its smart host
+            # points, with no forwarding flag anywhere. A smart host in an
+            # accepted domain is the tenant's own; anything else (a third-party
+            # gateway looks exactly like an attacker's host) is named for
+            # review, and a connector not found or not read is unknown.
+            $conn = if ($connectorsRead) { $outByName[$route] } else { $null }
+            $hosts = @(if ($conn) { @(Get-TPObjectField -Item $conn -Key 'SmartHosts' -Default @()) | Where-Object { $_ } })
+            $internal = ($hosts.Count -gt 0) -and -not @($hosts | Where-Object {
+                $h = ([string]$_).Trim().TrimEnd('.')
+                -not @($domains | Where-Object { $h -eq $_ -or $h.EndsWith(".$_", [StringComparison]::OrdinalIgnoreCase) })
+            })
+            if (-not $internal) {
+                $where = if (-not $connectorsRead) { 'connectors not read' } elseif (-not $conn) { 'connector not found' } elseif ($hosts.Count -eq 0) { 'connector has no smart host (MX routing)' } else { "smart host $($hosts -join ', ')" }
+                $unknown.Add(@{ Rule = $name; Action = 'RouteMessageOutboundConnector'; Recipient = "$route ($where)" })
+            }
+        }
+        if ($testHit) { $testMode.Add("$name ($mode)") }
         $s = [string](Get-TPObjectField -Item $r -Key 'SetSCL')
         if ($s -eq '-1') { $scl.Add(@{ Rule = $name; Issue = 'Sets SCL -1, bypassing spam filtering for matching mail.' }) }
     }
+    $testNote = if ($testMode.Count -gt 0) { " Rule(s) in test mode would send mail elsewhere if switched to Enforce, and move none today: $((@($testMode) | Select-Object -First 5) -join '; ')." } else { '' }
 
     if ($flagged.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity $ctrl.Severity -FrameworkIds $cit `
             -CurrentValue "$($flagged.Count) rule action(s) redirecting mail to external recipients" `
-            -RequiredValue 'No enabled transport rule redirects, blind-copies or copies mail to an external recipient' `
-            -Detail "Enabled transport rules send mail outside the tenant: $((@($flagged | ForEach-Object { "$($_.Rule) -> $($_.Recipient) ($($_.Action))" }) | Select-Object -First 5) -join '; '). This is org-wide exfiltration at the transport layer — no mailbox carries a forwarding flag, so the per-mailbox forwarding controls cannot see it." `
+            -RequiredValue 'No enabled transport rule redirects, copies, adds, moderates or reports mail to an external recipient' `
+            -Detail "Enabled transport rules send mail outside the tenant: $((@($flagged | ForEach-Object { "$($_.Rule) -> $($_.Recipient) ($($_.Action))" }) | Select-Object -First 5) -join '; '). This is org-wide exfiltration at the transport layer — no mailbox carries a forwarding flag, so the per-mailbox forwarding controls cannot see it.$testNote" `
             -Remediation $ctrl.Remediation -AffectedObjects $flagged.ToArray()
     } elseif ($unknown.Count -gt 0) {
         # A recipient we could not resolve is neither internal nor external:
@@ -228,14 +282,14 @@ function Test-TPControlEXOTransportRuleContents {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
             -FrameworkIds $cit `
             -CurrentValue "$($active.Count) enabled rules; $($unknown.Count) recipient(s) unresolvable" `
-            -Detail "Not assessed. No transport rule redirects to a recognizably external address, but $($unknown.Count) recipient(s) are group or display names that cannot be resolved to a domain from tenant settings alone: $((@($unknown | ForEach-Object { "$($_.Rule) -> $($_.Recipient)" }) | Select-Object -First 5) -join '; '). Confirm each resolves internally." `
+            -Detail "Not assessed. No transport rule sends mail to a recognizably external address, but $($unknown.Count) destination(s) cannot be classified from tenant settings alone (group or display names, or routing through a connector whose smart host is not in an accepted domain): $((@($unknown | ForEach-Object { "$($_.Rule) -> $($_.Recipient) ($($_.Action))" }) | Select-Object -First 5) -join '; '). Confirm each stays inside the organization.$testNote" `
             -AffectedObjects $unknown.ToArray()
     } else {
         $note = if ($scl.Count -gt 0) { " Note: $($scl.Count) rule(s) set SCL -1, bypassing spam filtering — verify each is intentional and narrowly scoped." } else { '' }
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity 'Informational' -FrameworkIds $cit `
-            -CurrentValue "$($active.Count) enabled rule(s), none redirecting externally" `
-            -Detail "No enabled transport rule redirects, blind-copies or copies mail to an external recipient.$note" `
+            -CurrentValue "$($active.Count) enabled rule(s), none sending mail externally" `
+            -Detail "No enforced transport rule redirects, copies, adds, moderates or routes mail to an external destination, and no rule sends an incident report outside the tenant.$note$testNote" `
             -AffectedObjects $scl.ToArray()
     }
 }

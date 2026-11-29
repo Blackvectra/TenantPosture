@@ -6396,7 +6396,7 @@
       "Automated": true,
       "CollectorDependency": "EXO-Inventory",
       "EvaluatorFunction": "Test-TPControlEXOMailFlowConnectors",
-      "Remediation": "Exchange admin center > Mail flow > Connectors. Review every enabled connector against a known list. Delete any nobody recognizes. On inbound connectors set RequireTls $true and scope to specific SenderIPAddresses or SenderDomains. On outbound connectors set TlsSettings to EncryptionOnly or better and avoid a * recipient domain unless a smart host genuinely handles all mail.",
+      "Remediation": "Exchange admin center > Mail flow > Connectors. Review every enabled connector against a known list. Delete any nobody recognizes. On inbound connectors set RequireTls $true and scope to specific SenderIPAddresses, SenderDomains or the sending server's TLS certificate (TlsSenderCertificateName with RestrictDomainsToCertificate). On outbound connectors set TlsSettings to EncryptionOnly or better and avoid a * recipient domain unless a smart host genuinely handles all mail.",
       "References": {
         "CIS": "",
         "CISControls": [
@@ -6420,7 +6420,7 @@
     {
       "ControlId": "EXO-8.2",
       "Title": "No Transport Rule Redirects Mail Externally",
-      "Description": "No enabled transport rule redirects, blind-copies or copies mail to a recipient outside the tenant.",
+      "Description": "No enforced transport rule redirects, copies, adds a recipient, moderates or routes mail to a destination outside the tenant, and no rule sends an incident report outside it.",
       "BusinessRisk": "A transport rule that sends mail to an external address is organization-wide exfiltration applied at the transport layer. No mailbox carries a forwarding flag, so the per-mailbox forwarding controls (EXO-1.3, EXO-7.1, EXO-7.2) are blind to it. One rule can copy every inbound invoice or every message matching a keyword to an attacker, silently and indefinitely.",
       "Severity": "Critical",
       "Workload": "EXO",
@@ -6428,7 +6428,7 @@
       "Automated": true,
       "CollectorDependency": "EXO-Inventory",
       "EvaluatorFunction": "Test-TPControlEXOTransportRuleContents",
-      "Remediation": "Exchange admin center > Mail flow > Rules. Inspect every enabled rule for RedirectMessageTo, BlindCopyTo and CopyTo actions with recipients outside your accepted domains. Remove any not documented and approved. Also review rules setting SCL -1, which bypass spam filtering for whatever they match.",
+      "Remediation": "Exchange admin center > Mail flow > Rules. Inspect every enabled rule for RedirectMessageTo, BlindCopyTo, CopyTo, AddToRecipients, ModerateMessageByUser and GenerateIncidentReport recipients outside your accepted domains, and for RouteMessageOutboundConnector naming a connector whose smart host is not yours. Rules in test mode (Audit, AuditAndNotify) run no delivery action but still send incident reports. Remove any not documented and approved. Also review rules setting SCL -1, which bypass spam filtering for whatever they match.",
       "References": {
         "CIS": "6.2.1",
         "CISControls": [

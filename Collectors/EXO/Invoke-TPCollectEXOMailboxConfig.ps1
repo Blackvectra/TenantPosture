@@ -208,8 +208,8 @@ function Invoke-TPCollectEXOMailboxConfig {
             # tenant; $null only when the property was not returned.
             $lockbox = Get-TPObjectField -Item $org -Key 'CustomerLockBoxEnabled' -Default $null
             $result.Data.OrganizationConfig = @{
-                AuditDisabled             = [bool](Get-TPObjectField -Item $org -Key 'AuditDisabled' -Default $false)
-                OAuth2ClientProfileEnabled= [bool](Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $false)
+                AuditDisabled             = $(if ($null -ne ($v = Get-TPObjectField -Item $org -Key 'AuditDisabled' -Default $null)) { [bool]$v } else { $null })
+                OAuth2ClientProfileEnabled= $(if ($null -ne ($v = Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $null)) { [bool]$v } else { $null })
                 DefaultMinimumNumberOfDaysForDumpster = Get-TPObjectField -Item $org -Key 'DefaultMinimumNumberOfDaysForDumpster' -Default $null
                 CustomerLockBoxEnabled    = $(if ($null -ne $lockbox) { [bool]$lockbox } else { $null })
                 Name                      = [string](Get-TPObjectField -Item $org -Key 'Name' -Default '')
