@@ -309,4 +309,54 @@ Describe 'TenantPosture Maturity Tier Classification' {
             $m.UnknownStates  | Should -Be 2
         }
     }
+
+    Context 'Incomplete collection makes the label provisional (#298)' {
+
+        BeforeAll {
+            $script:AllPass = 1..10 | ForEach-Object { @{ State = 'Satisfied'; Severity = 'Medium' } }
+            $script:Cov = {
+                param([hashtable] $Map)
+                $h = @{}
+                foreach ($k in $Map.Keys) { $h[$k] = [pscustomobject]@{ Status = $Map[$k]; Note = '' } }
+                $h
+            }
+        }
+
+        It 'a Failed collector makes EvidenceComplete false even when every finding has a verdict' {
+            $m = Get-TPMaturityTier -Findings $script:AllPass -Coverage (& $script:Cov @{ 'AAD-CAPolicies' = 'Failed'; 'EXO-Mailbox' = 'Collected' })
+            $m.EvidenceComplete | Should -BeFalse
+            $m.Label            | Should -Match 'provisional'
+            $m.ObservedLabel    | Should -Be 'Optimizing'
+            $m.Qualification    | Should -Match 'AAD-CAPolicies'
+            $m.IncompleteCollectors | Should -Contain 'AAD-CAPolicies (Failed)'
+        }
+
+        It 'a Partial collector makes EvidenceComplete false' {
+            $m = Get-TPMaturityTier -Findings $script:AllPass -Coverage (& $script:Cov @{ 'M365Copilot' = 'Partial' })
+            $m.EvidenceComplete | Should -BeFalse
+            $m.Label            | Should -Match 'provisional'
+        }
+
+        It 'a section that Failed or was Truncated inside a collector that reported success counts too' {
+            foreach ($st in 'Failed', 'Truncated') {
+                $raw = @{ 'AAD-Users' = [pscustomobject]@{ Success = $true; Data = [pscustomobject]@{ SectionStatus = [pscustomobject]@{ Guests = $st; Members = 'Collected' } } } }
+                $m = Get-TPMaturityTier -Findings $script:AllPass -RawData $raw
+                $m.EvidenceComplete | Should -BeFalse -Because "section status $st"
+                $m.Qualification    | Should -Match 'AAD-Users'
+            }
+        }
+
+        It 'a collector skipped by flag, a NotRun section and a clean collection leave the evidence complete' {
+            $raw = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Guests = 'NotRun'; Members = 'Collected' } } }; 'DNS-EmailRecords' = @{ Success = $true; Data = @{ Domains = @() } } }
+            $m = Get-TPMaturityTier -Findings $script:AllPass -Coverage (& $script:Cov @{ 'DNS-EmailRecords' = 'Skipped'; 'EXO-Mailbox' = 'Collected' }) -RawData $raw
+            $m.EvidenceComplete | Should -BeTrue
+            $m.Label            | Should -Be 'Optimizing'
+            @($m.IncompleteCollectors).Count | Should -Be 0
+        }
+
+        It 'without collection records the result is what it was (replayed older results)' {
+            $m = Get-TPMaturityTier -Findings $script:AllPass
+            $m.EvidenceComplete | Should -BeTrue
+        }
+    }
 }

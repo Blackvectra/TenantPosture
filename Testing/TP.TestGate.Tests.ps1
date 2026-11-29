@@ -236,6 +236,10 @@ Describe 'Test gate' {
             @($errors).Count | Should -Be 0
         }
 
+        It 'splits a comma-joined -Path, which is how pwsh -File delivers a list' {
+            (Get-Content -LiteralPath $script:GatePath -Raw).Contains('ForEach-Object { $_ -split '','' }') | Should -BeTrue
+        }
+
         It 'every CI job that runs Pester runs it through the gate' {
             $script:Ci | Should -Match 'Invoke-TPTestGate\.ps1'
             # No job may call Invoke-Pester directly: that is the check that

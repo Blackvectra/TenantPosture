@@ -178,7 +178,7 @@ function Test-TPControlInventoryStaleGuests {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "No enabled guest account was found inactive for 90+ days, but$unknownNote Not assessed.$disabledNote"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$allGuests guest account(s) found; all $($enabled.Count) enabled guest(s) have signed in successfully within the past 90 days (or were created within it). No stale guest access detected.$disabledNote"
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$allGuests guest account(s) found; all $($enabled.Count) enabled guest(s) have signed in successfully within the past 90 days (or were created within it). No stale guest access detected.$disabledNote" -CurrentValue "0 stale enabled guests of $allGuests total"
     }
 }
 
@@ -276,7 +276,7 @@ function Test-TPControlInventoryOAuthApps {
         return
     }
     if ($apps.Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'No tenant-wide (AllPrincipals) OAuth consent grants found. Third-party app access is properly scoped to consenting individuals only.'
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'No tenant-wide (AllPrincipals) OAuth consent grants found. Third-party app access is properly scoped to consenting individuals only.' -CurrentValue '0 tenant-wide consent grants'
     } else {
         # Scopes that only sign the user in (OpenID Connect plus reading the
         # signed-in user's own profile) are what every "Sign in with
@@ -294,7 +294,8 @@ function Test-TPControlInventoryOAuthApps {
         $dataApps = @($apps | Where-Object { @(& $tokens $_ | Where-Object { $_ -notin $signInOnly }).Count -gt 0 })
         if ($dataApps.Count -eq 0) {
             Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-                -Detail "$($apps.Count) tenant-wide consent grant(s) exist, and each carries only sign-in permissions ($($signInOnly -join ', ')), which read nothing beyond the signed-in user's own basic profile: $((@($apps | ForEach-Object { & $name $_ } | Sort-Object -Unique)) -join ', ')."
+                -Detail "$($apps.Count) tenant-wide consent grant(s) exist, and each carries only sign-in permissions ($($signInOnly -join ', ')), which read nothing beyond the signed-in user's own basic profile: $((@($apps | ForEach-Object { & $name $_ } | Sort-Object -Unique)) -join ', ')." `
+                -CurrentValue "$($apps.Count) tenant-wide grant(s), all sign-in scopes only"
             return
         }
         $highRisk = @($dataApps | Where-Object { @(& $tokens $_ | Where-Object { $_ -in $sensitive }).Count -gt 0 })
