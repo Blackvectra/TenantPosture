@@ -836,7 +836,7 @@ function Test-TPControlAADUserRisk {
             -Detail "The enabled user risk policies ($names) apply to $($levels -join ', ') risk only, so an account Identity Protection rates high risk (likely compromised) is not forced to change its password or blocked." `
             -CurrentValue "userRiskLevels = $($levels -join ', ')" -RequiredValue $req15 -Remediation $ctrl.Remediation
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail ('No enabled Conditional Access policy uses the user risk condition, so an account Identity Protection rates as likely compromised is not forced to change its password or blocked. (User risk policies need Entra ID P2; on a tenant without it this control is not scored.)' + (Get-TPRiskReportOnlyNote -ReportOnly $ro15)) -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail ('No enabled Conditional Access policy uses the user risk condition, so an account Identity Protection rates as likely compromised is not forced to change its password or blocked. (User risk policies need Entra ID P2; on a tenant without it this control is not scored.)' + (Get-TPRiskReportOnlyNote -ReportOnly $ro15)) -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue $req15 -Remediation $ctrl.Remediation
     }
 }
 
@@ -889,11 +889,11 @@ function Test-TPControlAADNamedLocations {
     $namedLocations   = @(Get-TPNestedProperty -Object $ca -Path 'Data.NamedLocations' -Default @())
     $trustedLocations = @($namedLocations | Where-Object { $_.IsTrusted })
     if ($trustedLocations.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($trustedLocations.Count) trusted named location(s) defined."
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($trustedLocations.Count) trusted named location(s) defined." -CurrentValue "$($trustedLocations.Count) trusted of $($namedLocations.Count) named location(s)"
     } elseif ($namedLocations.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Low' -FrameworkIds $cit -Detail "$($namedLocations.Count) named location(s) defined but none marked as trusted." -CurrentValue 'Named locations defined, none trusted' -RequiredValue 'At least one trusted IP range defined'
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No named locations defined. Cannot enforce location-based CA conditions or exclude trusted office IPs.' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No named locations defined. Cannot enforce location-based CA conditions or exclude trusted office IPs.' -CurrentValue '0 named locations defined' -RequiredValue 'At least one trusted IP range defined' -Remediation $ctrl.Remediation
     }
 }
 
@@ -1049,9 +1049,9 @@ function Test-TPControlAADNoPermanentAdmins {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
             -Detail 'No permanent privileged assignments were found, but the PIM eligible-schedule query did not complete, so PIM adoption could not be confirmed. Not assessed.'
     } elseif ($eligibleCount -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No permanent privileged role assignments. $eligibleCount eligible (PIM) assignment(s) configured.$bgNote"
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No permanent privileged role assignments. $eligibleCount eligible (PIM) assignment(s) configured.$bgNote" -CurrentValue "0 permanent privileged assignments; $eligibleCount eligible (PIM) assignment(s)"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM is available but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM is available but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -CurrentValue '0 eligible (PIM) role assignments' -RequiredValue 'Privileged roles assigned as eligible through PIM' -Remediation $ctrl.Remediation
     }
 }
 
@@ -1977,12 +1977,14 @@ function Test-TPControlAADPasswordless {
     if ($methods.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail "Passwordless methods enabled: $($methods -join ', ')."
+            -Detail "Passwordless methods enabled: $($methods -join ', ')." `
+            -CurrentValue "Enabled: $($methods -join ', ')"
     } else {
         # Nothing enabled is not configured: a Gap, not half credit.
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Low' -FrameworkIds $cit `
             -Detail 'No passwordless authentication method is enabled (FIDO2/passkeys, Authenticator phone sign-in, or certificate-based authentication).' `
+            -CurrentValue 'No passwordless method enabled' -RequiredValue 'FIDO2/passkeys, Authenticator phone sign-in or certificate-based authentication enabled' `
             -Remediation $ctrl.Remediation
     }
 }
@@ -2011,11 +2013,13 @@ function Test-TPControlAADIdentityProtection {
     if ($userRiskPolicies.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.'
+            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.' `
+            -CurrentValue "Enabled user risk policies: $((@($userRiskPolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
             -Detail 'No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)' `
+            -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue 'An enabled user risk Conditional Access policy' `
             -Remediation $ctrl.Remediation
     }
 }
@@ -2568,7 +2572,7 @@ function Test-TPControlAADNoGuestInPrivRoles {
             -Detail "No guest was found in a privileged role, but $($missing -join '; '). Not assessed."
         return
     }
-    Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No guest account (user type Guest, or #EXT# in the UPN) holds or is eligible for a privileged directory role ($($msPriv.Count) role(s) Microsoft marks privileged, plus the tool's own list). Role-assignable groups are not expanded."
+    Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No guest account (user type Guest, or #EXT# in the UPN) holds or is eligible for a privileged directory role ($($msPriv.Count) role(s) Microsoft marks privileged, plus the tool's own list). Role-assignable groups are not expanded." -CurrentValue '0 guest accounts in privileged roles'
 }
 
 # ── AAD-11.3 Risky Service Principals and Applications Reviewed ───────────────
@@ -2697,9 +2701,9 @@ function Test-TPControlAADContinuousAccess {
         $_.State -eq 'enabled' -and [string]$cae -in @('strictEnforcement','strictLocation')
     })
     if ($caePolicies.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Continuous Access Evaluation strict mode enforced via CA policy. Session revocation propagates in near-real-time.'
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Continuous Access Evaluation strict mode enforced via CA policy. Session revocation propagates in near-real-time.' -CurrentValue "Strict CAE enforced by: $((@($caePolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'CAE strict mode not enforced (the default; not configured). CAE is active by default but strict mode ensures immediate session revocation when IP or risk changes — consider enforcing for sensitive workloads.' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'CAE strict mode not enforced (the default; not configured). CAE is active by default but strict mode ensures immediate session revocation when IP or risk changes — consider enforcing for sensitive workloads.' -CurrentValue 'No enabled policy enforces strict CAE' -RequiredValue 'CAE strict enforcement in an enabled CA policy' -Remediation $ctrl.Remediation
     }
 }
 

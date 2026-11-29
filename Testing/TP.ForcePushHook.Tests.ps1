@@ -41,7 +41,7 @@ case "$*" in
   *"/pulls/"*)
     repo="${FAKE_GH_HEAD_REPO:-acme/widgets}"; [ "$repo" = none ] && repo=''
     printf '%s %s\n' "$repo" "$FAKE_GH_OPEN"; exit 0 ;;
-  *"api repos/"*) printf '%s\n' "$FAKE_GH_PARENT"; exit 0 ;;
+  *"api repos/"*|*"api --hostname github.com repos/"*) printf '%s\n' "$FAKE_GH_PARENT"; exit 0 ;;
 esac
 case "$*" in
   *"head:$FAKE_GH_OPEN "*|*"head:$FAKE_GH_OPEN") echo 7 ;;
