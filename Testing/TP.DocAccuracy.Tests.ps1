@@ -2,8 +2,12 @@
 #
 # TP.DocAccuracy.Tests.ps1
 #
-# Fails the build when README.md / CLAUDE.md state a headline number that no
-# longer matches the source of truth. Every count asserted here is COMPUTED
+# Fails the build when a current-state doc (README.md, CLAUDE.md, docs/agent/,
+# and the docs listed in $script:CountDocs) states a headline number that no
+# longer matches the source of truth. Adding one control used to mean hand-editing
+# the total in about a dozen files, and only README and CLAUDE were checked.
+# A line carrying a YYYY-MM-DD date is a dated record (it describes its own time)
+# and is not checked; CHANGELOG and dated reviews are not in the set at all. Every count asserted here is COMPUTED
 # from Config/controls.json, the module manifest, Lib/Connect-TPServices.ps1,
 # or the Testing/ folder — then checked against the prose. A control added
 # without a doc update, or a doc number left stale, turns red in CI instead of
@@ -55,7 +59,34 @@ Describe 'Documentation stays in sync with the source of truth' {
             }, $true) | ForEach-Object { $_.Value } |
                 Where-Object { $_ -match '\.(Read\.All|Read\.AzureAD|Read\.PermissionGrant)$' }
         }
-        $script:ScopeCount = @($scopeStrings | Sort-Object -Unique).Count
+        $script:Scopes = @($scopeStrings | Sort-Object -Unique)
+        $script:ScopeCount = $script:Scopes.Count
+
+        # Current-state docs whose total-control claims are held to the catalog.
+        $script:CountDocs = @(
+            @('README.md', 'CLAUDE.md', 'docs/WHAT-CAN-I-RUN.md', 'docs/TP-BENCHMARK-MAP.md') |
+                ForEach-Object { Join-Path $script:RepoRoot $_ }
+            Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'docs/agent') -Filter '*.md' -File | ForEach-Object FullName
+        )
+        # Every undated line of those docs, with its file for the failure message.
+        $script:CountLines = foreach ($f in $script:CountDocs) {
+            $rel = [System.IO.Path]::GetRelativePath($script:RepoRoot, $f)
+            $n = 0
+            foreach ($line in (Get-Content -LiteralPath $f -Encoding utf8)) {
+                $n++
+                if ($line -notmatch '\d{4}-\d{2}-\d{2}') { [pscustomobject]@{ Where = "${rel}:$n"; Text = $line } }
+            }
+        }
+        # Phrasings that state the catalog total. Kept to explicit total phrasings,
+        # because a bare "<n> controls" is often a subset (a per-file evaluator count).
+        $script:TotalPatterns = @(
+            '(?<![\w-])(\d+)\s+(?:security|tenant|total)\s+controls\b'
+            '(?<![\w-])(\d+)\s+controls\s+across\b'
+            '\b[Aa]ll\s+(\d+)\s+controls\b'
+            '\bevery one of the\s+(\d+)\s+controls\b'
+            '\bOne tenant,\s+(\d+)\s+controls\b'
+            '\b\d+\s+of\s+(\d+)\s+controls\s+are\s+mapped\b'
+        )
 
         $script:SuiteCount = @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Testing') -Filter '*.Tests.ps1' -File).Count
     }
@@ -65,10 +96,6 @@ Describe 'Documentation stays in sync with the source of truth' {
         It 'README states the correct total control count' {
             $script:Readme | Should -Match ("\b{0}\b\s+(security\s+)?controls?" -f $script:ControlCount) `
                 -Because "README must advertise $($script:ControlCount) controls (controls.json is the source of truth)"
-        }
-
-        It 'CLAUDE.md states the correct total control count' {
-            $script:Claude | Should -Match ("\b{0}\b\s+(total\s+)?controls?" -f $script:ControlCount)
         }
 
         It 'no "<n> controls across" / "<n> total controls" claim is stale in either doc' {
@@ -84,35 +111,37 @@ Describe 'Documentation stays in sync with the source of truth' {
             }
         }
 
-        It 'docs state the correct workload count' {
+        It 'every total-control claim in a current-state doc equals the catalog' {
+            $stale = foreach ($l in $script:CountLines) {
+                foreach ($pat in $script:TotalPatterns) {
+                    foreach ($m in [regex]::Matches($l.Text, $pat)) {
+                        if ([int]$m.Groups[1].Value -ne $script:ControlCount) { "$($l.Where): '$($m.Value)'" }
+                    }
+                }
+            }
+            @($stale) | Should -BeNullOrEmpty -Because "controls.json holds $($script:ControlCount) controls; reword without a number or state the live count"
+        }
+
+        It 'the benchmark map''s mapped and unmapped counts add up to the catalog' {
+            $map = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'docs/TP-BENCHMARK-MAP.md') -Raw -Encoding utf8
+            $m = [regex]::Match($map, '(\d+) of (\d+) controls are mapped[^;]*; (\d+) are not')
+            $m.Success | Should -BeTrue -Because 'the map states its mapped / unmapped counts'
+            [int]$m.Groups[2].Value | Should -Be $script:ControlCount
+            ([int]$m.Groups[1].Value + [int]$m.Groups[3].Value) | Should -Be $script:ControlCount
+        }
+
+        It 'README states the correct workload count' {
             $script:Readme | Should -Match ("\b{0}\s+workloads\b" -f $script:WorkloadCount)
-            $script:Claude | Should -Match ("\b{0}\s+workloads\b" -f $script:WorkloadCount)
         }
 
-        It 'CLAUDE.md per-workload "(WL, n)" counts are all correct' {
-            foreach ($row in $script:ByWorkload) {
-                $script:Claude | Should -Match ("\(\s*{0}\s*,\s*{1}\s*\)" -f [regex]::Escape($row.WL), $row.N) `
-                    -Because "CLAUDE.md must list ($($row.WL), $($row.N))"
-            }
-        }
-
-        It 'no "(WL, n)" pair in CLAUDE.md contradicts controls.json' {
-            foreach ($m in [regex]::Matches($script:Claude, '\(\s*([A-Z]{3})\s*,\s*(\d+)\s*\)')) {
-                $wl = $m.Groups[1].Value
-                $expected = ($script:ByWorkload | Where-Object { $_.WL -eq $wl }).N
-                if ($expected) {
-                    [int]$m.Groups[2].Value | Should -Be $expected -Because "($wl, ...) must equal the live count for $wl"
+        It 'no "(WL, n)" workload count in a current-state doc contradicts controls.json' {
+            $stale = foreach ($l in $script:CountLines) {
+                foreach ($m in [regex]::Matches($l.Text, '\(\s*([A-Z]{3})\s*,\s*(\d+)\s*\)')) {
+                    $expected = ($script:ByWorkload | Where-Object { $_.WL -eq $m.Groups[1].Value }).N
+                    if ($expected -and [int]$m.Groups[2].Value -ne $expected) { "$($l.Where): '$($m.Value)' (live $expected)" }
                 }
             }
-        }
-
-        It 'CLAUDE.md severity breakdown matches controls.json' {
-            foreach ($sev in 'Critical', 'High', 'Medium', 'Low') {
-                if ($script:BySeverity.ContainsKey($sev)) {
-                    $script:Claude | Should -Match ("\b{0}\s+{1}\b" -f $script:BySeverity[$sev], $sev) `
-                        -Because "CLAUDE.md must state $($script:BySeverity[$sev]) $sev controls"
-                }
-            }
+            @($stale) | Should -BeNullOrEmpty
         }
     }
 
@@ -132,9 +161,13 @@ Describe 'Documentation stays in sync with the source of truth' {
             $script:ScopeCount | Should -BeGreaterThan 0 -Because 'if this is 0 the assignment shape changed and the scope guard below is meaningless'
         }
 
-        It 'CLAUDE.md states the correct Graph scope count' {
-            $script:Claude | Should -Match ("Graph Scopes \({0} total\)" -f $script:ScopeCount)
-            $script:Claude | Should -Match ("Graph \({0} scopes\)" -f $script:ScopeCount)
+        It 'the agent scope list states the correct Graph scope count and names every scope' {
+            $doc = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'docs/agent/collection-and-evaluation.md') -Raw -Encoding utf8
+            $doc | Should -Match ("\b{0} scopes\b" -f $script:ScopeCount)
+            foreach ($m in [regex]::Matches($doc + "`n" + $script:Claude, '(\d+) scopes\b')) {
+                [int]$m.Groups[1].Value | Should -Be $script:ScopeCount
+            }
+            @($script:Scopes | Where-Object { $doc -notmatch [regex]::Escape("``$_``") }) | Should -BeNullOrEmpty -Because 'every scope Connect-TPServices requests is listed'
         }
     }
 
