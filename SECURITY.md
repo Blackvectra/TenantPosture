@@ -163,6 +163,8 @@ The JSON control definition file is validated at load time before any evaluator 
 
 Each row below names the workflow file that implements it, so this list can be verified against `.github/workflows/` at any time.
 
+Where a row says findings upload to Code Scanning, the upload step is `continue-on-error`: the repository is private and code scanning is not enabled on it, so the upload can be refused. The analysis step before it decides the job's result, and `TP.WorkflowSecurity.Tests.ps1` fails if `continue-on-error` appears on the OSV-Scanner scan step instead of its upload.
+
 **On every push and pull request to `main`** (Dependency Review on pull requests only):
 
 
