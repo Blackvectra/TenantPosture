@@ -417,7 +417,8 @@ table.ft td:nth-child(2){min-width:16rem;overflow-wrap:break-word}table.ft td:nt
     }
     $kinds = [ordered]@{ Collection = 'Collection failures (evidence not read)'; Licensing = 'Licensing limits (not scored)'; Manual = 'Manual checks (no automated test)'; Declaration = 'Operator declarations (not verified)'; StandardNotApproved = 'NRG standards not approved or configured'; Skipped = 'Workloads skipped by the operator (not assessed)' }
     $landing += "<h2>Limitations, kept distinct</h2><div class='card'><ul>"
-    foreach ($k in $kinds.Keys) { $n = @($rows | Where-Object { $_.Kind -eq $k }).Count; $landing += "<li><b>$n</b> $(& $hx $kinds[$k])$(if ($n -gt 0) { ': ' + ((@($rows | Where-Object { $_.Kind -eq $k } | Select-Object -First 12 | ForEach-Object { $_.ControlId } | Sort-Object -Unique) -join ', ') -replace '&', '&amp;') + $(if ($n -gt 12) { ', ...' }) })</li>" }
+    # A control ID can come from a replayed results file: each one is HTML-encoded, like every other cell.
+    foreach ($k in $kinds.Keys) { $n = @($rows | Where-Object { $_.Kind -eq $k }).Count; $landing += "<li><b>$n</b> $(& $hx $kinds[$k])$(if ($n -gt 0) { ': ' + ((@($rows | Where-Object { $_.Kind -eq $k } | Select-Object -First 12 | ForEach-Object { $_.ControlId } | Sort-Object -Unique) | ForEach-Object { & $hx $_ }) -join ', ') + $(if ($n -gt 12) { ', ...' }) })</li>" }
     $landing += "</ul></div>"
     if ($scuba) {
         $cmpRows = @($rows | Where-Object { $_.IndependentResult })

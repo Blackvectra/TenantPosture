@@ -475,19 +475,9 @@ function Invoke-TPCollectM365Copilot {
                 $result.Data.AuditCopilotEnabled = if ($ualOn) { $true } elseif ($ualSrc -eq 'ExchangeOnline') { $false } else { $null }
             }
 
-            # Retention policies covering Copilot interactions
-            $retention = @($purview.Data.RetentionPolicies ?? @())
-            $copilotRet = @($retention | Where-Object {
-                $wls = @($_.Workloads ?? @())
-                ($wls -contains 'Copilot') -or
-                ($wls -contains 'M365Copilot') -or
-                ([string]$_.Name -match '\bCopilot\b')
-            })
-            if ($copilotRet.Count -gt 0) {
-                $result.Data.CopilotInteractionRetention = 'policy-defined'
-            } else {
-                $result.Data.CopilotInteractionRetention = $null
-            }
+            # Retention of Copilot interactions, judged from the "Teams chats and
+            # Copilot interactions" location, never a policy's name or Workload.
+            $result.Data.CopilotInteractionRetention = Get-TPCopilotRetentionCoverage -Policies @($purview.Data.RetentionPolicies ?? @())
         }
     } catch {
         $result.Errors += "Audit/retention collection error: $($_.Exception.Message)"

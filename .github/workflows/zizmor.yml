@@ -49,7 +49,7 @@ jobs:
     permissions:
       contents: read  # read the repository
       security-events: write  # upload the zizmor SARIF to Code Scanning
-      actions: read  # upload-sarif reads the workflow run (required in a private repository)
+      actions: read  # upload-sarif reads the workflow run; without it the upload fails
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,8 +83,7 @@ jobs:
       - name: Upload zizmor results to Code Scanning
         # Run even when the audit failed, so findings surface for triage.
         if: always() && hashFiles('zizmor.sarif') != ''
-        # Code scanning is not enabled on this private repository, so the upload
-        # is refused; the analysis step above still gates the job.
+        # Non-blocking: the upload fails while code scanning is off (private repo).
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:

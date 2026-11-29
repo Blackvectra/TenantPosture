@@ -532,9 +532,27 @@ body{font-family:var(--ff);background:var(--bg);color:var(--ink);line-height:1.5
             }
         }
         $md += "## Containment & Recovery Runbook`n`n"
+        # Step 4 names the flagged inbox rules, whose Name and Reason the
+        # attacker chooses. Stripping tags and decoding entities from its HTML
+        # body would turn the HTML escaping back into raw Markdown/HTML, so its
+        # Markdown is built from the raw rule fields: Name and Reason through
+        # the one Markdown escape; the UPN (written as the other steps write
+        # it) and the Graph-assigned rule Id stay raw so the commands copy as
+        # they run.
+        $rulesBodyMd = $null
+        if ($flaggedRules.Count -gt 0) {
+            $ruleLinesMd = foreach ($r in $flaggedRules) {
+                "$(& $EscMd ([string]$r.Name)) ($(& $EscMd ([string]$r.Reason)))`nRemove-MgUserMailFolderMessageRule -UserId $upnCmd -MailFolderId Inbox -MessageRuleId $($r.Id)"
+            }
+            $rulesBodyMd = "Delete each attacker-created rule below. Confirm in Get-MgUserMailFolderMessageRule -UserId $upnCmd -MailFolderId Inbox first, then remove:$(@($ruleLinesMd) -join "`n")"
+        }
         foreach ($s in $runbookSteps) {
             $wlbl = $whereLabel[$s.RunAt]
-            $bodyMd = ([string]$s.Body) -replace '<br>',"`n" -replace '<[^>]+>','' -replace '&rarr;','->' -replace '&amp;','&' -replace '&lt;','<' -replace '&gt;','>'
+            if ($s.N -eq 4 -and $null -ne $rulesBodyMd) {
+                $bodyMd = $rulesBodyMd
+            } else {
+                $bodyMd = ([string]$s.Body) -replace '<br>',"`n" -replace '<[^>]+>','' -replace '&rarr;','->' -replace '&amp;','&' -replace '&lt;','<' -replace '&gt;','>'
+            }
             $md += "$($s.N). **$($s.Title)** _($wlbl)_`n`n   $($bodyMd -replace "`n","`n   ")`n`n"
         }
         $md += "## Recommended Actions`n`n"

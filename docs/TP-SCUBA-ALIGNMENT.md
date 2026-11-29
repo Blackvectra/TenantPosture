@@ -15,7 +15,7 @@ Checked against the released **ScubaGear v2.0.0** (tag commit `6e5a1a4`, 2026-10
 | Relation | Meaning | Citations |
 |---|---|---|
 | Equivalent | The NRG evaluator checks the same requirement. | 25 |
-| Partial | The NRG evaluator covers part of the requirement, or a stricter or looser form of it. Read the note. | 54 |
+| Partial | The NRG evaluator covers part of the requirement, or a stricter or looser form of it. Read the note. | 55 |
 | Manual | The NRG control is manual or advisory; it asserts nothing about the rule. | 3 |
 | Unsupported | The NRG control does not establish this requirement. The citation stays only where the current id still exists, flagged; an obsolete id with no equivalent was removed. | 15 |
 
@@ -69,6 +69,7 @@ The old rule id no longer exists and the migrated range does not describe what t
 
 | NRG control | ScubaGear rule | Strength | Previously cited | Note |
 |---|---|---|---|---|
+| AAD-11.10 Risky Agent Identities Blocked by Conditional Access | `MS.AAD.9.1v1` | SHALL | same | Same policy test as ScubaGear's AIAgentsBaseCheck (enabled; resources All or AllAgentIdResources; client app types all; agent risk includes high; grant block; agent identities include All). Looser in two ways: excluded agent identities are named on the finding rather than failing it (ScubaGear fails exclusions not approved in its config), and a report-only policy is Partial where ScubaGear fails it. |
 | AAD-3.1 Global Administrator Count 2-4, Cloud-Only | `MS.AAD.7.1v1` | SHALL | same | Stricter than the rule: SCuBA allows two to eight Global Administrators, NRG (since baseline v1.1) two to four, as CIS 1.1.3 does. Every NRG pass meets SCuBA; a tenant with five to eight passes SCuBA and fails NRG. |
 | AAD-1.3 Phishing-Resistant MFA Required for Admins | `MS.AAD.3.6v1` | SHALL | same | SCuBA names its highly privileged roles; NRG compares against the privileged roles in this tenant's own role catalog. |
 | AAD-1.4 Sign-in Risk CA Policy | `MS.AAD.2.3v1` | SHALL | same | SCuBA requires high-risk sign-ins to be blocked; NRG accepts a risk policy that blocks or requires remediation at high and medium risk. |
@@ -145,7 +146,7 @@ The old rule id no longer exists and the migrated range does not describe what t
 | EXO-7.1 No Mailbox Forwarding to External Addresses | `MS.EXO.1.1v2` | SHALL | same | Mailbox forwarding is not the remote-domain forwarding setting SCuBA reads. |
 | EXO-7.2 No Inbox Rules Forwarding Externally | `MS.EXO.1.1v2` | SHALL | same | Inbox-rule forwarding is not the remote-domain forwarding setting SCuBA reads. |
 
-## ScubaGear 2.0.0 rules no NRG control is aligned to (47)
+## ScubaGear 2.0.0 rules no NRG control is aligned to (46)
 
 These are **not assessed by NRG** under a SCuBA reference. Some are Power BI and Security Suite rules ScubaGear marks as manual (its `Warning` and `N/A` results). Listing them is not a claim that NRG should adopt them.
 
@@ -161,7 +162,6 @@ These are **not assessed by NRG** under a SCuBA reference. Some are Power BI and
 | `MS.AAD.7.8v1` | SHALL | User activation of the Global Administrator role SHALL trigger an alert. |
 | `MS.AAD.7.9v1` | SHOULD | User activation of other highly privileged roles SHOULD trigger an alert. |
 | `MS.AAD.8.3v1` | SHOULD | Guest invites SHOULD only be allowed to be sent to specific external domains that have been authorized by the agency for legitimate business purposes. |
-| `MS.AAD.9.1v1` | SHALL | Risky AI agents SHALL be blocked. |
 | `MS.EXO.4.1v1` | SHALL | A DMARC policy SHALL be published for every second-level domain. |
 | `MS.EXO.4.3v1` | SHALL | The DMARC point of contact for aggregate reports SHALL include reports@dmarc.cyber.dhs.gov. |
 | `MS.EXO.4.4v1` | SHOULD | An agency point of contact SHOULD be included for aggregate and failure reports. |

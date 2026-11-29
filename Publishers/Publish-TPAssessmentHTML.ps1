@@ -1596,7 +1596,10 @@ $partialRunHtml
       </div>
     </div>
     <div class="stat-col br">
-      <div class="sr sg"><span class="sr-l">Gaps</span><div class="sr-t"><div class="sr-f" style="width:$(pct $gap $scrd)%"></div></div><span class="sr-n">$gap</span></div>
+      <!-- Critical-severity Gap controls only (#295): the first row sits beside the
+           posture pill, so it must not show the all-severity Gap count. -->
+      <div class="sr sg"><span class="sr-l">Critical gaps</span><div class="sr-t"><div class="sr-f" style="width:$(pct $crit $scrd)%"></div></div><span class="sr-n">$crit</span></div>
+      <div class="sr sg"><span class="sr-l">All gaps</span><div class="sr-t"><div class="sr-f" style="width:$(pct $gap $scrd)%"></div></div><span class="sr-n">$gap</span></div>
       <div class="sr sw"><span class="sr-l">Partial</span><div class="sr-t"><div class="sr-f" style="width:$(pct $part $scrd)%"></div></div><span class="sr-n">$part</span></div>
       <div class="sr sp"><span class="sr-l">Satisfied</span><div class="sr-t"><div class="sr-f" style="width:$(pct $sat $scrd)%"></div></div><span class="sr-n">$sat</span></div>
       $(if ($cov.Error -gt 0) { "<div class='sr sg'><span class='sr-l'>Error</span><div class='sr-t'><div class='sr-f' style='width:$(pct $cov.Error $scrd)%'></div></div><span class='sr-n'>$($cov.Error)</span></div>" })

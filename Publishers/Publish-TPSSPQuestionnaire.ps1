@@ -147,7 +147,7 @@ function Publish-TPSSPQuestionnaire {
     [void]$sb.AppendLine('input[type=text],textarea,select{width:100%;box-sizing:border-box;padding:.35rem;font-family:inherit;font-size:.9rem;border:1px solid #CBD5E1;border-radius:4px}')
     [void]$sb.AppendLine('@media print{input,textarea,select{border:1px solid #999}}</style></head><body>')
     [void]$sb.AppendLine("<h1>$(ConvertTo-TPHtmlSafe($title))</h1>")
-    [void]$sb.AppendLine("<p class=`"meta`">$(ConvertTo-TPHtmlSafe($baseline)) — generated $generatedAt</p>")
+    [void]$sb.AppendLine("<p class=`"meta`">$(ConvertTo-TPHtmlSafe($baseline)) — generated $(ConvertTo-TPHtmlSafe($generatedAt))</p>")
     if ($items.Count -eq 0) {
         [void]$sb.AppendLine('<p>Every requirement in this SSP is either tool-verified or already answered. There is nothing left to ask.</p>')
     } else {
