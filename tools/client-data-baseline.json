@@ -75,6 +75,10 @@
       "reason": "Microsoft's documented fictitious company name, used as a test or documentation fixture; no real tenant."
     },
     {
+      "domain": "github.com",
+      "reason": "The SSH remote form git@github.com:<owner>/<repo>.git in Testing/TP.ForcePushHook.Tests.ps1, a test fixture; it is the GitHub git host, not a mailbox."
+    },
+    {
       "domain": "gmail.com",
       "reason": "Public webmail provider used as the external forwarding target in test fixtures (someone@/attacker@/frank@ addresses); no real mailbox is named."
     },
