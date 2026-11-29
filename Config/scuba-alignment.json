@@ -124,6 +124,17 @@
       "Note": "Device code flow blocked (for all users on all applications)."
     },
     {
+      "Control": "AAD-11.10",
+      "Title": "Risky Agent Identities Blocked by Conditional Access",
+      "CitedBefore": "MS.AAD.9.1v1",
+      "CitedIdStatus": "current",
+      "MigrationNewId": null,
+      "Current": "MS.AAD.9.1v1",
+      "Relation": "Partial",
+      "RequirementStrength": "SHALL",
+      "Note": "Same policy test as ScubaGear's AIAgentsBaseCheck (enabled; resources All or AllAgentIdResources; client app types all; agent risk includes high; grant block; agent identities include All). Looser in two ways: excluded agent identities are named on the finding rather than failing it (ScubaGear fails exclusions not approved in its config), and a report-only policy is Partial where ScubaGear fails it."
+    },
+    {
       "Control": "AAD-12.1",
       "Title": "Users Without MFA — Named List",
       "CitedBefore": "MS.AAD.3.1v1",
