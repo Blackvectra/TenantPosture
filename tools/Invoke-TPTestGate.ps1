@@ -27,7 +27,9 @@
 
 .PARAMETER Path
     Test directories or files, repository-relative or absolute. Default: the
-    two suites CI runs, `Testing` and `Email-IR/Testing`.
+    two suites CI runs, `Testing` and `Email-IR/Testing`. Several paths may be
+    given comma-separated, also through `pwsh -File`. While iterating, run only
+    the suites you touched; run the full gate once on the final commit.
 
 .PARAMETER ResultPath
     Write an NUnit XML result file here. Omitted: no result file.
@@ -46,6 +48,8 @@
     ./tools/Invoke-TPTestGate.ps1
 .EXAMPLE
     ./tools/Invoke-TPTestGate.ps1 -Path ./Testing/TP.WebServer.Tests.ps1 -Output Detailed
+.EXAMPLE
+    pwsh -NoProfile -File tools/Invoke-TPTestGate.ps1 -Path Testing/TP.A.Tests.ps1,Testing/TP.B.Tests.ps1
 #>
 
 [CmdletBinding()]
@@ -261,6 +265,10 @@ if ($DefinitionsOnly) { return }
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+# `pwsh -File` hands `-Path a,b` to the script as the one string 'a,b' (only `-Command`
+# parses it as an array), and that string resolves to no file. Split it here so both
+# calling styles run the same suites.
+$Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $resolvedPaths = foreach ($entry in $Path) {
     if ([System.IO.Path]::IsPathRooted($entry)) { $entry } else { Join-Path $repoRoot $entry }
 }

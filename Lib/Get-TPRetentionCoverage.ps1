@@ -62,3 +62,29 @@ function Get-TPRetentionCoverage {
         Covered         = $covered
     }
 }
+
+function Get-TPCopilotRetentionCoverage {
+    <#
+    .SYNOPSIS
+        'policy-defined' when an enabled retention policy, whose locations were read, includes
+        the "Teams chats and Copilot interactions" location (TeamsChatLocation); otherwise $null.
+    .DESCRIPTION
+        Judged from the location, never the policy name or Workload (Microsoft: Workload "doesn't
+        show the actual workload"). The "Microsoft Copilot experiences" location belongs to
+        Get-AppRetentionCompliancePolicy, which is not collected, so $null means "no covering
+        policy found among those read", not "none exists".
+        https://learn.microsoft.com/purview/retention-cmdlets
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [object[]] $Policies)
+    foreach ($p in @($Policies)) {
+        if ($null -eq $p) { continue }
+        # Enabled can be a string in replayed JSON; only a positive true counts.
+        if ("$(Get-TPObjectField -Item $p -Key 'Enabled' -Default $null)" -ne 'True') { continue }
+        if ("$(Get-TPObjectField -Item $p -Key 'LocationsRead' -Default $null)" -ne 'True') { continue }
+        $loc  = Get-TPObjectField -Item $p -Key 'Locations' -Default $null
+        $chat = @(Get-TPObjectField -Item $loc -Key 'TeamsChat' -Default @()) | Where-Object { "$_" -ne '' }
+        if (@($chat).Count -gt 0) { return 'policy-defined' }
+    }
+    return $null
+}

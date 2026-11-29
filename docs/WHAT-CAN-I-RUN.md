@@ -34,7 +34,7 @@ coming back to this after six months, start here.
 
 ### `Invoke-TPAssessment.ps1` — the main one
 
-One tenant, 253 controls, client-ready report. Everything else orbits this.
+One tenant, 254 controls, client-ready report. Everything else orbits this.
 
 ```powershell
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
@@ -341,6 +341,11 @@ Everything else in this repo is read-only without exception. This one changes
 tenant configuration. Mandatory `-WhatIf` support, `-Confirm` on auth-policy and
 admin-role changes.
 
+The Conditional Access policies it creates are named `TP-*` (`TP-Require-MFA-All-Users`,
+`TP-Block-Legacy-Authentication`). A policy already in the tenant under that name, or under the
+legacy `NRG-*` name an earlier release created, counts as already present: the run reports it
+by name and creates no duplicate.
+
 ---
 
 ## Where things live
@@ -361,7 +366,7 @@ docs/            this file, and the policy docs
 | File | What it holds |
 |---|---|
 | `clients.json` | Your client list — TenantId, DelegatedOrg, skip flags |
-| `controls.json` | The 253 tenant controls and every framework citation |
+| `controls.json` | The 254 tenant controls and every framework citation |
 | `device-controls.json` | The 39 endpoint checks (`DEV-*`) |
 | `device-baseline.json` | The 29-item build standard |
 | `nist-physical.json` | The 31 physical / media / device controls |

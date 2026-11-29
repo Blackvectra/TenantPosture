@@ -836,7 +836,7 @@ function Test-TPControlAADUserRisk {
             -Detail "The enabled user risk policies ($names) apply to $($levels -join ', ') risk only, so an account Identity Protection rates high risk (likely compromised) is not forced to change its password or blocked." `
             -CurrentValue "userRiskLevels = $($levels -join ', ')" -RequiredValue $req15 -Remediation $ctrl.Remediation
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail ('No enabled Conditional Access policy uses the user risk condition, so an account Identity Protection rates as likely compromised is not forced to change its password or blocked. (User risk policies need Entra ID P2; on a tenant without it this control is not scored.)' + (Get-TPRiskReportOnlyNote -ReportOnly $ro15)) -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail ('No enabled Conditional Access policy uses the user risk condition, so an account Identity Protection rates as likely compromised is not forced to change its password or blocked. (User risk policies need Entra ID P2; on a tenant without it this control is not scored.)' + (Get-TPRiskReportOnlyNote -ReportOnly $ro15)) -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue $req15 -Remediation $ctrl.Remediation
     }
 }
 
@@ -889,11 +889,11 @@ function Test-TPControlAADNamedLocations {
     $namedLocations   = @(Get-TPNestedProperty -Object $ca -Path 'Data.NamedLocations' -Default @())
     $trustedLocations = @($namedLocations | Where-Object { $_.IsTrusted })
     if ($trustedLocations.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($trustedLocations.Count) trusted named location(s) defined."
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($trustedLocations.Count) trusted named location(s) defined." -CurrentValue "$($trustedLocations.Count) trusted of $($namedLocations.Count) named location(s)"
     } elseif ($namedLocations.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Low' -FrameworkIds $cit -Detail "$($namedLocations.Count) named location(s) defined but none marked as trusted." -CurrentValue 'Named locations defined, none trusted' -RequiredValue 'At least one trusted IP range defined'
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No named locations defined. Cannot enforce location-based CA conditions or exclude trusted office IPs.' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No named locations defined. Cannot enforce location-based CA conditions or exclude trusted office IPs.' -CurrentValue '0 named locations defined' -RequiredValue 'At least one trusted IP range defined' -Remediation $ctrl.Remediation
     }
 }
 
@@ -1049,9 +1049,9 @@ function Test-TPControlAADNoPermanentAdmins {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
             -Detail 'No permanent privileged assignments were found, but the PIM eligible-schedule query did not complete, so PIM adoption could not be confirmed. Not assessed.'
     } elseif ($eligibleCount -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No permanent privileged role assignments. $eligibleCount eligible (PIM) assignment(s) configured.$bgNote"
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No permanent privileged role assignments. $eligibleCount eligible (PIM) assignment(s) configured.$bgNote" -CurrentValue "0 permanent privileged assignments; $eligibleCount eligible (PIM) assignment(s)"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM is available but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM is available but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -CurrentValue '0 eligible (PIM) role assignments' -RequiredValue 'Privileged roles assigned as eligible through PIM' -Remediation $ctrl.Remediation
     }
 }
 
@@ -1315,14 +1315,18 @@ function Test-TPControlAADExternalCollab {
         return
     }
     $collab = Get-TPNestedProperty -Object $gov -Path 'Data.ExternalCollab'
-    $gaps = @()
-    if (Get-TPNestedProperty -Object $collab -Path 'DefaultUserRolePermissions.AllowedToCreateTenants') { $gaps += 'Users can create new tenants' }
+    # allowedToCreateTenants is the only judged setting (CIS 5.1.2.3). Only a
+    # real boolean is a verdict: $null (not returned) or any other shape is
+    # unknown, never the Microsoft default, and a string is never [bool]-cast.
     # blockMsolPowerShell is no longer scored: Microsoft retired the MSOnline
     # module (April-May 2025), so the setting no longer gates any access.
-    if ($gaps.Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'External collaboration settings properly restricted.'
+    $create = Get-TPNestedProperty -Object $collab -Path 'DefaultUserRolePermissions.AllowedToCreateTenants'
+    if ($create -isnot [bool]) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'allowedToCreateTenants was not returned by the authorization policy; not assessed.'
+    } elseif (-not $create) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Non-admin users cannot create new tenants (allowedToCreateTenants = false).' -CurrentValue 'false' -RequiredValue 'false'
     } else {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "External collab gaps: $($gaps -join '; ')" -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Users can create new tenants (allowedToCreateTenants = true).' -CurrentValue 'true' -RequiredValue 'false' -Remediation $ctrl.Remediation
     }
 }
 
@@ -1415,10 +1419,11 @@ function Test-TPControlAADUserAppReg {
         $authPol = Get-TPRawData -Key 'AAD-AuthPolicies'
         $canCreateRaw = Get-TPNestedProperty -Object $authPol -Path 'Data.AuthorizationPolicy.DefaultUserRolePermissions.AllowedToCreateApps' -Default $null
     }
-    if ($null -eq $canCreateRaw) {
+    # Only a real boolean is a verdict; [bool]'false' is $true.
+    if ($canCreateRaw -isnot [bool]) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The user app-registration setting (defaultUserRolePermissions.allowedToCreateApps) was not collected; not assessed.'; return
     }
-    $canCreate = [bool]$canCreateRaw
+    $canCreate = $canCreateRaw
     if (-not $canCreate) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Users cannot register applications. Only admins can create app registrations.'
     } else {
@@ -1555,7 +1560,12 @@ function Test-TPControlAADAdminConsentWorkflow {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'ConsentPolicy was not collected; not assessed.'
         return
     }
-    $consentEnabled = [bool](Get-TPNestedProperty -Object $gov -Path 'Data.ConsentPolicy.IsEnabled' -Default $false)
+    # Judged only when Graph returned a boolean: an omitted isEnabled is unknown.
+    $consentEnabled = Get-TPNestedProperty -Object $gov -Path 'Data.ConsentPolicy.IsEnabled' -Default $null
+    if ($consentEnabled -isnot [bool]) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'adminConsentRequestPolicy did not return isEnabled; not assessed.'
+        return
+    }
     if ($consentEnabled) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Admin consent workflow enabled — users can request app access via approval process.'
     } else {
@@ -1967,12 +1977,14 @@ function Test-TPControlAADPasswordless {
     if ($methods.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail "Passwordless methods enabled: $($methods -join ', ')."
+            -Detail "Passwordless methods enabled: $($methods -join ', ')." `
+            -CurrentValue "Enabled: $($methods -join ', ')"
     } else {
         # Nothing enabled is not configured: a Gap, not half credit.
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Low' -FrameworkIds $cit `
             -Detail 'No passwordless authentication method is enabled (FIDO2/passkeys, Authenticator phone sign-in, or certificate-based authentication).' `
+            -CurrentValue 'No passwordless method enabled' -RequiredValue 'FIDO2/passkeys, Authenticator phone sign-in or certificate-based authentication enabled' `
             -Remediation $ctrl.Remediation
     }
 }
@@ -2001,11 +2013,13 @@ function Test-TPControlAADIdentityProtection {
     if ($userRiskPolicies.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.'
+            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.' `
+            -CurrentValue "Enabled user risk policies: $((@($userRiskPolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
             -Detail 'No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)' `
+            -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue 'An enabled user risk Conditional Access policy' `
             -Remediation $ctrl.Remediation
     }
 }
@@ -2558,7 +2572,7 @@ function Test-TPControlAADNoGuestInPrivRoles {
             -Detail "No guest was found in a privileged role, but $($missing -join '; '). Not assessed."
         return
     }
-    Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No guest account (user type Guest, or #EXT# in the UPN) holds or is eligible for a privileged directory role ($($msPriv.Count) role(s) Microsoft marks privileged, plus the tool's own list). Role-assignable groups are not expanded."
+    Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No guest account (user type Guest, or #EXT# in the UPN) holds or is eligible for a privileged directory role ($($msPriv.Count) role(s) Microsoft marks privileged, plus the tool's own list). Role-assignable groups are not expanded." -CurrentValue '0 guest accounts in privileged roles'
 }
 
 # ── AAD-11.3 Risky Service Principals and Applications Reviewed ───────────────
@@ -2687,9 +2701,9 @@ function Test-TPControlAADContinuousAccess {
         $_.State -eq 'enabled' -and [string]$cae -in @('strictEnforcement','strictLocation')
     })
     if ($caePolicies.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Continuous Access Evaluation strict mode enforced via CA policy. Session revocation propagates in near-real-time.'
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Continuous Access Evaluation strict mode enforced via CA policy. Session revocation propagates in near-real-time.' -CurrentValue "Strict CAE enforced by: $((@($caePolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'CAE strict mode not enforced (the default; not configured). CAE is active by default but strict mode ensures immediate session revocation when IP or risk changes — consider enforcing for sensitive workloads.' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'CAE strict mode not enforced (the default; not configured). CAE is active by default but strict mode ensures immediate session revocation when IP or risk changes — consider enforcing for sensitive workloads.' -CurrentValue 'No enabled policy enforces strict CAE' -RequiredValue 'CAE strict enforcement in an enabled CA policy' -Remediation $ctrl.Remediation
     }
 }
 
@@ -2716,12 +2730,19 @@ function Test-TPControlAADCrossTenantAccess {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The cross-tenant access default policy was not returned; not assessed. Verify in Entra ID > External Identities > Cross-tenant access settings that inbound defaults do not trust MFA or device compliance from other tenants.'
         return
     }
-    $trustsMFA    = [bool](Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsMfaAccepted' -Default $false)
-    $trustsDevice = [bool](Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsCompliantDeviceAccepted' -Default $false)
-    if (-not $trustsMFA -and -not $trustsDevice) {
+    # Either trust returned true is a Gap; Satisfied needs both returned false.
+    # An omitted value is unknown, and defaulting it to false was a false pass.
+    $trustsMFA    = Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsMfaAccepted' -Default $null
+    $trustsDevice = Get-TPNestedProperty -Object $xtap -Path 'InboundTrust.IsCompliantDeviceAccepted' -Default $null
+    $anyTrusted = ($trustsMFA -eq $true) -or ($trustsDevice -eq $true)
+    if (-not $anyTrusted -and ($trustsMFA -isnot [bool] -or $trustsDevice -isnot [bool])) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The cross-tenant default policy did not return its inbound MFA and device trust settings; not assessed.'
+        return
+    }
+    if (-not $anyTrusted) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Cross-tenant default inbound settings do not trust external MFA or device compliance claims.'
     } else {
-        $trusted = @(); if ($trustsMFA) { $trusted += 'MFA' }; if ($trustsDevice) { $trusted += 'Device Compliance' }
+        $trusted = @(); if ($trustsMFA -eq $true) { $trusted += 'MFA' }; if ($trustsDevice -eq $true) { $trusted += 'Device Compliance' }
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Default inbound cross-tenant trust accepts: $($trusted -join ', ') from all external tenants. An attacker in any tenant could satisfy your MFA/compliance requirements using their own tenant's weaker controls." -CurrentValue "Trusts: $($trusted -join ', ')" -RequiredValue 'No trust of external MFA or device compliance by default' -Remediation $ctrl.Remediation
     }
 }
@@ -2868,4 +2889,70 @@ function Test-TPControlAADWorkloadIdentityCA {
         -EnabledDetail "Conditional Access blocks service principals at the selected workload identity risk levels.$otherNote" `
         -MissingDetail "no Conditional Access policy blocks workload identities (service principals) on service principal risk.$otherNote" `
         -RequiredValue 'Enabled CA policy including service principals, with service principal risk levels selected, that blocks access'
+}
+
+
+function Test-TPControlAADRiskyAgentsBlocked {
+    [CmdletBinding()] param()
+    # CISA SCuBA MS.AAD.9.1v1, "Risky AI agents SHALL be blocked". Microsoft's
+    # policy: Agents > All agent identities, All resources, Agent risk = High,
+    # Grant = Block (https://learn.microsoft.com/entra/identity/conditional-access/policy-agent-block-high-risk).
+    # Graph beta: conditions.agentIdRiskLevels is a flags enum that can read
+    # "medium,high"; targeting is conditions.clientApplications.includeAgentIdServicePrincipals.
+    $cid = 'AAD-11.10'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    if ((Get-TPSecurityDefaultsState) -eq $true) {
+        Add-TPSecurityDefaultsFinding -ControlId $cid -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -State 'Gap' -Severity $ctrl.Severity `
+            -Detail 'No Conditional Access policy blocks risky agent identities: Security Defaults has no agent policy, and Conditional Access does not apply while it is on.' `
+            -CurrentValue 'Security Defaults enabled; no Conditional Access policy in force' -RequiredValue 'Enabled CA policy blocking all agent identities at high agent risk' `
+            -Remediation $ctrl.Remediation -NeedsConditionalAccess
+        return
+    }
+    $ca = Get-TPRawData -Key 'AAD-CAPolicies'
+    if (-not $ca -or -not $ca.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'CA data not collected'; return
+    }
+    # Agent risk and agent targeting are read only from the beta policy list.
+    $ss = Get-TPObjectField -Item $ca.Data -Key 'SectionStatus' -Default $null
+    $beta = if ($ss) { [string](Get-TPObjectField -Item $ss -Key 'PolicyCompleteness' -Default 'Collected') } else { 'Collected' }
+    if ($beta -ne 'Collected') {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The beta Conditional Access policy list, the only read that returns agent identity targeting and agent risk, did not complete ($beta). Not assessed."
+        return
+    }
+    $pols = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ })
+    $live = @($pols | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced') })
+    $cap = { param($p) Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications' -Default $null }
+    if (@($live | Where-Object { $c = & $cap $_; -not $c -or -not (Test-TPFieldPresent -Item $c -Key 'IncludeAgentIdServicePrincipals') }).Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'Agent identity targeting was not recorded on the Conditional Access policies (a results file from before it was collected), so whether any policy blocks risky agents is not known. Not assessed.'
+        return
+    }
+    # The flags enum arrives as an array or as one comma-separated string.
+    $riskOf = { param($p) @(@(Get-TPNestedProperty -Object $p -Path 'Conditions.AgentIdRiskLevels' -Default @()) | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }) }
+    $agentsOf = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.IncludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ }) }
+    # Matches ScubaGear v2.0.0's MS.AAD.9.1v1 check (AADConfig.rego,
+    # AIAgentsBaseCheck): resources "All" or "AllAgentIdResources", client app
+    # types "all", agent risk includes high, grant block, and agent identities
+    # include the literal "All" (All agent identities). A GUID list is selected
+    # agents, which leaves every other agent unprotected.
+    $blocksHigh = { param($p) (& $riskOf $p) -contains 'high' -and @(Get-TPNestedProperty -Object $p -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' -and
+                              @(@(Get-TPNestedProperty -Object $p -Path 'Conditions.Applications.Include' -Default @()) | Where-Object { $_ -in @('All','AllAgentIdResources') }).Count -gt 0 -and
+                              @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientAppTypes' -Default @('all')) -contains 'all' }
+    $allAgents = { param($p) @(& $agentsOf $p) -contains 'All' }
+    $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?') }
+    $selected = @($live | Where-Object { (& $blocksHigh $_) -and -not (& $allAgents $_) -and @(& $agentsOf $_).Count -gt 0 } | ForEach-Object { & $nameOf $_ })
+    $note = if ($selected.Count) { " Not counted (blocks high-risk agents for selected agent identities only): $($selected -join ', ')." } else { '' }
+    # Excluded agents are not protected by the policy; name them (ScubaGear
+    # fails a policy whose agent exclusions are not approved in its config).
+    $excl = @($live | Where-Object { (& $blocksHigh $_) -and (& $allAgents $_) } | ForEach-Object {
+        $p = $_; $ids = @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.ExcludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
+        if ($ids.Count) { "$(& $nameOf $p) excludes $($ids -join ', ')" } })
+    if ($excl.Count) { $note += " Agent identities excluded from the block, and so unprotected (confirm each exclusion is intended): $($excl -join '; ')." }
+    Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $pols `
+        -Match { (& $blocksHigh $_) -and (& $allAgents $_) } `
+        -What 'A risky-agent block policy' `
+        -EnabledDetail "Conditional Access blocks all agent identities at high agent risk on all resources.$note" `
+        -MissingDetail "no Conditional Access policy blocks all agent identities at high agent risk on all resources.$note" `
+        -RequiredValue 'Enabled CA policy: all agent identities, all resources, agent risk High, grant Block'
 }

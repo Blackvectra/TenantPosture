@@ -186,6 +186,14 @@
       [
         "OFFICESUBSCRIPTION"
       ]
+    ],
+    "Agent 365 + Entra ID P2": [
+      [
+        "AGENT_365"
+      ],
+      [
+        "AAD_PREMIUM_P2"
+      ]
     ]
   },
   "controls": {

@@ -415,8 +415,8 @@ function Test-TPControlAICopilotInteractionData {
             -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity `
             -FrameworkIds $cit `
             -CurrentValue 'Unified Audit Log ingestion disabled' `
-            -RequiredValue 'Unified Audit Log enabled; Copilot prompts and responses recorded' `
-            -Detail 'Copilot prompts and responses are not being captured. An insider using Copilot to extract sensitive data leaves no audit trail — compliance investigations involving Copilot usage cannot be reconstructed.' `
+            -RequiredValue 'Unified Audit Log enabled; Copilot interaction events recorded' `
+            -Detail 'Copilot interaction events are not being audited: there is no record of who used Copilot, when, or which files and sites it reached, so an insider using Copilot to extract sensitive data leaves no audit trail. (Audit never holds the prompt or response text; that is reached through eDiscovery or DSPM for AI.)' `
             -Remediation $ctrl.Remediation
     } elseif (($null -eq $retention -or [string]$retention -eq '') -and -not (Test-TPCopilotPurviewSection 'RetentionPolicies')) {
         # Audit is on, but retention policies were not read: whether one
@@ -427,9 +427,9 @@ function Test-TPControlAICopilotInteractionData {
         Add-TPFinding -ControlId $cid -State 'Partial' `
             -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' `
             -FrameworkIds $cit `
-            -CurrentValue 'Audit enabled; no explicit Copilot retention policy' `
+            -CurrentValue 'Audit enabled; no enabled retention policy found on the Teams chats and Copilot interactions location' `
             -RequiredValue 'Audit enabled plus a retention policy covering Copilot interactions' `
-            -Detail 'Unified audit logging is active so Copilot interactions are recorded — but no Purview retention policy explicitly covers Copilot. Platform-default retention (~180 days for E3, longer for E5 Audit Premium) may not meet legal-hold or regulated-industry requirements.' `
+            -Detail 'Unified audit logging is active, so Copilot interaction events are recorded, but no enabled retention policy whose locations were read includes the "Teams chats and Copilot interactions" location. App retention policies (the "Microsoft Copilot experiences" location) are not read by this assessment; confirm in Purview > Data lifecycle management whether one exists. Without retention, interaction content follows default deletion and may not meet legal-hold or regulated-industry requirements.' `
             -Remediation $ctrl.Remediation
     } else {
         Add-TPFinding -ControlId $cid -State 'Satisfied' `
@@ -437,6 +437,6 @@ function Test-TPControlAICopilotInteractionData {
             -FrameworkIds $cit `
             -CurrentValue 'Audit enabled; explicit Copilot retention policy in place' `
             -RequiredValue 'Audit enabled + retention policy covering Copilot' `
-            -Detail 'Unified audit logging is active and a retention policy covers Copilot interactions. Prompts/responses are searchable in Purview Content Explorer and Audit Search for compliance and eDiscovery.'
+            -Detail 'Unified audit logging is active and a retention policy covers Copilot interactions. Audit records who used Copilot, when and which resources it reached; the prompt and response text is reached through eDiscovery or DSPM for AI.'
     }
 }

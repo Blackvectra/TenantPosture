@@ -186,8 +186,11 @@ documentation to make verification pass.**
 - **What the executed checks already cover** (stages 1 and 5):
   - `tools/Test-MarkdownDocs.py`: unclosed fences and broken relative links,
     **tracked files only**, **anchors not checked**.
-  - `TP.DocAccuracy`: the control, workload, severity, export, scope and suite
-    counts in `README.md` and `CLAUDE.md`, and the README parameter table
+  - `TP.DocAccuracy`: total-control and `(WL, n)` claims in `README.md`,
+    `CLAUDE.md`, `docs/agent/*.md`, `docs/WHAT-CAN-I-RUN.md` and
+    `docs/TP-BENCHMARK-MAP.md` (undated lines only), the export and suite
+    counts in `README.md`, the scope list in
+    `docs/agent/collection-and-evaluation.md`, and the README parameter table
     against `Invoke-TPAssessment.ps1`.
   - `TP.BaselineDocs`, `TP.FrameworkAccuracy` and `TP.DistributionListRbacDoc`:
     those documents against the catalogs.
@@ -198,8 +201,9 @@ documentation to make verification pass.**
   - *Commands and parameters* in affected docs: compare with
     `(Get-Command ./<Script>.ps1).Parameters.Keys`, which parses the script
     without running it. Never execute a documented example.
-  - *Count claims outside `README.md` and `CLAUDE.md`* (`\d+ Pester suites`,
-    `\d+ controls`, `\d+ exported`): `TP.DocAccuracy` does not check them.
+  - *Count claims `TP.DocAccuracy` does not check*: docs outside its set,
+    dated lines, subset counts (`\d+ controls` for one file or framework),
+    and `\d+ Pester suites` / `\d+ exported` outside `README.md`.
   - *Claims to flag for review* (grep the affected docs): `compliant`,
     `compliance`, `certified`, `hardened against`, `fully`,
     `complete coverage`, `100%`, `production[- ]ready`, `never written`,

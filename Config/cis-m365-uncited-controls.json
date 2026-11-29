@@ -24,6 +24,7 @@
     "AAD-11.7": "Any enabled role-scoped CA policy with a device filter or device grant; no v7 recommendation covers admin device scoping (5.2.2.9 is all users).",
     "AAD-11.8": "Terms of Use grant control; no v7 recommendation covers it.",
     "AAD-11.9": "CA policy for workload identities; no v7 recommendation covers it.",
+    "AAD-11.10": "CA policy blocking agent identities at high agent risk; no v7 recommendation covers it.",
     "AAD-12.2": "Guests with no sign-in in 90 days; no v7 recommendation covers stale guests (5.3.2 audits guest access-review configuration).",
     "AAD-12.3": "Licensed members with no sign-in in 90 days; no v7 recommendation covers it.",
     "AAD-12.4": "Inventory of tenant-wide (AllPrincipals) delegated consent grants; no v7 recommendation covers existing grants (5.1.5.1 audits the user consent setting).",

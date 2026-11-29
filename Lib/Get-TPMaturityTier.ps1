@@ -12,6 +12,7 @@
 # Outputs: [ordered] hashtable with Tier (1-5), Label, Score, CriticalGaps,
 #          HighGaps, ScoredControls, ErrorFindings, UnknownStates, Description,
 #          ObservedLabel, EvidenceComplete, UnverifiedFindings, Qualification,
+#          IncompleteCollectors,
 #          plus per-state counts (Satisfied, Partial, Gap, NotApplicable, Total).
 #          Safe to serialize as JSON.
 #
@@ -45,6 +46,10 @@
 # threshold below which this is waived: one errored check is one control the
 # label says nothing about, and the counts let the reader weigh it.
 #
+# #298: the same qualification applies when an attempted collection did not
+# complete (-Coverage Failed/Partial, -RawData SectionStatus Failed/Truncated),
+# even if every finding has a verdict; IncompleteCollectors names them.
+#
 # v4.10.1: the coverage-score computation moved into Lib/Get-TPCoverageScore.ps1
 # (one canonical formula across all publishers + this helper). The shape-agnostic
 # field reader moved into Lib/Get-TPObjectField.ps1. This file now does only
@@ -66,7 +71,20 @@ function Get-TPMaturityTier {
         # were selected, because a three-control run that passes is not a tenant
         # at "Optimizing".
         [AllowNull()]
-        [object] $Selection
+        [object] $Selection,
+
+        # The run's collection records (#298): Get-TPCoverage (family -> Status)
+        # and Get-TPRawData (key -> envelope). A collector that ran and Failed or
+        # came back Partial, or a SectionStatus that Failed or was Truncated,
+        # leaves the evidence incomplete even when every finding has a verdict:
+        # the controls that read it may have judged a partial list. Skipped (an
+        # operator's -Skip flag), NotCollected and NotRun are not failures.
+        # Omitted (a replayed results file without them) changes nothing.
+        [AllowNull()]
+        [object] $Coverage,
+
+        [AllowNull()]
+        [object] $RawData
     )
 
     Set-StrictMode -Version Latest
@@ -116,7 +134,34 @@ function Get-TPMaturityTier {
     # way the classification is provisional and says so in every surface that
     # prints the label (console, JSON metadata, downstream dashboards).
     $unverified = [int]$cov.Error + [int]$cov.Unknown
-    $evidenceComplete = ($unverified -eq 0 -and [int]$cov.Scored -gt 0)
+
+    # Attempted collections that did not complete (#298). Names are sorted so
+    # the qualification reads the same on every run.
+    $keysOf = {
+        param($Obj)
+        if ($null -eq $Obj) { return @() }
+        if ($Obj -is [System.Collections.IDictionary]) { return @($Obj.Keys | ForEach-Object { [string]$_ }) }
+        return @($Obj.PSObject.Properties | ForEach-Object { $_.Name })
+    }
+    $incomplete = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($family in (& $keysOf $Coverage)) {
+        $entry  = Get-TPObjectField -Item $Coverage -Key $family -Default $null
+        $status = [string](Get-TPObjectField -Item $entry -Key 'Status' -Default '')
+        if ($status -cin @('Failed', 'Partial')) { [void]$incomplete.Add("$family ($status)") }
+    }
+    foreach ($key in (& $keysOf $RawData)) {
+        $envelope = Get-TPObjectField -Item $RawData -Key $key -Default $null
+        $data     = Get-TPObjectField -Item $envelope -Key 'Data' -Default $null
+        $sections = Get-TPObjectField -Item $data -Key 'SectionStatus' -Default $null
+        foreach ($section in (& $keysOf $sections)) {
+            $st = [string](Get-TPObjectField -Item $sections -Key $section -Default '')
+            if ($st -cin @('Failed', 'Truncated')) { [void]$incomplete.Add("$key.$section ($st)") }
+        }
+    }
+    $incompleteCollectors = @($incomplete)
+    $collectionIncomplete = $incompleteCollectors.Count -gt 0
+
+    $evidenceComplete = ($unverified -eq 0 -and [int]$cov.Scored -gt 0 -and -not $collectionIncomplete)
     $observedLabel = $label
     $qualification = ''
     $partialRun = $false; $selectedCount = 0; $totalControls = 0
@@ -137,6 +182,11 @@ function Get-TPMaturityTier {
             else { "None of the $counted finding(s) with a state the score formula counts produced a verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state), so the tier is a default, not a measurement of this tenant." }
         } else {
             "$unverified of $counted finding(s) produced no verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state). The score and the tier are computed over the $($cov.Scored) scored control(s) only and claim nothing about the rest; the Assessment Scope section names them. Not-applicable findings are excluded by design (license-gated, advisory, or not collected) and are listed there as well."
+        }
+        if ($unverified -eq 0 -and [int]$cov.Scored -gt 0) { $qualification = '' }
+        if ($collectionIncomplete) {
+            $collectionSentence = "$($incompleteCollectors.Count) collection(s) the run attempted did not complete: $($incompleteCollectors -join ', '). Controls that read them may have judged incomplete data, so the tier is provisional; the Assessment Scope section lists the collection status."
+            $qualification = (@($qualification, $collectionSentence) | Where-Object { $_ }) -join ' '
         }
         if (-not $evidenceIncomplete) { $qualification = '' }
         if ($partialRun) {
@@ -165,6 +215,8 @@ function Get-TPMaturityTier {
         EvidenceComplete   = $evidenceComplete
         UnverifiedFindings = $unverified
         Qualification      = $qualification
+        # Attempted collections that failed or came back partial (#298).
+        IncompleteCollectors = $incompleteCollectors
         # A partial run (-ControlId): how many controls the tier covers.
         PartialRun         = $partialRun
         SelectedControls   = $selectedCount
