@@ -16,7 +16,8 @@
 #   returns Status=AlreadyCompliant — no write, no prompt.
 #
 # CREATED POLICY (when applied):
-#   DisplayName       : NRG-Block-Legacy-Authentication
+#   DisplayName       : TP-Block-Legacy-Authentication (Get-TPApplyPolicyName);
+#                       an existing TP-* or legacy NRG-* block policy counts as present
 #   State             : enabledForReportingButNotEnforced
 #       Deployed in report-only mode so the operator can validate impact in
 #       sign-in logs BEFORE switching to enabled. Manual final step.
@@ -31,10 +32,11 @@ function Apply-TPAADLegacyAuth {
         [Parameter(Mandatory)] [object] $Finding
     )
 
-    $controlId = 'AAD-1.1'
+    $controlId  = 'AAD-1.1'
+    $policyName = Get-TPApplyPolicyName -BaseName 'Block-Legacy-Authentication'
     $result = [ordered]@{
         ControlId = $controlId
-        Action    = 'Create CA policy: NRG-Block-Legacy-Authentication (report-only)'
+        Action    = "Create CA policy: $policyName (report-only)"
         Status    = 'Pending'
         Before    = $null
         After     = $null
@@ -70,13 +72,13 @@ function Apply-TPAADLegacyAuth {
             (@($bic) -contains 'block')
         })
 
-        # M-Idempotency: also match NRG-* policies regardless of state, so a
-        # renamed-or-report-only NRG policy doesn't cause us to create a
-        # duplicate on the next apply.
+        # M-Idempotency: also match Apply-owned policies (TP-*, or the legacy
+        # NRG-* name) regardless of state, so a report-only policy from an
+        # earlier run doesn't cause a duplicate on the next apply.
         $nrgOwned = @($existing | Where-Object {
             $cat = Get-TPNestedProperty -Object $_ -Path 'Conditions.ClientAppTypes' -Default @()
             $bic = Get-TPNestedProperty -Object $_ -Path 'GrantControls.BuiltInControls' -Default @()
-            $_.DisplayName -like 'NRG-*' -and
+            (Test-TPApplyOwnedPolicyName -DisplayName ([string](Get-TPNestedProperty -Object $_ -Path 'DisplayName' -Default ''))) -and
             (
                 (@($cat) -contains 'other') -or
                 (@($cat) -contains 'exchangeActiveSync')
@@ -93,13 +95,14 @@ function Apply-TPAADLegacyAuth {
 
         if ($blocking.Count -gt 0) {
             $result.Status = 'AlreadyCompliant'
+            $result.Action = "Enabled legacy-auth block policy found ($($blocking[0].DisplayName)) — nothing created."
             $result.After  = $result.Before
             return [PSCustomObject]$result
         }
 
         if ($nrgOwned.Count -gt 0) {
             $result.Status = 'AlreadyCompliant'
-            $result.Action = "Existing NRG-* legacy-auth block policy found ($($nrgOwned[0].DisplayName), state $($nrgOwned[0].State)) — no duplicate created."
+            $result.Action = "Existing legacy-auth block policy found ($($nrgOwned[0].DisplayName), state $($nrgOwned[0].State)) — no duplicate created."
             $result.After  = $result.Before
             return [PSCustomObject]$result
         }
@@ -131,7 +134,7 @@ function Apply-TPAADLegacyAuth {
 
         # ── 2. Gate the write through ShouldProcess ───────────────────────────
         $target = "Tenant Conditional Access policies"
-        $action = "Create CA policy 'NRG-Block-Legacy-Authentication' (state: enabledForReportingButNotEnforced; excludeUsers=$($excludeUsers.Count), excludeGroups=$($excludeGroups.Count))"
+        $action = "Create CA policy '$policyName' (state: enabledForReportingButNotEnforced; excludeUsers=$($excludeUsers.Count), excludeGroups=$($excludeGroups.Count))"
         if (-not $PSCmdlet.ShouldProcess($target, $action)) {
             $result.Status = 'Skipped'
             return [PSCustomObject]$result
@@ -139,7 +142,7 @@ function Apply-TPAADLegacyAuth {
 
         # ── 3. Apply ──────────────────────────────────────────────────────────
         $policyBody = @{
-            displayName = 'NRG-Block-Legacy-Authentication'
+            displayName = $policyName
             # Report-only first — operator promotes to enabled after validation
             state       = 'enabledForReportingButNotEnforced'
             conditions  = @{

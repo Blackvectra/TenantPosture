@@ -151,6 +151,15 @@ if (Test-Path -LiteralPath $bgHelperPath) {
     Write-Warning "Get-TPBreakGlassExclusions.ps1 not found at $bgHelperPath — CA policies will be created with empty exclusion lists."
 }
 
+# Get-TPNestedProperty (Lib/Add-TPFinding.ps1, function definitions only) and
+# the Apply-owned CA policy name helpers (Lib/Get-TPApplyPolicyName.ps1) are
+# called by the AAD Apply functions; without them every AAD apply fails.
+foreach ($helper in @('Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1')) {
+    $helperPath = Join-Path $scriptDir 'Lib' $helper
+    if (-not (Test-Path -LiteralPath $helperPath)) { throw "Required helper not found: $helperPath" }
+    . $helperPath
+}
+
 # ── Dot-source the Apply functions ──────────────────────────────────────────
 # OWASP A01: a shared-MSP-workstation attacker could drop Apply-TP-pwn.ps1
 # into Apply/ via a malicious symlink or junction, then dot-source-time
@@ -586,6 +595,10 @@ try {
                 default            { 'Gray' }
             }
             Write-Host "    Status: $($r.Status)" -ForegroundColor $color
+            # Name the policy or setting actually found, not only the status.
+            if ($r.Status -eq 'AlreadyCompliant' -and $r.Action) {
+                Write-Host "    Found : $($r.Action)" -ForegroundColor $color
+            }
             if ($r.Error) {
                 Write-Host "    Error : $($r.Error)" -ForegroundColor Red
             }
