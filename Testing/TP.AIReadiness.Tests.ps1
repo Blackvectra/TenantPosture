@@ -1,0 +1,180 @@
+#Requires -Version 7.0
+#Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
+#
+# TP.AIReadiness.Tests.ps1
+# TenantPosture
+#
+# Pins the AI-readiness fixes from docs/TP-AI-READINESS-AND-BASELINE-GAPS.md,
+# driving the real evaluators on raw data in the shape the collectors write.
+#
+# PPL-3.5: Microsoft documents that "Audit records don't contain the text of
+# prompts or responses"; the text is reached through eDiscovery or DSPM for AI
+# (https://learn.microsoft.com/copilot/plan/architecture-data-protection-auditing).
+# A finding that says audit records or makes searchable the prompt text tells a
+# client their investigation record holds something it does not.
+
+Describe 'AI readiness' {
+
+    BeforeAll {
+        $script:Root = Split-Path -Parent $PSScriptRoot
+        Import-Module (Join-Path $script:Root 'TenantPosture.psm1') -Force -ErrorAction Stop
+        $script:CopilotSku = '0b2f1c5e-0000-4000-8000-00000000c001'
+
+        # A tenant with Copilot seats assigned, in the older results shape the
+        # licensing gate accepts as positive evidence.
+        function script:Set-CopilotTenant {
+            param([object] $Audit, [object] $Retention, [object[]] $RetentionPolicies = @())
+            Clear-TPState
+            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'Purview'; Success = $true; Data = [ordered]@{
+                        RetentionPolicies = $RetentionPolicies
+                        SectionStatus = [ordered]@{ RetentionPolicies = 'Collected' } } })
+            Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ CollectorId = 'M365Copilot'; CollectedAt = '2026-11-01T00:00:00Z'; Success = $true; Data = @{
+                        LicensedSkus = @(@{ SkuId = $script:CopilotSku; SkuPartNumber = 'M365_Copilot'; ConsumedUnits = 3 })
+                        CopilotLicensedUserCount = 3; TotalUserCount = 10
+                        AuditCopilotEnabled = $Audit; CopilotInteractionRetention = $Retention } })
+        }
+        function script:Ppl35 {
+            Test-TPControlAICopilotInteractionData | Out-Null
+            @(Get-TPFindings | Where-Object { $_.ControlId -eq 'PPL-3.5' })[0]
+        }
+        # Claims that audit holds the prompt or response text.
+        $script:PromptClaim = '(?i)prompts? (and|/) ?responses? (are|is)? ?(not being )?(recorded|captured|searchable)|prompts and responses recorded|Prompts/responses are searchable'
+    }
+
+    Context 'PPL-3.5 wording: audit records who, when and what, never the prompt text' {
+        It 'the Gap finding does not say audit records prompts and responses' {
+            Set-CopilotTenant -Audit $false -Retention $null
+            $f = Ppl35
+            $f.State | Should -Be 'Gap'
+            "$($f.Detail) $($f.RequiredValue)" | Should -Not -Match $script:PromptClaim
+            $f.Detail | Should -Match 'eDiscovery'
+        }
+        It 'the Satisfied finding does not say prompts are searchable in Audit' {
+            Set-CopilotTenant -Audit $true -Retention 'policy-defined'
+            $f = Ppl35
+            $f.State | Should -Be 'Satisfied'
+            $f.Detail | Should -Not -Match $script:PromptClaim
+            $f.Detail | Should -Not -Match '(?i)Audit Search'
+        }
+    }
+
+    # Retention coverage of Copilot interactions is judged from the policy's
+    # locations, never its name (principle 7). Microsoft: the "Teams chats and
+    # Copilot interactions" location is read by Get-RetentionCompliancePolicy
+    # (TeamsChatLocation); "Microsoft Copilot experiences" only by
+    # Get-AppRetentionCompliancePolicy, which is not read
+    # (https://learn.microsoft.com/purview/retention-cmdlets).
+    Context 'PPL-3.5 retention: the Copilot location, not the policy name' {
+        BeforeAll {
+            function script:Pol { param([string] $Name, [string[]] $Chat = @(), [string[]] $Exchange = @(), [object] $Enabled = $true, [bool] $Read = $true, [string] $Workload = '')
+                @{ Name = $Name; Enabled = $Enabled; Workloads = @(if ($Workload) { $Workload }); LocationsRead = $Read
+                   Locations = [ordered]@{ Exchange = $Exchange; SharePoint = @(); OneDriveForBusiness = @(); TeamsChannel = @(); TeamsChat = $Chat; AdaptiveScopes = @() } }
+            }
+            function script:Cov { param([object[]] $P) & (Get-Module TenantPosture) { param($x) Get-TPCopilotRetentionCoverage -Policies $x } $P }
+        }
+        It 'a policy named Copilot that holds only Exchange does not cover Copilot interactions' {
+            Cov @(Pol -Name 'Copilot retention' -Exchange 'All') | Should -BeNullOrEmpty
+        }
+        It 'a Workload string naming Copilot is not a location' {
+            Cov @(Pol -Name 'R1' -Workload 'Copilot' -Exchange 'All') | Should -BeNullOrEmpty
+        }
+        It 'an enabled policy on the Teams chats and Copilot interactions location covers them' {
+            Cov @(Pol -Name 'Chats' -Chat 'All') | Should -Be 'policy-defined'
+        }
+        It 'a disabled policy on that location does not' {
+            Cov @(Pol -Name 'Chats' -Chat 'All' -Enabled $false) | Should -BeNullOrEmpty
+        }
+        It 'a policy whose locations were not read is not evidence of coverage' {
+            Cov @(Pol -Name 'Copilot' -Chat 'All' -Read $false) | Should -BeNullOrEmpty
+        }
+        It 'without a covering policy the finding names the location and the location it could not read' {
+            Set-CopilotTenant -Audit $true -Retention $null
+            $f = Ppl35
+            $f.State | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Teams chats and Copilot interactions'
+            $f.Detail | Should -Match 'Microsoft Copilot experiences'
+        }
+    }
+
+    # AAD-11.10 (CISA SCuBA MS.AAD.9.1v1, "Risky AI agents SHALL be blocked").
+    # Microsoft's policy: Agents > All agent identities, All resources, Agent risk
+    # = High, Block (https://learn.microsoft.com/entra/identity/conditional-access/policy-agent-block-high-risk).
+    # Graph beta: conditions.agentIdRiskLevels (a multivalued flags enum, read as
+    # "medium,high") and conditions.clientApplications.includeAgentIdServicePrincipals,
+    # where "All agent identities" is the literal "All" (ScubaGear v2.0.0
+    # AADConfig.rego, AIAgentsBaseCheck, which also accepts the resource scope
+    # "AllAgentIdResources" and requires client app types "all").
+    Context 'AAD-11.10 risky agents blocked by Conditional Access' {
+        BeforeAll {
+            function script:AgentPol { param([string] $State = 'enabled', [object] $Agents = @('All'), [object] $Risk = @('high'), [string[]] $Grant = @('block'), [string[]] $Apps = @('All'), [string[]] $Excluded = @(), [string[]] $ClientAppTypes = @('all'), [switch] $NoAgentKey)
+                $ca = @{ IncludeServicePrincipals = @(); ExcludeServicePrincipals = @() }
+                if (-not $NoAgentKey) { $ca['IncludeAgentIdServicePrincipals'] = @($Agents); $ca['ExcludeAgentIdServicePrincipals'] = @($Excluded) }
+                @{ Id = [guid]::NewGuid().Guid; DisplayName = "Agents $State"; State = $State
+                   Conditions = @{ Applications = @{ Include = $Apps; Exclude = @() }; Users = @{ IncludeUsers = @() }
+                                   ClientApplications = $ca; AgentIdRiskLevels = @($Risk); ClientAppTypes = $ClientAppTypes }
+                   GrantControls = @{ BuiltInControls = $Grant } }
+            }
+            function script:Aad1110 { param([object[]] $Policies, [string] $Beta = 'Collected')
+                Clear-TPState
+                Set-TPRawData -Key 'AAD-CAPolicies' -Data ([ordered]@{ CollectorId = 'AAD-CAPolicies'; Success = $true; Data = @{
+                    Policies = @($Policies); SectionStatus = @{ PolicyCompleteness = $Beta; TokenProtection = $Beta } } })
+                Test-TPControlAADRiskyAgentsBlocked | Out-Null
+                @(Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-11.10' })[0]
+            }
+        }
+        It 'an enabled policy blocking all agent identities at high agent risk on all resources is Satisfied' {
+            (Aad1110 @(AgentPol)).State | Should -Be 'Satisfied'
+        }
+        It 'reads the flags-enum serialization "medium,high"' {
+            (Aad1110 @(AgentPol -Risk 'medium,high')).State | Should -Be 'Satisfied'
+        }
+        It 'a report-only policy is Partial' {
+            (Aad1110 @(AgentPol -State 'enabledForReportingButNotEnforced')).State | Should -Be 'Partial'
+        }
+        It 'a policy for selected agent identities only is named, not counted' {
+            $f = Aad1110 @(AgentPol -Agents @('5b1c7a52-0000-4000-8000-000000000001'))
+            $f.State | Should -Be 'Gap'
+            $f.Detail | Should -Match 'selected agent identities'
+        }
+        It 'the all-agent-resources scope counts as ScubaGear counts it' {
+            (Aad1110 @(AgentPol -Apps @('AllAgentIdResources'))).State | Should -Be 'Satisfied'
+        }
+        It 'a policy on selected resources only is not counted' {
+            (Aad1110 @(AgentPol -Apps @('00000003-0000-0000-c000-000000000000'))).State | Should -Be 'Gap'
+        }
+        It 'a policy limited to some client app types is not counted' {
+            (Aad1110 @(AgentPol -ClientAppTypes @('browser'))).State | Should -Be 'Gap'
+        }
+        It 'excluded agent identities are named on the finding' {
+            $f = Aad1110 @(AgentPol -Excluded @('5b1c7a52-0000-4000-8000-0000000000aa'))
+            $f.Detail | Should -Match 'exclude'
+            $f.Detail | Should -Match '5b1c7a52-0000-4000-8000-0000000000aa'
+        }
+        It 'a policy that requires something other than block is not counted' {
+            (Aad1110 @(AgentPol -Grant @('mfa'))).State | Should -Be 'Gap'
+        }
+        It 'no agent-risk policy is a Gap' {
+            (Aad1110 @()).State | Should -Be 'Gap'
+        }
+        It 'when the beta policy read did not complete, it is not assessed' {
+            (Aad1110 @() -Beta 'Failed').State | Should -Be 'NotApplicable'
+        }
+        It 'a results file from before agent targeting was read is not assessed' {
+            (Aad1110 @(AgentPol -NoAgentKey)).State | Should -Be 'NotApplicable'
+        }
+        It 'the control is gated on Agent 365 and Entra ID P2 service plans' {
+            $c = Get-TPControlById -ControlId 'AAD-11.10'
+            $rules = (Get-Content (Join-Path $script:Root 'Config/license-service-plans.json') -Raw | ConvertFrom-Json -AsHashtable).requirements[$c.LicenseRequirement]
+            ($rules | ForEach-Object { $_ }) | Should -Contain 'AGENT_365'
+            ($rules | ForEach-Object { $_ }) | Should -Contain 'AAD_PREMIUM_P2'
+            $c.References.SCuBA | Should -Match 'MS\.AAD\.9\.1v1'
+        }
+    }
+
+    Context 'PPL-3.5 control text' {
+        It 'the control text does not say audit makes prompts searchable' {
+            $c = Get-TPControlById -ControlId 'PPL-3.5'
+            "$($c.Description) $($c.Remediation)" | Should -Not -Match '(?i)so prompts/responses are searchable'
+        }
+    }
+}

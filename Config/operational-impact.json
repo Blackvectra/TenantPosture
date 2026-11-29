@@ -262,6 +262,7 @@
     "AAD-11.6": "external-collab-friction",
     "AAD-11.7": "device-gate",
     "AAD-11.8": "auth-prompt",
+    "AAD-11.10": "license-dependent",
     "AAD-11.9": "app-consent-friction",
     "AAD-12.1": "inventory-only",
     "AAD-12.2": "inventory-only",

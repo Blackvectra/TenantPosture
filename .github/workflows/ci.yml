@@ -3,16 +3,21 @@ name: CI
 on:
   # Manual runs stay available alongside the automatic triggers.
   workflow_dispatch:
-  push:
-    branches: [main]
+  # No push trigger: main only moves through pull requests, and each one has
+  # already run this whole workflow on its head. Running it again on the merge
+  # commit doubled the minutes (the Pester job is about 15 of them) on a
+  # private repository with a capped allowance. The weekly run keeps a
+  # complete result on main for drift no pull request introduced.
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '19 8 * * 1'
 permissions:
   contents: read
 
 # One run per workflow and pull request (or branch). A newer push to the same
-# pull request cancels the older run; runs on main and scheduled runs are
-# never cancelled, so every commit on main keeps a complete result.
+# pull request cancels the older run; scheduled and manual runs are never
+# cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -120,6 +125,7 @@ jobs:
       # bottom of this job. Without it, the SARIF upload silently no-ops and
       # PowerShell findings never reach the Code Scanning UI.
       security-events: write  # upload the PSScriptAnalyzer SARIF to Code Scanning
+      actions: read  # upload-sarif reads the workflow run; without it the upload fails
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,6 +230,8 @@ jobs:
         # Run even if the analyzer step failed, so Error-severity findings
         # still surface in the Code Scanning UI for triage.
         if: always() && hashFiles('psscriptanalyzer.sarif') != ''
+        # Non-blocking: the upload fails while code scanning is off (private repo).
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: psscriptanalyzer.sarif
@@ -238,6 +246,7 @@ jobs:
     permissions:
       contents: read  # read the repository
       security-events: write  # upload the security-rule SARIF to Code Scanning
+      actions: read  # upload-sarif reads the workflow run; without it the upload fails
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,6 +264,8 @@ jobs:
       - name: Upload security-rule results to Code Scanning
         # Uploaded on every run, empty when clean, so a fixed alert closes.
         if: always() && hashFiles('psscriptanalyzer-security.sarif') != ''
+        # Non-blocking: the upload fails while code scanning is off (private repo).
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: psscriptanalyzer-security.sarif

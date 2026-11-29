@@ -119,14 +119,15 @@ function Invoke-TPCollectAADAuthPolicies {
                 $result.Data.AuthorizationPolicy = @{
                     Id                           = [string](Get-TPObjectField -Item $authPol -Key 'id' -Default '')
                     AllowInvitesFrom             = [string](Get-TPObjectField -Item $authPol -Key 'allowInvitesFrom' -Default 'unknown')
-                    AllowedToSignUpEmailBasedSubscriptions = [bool](Get-TPObjectField -Item $authPol -Key 'allowedToSignUpEmailBasedSubscriptions' -Default $true)
-                    AllowedToUseSSPR             = [bool](Get-TPObjectField -Item $authPol -Key 'allowedToUseSSPR' -Default $true)
+                    AllowedToSignUpEmailBasedSubscriptions = (Get-TPObjectField -Item $authPol -Key 'allowedToSignUpEmailBasedSubscriptions' -Default $null)
+                    AllowedToUseSSPR             = (Get-TPObjectField -Item $authPol -Key 'allowedToUseSSPR' -Default $null)
                     BlockMsolPowerShell           = (Get-TPObjectField -Item $authPol -Key 'blockMsolPowerShell' -Default $null)
+                    # Kept as returned: an omitted property is $null (unknown), never a default.
                     DefaultUserRolePermissions    = @{
-                        AllowedToCreateApps        = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $true)
-                        AllowedToCreateGroups      = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $true)
-                        AllowedToCreateTenants     = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $true)
-                        AllowedToReadBitlockerKeys = [bool](Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice' -Default $true)
+                        AllowedToCreateApps        = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateApps' -Default $null)
+                        AllowedToCreateGroups      = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateGroups' -Default $null)
+                        AllowedToCreateTenants     = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToCreateTenants' -Default $null)
+                        AllowedToReadBitlockerKeys = (Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice' -Default $null)
                     }
                     GuestUserRoleId              = [string](Get-TPObjectField -Item $authPol -Key 'guestUserRoleId' -Default '')
                     PermissionGrantPoliciesAssigned = $permGrant
@@ -239,7 +240,7 @@ function Invoke-TPCollectAADAuthPolicies {
                 -ErrorAction Stop
             if ($consentPol) {
                 $result.Data.AdminConsentPolicy = @{
-                    IsEnabled = [bool](Get-TPObjectField -Item $consentPol -Key 'isEnabled' -Default $false)
+                    IsEnabled = (Get-TPObjectField -Item $consentPol -Key 'isEnabled' -Default $null)
                     Reviewers = @(Get-TPObjectField -Item $consentPol -Key 'reviewers' -Default @())
                 }
             }
@@ -376,7 +377,7 @@ function Invoke-TPCollectAADAuthPolicies {
                 # under StrictMode at the first absent intermediate. Every
                 # nested read below goes through Get-TPNestedProperty.
                 $result.Data.CrossTenantAccess = @{
-                    IsServiceDefault = [bool](Get-TPNestedProperty -Object $ctap -Path 'isServiceDefault' -Default $true)
+                    IsServiceDefault = (Get-TPNestedProperty -Object $ctap -Path 'isServiceDefault' -Default $null)
                     InboundB2B  = @{
                         ApplicationsAccessType  = [string](Get-TPNestedProperty -Object $ctap -Path 'b2bCollaborationInbound.applications.accessType' -Default 'unknown')
                         ApplicationsTargets     = @(Get-TPNestedProperty -Object $ctap -Path 'b2bCollaborationInbound.applications.targets' -Default @())
@@ -394,9 +395,9 @@ function Invoke-TPCollectAADAuthPolicies {
                         UsersGroupsAccessType  = [string](Get-TPNestedProperty -Object $ctap -Path 'b2bDirectConnectInbound.usersAndGroups.accessType' -Default 'unknown')
                     }
                     InboundTrust = @{
-                        IsMfaAccepted               = [bool](Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isMfaAccepted' -Default $false)
-                        IsCompliantDeviceAccepted   = [bool](Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false)
-                        IsHybridAzureADJoinedDeviceAccepted = [bool](Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false)
+                        IsMfaAccepted               = (Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isMfaAccepted' -Default $null)
+                        IsCompliantDeviceAccepted   = (Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $null)
+                        IsHybridAzureADJoinedDeviceAccepted = (Get-TPNestedProperty -Object $ctap -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $null)
                     }
                 }
             }

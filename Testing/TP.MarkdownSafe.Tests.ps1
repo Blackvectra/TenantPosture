@@ -166,4 +166,38 @@ Describe 'Markdown and workbook output cannot carry markup or formulas' {
         $md = Get-ChildItem -LiteralPath $d -Filter '*.md' | Select-Object -First 1
         if ($md) { Clean $md.FullName }
     }
+
+    It 'the incident-response runbook names flagged inbox rules in Markdown without raw markup' {
+        # Whoever controls the mailbox chooses an EMAIL-1.1 rule's name and the
+        # addresses in its Reason. The HTML escapes them; the Markdown runbook
+        # (step 4) must not decode that escaping back into markup, and its
+        # commands must carry the UPN exactly as step 1 does.
+        $d = Join-Path $TestDrive 'ir-rules'; New-Item -ItemType Directory -Path $d -Force | Out-Null
+        $meta = @{ UserPrincipalName = 'john_doe@example.com'; AssessmentDate = 'October 11, 2026'; ToolVersion = '4.14.3'; WindowDays = 14; CollectionComplete = $true }
+        $name = "Rule $script:Payload &lt;b&gt;"
+        $reason = "forwards to $script:Payload"
+        $rules = @(
+            [pscustomobject]@{ RuleType = 'InboxRule'; Name = $name; Id = 'AQAAAJ5dZqA='; Enabled = $true; Reason = $reason }
+            [pscustomobject]@{ RuleType = 'InboxRule'; Name = '-'; Id = 'AQAAAJ5dZqB='; Enabled = $false; Reason = 'deletes' }
+        )
+        $f = @(@{ ControlId = 'EMAIL-1.1'; State = 'Gap'; Severity = 'Critical'; Category = 'Email'; Title = 'Suspicious inbox rules'; Detail = 'd'; CurrentValue = ''; RequiredValue = ''; Remediation = ''; FrameworkIds = ''; AffectedObjects = $rules })
+        $mdPath = Join-Path $d 'e.md'
+        Publish-TPEmailIncidentReport -Metadata $meta -Findings $f -OutputPath (Join-Path $d 'e.html') -MarkdownPath $mdPath | Out-Null
+        Clean $mdPath
+        $t = Get-Content -LiteralPath $mdPath -Raw
+        $step1 = [regex]::Match($t, '(?s)\n1\. \*\*Sign out all active sessions\*\*.*?(?=\n2\. \*\*)').Value
+        $step4 = [regex]::Match($t, '(?s)\n4\. \*\*Delete the rules the attacker created\*\*.*?(?=\n5\. \*\*)').Value
+        $step1 | Should -Not -BeNullOrEmpty
+        $step4 | Should -Not -BeNullOrEmpty
+        $step4 | Should -Not -Match '(?<!\\)<' -Because 'an HTML-escaped rule name is not decoded back into a tag'
+        $step4 | Should -Match ([regex]::Escape("then remove:$(ConvertTo-TPMarkdownSafe $name) ($(ConvertTo-TPMarkdownSafe $reason))")) -Because 'the rule Name and Reason go through the one Markdown escape'
+        $step4 | Should -Match '(?m)^ +- \(deletes\)$' -Because 'a rule named - is written as named'
+        $step1 | Should -Match ([regex]::Escape('Revoke-MgUserSignInSession -UserId john_doe@example.com'))
+        $step4 | Should -Match ([regex]::Escape('Get-MgUserMailFolderMessageRule -UserId john_doe@example.com -MailFolderId Inbox first'))
+        $step4 | Should -Match ([regex]::Escape('Remove-MgUserMailFolderMessageRule -UserId john_doe@example.com -MailFolderId Inbox -MessageRuleId AQAAAJ5dZqA='))
+        $step4 | Should -Match ([regex]::Escape('Remove-MgUserMailFolderMessageRule -UserId john_doe@example.com -MailFolderId Inbox -MessageRuleId AQAAAJ5dZqB='))
+        $upns = @([regex]::Matches("$step1$step4", '-UserId (\S+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        $upns.Count | Should -Be 1
+        $upns[0] | Should -BeExactly 'john_doe@example.com' -Because 'every step-4 command copies the UPN as step 1 writes it'
+    }
 }

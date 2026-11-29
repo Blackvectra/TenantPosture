@@ -164,6 +164,27 @@ Describe 'Publish-TPManualReviewQuestionnaire' {
         (Get-Content -LiteralPath $out -Raw) | Should -Match 'nothing left to ask'
     }
 
+    It 'HTML-escapes the Metadata Date in the HTML generated line, so a replayed results file cannot inject markup' {
+        # Metadata.Date comes from the results JSON on -FromResults replay, so
+        # it is external input like any other field this page renders.
+        $emptyScope = [ordered]@{ Available = $true; NoProgrammaticCheck = @(); CollectionIncomplete = @() }
+        $out = Join-Path $script:OutDir 'q-date-hostile.md'
+        $hostile = '2026-01-01"><img src=x onerror=alert(1)><script>alert(1)</script>'
+        Publish-TPManualReviewQuestionnaire -Scope $emptyScope -Metadata @{ Date = $hostile } -OutputPath $out -ClientName 'Test Client'
+        $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($out, '.html')) -Raw
+        $html | Should -Not -Match '<script'
+        $html | Should -Not -Match '<img'
+        $html | Should -Match ([regex]::Escape('<p class="meta">Generated 2026-01-01&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&lt;script&gt;alert(1)&lt;/script&gt;</p>'))
+    }
+
+    It 'renders a plain Metadata Date unchanged in the HTML generated line' {
+        $emptyScope = [ordered]@{ Available = $true; NoProgrammaticCheck = @(); CollectionIncomplete = @() }
+        $out = Join-Path $script:OutDir 'q-date-plain.md'
+        Publish-TPManualReviewQuestionnaire -Scope $emptyScope -Metadata @{ Date = 'November 22, 2026' } -OutputPath $out -ClientName 'Test Client'
+        $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($out, '.html')) -Raw
+        $html | Should -Match ([regex]::Escape('<p class="meta">Generated November 22, 2026</p>'))
+    }
+
     It 'writes a fillable PDF and manifest when reportlab is available' -Skip:(-not (
         (& { foreach ($py in 'python3', 'python') { try { $null = & $py -c 'import reportlab' 2>&1; if ($LASTEXITCODE -eq 0) { return $true } } catch { } }; return $false })
     )) {

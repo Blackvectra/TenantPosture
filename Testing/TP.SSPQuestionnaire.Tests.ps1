@@ -216,6 +216,26 @@ Describe 'Publish-TPSSPQuestionnaire' {
         (Get-Content -LiteralPath $out -Raw) | Should -Match 'nothing left to ask'
     }
 
+    It 'HTML-escapes a hostile Metadata Date (a replayed results file is untrusted) and leaves a plain date unchanged' {
+        # -FromResults replay hands the results file's Metadata straight to this
+        # publisher, so Date is attacker-controllable text, not a timestamp the
+        # tool produced. A synthetic empty posture keeps the test off the PDF
+        # path, so it needs no Python.
+        $posture = [ordered]@{ Available = $true; Baseline = 'NIST SP 800-171 Rev 2'; Requirements = @() }
+        $hostile = '<img src=x onerror=alert(1)><script>alert(2)</script>'
+        $out = Join-Path $script:OutDir 'q-hostile-date.md'
+        Publish-TPSSPQuestionnaire -Posture $posture -Metadata @{ Date = $hostile } -OutputPath $out -ClientName 'Test Client'
+        $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($out, '.html')) -Raw
+        $html | Should -Not -Match '<img[^>]*onerror=alert\(1\)'
+        $html | Should -Not -Match '<script>alert\(2\)'
+        $html | Should -Match ([regex]::Escape('generated &lt;img src=x onerror=alert(1)&gt;&lt;script&gt;alert(2)&lt;/script&gt;</p>')) `
+            -Because 'the payload must reach the page through the escaper, not be silently dropped'
+
+        $plainOut = Join-Path $script:OutDir 'q-plain-date.md'
+        Publish-TPSSPQuestionnaire -Posture $posture -Metadata @{ Date = '2026-01-01' } -OutputPath $plainOut -ClientName 'Test Client'
+        (Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($plainOut, '.html')) -Raw) | Should -Match ([regex]::Escape('generated 2026-01-01</p>'))
+    }
+
     It 'writes a fillable PDF and manifest when reportlab is available' -Skip:(-not (
         (& { foreach ($py in 'python3', 'python') { try { $null = & $py -c 'import reportlab' 2>&1; if ($LASTEXITCODE -eq 0) { return $true } } catch { } }; return $false })
     )) {
