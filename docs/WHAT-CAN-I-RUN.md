@@ -341,6 +341,11 @@ Everything else in this repo is read-only without exception. This one changes
 tenant configuration. Mandatory `-WhatIf` support, `-Confirm` on auth-policy and
 admin-role changes.
 
+The Conditional Access policies it creates are named `TP-*` (`TP-Require-MFA-All-Users`,
+`TP-Block-Legacy-Authentication`). A policy already in the tenant under that name, or under the
+legacy `NRG-*` name an earlier release created, counts as already present: the run reports it
+by name and creates no duplicate.
+
 ---
 
 ## Where things live
