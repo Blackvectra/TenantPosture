@@ -54,11 +54,27 @@ function Test-TPControlEXOMailboxHoldCoverage {
     }
 
     # Without the organization's hold list, a mailbox with no hold of its own
-    # may still be covered by an org-wide retention policy. Replayed JSON
-    # predating the field keeps its previous reading.
-    if ($none -gt 0 -and (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $true) -eq $false) {
+    # may still be covered by an org-wide retention policy. OrgHoldsRead is
+    # tri-state: a results file without it does not say the list was read, so
+    # it is not assessed rather than read as complete.
+    $orgHoldsRead = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $null)
+    if ($none -gt 0 -and $orgHoldsRead -ne $true) {
+        $why = if ($orgHoldsRead -eq $false) { 'could not be read' } else { 'were not recorded as read (OrgHoldsRead not in the results)' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "$none mailbox(es) carry no hold of their own, but the organization-wide retention policies (Get-OrganizationConfig InPlaceHolds) could not be read, so whether a tenant-wide policy covers them was not assessed."
+            -Detail "$none mailbox(es) carry no hold of their own, but the organization-wide retention policies (Get-OrganizationConfig InPlaceHolds) $why, so whether a tenant-wide policy covers them was not assessed."
+        return
+    }
+
+    # Mailboxes with no hold found whose LitigationHoldEnabled was not read
+    # (absent from older results: none). Their hold state is unknown: never
+    # counted as unprotected, and never part of a pass.
+    $holdUnread = [int](Get-TPObjectField -Item $rec -Key 'HoldUnreadCount' -Default 0)
+    $holdUnreadNote = if ($holdUnread -gt 0) { " LitigationHoldEnabled was not read for $holdUnread further mailbox(es) with no other hold found; not counted." } else { '' }
+    if ($none -eq 0 -and $holdUnread -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -CurrentValue "$holdUnread of $total mailboxes with hold state not read" `
+            -Detail "Not assessed. No mailbox was found without a hold, but $holdUnread mailbox(es) carry no In-Place or organization-wide hold and their LitigationHoldEnabled was not read, so whether they are held is not established. Confirm with Get-Mailbox -ResultSize Unlimited | Format-List UserPrincipalName,LitigationHoldEnabled,InPlaceHolds." `
+            -AffectedObjects @(Get-TPObjectField -Item $rec -Key 'HoldUnreadSample' -Default @())
         return
     }
 
@@ -86,7 +102,7 @@ function Test-TPControlEXOMailboxHoldCoverage {
     # answer.
     $current  = "$none of $total mailboxes ($pct%) have no hold and no retention policy"
     $required = 'Every mailbox covered by a retention policy or litigation hold'
-    $detail   = "$none mailbox(es) are covered by no hold and no retention policy. If one of those accounts is deleted, Microsoft keeps the mailbox for 30 days and then destroys it permanently — there is no backup behind that. A tenant-wide Purview retention policy is the maintainable fix; per-mailbox litigation hold does not follow new starters."
+    $detail   = "$none mailbox(es) are covered by no hold and no retention policy. If one of those accounts is deleted, Microsoft keeps the mailbox for 30 days and then destroys it permanently — there is no backup behind that. A tenant-wide Purview retention policy is the maintainable fix; per-mailbox litigation hold does not follow new starters.$holdUnreadNote"
 
     if ($pct -ge 50) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
@@ -142,7 +158,10 @@ function Test-TPControlEXODeletedItemRetention {
     # whatever this window says. Saying the mail is "unrecoverable" on a tenant
     # whose every mailbox is held (EXO-9.1) was false.
     $withoutHold  = [int](Get-TPObjectField -Item $rec -Key 'WithoutHold' -Default -1)
-    $holdsKnown   = $withoutHold -ge 0 -and (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $true) -ne $false
+    # Known only when the organization's hold list was read (OrgHoldsRead True,
+    # tri-state) and no mailbox's litigation hold went unread.
+    $holdsKnown   = $withoutHold -ge 0 -and (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $null)) -eq $true -and
+                    [int](Get-TPObjectField -Item $rec -Key 'HoldUnreadCount' -Default 0) -eq 0
     $consequence = if ($holdsKnown -and $withoutHold -eq 0) {
         "Every mailbox is also under a hold (EXO-9.1), so items purged after the window are kept in Recoverable Items for the hold's duration and remain reachable through eDiscovery. What the short window costs is self-service recovery: after $min days neither the user nor a mailbox administrator can restore a deleted item without an eDiscovery search."
     } elseif ($holdsKnown) {

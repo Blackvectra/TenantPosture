@@ -51,6 +51,10 @@ function Invoke-TPCollectEXOInventory {
             SmtpAuthEnabledPerUser = @()
             SmtpAuthEnabledPerUserCount = 0
             AuditBypassAccounts    = @()
+            # Bypass associations whose AuditBypassEnabled was not returned:
+            # neither exempt nor audited, so EXO-1.1 / 6.3 / 7.3 cannot pass on them.
+            AuditBypassUnread      = @()
+            AuditBypassUnreadCount = 0
             InboundConnectors      = @()
             OutboundConnectors     = @()
             TransportRules         = @()
@@ -434,9 +438,13 @@ function Invoke-TPCollectEXOInventory {
                     # Get-Mailbox omitted LicenseReconciliationNeeded on a live tenant and
                     # the dot-access threw under StrictMode, failing the whole section
                     # (and EXO-2.6 then read the empty sign-in list as a pass).
-                    $licRecon = Get-TPObjectField -Item $mbx -Key 'LicenseReconciliationNeeded' -Default $false
-                    $skuAsg   = Get-TPObjectField -Item $mbx -Key 'SkuAssigned' -Default $false
-                    if ([bool]$licRecon -or [bool]$skuAsg) {
+                    # Tri-state: a flag not returned is not read, and a string 'False'
+                    # (remoting) is $false, where a [bool] cast read it as $true. The
+                    # mailbox is already in $unconfirmed; only a flag read as True
+                    # marks it Probable.
+                    $licRecon = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mbx -Key 'LicenseReconciliationNeeded' -Default $null)
+                    $skuAsg   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mbx -Key 'SkuAssigned' -Default $null)
+                    if ($licRecon -eq $true -or $skuAsg -eq $true) {
                         [ordered]@{
                             DisplayName = [string]$mbx.DisplayName
                             UPN         = $upn
@@ -482,9 +490,21 @@ function Invoke-TPCollectEXOInventory {
         # bypass association, which silences everything the account does in
         # any mailbox. That is what these controls must read.
         try {
-            $bypass = @(Get-MailboxAuditBypassAssociation -ResultSize Unlimited -ErrorAction Stop |
-                Where-Object { (Get-TPObjectField -Item $_ -Key 'AuditBypassEnabled' -Default $false) -eq $true })
+            # AuditBypassEnabled is tri-state: an association whose flag was not
+            # returned is unknown, never "not exempt". Those are counted and
+            # named (first 25) so the evaluators do not read them as audited.
+            $assoc  = @(Get-MailboxAuditBypassAssociation -ResultSize Unlimited -ErrorAction Stop)
+            $bypassFlag = { param($a) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $a -Key 'AuditBypassEnabled' -Default $null) }
+            $bypass = @($assoc | Where-Object { (& $bypassFlag $_) -eq $true })
+            $bypassUnread = @($assoc | Where-Object { $null -eq (& $bypassFlag $_) })
             $result.Data.AuditBypassAccounts = @($bypass | ForEach-Object {
+                @{
+                    Name     = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
+                    Identity = [string](Get-TPObjectField -Item $_ -Key 'Identity' -Default '')
+                }
+            })
+            $result.Data.AuditBypassUnreadCount = $bypassUnread.Count
+            $result.Data.AuditBypassUnread = @($bypassUnread | Select-Object -First 25 | ForEach-Object {
                 @{
                     Name     = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
                     Identity = [string](Get-TPObjectField -Item $_ -Key 'Identity' -Default '')
@@ -559,17 +579,22 @@ function Invoke-TPCollectEXOInventory {
                 }
             }
             $noHold = @()
+            # Mailboxes with no hold found but LitigationHoldEnabled not read:
+            # their hold state is unknown, so they are counted apart from
+            # WithoutHold rather than as unprotected.
+            $holdUnread = @()
             $shortWindow = @()
             $windowDays = @()
             foreach ($m in $mbx) {
-                $lit   = [bool](Get-TPObjectField -Item $m -Key 'LitigationHoldEnabled' -Default $false)
+                $lit   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'LitigationHoldEnabled' -Default $null)
                 $inPl  = @(@(Get-TPObjectField -Item $m -Key 'InPlaceHolds' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ })
                 $excluded = @($inPl | Where-Object { $_.StartsWith('-') } | ForEach-Object { ($_.Substring(1) -split ':')[0] })
                 $ownHold  = @($inPl | Where-Object { -not $_.StartsWith('-') }).Count -gt 0
                 $orgHold  = @($orgHolds | Where-Object { $_ -notin $excluded }).Count -gt 0
-                $held  = $lit -or $ownHold -or $orgHold
+                $held  = $lit -eq $true -or $ownHold -or $orgHold
                 $upn   = [string](Get-TPObjectField -Item $m -Key 'UserPrincipalName')
-                if (-not $held) { $noHold += @{ UPN = $upn; DisplayName = [string](Get-TPObjectField -Item $m -Key 'DisplayName') } }
+                if (-not $held -and $null -eq $lit) { $holdUnread += @{ UPN = $upn; DisplayName = [string](Get-TPObjectField -Item $m -Key 'DisplayName') } }
+                elseif (-not $held) { $noHold += @{ UPN = $upn; DisplayName = [string](Get-TPObjectField -Item $m -Key 'DisplayName') } }
 
                 # RetainDeletedItemsFor arrives as a timespan-ish object whose
                 # shape varies by EXO module version; read it as a string and
@@ -586,9 +611,11 @@ function Invoke-TPCollectEXOInventory {
             $result.Data.MailboxRecoverability = @{
                 TotalMailboxes      = $mbx.Count
                 OrgHoldsRead        = $orgHoldsRead
-                WithHold            = ($mbx.Count - $noHold.Count)
+                WithHold            = ($mbx.Count - $noHold.Count - $holdUnread.Count)
                 WithoutHold         = $noHold.Count
                 WithoutHoldSample   = @($noHold | Select-Object -First 100)
+                HoldUnreadCount     = $holdUnread.Count
+                HoldUnreadSample    = @($holdUnread | Select-Object -First 100)
                 ShortRetentionCount = $shortWindow.Count
                 ShortRetentionSample= @($shortWindow | Select-Object -First 100)
                 MinRetentionDays    = $(if ($windowDays.Count) { ($windowDays | Measure-Object -Minimum).Minimum } else { $null })
@@ -767,7 +794,9 @@ function Invoke-TPCollectEXOInventory {
                                     # Allow entries: $true only when the cmdlet lists the entry as never
                                     # expiring; ExpiryRead says whether that filter answered at all.
                                     ExpiryRead     = [bool]((-not $allow) -or ($null -ne $neverValues))
-                                    NoExpiration   = [bool]($(if ($allow) { ($null -ne $neverValues) -and ($neverValues -contains $val) } else { Get-TPObjectField -Item $i -Key 'NoExpiration' -Default $false }))
+                                    # Tri-state: $null when the never-expiring filter did not
+                                    # answer (allow) or the property was not returned (block).
+                                    NoExpiration   = $(if ($allow) { if ($null -ne $neverValues) { $neverValues -contains $val } else { $null } } else { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $i -Key 'NoExpiration' -Default $null) })
                                     Notes          = [string](Get-TPObjectField -Item $i -Key 'Notes')
                                 }
                             }

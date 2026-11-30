@@ -69,7 +69,9 @@ function Invoke-TPCollectEXOMailboxConfig {
             $tc = Get-TransportConfig -ErrorAction Stop
             $result.Data.TransportConfig = @{
                 SmtpClientAuthenticationDisabled = if ($null -ne $tc.SmtpClientAuthenticationDisabled) { [bool]$tc.SmtpClientAuthenticationDisabled } else { $null }
-                AutoForwardEnabled               = [bool](Get-TPObjectField -Item $tc -Key 'AutoForwardEnabled' -Default $true)
+                # Tri-state: a property not returned is $null (not read), never
+                # "on"; a string 'False' is $false, where a [bool] cast read $true.
+                AutoForwardEnabled               = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $tc -Key 'AutoForwardEnabled' -Default $null)
                 MaxRecipientEnvelopeLimit        = try {
                     $raw = [string]$tc.MaxRecipientEnvelopeLimit
                     if ($raw -match '^\d+$') { [int]$raw } else { $null }  # 'Unlimited' → $null
@@ -93,17 +95,19 @@ function Invoke-TPCollectEXOMailboxConfig {
             $result.Data.OutboundSpamPolicies = @($policies | ForEach-Object {
                 @{
                     Name                          = [string]$_.Name
-                    IsDefault                     = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                    IsDefault                     = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                     RecommendedPolicyType         = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
                     AutoForwardingMode            = [string](Get-TPObjectField -Item $_ -Key 'AutoForwardingMode' -Default '')
                     Enabled                       = [bool]$_.Enabled
                     # EXO-3.2: admin notification on outbound spam (CIS/MDO recommend $true)
-                    NotifyOutboundSpam            = [bool](Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false)
+                    # Tri-state: $null when not returned (or not a boolean), never $false.
+                    NotifyOutboundSpam            = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $null)
                     NotifyOutboundSpamRecipients  = @(Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpamRecipients' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
-                    # DEF-6.2 (CIS 2.1.6): whether NotifyOutboundSpam was returned at all
-                    # (the field above defaults to $false), and the Bcc copy of messages
+                    # DEF-6.2 (CIS 2.1.6): whether NotifyOutboundSpam was read as True or
+                    # False (a results file from before the field above was tri-state
+                    # stored $false for "not returned"), and the Bcc copy of messages
                     # from a sender over the limits. Not returned stays $null.
-                    NotifyOutboundSpamReturned    = ($null -ne (Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $null))
+                    NotifyOutboundSpamReturned    = ($null -ne (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $null)))
                     BccSuspiciousOutboundMail     = (Get-TPObjectField -Item $_ -Key 'BccSuspiciousOutboundMail' -Default $null)
                     BccSuspiciousOutboundAdditionalRecipients = @(Get-TPObjectField -Item $_ -Key 'BccSuspiciousOutboundAdditionalRecipients' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
                     # EXO-3.2: the sending limits, kept as returned. An absent or unreadable
@@ -234,15 +238,22 @@ function Invoke-TPCollectEXOMailboxConfig {
                 # AuditLogAgeLimit per sampled mailbox: EXO-4.1 judges the
                 # shortest, not whichever mailbox happened to come first.
                 $ages = @($mailboxes | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'AuditLogAgeLimit' -Default '') } | Where-Object { $_ })
+                # Per-mailbox AuditEnabled, tri-state: a mailbox whose flag was not
+                # returned is unknown, neither on nor off. AllEnabled is $false when
+                # any sampled mailbox reads False, $null when none does but one was
+                # not read, and $true only when every one reads True.
+                $auditFlag   = { param($m) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AuditEnabled' -Default $null) }
+                $auditOff    = @($mailboxes | Where-Object { (& $auditFlag $_) -eq $false }).Count
+                $auditUnread = @($mailboxes | Where-Object { $null -eq (& $auditFlag $_) }).Count
                 $result.Data.MailboxAuditSummary.SampleMailboxAudit = @{
-                    AuditEnabled      = [bool](Get-TPObjectField -Item $sample -Key 'AuditEnabled' -Default $false)
+                    AuditEnabled      = (& $auditFlag $sample)
                     AuditLogAgeLimit  = [string](Get-TPObjectField -Item $sample -Key 'AuditLogAgeLimit' -Default '')
                     AuditLogAgeLimits = $ages
                     AuditDelegate     = @(Get-TPObjectField -Item $sample -Key 'AuditDelegate' -Default @())
                     AuditOwner        = @(Get-TPObjectField -Item $sample -Key 'AuditOwner' -Default @())
                     AuditAdmin        = @(Get-TPObjectField -Item $sample -Key 'AuditAdmin' -Default @())
                     SampleCount       = $mailboxes.Count
-                    AllEnabled        = (@($mailboxes | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'AuditEnabled' -Default $false) }).Count -eq 0)
+                    AllEnabled        = $(if ($auditOff -gt 0) { $false } elseif ($auditUnread -gt 0) { $null } else { $true })
                 }
             }
         } catch {
@@ -304,7 +315,8 @@ function Invoke-TPCollectEXOMailboxConfig {
             $result.Data.DkimSigningConfigs = @($dkimConfigs | ForEach-Object {
                 @{
                     Domain          = [string]$_.Domain
-                    Enabled         = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)
+                    # Tri-state: an Enabled flag not returned is $null (not read), never "off".
+                    Enabled         = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)
                     Status          = [string](Get-TPObjectField -Item $_ -Key 'Status' -Default '')
                     KeySize         = Get-TPObjectField -Item $_ -Key 'KeySize' -Default $null
                     # The documented properties; KeySize is not one of them.
@@ -345,7 +357,7 @@ function Invoke-TPCollectEXOMailboxConfig {
                     EnableOrganizationDomainsProtection = [bool]$_.EnableOrganizationDomainsProtection
                     EnableMailboxIntelligence        = [bool]$_.EnableMailboxIntelligence
                     EnableMailboxIntelligenceProtection = [bool]($_.EnableMailboxIntelligenceProtection ?? $false)
-                    EnableExternalSenderTag          = [bool](Get-TPObjectField -Item $_ -Key 'EnableExternalSenderTag' -Default $false)
+                    EnableExternalSenderTag          = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableExternalSenderTag' -Default $null)
                     HonorDmarcPolicy                 = [bool]($_.HonorDmarcPolicy ?? $false)
                     TargetedUsersToProtect           = @($_.TargetedUsersToProtect ?? @())
                     TargetedDomainsToProtect         = @($_.TargetedDomainsToProtect ?? @())
@@ -369,7 +381,7 @@ function Invoke-TPCollectEXOMailboxConfig {
             $result.Data.AntiSpamPolicies = @($spamPolicies | ForEach-Object {
                 @{
                     Name                = [string]$_.Name
-                    IsDefault           = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                    IsDefault           = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                     RecommendedPolicyType = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
                     HighConfidenceSpamAction = [string](Get-TPObjectField -Item $_ -Key 'HighConfidenceSpamAction' -Default '')
                     SpamAction          = [string](Get-TPObjectField -Item $_ -Key 'SpamAction' -Default '')
@@ -523,7 +535,7 @@ function Invoke-TPCollectEXOConnectionFilter {
         $result.Data['ConnectionFilter'] = @($cf | ForEach-Object {
             @{
                 Name            = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                IsDefault       = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                IsDefault       = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                 IPAllowList     = @(@(Get-TPObjectField -Item $_ -Key 'IPAllowList' -Default @()) | ForEach-Object { [string]$_ })
                 # EXO-10.3 (CIS 2.1.12): an empty list above is also what an
                 # omitted property reads as, so record whether it was returned.

@@ -1385,7 +1385,9 @@ Describe 'Golden fixtures — ransomware attack path' {
     Context 'EXO-7.2 — Attacker inbox rules forwarding externally (persistence/exfil)' {
 
         It 'Satisfied when no inbox rule forwards mail outside the tenant' {
-            Set-TPRawData -Key 'EXO-Inventory' -Data (NewRaw3 'EXO' @{ InboxRulesForwarding = @() })
+            # Stats.ScanLimitReached is the completed-sweep shape the collector writes; without
+            # it the sweep's coverage is unknown and the control is not assessed.
+            Set-TPRawData -Key 'EXO-Inventory' -Data (NewRaw3 'EXO' @{ InboxRulesForwarding = @(); Stats = @{ ScanLimitReached = $false } })
             (GetVerdict3 'Test-TPControlEXOInboxRulesForwarding' 'EXO-7.2').State | Should -Be 'Satisfied'
         }
 
@@ -1420,6 +1422,7 @@ Describe 'Golden fixtures — ransomware attack path' {
         It 'still reports Satisfied when the sweep COMPLETED and genuinely found nothing' {
             Set-TPRawData -Key 'EXO-Inventory' -Data (NewRaw3 'EXO' @{
                 InboxRulesForwarding = @()
+                Stats                = @{ ScanLimitReached = $false }
                 SectionStatus        = @{ InboxRulesForwarding = 'Collected' }
             })
             (GetVerdict3 'Test-TPControlEXOInboxRulesForwarding' 'EXO-7.2').State | Should -Be 'Satisfied' `
@@ -1429,9 +1432,10 @@ Describe 'Golden fixtures — ransomware attack path' {
         It 'ignores internal-only forwarding rules (no false positive)' {
             Set-TPRawData -Key 'EXO-Inventory' -Data (NewRaw3 'EXO' @{
                 InboxRulesForwarding = @(
-                    [pscustomobject]@{ IsExternal = $false; Mailbox = 'sales@contoso.com'
+                    [pscustomobject]@{ IsExternal = $false; IsUnresolved = $false; Mailbox = 'sales@contoso.com'
                                        RuleName = 'To team'; ExternalRecipients = @() }
                 )
+                Stats                = @{ ScanLimitReached = $false }
             })
             (GetVerdict3 'Test-TPControlEXOInboxRulesForwarding' 'EXO-7.2').State | Should -Be 'Satisfied' `
                 -Because 'internal forwarding is normal business behavior — flagging it would bury the real attacker rule in noise'
@@ -1471,9 +1475,10 @@ Describe 'Golden fixtures — ransomware attack path' {
             # results file un-replayable.
             Set-TPRawData -Key 'EXO-Inventory' -Data (NewRaw3 'EXO' @{
                 InboxRulesForwarding = @(
-                    [pscustomobject]@{ IsExternal = $false; Mailbox = 'a@contoso.com'
+                    [pscustomobject]@{ IsExternal = $false; IsUnresolved = $false; Mailbox = 'a@contoso.com'
                                        RuleName = 'Old'; ExternalRecipients = @() }
                 )
+                Stats                = @{ ScanLimitReached = $false }
                 SectionStatus        = @{ InboxRulesForwarding = 'Collected' }
             })
             (GetVerdict3 'Test-TPControlEXOInboxRulesForwarding' 'EXO-7.2').State | Should -Be 'Satisfied'
