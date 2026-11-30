@@ -157,6 +157,9 @@ function Publish-TPComplianceMatrix {
                 PCIDSS          = [string](Get-TPNestedProperty -Object $ctrl -Path 'References.PCIDSS'   -Default '')
                 DISASTIG        = [string](Get-TPNestedProperty -Object $ctrl -Path 'References.DISASTIG' -Default '')
                 MITRE           = [string]((Get-TPNestedProperty -Object $ctrl -Path 'References.MITRE' -Default @()) -join ', ')
+                # ASD Essential Eight requirement ids (a mapping, every one Partial;
+                # Config/essential-eight.json). Its own sheet; no percentage.
+                EssentialEight  = [string]((Get-TPNestedProperty -Object $ctrl -Path 'References.EssentialEight' -Default @()) -join ', ')
             }
         })
     }
@@ -523,6 +526,9 @@ FW_SHEETS = [
     ('ISO 27001',   'ISO27001', 'ISO 27001',  [('Control ID',16),('Title',36),('State',12),('Severity',10),('ISO Ref',14),('Remediation',40)]),
     ('SOC 2',       'SOC2',     'SOC 2',      [('Control ID',16),('Title',36),('State',12),('Severity',10),('SOC2 Ref',14),('Remediation',40)]),
     ('HIPAA §164',  'HIPAA',    'HIPAA',      [('Control ID',16),('Title',36),('State',12),('Severity',10),('HIPAA Ref',14),('Remediation',40)]),
+    # A mapping, not a score: deliberately absent from the Framework Compliance
+    # percentages above. Each control partly evidences the requirements named.
+    ('Essential Eight', 'EssentialEight', 'E8', [('Control ID',16),('Title',36),('State',12),('Severity',10),('E8 Ref',30),('Remediation',40)]),
 ]
 for sheet_title, fw_key, ref_col_name, cols in FW_SHEETS:
     fw_rows = []

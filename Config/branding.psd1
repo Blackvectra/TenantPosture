@@ -13,7 +13,7 @@
     LogoUrl        = ''
 
     # Which framework cards the HTML report shows when -Framework is not
-    # given: NIST, CIS, SCuBA, CMMC or All. Presentation only: every framework
+    # given: NIST, CIS, SCuBA, CMMC, EssentialEight or All. Presentation only: every framework
     # is still scored and the results JSON is unchanged.
     DefaultFramework = 'All'
 

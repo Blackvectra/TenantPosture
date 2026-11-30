@@ -134,7 +134,7 @@ function New-TPProfile {
         [ValidatePattern('^$|^https://[^\s''"<>]{1,300}$')] [string] $LogoUrl = '',
 
         # Which framework cards the HTML report shows when -Framework is not given.
-        [ValidateSet('All', 'NIST', 'CIS', 'SCuBA', 'CMMC')]
+        [ValidateSet('All', 'NIST', 'CIS', 'SCuBA', 'CMMC', 'EssentialEight')]
         [string] $DefaultFramework = 'All',
 
         # Address(es) or @domains that must appear in every managed domain's DMARC rua (DNS-1.3).
