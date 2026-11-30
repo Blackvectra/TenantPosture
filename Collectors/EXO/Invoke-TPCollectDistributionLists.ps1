@@ -438,7 +438,7 @@ function Invoke-TPCollectDistributionLists {
                 $cfRows = @(@(Get-TPNestedProperty -Object $cfRaw -Path 'Data.ConnectionFilter' -Default @()) | ForEach-Object {
                     [ordered]@{
                         Name        = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                        IsDefault   = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                        IsDefault   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                         IPAllowList = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'IPAllowList' -Default $null))
                     } })
                 $d.BypassInputs.Source.ConnectionFilter = 'Reused EXO-ConnectionFilter'
@@ -448,7 +448,7 @@ function Invoke-TPCollectDistributionLists {
                 $cfRows = @(@(Invoke-TPDlRead -Command $cfCmd -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats) | ForEach-Object {
                     [ordered]@{
                         Name        = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                        IsDefault   = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                        IsDefault   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                         IPAllowList = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'IPAllowList' -Default $null))
                     } })
                 $d.BypassInputs.Source.ConnectionFilter = 'Read'
@@ -492,7 +492,7 @@ function Invoke-TPCollectDistributionLists {
             $d.BypassInputs.AntiSpamPolicies = @($policies | ForEach-Object {
                 [ordered]@{
                     Name                  = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                    IsDefault             = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                    IsDefault             = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                     RecommendedPolicyType = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
                     AllowedSenders        = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'AllowedSenders' -Default $null))
                     AllowedSenderDomains  = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'AllowedSenderDomains' -Default $null))
@@ -501,7 +501,9 @@ function Invoke-TPCollectDistributionLists {
             $ruleRows = @()
             if ($rulesRead) {
                 $ruleRows = @(@($rulesRaw) | ForEach-Object {
-                    $hasExc = if (Test-TPDlHasField -Item $_ -Key 'HasExceptions') { [bool](Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $true) }
+                    # A HasExceptions that is present but not a readable boolean stays $null (not read); Get-TPInForcePolicies
+                    # credits a rule with covering everyone only on an explicit $false.
+                    $hasExc = if (Test-TPDlHasField -Item $_ -Key 'HasExceptions') { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $null) }
                               else { [bool]@(@(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default $null)) + @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default $null)) + @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default $null))).Count }
                     [ordered]@{
                         Name                      = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')

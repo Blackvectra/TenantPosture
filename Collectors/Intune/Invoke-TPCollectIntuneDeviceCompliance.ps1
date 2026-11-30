@@ -334,10 +334,11 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                 $blocks = @()
                 foreach ($plat in @('windows','windowsHome','windowsMobile','ios','android','androidForWork','mac','macOS')) {
                     $r = Get-TPObjectField -Item $p -Key "${plat}Restriction" -Default $null
-                    if ($r) { $blocks += @{ Platform = $plat; PlatformBlocked = [bool](Get-TPObjectField -Item $r -Key 'platformBlocked' -Default $false); PersonalBlocked = [bool](Get-TPObjectField -Item $r -Key 'personalDeviceEnrollmentBlocked' -Default $false); OsMinimumVersion = [string](Get-TPObjectField -Item $r -Key 'osMinimumVersion' -Default '') } }
+                    # $null = Graph did not return the flag: not read, never "not blocked".
+                    if ($r) { $blocks += @{ Platform = $plat; PlatformBlocked = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'platformBlocked' -Default $null); PersonalBlocked = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'personalDeviceEnrollmentBlocked' -Default $null); OsMinimumVersion = [string](Get-TPObjectField -Item $r -Key 'osMinimumVersion' -Default '') } }
                 }
                 $single = Get-TPObjectField -Item $p -Key 'platformRestriction' -Default $null
-                if ($single) { $blocks += @{ Platform = [string](Get-TPObjectField -Item $p -Key 'platformType' -Default ''); PlatformBlocked = [bool](Get-TPObjectField -Item $single -Key 'platformBlocked' -Default $false); PersonalBlocked = [bool](Get-TPObjectField -Item $single -Key 'personalDeviceEnrollmentBlocked' -Default $false); OsMinimumVersion = [string](Get-TPObjectField -Item $single -Key 'osMinimumVersion' -Default '') } }
+                if ($single) { $blocks += @{ Platform = [string](Get-TPObjectField -Item $p -Key 'platformType' -Default ''); PlatformBlocked = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $single -Key 'platformBlocked' -Default $null); PersonalBlocked = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $single -Key 'personalDeviceEnrollmentBlocked' -Default $null); OsMinimumVersion = [string](Get-TPObjectField -Item $single -Key 'osMinimumVersion' -Default '') } }
                 $entry = @{
                     Id          = $id
                     DisplayName = [string](Get-TPObjectField -Item $p -Key 'displayName' -Default '')
