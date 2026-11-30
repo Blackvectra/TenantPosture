@@ -980,7 +980,15 @@ function Test-TPControlEXOAlertForwarding {
     $matched  = @($policies | Where-Object {
         (@([string]$_.Name, [string]$_.ThreatType, (@($_.Operation) -join ' ')) -join ' ') -match $pattern
     })
-    $active = @($matched | Where-Object { -not $_.Disabled })
+    $active = @($matched | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+    # Disabled not read (Purview collector stores $null): neither coverage nor its absence.
+    $stateUnread = @($matched | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+    if ($active.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No alert policy covering forwarding or redirect rule creation was read as enabled, but whether $($stateUnread.Count) matching policy(ies) are turned on was not read (Disabled not returned): $((@($stateUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', '). Confirm in the Microsoft Defender portal > Policies & rules > Alert policy."
+        return
+    }
 
     if ($active.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
@@ -1064,7 +1072,15 @@ function Test-TPControlEXOAlertVolume {
     $matched  = @($policies | Where-Object {
         (@([string]$_.Name, [string]$_.ThreatType, (@($_.Operation) -join ' ')) -join ' ') -match $pattern
     })
-    $active = @($matched | Where-Object { -not $_.Disabled })
+    $active = @($matched | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+    # Disabled not read (Purview collector stores $null): neither coverage nor its absence.
+    $stateUnread = @($matched | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+    if ($active.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No alert policy covering unusual mail volume or user-reported phish was read as enabled, but whether $($stateUnread.Count) matching policy(ies) are turned on was not read (Disabled not returned): $((@($stateUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', '). Confirm in the Microsoft Defender portal > Policies & rules > Alert policy."
+        return
+    }
 
     if ($active.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `

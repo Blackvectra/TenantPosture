@@ -684,9 +684,20 @@ function Test-TPControlDefenderAlertNotification {
         return
     }
 
-    $enabled = @($policies | Where-Object { -not $_.Disabled })
+    $enabled = @($policies | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
     $high    = @($enabled  | Where-Object { $_.Severity -in @('High','Critical') })
     $silent  = @($high     | Where-Object { @($_.NotifyUser).Count -eq 0 })
+    # A High/Critical policy whose Disabled was not read (Purview collector stores $null) may be
+    # an enabled one: never counted, and while nothing read falls short, the verdict waits on it.
+    $highUnread = @($policies | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -and $_.Severity -in @('High','Critical') })
+    $unreadNote = if ($highUnread.Count -gt 0) { " Not read: whether $($highUnread.Count) High/Critical alert policy(ies) are turned on (Disabled not returned): $((@($highUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', ')." } else { '' }
+
+    if ($high.Count -eq 0 -and $highUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No High or Critical alert policy was read as enabled.$unreadNote"
+        return
+    }
 
     if ($high.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category `
@@ -705,9 +716,13 @@ function Test-TPControlDefenderAlertNotification {
         if (-not $routing.Configured) {
             Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
                 -Title $ctrl.Title -FrameworkIds $cit `
-                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have email recipients configured. Not assessed: whether any recipient is the NRG monitoring address, because no monitoring address is configured (-MonitoringAddress, MonitoringAddresses in clients.json, or MonitoringAddresses in branding.psd1)." `
+                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have email recipients configured. Not assessed: whether any recipient is the NRG monitoring address, because no monitoring address is configured (-MonitoringAddress, MonitoringAddresses in clients.json, or MonitoringAddresses in branding.psd1).$unreadNote" `
                 -CurrentValue "$($high.Count) of $($high.Count) High/Critical policies have recipients; routing to NRG not checked" `
                 -RequiredValue 'Every enabled High/Critical alert policy notifies the NRG monitoring address'
+        } elseif ($routing.Unrouted.Count -eq 0 -and $highUnread.Count -gt 0) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+                -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Not assessed. All $($high.Count) High/Critical alert policy(ies) read as enabled notify a configured NRG monitoring address.$unreadNote"
         } elseif ($routing.Unrouted.Count -eq 0) {
             Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
                 -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
@@ -719,7 +734,7 @@ function Test-TPControlDefenderAlertNotification {
             $st = if ($routing.Routed.Count -gt 0) { 'Partial' } else { 'Gap' }
             Add-TPFinding -ControlId $cid -State $st -Category $ctrl.Category `
                 -Title $ctrl.Title -Severity $(if ($st -eq 'Gap') { $ctrl.Severity } else { 'Medium' }) -FrameworkIds $cit `
-                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have recipients. Shortfall: $($routing.Unrouted.Count) of $($high.Count) do not notify a configured NRG monitoring address, so those alerts go to people who may not be watching for them." `
+                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have recipients. Shortfall: $($routing.Unrouted.Count) of $($high.Count) do not notify a configured NRG monitoring address, so those alerts go to people who may not be watching for them.$unreadNote" `
                 -CurrentValue "$($routing.Routed.Count) of $($high.Count) policies notify the NRG monitoring address" `
                 -RequiredValue 'Every enabled High/Critical alert policy notifies the NRG monitoring address' `
                 -Remediation $ctrl.Remediation -AffectedObjects $affected
@@ -734,7 +749,7 @@ function Test-TPControlDefenderAlertNotification {
         })
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "$($silent.Count) of $($high.Count) enabled High/Critical alert policy(ies) have no email recipients. These alerts fire into the portal where nobody is watching — during an incident the tenant is generating exactly the signal that is needed and delivering it to no one." `
+            -Detail "$($silent.Count) of $($high.Count) enabled High/Critical alert policy(ies) have no email recipients. These alerts fire into the portal where nobody is watching — during an incident the tenant is generating exactly the signal that is needed and delivering it to no one.$unreadNote" `
             -CurrentValue "$($silent.Count) High/Critical policies with no recipients" `
             -RequiredValue 'Every enabled High/Critical alert policy has at least one notification recipient' `
             -Remediation $ctrl.Remediation -AffectedObjects $affected
@@ -908,14 +923,14 @@ function Test-TPControlDefenderDLPSITs {
             $tSits = @($testRules | ForEach-Object { $_.SITs } | Sort-Object -Unique)
             $verified += "Not counted (policy in test mode or off): $($testRules.Count) rule(s)$(if ($tSits.Count) { " that would detect $(@($tSits | Select-Object -First 6) -join ', ')" }) in $((@($testRules | ForEach-Object { $_.Policy } | Sort-Object -Unique)) -join ', ')."
         }
-        $unk = @(if ($unknownRules.Count -gt 0) { "whether $($unknownRules.Count) rule(s) are in an enforcing policy, because their parent policy was not found among the collected policies or its Mode was empty or not recognized." })
+        $unk = @(if ($unknownRules.Count -gt 0) { "whether $($unknownRules.Count) rule(s) are in an enforcing policy, because their parent policy was not found among the collected policies or its Mode was empty or not recognized, or the rule did not return its own enabled state (Disabled)." })
         Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -NotEstablished $unk `
             -CurrentValue "$($sitNames.Count) distinct sensitive information type(s) in enforcing rules"
     } elseif ($unknownSit.Count -gt 0) {
         # A rule matching a type whose parent policy was not found may be enforcing: not a Gap. A rule
         # matching no type cannot meet the requirement in any mode, so it does not hold the Gap back.
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "No rule in an enforcing policy matches a sensitive information type, but $($unknownSit.Count) enabled rule(s) that match one belong to a policy that was not found among the collected policies or whose Mode was empty or not recognized ($((@($unknownSit | ForEach-Object { $_.Policy } | Sort-Object -Unique)) -join ', ')), so whether they enforce is unknown; not assessed."
+            -Detail "No rule in an enforcing policy matches a sensitive information type, but $($unknownSit.Count) enabled rule(s) that match one belong to a policy that was not found among the collected policies or whose Mode was empty or not recognized, or did not return their own enabled state (Disabled) ($((@($unknownSit | ForEach-Object { $_.Policy } | Sort-Object -Unique)) -join ', ')), so whether they enforce is unknown; not assessed."
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
@@ -972,7 +987,15 @@ function Test-TPControlDefenderRiskyAppAlerts {
         ) -join ' '
         $hay -match $pattern
     })
-    $active = @($matched | Where-Object { -not $_.Disabled })
+    $active = @($matched | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+    # Disabled not read (Purview collector stores $null): neither coverage nor its absence.
+    $stateUnread = @($matched | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+    if ($active.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No alert policy covering OAuth consent or application permission grants was read as enabled, but whether $($stateUnread.Count) matching policy(ies) are turned on was not read (Disabled not returned): $((@($stateUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', '). Confirm in the Microsoft Defender portal > Policies & rules > Alert policy."
+        return
+    }
 
     if ($active.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
@@ -1114,7 +1137,11 @@ function Test-TPControlDefenderEndpointDLP {
             $states = @(Get-TPDlpRuleStates -Policies $enforcing -Rules @($pvw.Data['DLPRules'] ?? @()))
             $live   = @($states | Where-Object { $_.State -eq 'Enforcing' })
             $off    = @($states | Where-Object { $_.State -eq 'Disabled' })
-            if ($live.Count -gt 0) {
+            # Unknown here: the rule's own Disabled was not read (the parent policy is enforcing).
+            $ruleUnk = @($states | Where-Object { $_.State -eq 'Unknown' })
+            if ($live.Count -eq 0 -and $ruleUnk.Count -gt 0) {
+                $unknown += "whether the enforcing Endpoint DLP polic$plural ($enfNames) has an enabled rule, because $($ruleUnk.Count) rule(s) did not return their enabled state (Disabled): $(($ruleUnk | ForEach-Object { "$($_.Rule) [$($_.Policy)]" }) -join ', ')."
+            } elseif ($live.Count -gt 0) {
                 $blocks = @($live | Where-Object { $_.Blocks -eq $true }).Count
                 $notify = @($live | Where-Object { $_.Blocks -eq $false }).Count
                 $unread = @($live | Where-Object { $null -eq $_.Blocks }).Count

@@ -22,7 +22,8 @@ function Get-TPDlpRuleStates {
         rule in a policy whose Mode is Enable), TestMode (enabled rule in a policy whose
         Mode is TestWithNotifications, TestWithoutNotifications, Disable or
         PendingDeletion), Unknown (parent not found, or its Mode empty or not
-        recognized) or Disabled, with the rule's sensitive information types and
+        recognized, or a rule in an enforcing policy whose own Disabled flag was not
+        read) or Disabled, with the rule's sensitive information types and
         whether it blocks.
     #>
     [CmdletBinding()]
@@ -36,10 +37,12 @@ function Get-TPDlpRuleStates {
     foreach ($r in @($Rules | Where-Object { $null -ne $_ })) {
         $parent = [string](Get-TPObjectField -Item $r -Key 'ParentPolicyName' -Default '')
         $pm = if ($parent -and $mode.ContainsKey($parent)) { $mode[$parent] } else { '' }
-        $disabled = (Get-TPObjectField -Item $r -Key 'Disabled' -Default $false) -eq $true
+        $disabled = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'Disabled' -Default $null)
         # Only Enable enforces; only Microsoft's documented non-enforcing Mode values are test mode / off.
-        # An empty, absent or unrecognized Mode (or a parent not found) says nothing: Unknown.
-        $state = if ($disabled) { 'Disabled' }
+        # An empty, absent or unrecognized Mode (or a parent not found) says nothing: Unknown. A rule
+        # whose Disabled was not read may or may not run inside an enforcing policy: Unknown too.
+        $state = if ($disabled -eq $true) { 'Disabled' }
+                 elseif ($pm -eq 'Enable' -and $null -eq $disabled) { 'Unknown' }
                  elseif ($pm -eq 'Enable') { 'Enforcing' }
                  elseif ($pm -in @('TestWithNotifications', 'TestWithoutNotifications', 'Disable', 'PendingDeletion')) { 'TestMode' }
                  else { 'Unknown' }
@@ -47,7 +50,7 @@ function Get-TPDlpRuleStates {
         [pscustomobject]@{
             Rule = [string](Get-TPObjectField -Item $r -Key 'Name' -Default ''); Policy = $parent; PolicyMode = $pm; State = $state
             SITs = @(@(Get-TPObjectField -Item $r -Key 'SensitiveInfoTypes' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
-            Blocks = $(if ($null -eq $blocks) { $null } else { [bool]$blocks })
+            Blocks = ConvertTo-TPTriStateBool $blocks
         }
     }
 }
