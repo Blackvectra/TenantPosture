@@ -23,6 +23,7 @@ coming back to this after six months, start here.
 | Print device guidance (no scan) | `New-TPDeviceGuide.ps1` |
 | Compare two tenants (a prospect against a client) | `Compare-TPTenantBaseline.ps1 -ResultsA a.json -ResultsB b.json -OutputPath .\out` |
 | See every client at once (who is due, what regressed) | `New-TPFleetDashboard.ps1` |
+| See what got worse since the last run (scheduled monitoring) | `New-TPDriftReport.ps1 -Path .\output -Tenant <tenant>` |
 | Prove a fix to a client | `Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\<before>-results.json` |
 | Hand a new client "where you stand" + a 30/60/90 plan | Add `-OnboardingReport` |
 | Set up a new machine | `Install-TPPrerequisites.ps1` |
@@ -321,6 +322,21 @@ The usual way is right after a re-check:
 state before and after with a verdict, both run times, tool versions and both
 files' SHA-256. Not verifiable is never shown as fixed; two tenants, or an "after"
 that is older, are refused.
+
+### `New-TPDriftReport.ps1` — connects to nothing
+
+What got worse since the previous run of one tenant, for a scheduled assessment
+(see "Scheduled drift monitoring" in the README for unattended app-only runs):
+
+```powershell
+.\New-TPDriftReport.ps1 -Path .\output -Tenant contoso      # newest run vs the one before it
+.\New-TPDriftReport.ps1 -BeforeResults earlier-results.json -AfterResults later-results.json
+```
+
+**Gives you:** `<tenant>-drift-<time>.html` and `.md`: regressions first, then
+controls newly not assessed (never counted as regressions), then improvements.
+Exit 5 when something regressed, 6 when only coverage was lost, 0 otherwise, and
+4 when it could not compare (fewer than two runs, two tenants, two selections).
 
 ---
 

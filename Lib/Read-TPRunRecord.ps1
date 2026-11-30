@@ -3,7 +3,8 @@
 # Read-TPRunRecord.ps1
 #
 # Purpose: Read one saved assessment results file for the offline MSP
-#   deliverables (the fleet dashboard and the proof of fix), keeping only what
+#   deliverables (the fleet dashboard, the proof of fix and the drift report),
+#   keeping only what
 #   they render: Metadata, each finding's ControlId / State / Severity / Title /
 #   CurrentValue / RequiredValue / Category, and the BaselineCompliance block.
 #   RawData, Exceptions, Connections and every finding's Detail and
@@ -190,4 +191,69 @@ function Get-TPRunScope {
     if ($null -ne $sel -and [bool](Get-TPObjectField -Item $sel -Key 'Partial' -Default $true)) { return 'Partial' }
     if ([bool](Get-TPObjectField -Item $Metadata -Key 'QuickScan' -Default $false)) { return 'Quick' }
     return 'Full'
+}
+
+# Why two run records cannot be compared as an earlier and a later run of ONE
+# tenant, or '' when they can. The one guard the proof of fix and the drift
+# report share: an incident-response output; a TenantId missing on either side
+# or different (compared, never rendered); a recorded assessment time that is
+# unreadable on either side, or a later run that is not newer. -Deliverable
+# names the output in the sentence ('A proof of fix').
+function Get-TPRunPairRefusal {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [object] $Before,
+        [Parameter(Mandatory)] [object] $After,
+        [Parameter(Mandatory)] [string] $Deliverable,
+        [string] $BeforeName = 'before',
+        [string] $AfterName = 'after'
+    )
+    foreach ($rec in @($Before, $After)) {
+        if ([bool](Get-TPObjectField -Item $rec -Key 'IsIncidentResponse' -Default $false)) { return "An incident-response output is not an assessment run; $($Deliverable.Substring(0, 1).ToLowerInvariant() + $Deliverable.Substring(1)) compares two assessment results files." }
+    }
+    $mb = Get-TPObjectField -Item $Before -Key 'Metadata' -Default $null
+    $ma = Get-TPObjectField -Item $After -Key 'Metadata' -Default $null
+    $tb = ([string](Get-TPObjectField -Item $mb -Key 'TenantId' -Default '')).Trim()
+    $ta = ([string](Get-TPObjectField -Item $ma -Key 'TenantId' -Default '')).Trim()
+    if (-not $tb -or -not $ta) { return 'Refusing: one of the results files carries no TenantId, so it cannot be shown to be the same tenant.' }
+    if (-not $tb.Equals($ta, [System.StringComparison]::OrdinalIgnoreCase)) { return "Refusing: the two results files are from different tenants (their TenantIds differ). $Deliverable compares one tenant with itself." }
+    $timeB = Get-TPRunRecordTime -Record $Before
+    $timeA = Get-TPRunRecordTime -Record $After
+    if ($null -eq $timeB -or $null -eq $timeA) { return 'Refusing: a results file records no readable assessment time, so which run came first cannot be established.' }
+    if ($timeA -le $timeB) { return "Refusing: the $AfterName run ($($timeA.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC) is not newer than the $BeforeName run ($($timeB.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC)." }
+    return ''
+}
+
+# What an offline deliverable prints about one run as evidence: its recorded
+# time (UTC), tool version, the SHA-256 and name of the file, its scope and
+# selection patterns. Never the operator and never the TenantId.
+function Get-TPRunEvidence {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [object] $Record)
+    $meta = Get-TPObjectField -Item $Record -Key 'Metadata' -Default $null
+    $sel = Get-TPObjectField -Item $meta -Key 'ControlSelection' -Default $null
+    $time = Get-TPRunRecordTime -Record $Record
+    return [ordered]@{
+        RunTime     = $(if ($null -ne $time) { $time.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture) + ' UTC' } else { 'Not recorded' })
+        ToolVersion = [string](Get-TPObjectField -Item $meta -Key 'ToolVersion' -Default '')
+        Sha256      = [string](Get-TPObjectField -Item $Record -Key 'Sha256' -Default '')
+        FileName    = [string](Get-TPObjectField -Item $Record -Key 'FileName' -Default '')
+        Scope       = (Get-TPRunScope -Metadata $meta)
+        Include     = @(@(Get-TPObjectField -Item $sel -Key 'Include' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        Exclude     = @(@(Get-TPObjectField -Item $sel -Key 'Exclude' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    }
+}
+
+# The note both comparisons print when two runs were made by different tool
+# versions, or '' when the versions match. Takes two Get-TPRunEvidence blocks.
+function Get-TPRunVersionNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Before, [Parameter(Mandatory)] [object] $After)
+    $vb = [string](Get-TPObjectField -Item $Before -Key 'ToolVersion' -Default '')
+    $va = [string](Get-TPObjectField -Item $After -Key 'ToolVersion' -Default '')
+    if ($vb -eq $va) { return '' }
+    return "The two runs were made by different tool versions ($(if ($vb) { $vb } else { 'not recorded' }) and $(if ($va) { $va } else { 'not recorded' })); a check tightened between versions can change a verdict without the tenant changing."
 }
