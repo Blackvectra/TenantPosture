@@ -240,20 +240,32 @@ Not defects in this tool, but they stop it or its companions from running.
 
 Found on a real workstation on 2026-10-04; each fix is its own change.
 
-- **It accepts Microsoft.Graph.Authentication 2.0 or later.** The module manifest requires 2.20.0
-  to 2.99.99, so a machine holding only an older 2.x (2.9.1 was seen) passes the installer and the
-  module then fails to load. Install the supported range with
-  `Install-PSResource Microsoft.Graph.Authentication -Version '[2.20.0, 3.0.0)'` and remove the
-  older version.
-- **The Microsoft Store `python` alias counts as Python.** On Windows, `python.exe` under
-  `WindowsApps` is a stub that opens the Store; the installer reports "Python found" and the
-  openpyxl step fails. Install Python from python.org or `winget install Python.Python.3.12`.
-- **The duplicate MSAL check needs a module function it has not loaded.** The installer
-  dot-sources `Lib/Repair-TPModuleHealth.ps1`, which calls `Get-TPObjectField` from the module,
-  so the check cannot complete before the module is imported. Run `Repair-TPModuleHealth
-  -PlanOnly` after `Import-Module`.
-- **The Microsoft Store build of PowerShell.** The Exchange Online module failed to import from it;
-  launch "PowerShell 7 (x64)" (the MSI build) instead. The entry point warns about it.
+- **Fixed (PR #PRNUM): it accepted Microsoft.Graph.Authentication 2.0 or later.** The module manifest
+  requires 2.20.0 to 2.99.99, so a machine holding only an older 2.x (2.9.1 was seen) passed the
+  installer and the module then failed to load. The installer, the entry point's preflight and
+  `Get-TPModuleHealth` now read the range from the manifest (`Get-TPRequiredModuleRange`), and the
+  two batch runners' `#Requires` lines name 2.20.0. `TP.InstallerReadiness.Tests.ps1` runs the
+  installer with the module commands mocked and holds it to installing the range on 2.9.1. Not yet
+  seen on a Windows workstation.
+- **Fixed (PR #PRNUM): the Microsoft Store `python` alias counted as Python.** On Windows,
+  `python.exe` under `WindowsApps` can be a stub that opens the Store. The installer reported
+  "Python found" and the openpyxl step failed. The installer now takes the first interpreter
+  that reports a Python 3 version (`Find-TPPython`), tries every match on PATH for each name, and
+  runs it by full path; a candidate that reports no version is named and passed over. Tested with
+  the command lookup and the version probe mocked; what the stub prints on a real workstation was
+  not observed here, and the rule does not depend on it. Still open: the XLSX publishers look for
+  `python3` then `python` by name and keep the first that imports openpyxl, so an interpreter
+  reachable only as `py` is not used at run time. That needs a Windows workstation to confirm.
+- **Fixed (PR #PRNUM): the duplicate MSAL check needed a module function it had not loaded.** The
+  installer dot-sourced `Lib/Repair-TPModuleHealth.ps1`, which calls `Get-TPObjectField`, without
+  loading it, so the check reported "Duplicate check skipped" before `Import-Module`. Every helper
+  the installer dot-sources now loads from one list (`$helperPaths`), which includes
+  `Lib/Get-TPObjectField.ps1`. A fresh PowerShell given only that list plans the removal under
+  StrictMode in the test.
+- **Open: the Microsoft Store build of PowerShell.** The Exchange Online module failed to import from
+  it. The installer and the entry point detect it (`$PSHOME` under `WindowsApps`) and warn. Whether
+  anything short of the MSI build makes the import work needs a real Windows workstation, so
+  nothing more is changed. Launch "PowerShell 7 (x64)" (the MSI build) instead.
 
 ## HIPAA citation judgments not yet decided
 

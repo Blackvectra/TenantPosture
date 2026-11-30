@@ -359,6 +359,7 @@ Describe 'Workflow security' {
             $reviewed = @{
                 'TenantPosture.psm1|$file.FullName'  = 'the *.ps1 files under each $loadOrder folder; the foreach over $loadOrder is traced'
                 'Apply-TPBaseline.ps1|$resolvedFile' = 'the Apply-TP*.ps1 files under Join-Path $scriptDir ''Apply'', which is traced'
+                'Install-TPPrerequisites.ps1|$helper' = 'each entry of $helperPaths, every one a Join-Path $scriptDir ''Lib'' <file>, which is traced'
             }
             $keys = @($script:Scan.Untraced | ForEach-Object { '{0}|{1}' -f $_.File, $_.Text })
             $open = @($script:Scan.Untraced | Where-Object { -not $reviewed.ContainsKey(('{0}|{1}' -f $_.File, $_.Text)) } |
