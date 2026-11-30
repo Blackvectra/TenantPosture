@@ -35,8 +35,9 @@ Describe 'Unread booleans: endpoint ingest, Intune enrollment restrictions and t
         $script:Mod = Get-Module 'TenantPosture'
 
         # Stand-ins placed in MODULE scope, where the collectors resolve them.
-        function script:Inject { param([string] $Name, [string] $Body)
-            & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } $Name $Body }
+        # The body is re-created from its AST inside the module, so it runs in module scope (its $script: is the module's).
+        function script:Inject { param([string] $Name, [scriptblock] $Body)
+            & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value $b.Ast.GetScriptBlock() } $Name $Body }
         # Unqualified 'function:' inside the module scope: 'function:script:X' silently removes nothing.
         function script:Remove { param([string] $Name)
             & $script:Mod { param($n) Remove-Item -Path "function:$n" -ErrorAction SilentlyContinue } $Name }
@@ -160,15 +161,15 @@ Describe 'Unread booleans: endpoint ingest, Intune enrollment restrictions and t
 
         BeforeAll {
             $script:ExoStubs = [ordered]@{
-                'Get-AcceptedDomain'                 = 'foreach ($d in @(''contoso.com'', ''contoso.onmicrosoft.com'')) { [pscustomobject]@{ DomainName = $d } }'
-                'Get-DistributionGroup'              = ''
-                'Get-DynamicDistributionGroup'       = ''
-                'Get-DistributionGroupMember'        = 'param($Identity, $ResultSize)'
-                'Get-DynamicDistributionGroupMember' = 'param($Identity, $ResultSize)'
-                'Get-TransportRule'                  = ''
-                'Get-HostedConnectionFilterPolicy'   = 'foreach ($x in $script:UbExo.ConnFilter) { $x }'
-                'Get-HostedContentFilterPolicy'      = 'foreach ($x in $script:UbExo.AntiSpam) { $x }'
-                'Get-HostedContentFilterRule'        = 'foreach ($x in $script:UbExo.AntiSpamRules) { $x }'
+                'Get-AcceptedDomain'                 = { foreach ($d in @('contoso.com', 'contoso.onmicrosoft.com')) { [pscustomobject]@{ DomainName = $d } } }
+                'Get-DistributionGroup'              = { }
+                'Get-DynamicDistributionGroup'       = { }
+                'Get-DistributionGroupMember'        = { param($Identity, $ResultSize) }
+                'Get-DynamicDistributionGroupMember' = { param($Identity, $ResultSize) }
+                'Get-TransportRule'                  = { }
+                'Get-HostedConnectionFilterPolicy'   = { foreach ($x in $script:UbExo.ConnFilter) { $x } }
+                'Get-HostedContentFilterPolicy'      = { foreach ($x in $script:UbExo.AntiSpam) { $x } }
+                'Get-HostedContentFilterRule'        = { foreach ($x in $script:UbExo.AntiSpamRules) { $x } }
             }
             function script:Use-Exo { param([hashtable] $S)
                 $d = @{ ConnFilter = @(); AntiSpam = @(); AntiSpamRules = @() }

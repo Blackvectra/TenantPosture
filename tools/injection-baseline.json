@@ -361,6 +361,13 @@
       "Reason": "Test harness: the script block is built from code written in the test or from this repository's own parsed source, to stand in for a command or bind a parameter; no tenant or external input reaches it."
     },
     {
+      "Path": "Testing/TP.UnreadBool.DlIntuneDeviceDns.Tests.ps1",
+      "Rule": "InjectionRisk.Create",
+      "Text": "[scriptblock]::Create(\"param(`$devRaw) $($assign.Right.Extent.Text)\")",
+      "Count": 1,
+      "Reason": "Test harness: the script block is built from this repository's own parsed source (the right-hand side of the run summary's $ne assignment in Invoke-TPAssessment.ps1), to run that expression against a fixture; no tenant or external input reaches it"
+    },
+    {
       "Path": "Testing/TP.WebServer.Tests.ps1",
       "Rule": "InjectionRisk.Create",
       "Text": "[scriptblock]::Create(\"param($($attr.Extent.Text) [string] `$D) 'bound'\")",
