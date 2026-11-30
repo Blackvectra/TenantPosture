@@ -232,6 +232,28 @@ Describe 'Exchange and Defender scan findings' {
                 InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
             (Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1').State | Should -Be 'Gap'
         }
+        It 'RequireTls with a certificate name is certificate scoping, with no RestrictDomainsToCertificate' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Satisfied'
+            $f.Detail | Should -Match 'Scoped by sender TLS certificate: Hybrid \(certificate mail\.contoso\.com\)'
+        }
+        It 'an unread RequireTls is not evidence of certificate scoping, nor of an open connector (was: Gap)' {
+            # A results file without the field: the certificate name applies only when
+            # RequireTls is $true, so it neither scopes the connector nor shows it open
+            # to any domain. Not assessed, never a pass (context 7a has the other cases).
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Not -Match 'Scoped by sender TLS certificate'
+            $f.Detail | Should -Not -Match 'cleartext|accepts mail claiming any domain'
+            $f.Detail | Should -Match 'RequireTls was not read'
+            $f.Detail | Should -Match 'Hybrid'
+        }
         It 'the collector keeps the certificate fields and an unread restriction as unknown' {
             Inject 'Get-InboundConnector' { [pscustomobject]@{ Name = "Hybrid"; Enabled = $true; RequireTls = $true; SenderDomains = @("smtp:*;1"); SenderIPAddresses = @(); TlsSenderCertificateName = "mail.contoso.com"; RestrictDomainsToCertificate = $true } }
             Inject 'Get-OutboundConnector' { param($IncludeTestModeConnectors) @() }
@@ -247,17 +269,8 @@ Describe 'Exchange and Defender scan findings' {
 
     Context '7a. RequireTls not read is unknown, not "TLS not required"' {
         # The certificate name applies only when RequireTls is $true, so an unread
-        # RequireTls leaves both TLS enforcement and certificate scoping unknown.
-        It 'a certificate-named connector whose RequireTls was not read is not assessed (was: Gap)' {
-            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
-                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
-                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
-            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
-            $f.State | Should -Be 'NotApplicable'
-            $f.Detail | Should -Match 'RequireTls was not read'
-            $f.Detail | Should -Match 'Hybrid'
-            $f.Detail | Should -Not -Match 'cleartext|accepts mail claiming any domain'
-        }
+        # RequireTls leaves both TLS enforcement and certificate scoping unknown. The
+        # certificate-named case is in context 7 ('... nor of an open connector').
         It 'an unread RequireTls does not hide a weakening that was read' {
             Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
                 InboundConnectors = @(@{ Name = 'Partner'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
