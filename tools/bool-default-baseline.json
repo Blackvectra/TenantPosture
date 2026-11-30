@@ -225,18 +225,6 @@
     },
     {
       "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "RequireTls = [bool](Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "RestrictDomainsToIPAddresses = [bool](Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
       "Text": "TestMode = [bool](Get-TPObjectField -Item $_ -Key 'TestMode' -Default $false)",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
@@ -250,12 +238,6 @@
     {
       "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
       "Text": "AllEnabled = (@($mailboxes | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'AuditEnabled' -Default $false) }).Count -eq 0)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "AuditDisabled = [bool](Get-TPObjectField -Item $org -Key 'AuditDisabled' -Default $false)",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
     },
@@ -292,12 +274,6 @@
     {
       "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
       "Text": "NotifyOutboundSpam = [bool](Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "OAuth2ClientProfileEnabled= [bool](Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $false)",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
     },
@@ -898,12 +874,6 @@
     {
       "Path": "Evaluators/Test-TPControlMailFlow.ps1",
       "Text": "$unread = @($other | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
-      "Text": "if (-not (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false)) {",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
     },

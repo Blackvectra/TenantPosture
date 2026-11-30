@@ -116,9 +116,15 @@ function Test-TPControlEXOMailFlowConnectors {
     # a connector" — it is the specific weakenings that make one dangerous.
     $concerns = [System.Collections.Generic.List[object]]::new()
     $certNames = [System.Collections.Generic.List[string]]::new()
+    $unread = [System.Collections.Generic.List[object]]::new()
     foreach ($c in $enabledIn) {
         $name = [string](Get-TPObjectField -Item $c -Key 'Name')
-        if (-not (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false)) {
+        # RequireTls is read once and judged only when it is a boolean. Unread
+        # is unknown: never "accepts cleartext" (a weakening nobody saw) and
+        # never "TLS enforced" (a pass nobody saw).
+        $requireTls = Get-TPObjectField -Item $c -Key 'RequireTls' -Default $null
+        $tlsRead = $requireTls -is [bool]
+        if ($tlsRead -and -not $requireTls) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Does not require TLS — mail accepted over cleartext.' })
         }
         $ips = @(Get-TPObjectField -Item $c -Key 'SenderIPAddresses' -Default @())
@@ -134,10 +140,22 @@ function Test-TPControlEXOMailFlowConnectors {
         # is that scoping; an unread property is not evidence of it.
         $certName = [string](Get-TPObjectField -Item $c -Key 'TlsSenderCertificateName' -Default '')
         $certScoped = ((Get-TPObjectField -Item $c -Key 'RestrictDomainsToCertificate' -Default $null) -eq $true) -or
-                      ($certName -and (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false) -eq $true)
+                      ([bool]$certName -and $tlsRead -and $requireTls)
+        $unscoped = $ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)
+        # Microsoft applies TlsSenderCertificateName only when RequireTls is
+        # $true, so with RequireTls unread an otherwise unscoped connector that
+        # names a certificate is either scoped by it or open to any domain.
+        # Named, not judged either way.
+        $scopeUnread = $unscoped -and [bool]$certName -and -not $certScoped -and -not $tlsRead
         if ($certScoped) { $certNames.Add("$name (certificate $(if ($certName) { $certName } else { 'subject not read' }))") }
-        elseif ($ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)) {
+        elseif ($scopeUnread) {
+            $unread.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = "RequireTls was not read, so neither its TLS enforcement nor its scoping by certificate $certName (applied only when RequireTls is `$true) is assessed." })
+        }
+        elseif ($unscoped) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Scoped to no sender IP range and no specific sender domain — accepts mail claiming any domain from anywhere.' })
+        }
+        if (-not $tlsRead -and -not $scopeUnread) {
+            $unread.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'RequireTls was not read, so its TLS enforcement is not assessed.' })
         }
     }
     foreach ($c in $enabledOut) {
@@ -155,17 +173,27 @@ function Test-TPControlEXOMailFlowConnectors {
 
     $summary = "$($enabledIn.Count) inbound, $($enabledOut.Count) outbound connector(s) enabled"
     $certNote = if ($certNames.Count -gt 0) { " Scoped by sender TLS certificate: $(@($certNames) -join '; ')." } else { '' }
-    if ($concerns.Count -eq 0) {
+    $unreadList = (@($unread | ForEach-Object { "$($_.Connector) ($($_.Direction)) — $($_.Issue)" }) | Select-Object -First 5) -join ' '
+    $unreadNote = if ($unread.Count -gt 0) { " Not assessed for $($unread.Count) connector(s): $unreadList" } else { '' }
+    if ($concerns.Count -eq 0 -and $unread.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity 'Informational' -FrameworkIds $cit -CurrentValue $summary `
             -Detail "$summary, each TLS-enforced and scoped.$certNote Confirm every one is expected — a connector nobody recognizes is durable persistence that survives a password reset." `
             -AffectedObjects (@($enabledIn + $enabledOut))
+    } elseif ($concerns.Count -eq 0) {
+        # A connector whose RequireTls was not read is neither a weakening nor a
+        # pass, and a partly read list never supports "each TLS-enforced".
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
+            -FrameworkIds $cit `
+            -CurrentValue "$summary; $($unread.Count) not assessed" `
+            -Detail "Not assessed. $summary. No weakening was found in the settings that were read, but RequireTls was not read for $($unread.Count) inbound connector(s): $unreadList$certNote Confirm each with Get-InboundConnector (RequireTls, TlsSenderCertificateName, RestrictDomainsToCertificate) and re-run." `
+            -AffectedObjects $unread.ToArray()
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity $ctrl.Severity -FrameworkIds $cit `
             -CurrentValue "$summary; $($concerns.Count) weakening(s)" `
             -RequiredValue 'Every enabled connector TLS-enforced, scoped to known senders/recipients, and recognized' `
-            -Detail "$summary. $($concerns.Count) configuration weakening(s) found: $((@($concerns | ForEach-Object { "$($_.Connector) ($($_.Direction)) — $($_.Issue)" }) | Select-Object -First 5) -join ' ')$certNote" `
+            -Detail "$summary. $($concerns.Count) configuration weakening(s) found: $((@($concerns | ForEach-Object { "$($_.Connector) ($($_.Direction)) — $($_.Issue)" }) | Select-Object -First 5) -join ' ')$certNote$unreadNote" `
             -Remediation $ctrl.Remediation -AffectedObjects $concerns.ToArray()
     }
 }

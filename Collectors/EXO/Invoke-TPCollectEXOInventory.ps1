@@ -619,7 +619,10 @@ function Invoke-TPCollectEXOInventory {
                     ConnectorType    = [string](Get-TPObjectField -Item $_ -Key 'ConnectorType')
                     SenderDomains    = @(Get-TPObjectField -Item $_ -Key 'SenderDomains' -Default @()) | ForEach-Object { [string]$_ }
                     SenderIPAddresses= @(Get-TPObjectField -Item $_ -Key 'SenderIPAddresses' -Default @()) | ForEach-Object { [string]$_ }
-                    RequireTls       = [bool](Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $false)
+                    # Tri-state, kept only when the cmdlet returned a real boolean: an
+                    # unread RequireTls is unknown, never "TLS not required" (EXO-8.1
+                    # then names the connector as not assessed instead of a cleartext Gap).
+                    RequireTls       = $(if (($v = Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $null) -is [bool]) { $v } else { $null })
                     # Tri-state: a property the cmdlet did not return is unknown, not "off".
                     RestrictDomainsToIPAddresses = $(if ($null -ne ($v = Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $null)) { [bool]$v } else { $null })
                     # A connector can instead be scoped to the sending server's TLS

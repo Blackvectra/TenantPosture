@@ -15,6 +15,8 @@
 #   5. A preset covering everyone left the policies it shadows "in force" (false Partial).
 #   6. EXO-8.2 judged rules in test mode (Audit / AuditAndNotify) as enforced (false Gap).
 #   7. EXO-8.1 called a certificate-scoped inbound connector "accepts any domain" (false Gap).
+#   7a. EXO-8.1 read an unread RequireTls as $false, "accepts cleartext" (false Gap); held by
+#       the boolean-default check, TP.BoolDefault.Tests.ps1.
 #
 # Data keys: EXO-Inventory, EXO-MailboxConfig, Defender-Policies, AAD-Users.
 # Collector cases inject cmdlet stand-ins into module scope and feed raw
@@ -239,6 +241,61 @@ Describe 'Exchange and Defender scan findings' {
                 $c.TlsSenderCertificateName | Should -Be 'mail.contoso.com'
                 $c.RestrictDomainsToCertificate | Should -BeTrue
                 $null -eq $c.RestrictDomainsToIPAddresses | Should -BeTrue
+            } finally { Remove 'Get-InboundConnector'; Remove 'Get-OutboundConnector' }
+        }
+    }
+
+    Context '7a. RequireTls not read is unknown, not "TLS not required"' {
+        # The certificate name applies only when RequireTls is $true, so an unread
+        # RequireTls leaves both TLS enforcement and certificate scoping unknown.
+        It 'a certificate-named connector whose RequireTls was not read is not assessed (was: Gap)' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'RequireTls was not read'
+            $f.Detail | Should -Match 'Hybrid'
+            $f.Detail | Should -Not -Match 'cleartext|accepts mail claiming any domain'
+        }
+        It 'an unread RequireTls does not hide a weakening that was read' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Partner'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Gap'
+            @($f.AffectedObjects | ForEach-Object { $_.Issue }) -join ' ' | Should -Match 'accepts mail claiming any domain'
+            @($f.AffectedObjects | ForEach-Object { $_.Issue }) -join ' ' | Should -Not -Match 'cleartext'
+            $f.Detail | Should -Match 'RequireTls was not read'
+        }
+        It 'a scoped connector whose RequireTls was not read is not Satisfied (was: Gap)' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Gateway'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @('203.0.113.0/24') }) })
+            (Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1').State | Should -Be 'NotApplicable'
+        }
+        It 'RequireTls read as $false stays a Gap, and its certificate name does not scope the connector' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $false; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Gap'
+            $issues = @($f.AffectedObjects | ForEach-Object { $_.Issue }) -join ' '
+            $issues | Should -Match 'cleartext'
+            $issues | Should -Match 'accepts mail claiming any domain'
+        }
+        It 'the collector keeps an unread RequireTls as unknown and a returned one as read (was: $false)' {
+            Inject 'Get-InboundConnector' {
+                [pscustomobject]@{ Name = "Unread"; Enabled = $true; SenderDomains = @("smtp:*;1"); SenderIPAddresses = @(); TlsSenderCertificateName = "mail.contoso.com" }
+                [pscustomobject]@{ Name = "Off"; Enabled = $true; RequireTls = $false; SenderDomains = @("smtp:*;1"); SenderIPAddresses = @() }
+                [pscustomobject]@{ Name = "On"; Enabled = $true; RequireTls = $true; SenderDomains = @("smtp:*;1"); SenderIPAddresses = @() }
+            }
+            Inject 'Get-OutboundConnector' { param($IncludeTestModeConnectors) @() }
+            try {
+                $r = Invoke-TPCollectEXOInventory 3>$null
+                $byName = @{}; foreach ($c in $r.Data.InboundConnectors) { $byName[$c.Name] = $c }
+                $null -eq $byName['Unread'].RequireTls | Should -BeTrue
+                $byName['Off'].RequireTls | Should -BeOfType [bool]
+                $byName['Off'].RequireTls | Should -BeFalse
+                $byName['On'].RequireTls | Should -BeTrue
             } finally { Remove 'Get-InboundConnector'; Remove 'Get-OutboundConnector' }
         }
     }
