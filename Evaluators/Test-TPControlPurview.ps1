@@ -507,8 +507,9 @@ function Test-TPControlPurviewSensitiveInfoTypes {
     $states  = @(Get-TPDlpRuleStates -Policies @($pvw.Data['DLPPolicies'] ?? @()) -Rules @($pvw.Data['DLPRules'] ?? @()))
     $active  = @($states | Where-Object { $_.State -eq 'Enforcing' })
     $testR   = @($states | Where-Object { $_.State -eq 'TestMode' })
-    # Unknown: the parent policy was not found, so its Mode is unknown. Only such a rule that matches a
-    # type could change the verdict; one matching none cannot meet the requirement in any mode.
+    # Unknown: the parent policy was not found, so its Mode is unknown, or the rule's own Disabled was not
+    # read. Only such a rule that matches a type could change the verdict; one matching none cannot meet
+    # the requirement in any mode.
     $unknownR = @($states | Where-Object { $_.State -eq 'Unknown' -and @($_.SITs).Count -gt 0 })
     $withSit = @($active | Where-Object { @($_.SITs).Count -gt 0 })
     if ($withSit.Count -gt 0) {
@@ -517,7 +518,7 @@ function Test-TPControlPurviewSensitiveInfoTypes {
         Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -CurrentValue "$($withSit.Count) of $($active.Count) enforcing rules use SITs"
     } elseif ($unknownR.Count -gt 0) {
         # A rule whose parent policy was not found may be the enforcing one: not a Gap.
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "No rule in an enforcing DLP policy matches a sensitive information type, but $($unknownR.Count) enabled rule(s) that match one belong to a policy that was not found among the collected policies or whose Mode was empty or not recognized, so whether they enforce is unknown; not assessed."
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "No rule in an enforcing DLP policy matches a sensitive information type, but $($unknownR.Count) enabled rule(s) that match one belong to a policy that was not found among the collected policies or whose Mode was empty or not recognized, or did not return their own enabled state (Disabled), so whether they enforce is unknown; not assessed."
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "No enabled DLP rule matches on a sensitive information type ($($active.Count) enabled rule(s)). Regulated data (SSN, card numbers, health data) is not being detected." -CurrentValue "0 of $($active.Count) enabled rules use SITs" -RequiredValue 'Enabled DLP rules matching sensitive information types' -Remediation $ctrl.Remediation
     }
@@ -599,19 +600,23 @@ function Test-TPControlPurviewAuditPremium {
     $usersRaw = Get-TPRawData -Key 'AAD-Users'
     $rows     = @(Get-TPNestedProperty -Object $usersRaw -Path 'Data.Users' -Default @())
     $usersOk  = ($null -ne $usersRaw -and (Get-TPObjectField -Item $usersRaw -Key 'Success' -Default $false) -eq $true -and $rows.Count -gt 0)
-    $licensed = @($rows | Where-Object {
-        (Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and
-        [string](Get-TPObjectField -Item $_ -Key 'UserType' -Default 'Member') -ne 'Guest' -and
-        [int](Get-TPObjectField -Item $_ -Key 'LicenseCount' -Default 0) -gt 0 })
+    # AccountEnabled not read is neither enabled nor disabled: such a licensed member is kept
+    # out of the population and, when it lacks the plan, leaves coverage not established.
+    $enabledOf = { param($u) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $u -Key 'AccountEnabled' -Default $null) }
+    $memberLic = { param($u) [string](Get-TPObjectField -Item $u -Key 'UserType' -Default 'Member') -ne 'Guest' -and
+        [int](Get-TPObjectField -Item $u -Key 'LicenseCount' -Default 0) -gt 0 }
+    $licensed      = @($rows | Where-Object { (& $enabledOf $_) -eq $true -and (& $memberLic $_) })
+    $enabledUnread = @($rows | Where-Object { $null -eq (& $enabledOf $_) -and (& $memberLic $_) })
     $withIds  = @($licensed | Where-Object { $null -ne (Get-TPObjectField -Item $_ -Key 'AssignedSkuIds' -Default $null) })
     if (-not $usersOk -or $withIds.Count -lt $licensed.Count) {
         $unknown += 'which users hold a subscription that carries the plan (per-user subscription assignments were not read: AAD-Users was not collected, or the results predate the AssignedSkuIds field)'
     } elseif ($licensed.Count -eq 0) {
         $unknown += 'which users hold the plan: no enabled, licensed member user was read'
     } else {
-        $covered = @($licensed | Where-Object {
-            $ids = @(Get-TPObjectField -Item $_ -Key 'AssignedSkuIds' -Default @())
-            @($ids | Where-Object { $_ -and $premiumIds.Contains(([string]$_).Trim()) }).Count -gt 0 })
+        $holdsPlan = { param($u)
+            $ids = @(Get-TPObjectField -Item $u -Key 'AssignedSkuIds' -Default @())
+            @($ids | Where-Object { $_ -and $premiumIds.Contains(([string]$_).Trim()) }).Count -gt 0 }
+        $covered = @($licensed | Where-Object { & $holdsPlan $_ })
         $coveredUpn = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($u in $covered) { [void]$coveredUpn.Add([string](Get-TPObjectField -Item $u -Key 'UserPrincipalName' -Default '')) }
         $uncovered = @($licensed | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'UserPrincipalName' -Default '') } | Where-Object { $_ -and -not $coveredUpn.Contains($_) })
@@ -625,6 +630,11 @@ function Test-TPControlPurviewAuditPremium {
             $short += "$($covered.Count) of $($licensed.Count) enabled, licensed member users hold a subscription that carries the plan; the other $($uncovered.Count) get Audit (Standard) only ($sample)."
         }
         $affected = @($uncovered | Select-Object -First 250)
+        $unreadNoPlan = @($enabledUnread | Where-Object { -not (& $holdsPlan $_) } | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'UserPrincipalName' -Default '') } | Where-Object { $_ })
+        if ($unreadNoPlan.Count -gt 0) {
+            $sampleU = if ($unreadNoPlan.Count -gt 5) { (($unreadNoPlan | Select-Object -First 5) -join ', ') + " and $($unreadNoPlan.Count - 5) more" } else { $unreadNoPlan -join ', ' }
+            $unknown += "whether $($unreadNoPlan.Count) licensed member user(s) without the plan are enabled: AccountEnabled was not read ($sampleU)"
+        }
     }
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown `
         -ShortfallState $(if ($forceGap) { 'Gap' } else { 'Auto' }) `
@@ -706,9 +716,16 @@ function Test-TPControlPurviewRecordsManagement {
         return
     }
     $retentionLabels = @($pvw.Data['RetentionLabels'] ?? @())
-    $recordLabels    = @($retentionLabels | Where-Object { $_.IsRecordLabel -eq $true })
+    # IsRecordLabel not returned is unknown: such a label is never counted, and never read as "not a record".
+    $recordOf        = { param($l) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $l -Key 'IsRecordLabel' -Default $null) }
+    $recordLabels    = @($retentionLabels | Where-Object { (& $recordOf $_) -eq $true })
+    $recordUnread    = @($retentionLabels | Where-Object { $null -ne $_ -and $null -eq (& $recordOf $_) } | ForEach-Object { $n = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default ''); if ($n) { $n } else { '(unnamed)' } })
     if ($recordLabels.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($recordLabels.Count) records management label(s) configured. Immutable records can be declared for regulatory or legal requirements."
+    } elseif ($recordUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -CurrentValue "$($recordUnread.Count) of $($retentionLabels.Count) retention label(s) with IsRecordLabel not read" `
+            -Detail "Not assessed. No retention label was read as a record label, but whether $($recordUnread.Count) of $($retentionLabels.Count) retention label(s) declare records was not returned (IsRecordLabel not read: $(@($recordUnread | Select-Object -First 5) -join ', ')). Confirm in Purview > Records management > File plan, or with Get-ComplianceTag."
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No records management labels configured. For regulated environments (government, healthcare, finance) immutable record declarations may be required.' -Remediation $ctrl.Remediation
     }
