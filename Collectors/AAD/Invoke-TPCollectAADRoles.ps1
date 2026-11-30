@@ -98,8 +98,10 @@ function Invoke-TPCollectAADRoles {
                 @{
                     Id          = [string](Get-TPObjectField -Item $rd -Key 'id' -Default '')
                     DisplayName = $dn
-                    IsBuiltIn   = [bool](Get-TPObjectField -Item $rd -Key 'isBuiltIn' -Default $false)
-                    IsEnabled   = [bool](Get-TPObjectField -Item $rd -Key 'isEnabled' -Default $true)
+                    # Tri-state: not returned is $null (not read), never
+                    # "custom" or "enabled".
+                    IsBuiltIn   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rd -Key 'isBuiltIn' -Default $null)
+                    IsEnabled   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rd -Key 'isEnabled' -Default $null)
                     IsPriv      = ($privRoleNames -contains $dn)
                 }
             }

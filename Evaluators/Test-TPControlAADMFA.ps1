@@ -92,15 +92,26 @@ function Test-TPControlAADMFA {
     $population = @($enabledMembers | Where-Object { -not (Test-TPDirectorySyncAccount $_) })
     $syncExcluded = $enabledMembers.Count - $population.Count
     $syncNote = if ($syncExcluded -gt 0) { " ($syncExcluded Entra Connect sync service account(s) excluded; they cannot register MFA.)" } else { '' }
-    $unregistered = @($population | Where-Object {
-        $upn = $_.UserPrincipalName
-        $rec = $mfaReg | Where-Object { $_.UserPrincipalName -eq $upn }
-        (-not $rec) -or ($rec.IsMfaRegistered -eq $false)
-    })
+    # Registration per user: $false when the report has no row for the user
+    # (no registered method) or says not registered, $true when it says
+    # registered, $null when its row did not return isMfaRegistered. A flag
+    # not read counts neither as registered nor as unregistered.
+    $regState = { param($u)
+        $upn = $u.UserPrincipalName
+        $rec = @($mfaReg | Where-Object { $_.UserPrincipalName -eq $upn })
+        if ($rec.Count -eq 0) { return $false }
+        ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rec[0] -Key 'IsMfaRegistered' -Default $null)
+    }
+    $regRows = @($population | ForEach-Object { [pscustomobject]@{ User = $_; Registered = (& $regState $_) } })
+    $unregistered = @($regRows | Where-Object { $_.Registered -eq $false } | ForEach-Object { $_.User })
+    $regUnread    = @($regRows | Where-Object { $null -eq $_.Registered } | ForEach-Object { $_.User })
     $unregisteredCnt = $unregistered.Count
     $totalEnabled    = $population.Count
-    $registeredPct   = if ($totalEnabled -gt 0) { [math]::Round((($totalEnabled - $unregisteredCnt) / $totalEnabled) * 100, 1) } else { 100 }
+    $registeredCnt   = $totalEnabled - $unregisteredCnt - $regUnread.Count
+    $registeredPct   = if ($totalEnabled -gt 0) { [math]::Round(($registeredCnt / $totalEnabled) * 100, 1) } else { 100 }
     $sample = ($unregistered | Select-Object -First 5 | ForEach-Object { $_.UserPrincipalName }) -join ', '
+    $unreadSample = ($regUnread | Select-Object -First 5 | ForEach-Object { $_.UserPrincipalName }) -join ', '
+    $regUnreadNote = if ($regUnread.Count -gt 0) { " Whether $($regUnread.Count) more have registered was not read (the registration report did not return isMfaRegistered for them: $unreadSample)." } else { '' }
     $cit = Get-TPFrameworkCitations -ControlId 'AAD-1.2'
     $req = 'CA policy requiring MFA for All users on All cloud apps at every sign-in, with every user registered'
 
@@ -140,14 +151,21 @@ function Test-TPControlAADMFA {
         }
         $sdSync = if ($syncExcluded -gt 0) { " $syncExcluded Entra Connect sync service account(s) are not counted; Security Defaults excludes directory synchronization accounts from MFA." } else { '' }
         $sdFrequency = 'Only the 16 administrator roles Security Defaults names must complete MFA at every sign-in; other users are prompted for MFA when Microsoft decides it is necessary (based on factors such as location, device, role and task), not at every sign-in, and an administrator cannot require more.'
-        if ($unregisteredCnt -eq 0) {
+        if ($unregisteredCnt -eq 0 -and $regUnread.Count -eq 0) {
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA, and all $totalEnabled enabled member account(s) have registered.$sdSync $sdFrequency Legacy authentication, which cannot perform MFA, is blocked. MFA at every sign-in for all users requires a Conditional Access policy." `
                 -CurrentValue "Security Defaults enabled; 100% registered ($totalEnabled/$totalEnabled enabled members); MFA at every sign-in for the 16 named administrator roles only" -RequiredValue $req `
                 -Remediation 'Require MFA (or an authentication strength) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
+        } elseif ($unregisteredCnt -eq 0) {
+            # No unregistered user among those read; registration is not known
+            # for the rest, so "all registered" is not claimed.
+            Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
+                -Detail "Every user must register for MFA. $registeredCnt of $totalEnabled enabled member account(s) have registered, and none was read as unregistered.$regUnreadNote$sdSync $sdFrequency Legacy authentication, which cannot perform MFA, is blocked. MFA at every sign-in for all users requires a Conditional Access policy." `
+                -CurrentValue "Security Defaults enabled; $registeredCnt/$totalEnabled enabled members registered, $($regUnread.Count) not read; MFA at every sign-in for the 16 named administrator roles only" -RequiredValue $req `
+                -Remediation 'Confirm the registered methods of the accounts not read on their Authentication methods page in the Microsoft Entra admin center, and require MFA (or an authentication strength) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
         } else {
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
-                -Detail "Every user must register for MFA, but $unregisteredCnt of $totalEnabled enabled member account(s) $($script:TPSecurityDefaultsShortfallMarker). Security Defaults has had no registration grace period since July 29, 2024, so they are asked to register at their next sign-in, and whoever holds their password can enroll the second factor.$sdSync $sdFrequency" `
+                -Detail "Every user must register for MFA, but $unregisteredCnt of $totalEnabled enabled member account(s) $($script:TPSecurityDefaultsShortfallMarker). Security Defaults has had no registration grace period since July 29, 2024, so they are asked to register at their next sign-in, and whoever holds their password can enroll the second factor.$regUnreadNote$sdSync $sdFrequency" `
                 -CurrentValue "Security Defaults enabled; $registeredPct% registered. Sample: $sample" -RequiredValue $req `
                 -Remediation 'Run an MFA registration campaign or issue Temporary Access Passes so every enabled user registers. Requiring MFA at every sign-in for all users then needs a Conditional Access policy (Microsoft Entra ID P1), and Security Defaults must be turned off before any Conditional Access policy can be turned on.'
         }
@@ -165,7 +183,7 @@ function Test-TPControlAADMFA {
     # registration details were not read, enforcement is still judged, so a
     # demonstrated enforcement gap is reported, and registration is named as not
     # assessed (it used to return not assessed here and erase a Gap with it).
-    $regText = if ($mfaRegCollected) { "$registeredPct% registered" } else { 'MFA registration not read' }
+    $regText = if ($mfaRegCollected) { "$registeredPct% registered$(if ($regUnread.Count) { " ($($regUnread.Count) not read)" })" } else { 'MFA registration not read' }
 
     # Enforcement decides the verdict; registration only qualifies it. MFA that
     # is not REQUIRED is not configured — a Gap however many users registered
@@ -185,7 +203,7 @@ function Test-TPControlAADMFA {
     }
     if (-not $caRead) {
         Add-TPFinding -ControlId 'AAD-1.2' -State 'NotApplicable' -Category 'Identity' -Title 'MFA Required for All Users' -FrameworkIds $cit `
-            -Detail "$(if ($mfaRegCollected) { "$registeredPct% of users are MFA-registered, but " } else { 'MFA registration details were not collected, and ' })Conditional Access policies were not collected, so whether MFA is required could not be assessed. $secDefText"
+            -Detail "$(if ($mfaRegCollected) { "$registeredPct% of users are MFA-registered$(if ($regUnread.Count) { " ($($regUnread.Count) not read)" }), but " } else { 'MFA registration details were not collected, and ' })Conditional Access policies were not collected, so whether MFA is required could not be assessed. $secDefText"
         return
     }
     # Security Defaults not read and no CA policy On: it may be on (then this
@@ -196,7 +214,7 @@ function Test-TPControlAADMFA {
             -Question 'whether MFA is required' `
             -IfOn 'every user must register for MFA, the 16 administrator roles it names must complete MFA at every sign-in, and other users are prompted when Microsoft decides it is necessary' `
             -IfOff 'no Conditional Access policy requires MFA' `
-            -Extra "$registeredPct% of enabled member accounts have registered an MFA method.$syncNote"
+            -Extra "$registeredPct% of enabled member accounts have registered an MFA method.$regUnreadNote$syncNote"
         return
     }
     # Part-way: MFA is asked for, but not of everyone on everything — report-
@@ -260,9 +278,11 @@ function Test-TPControlAADMFA {
         $short += "MFA is required only under narrower scope: $(($cov.Narrowed | ForEach-Object { "$($_.Name) ($($_.Why))" }) -join '; ')."
     }
     if (-not $mfaRegCollected) { $unknown += 'whether every enabled member has registered an MFA method; the registration details were not collected.' }
-    elseif ($unregisteredCnt -eq 0) { $verified += "All $totalEnabled enabled member account(s) have registered an MFA method.$syncNote" }
-    else { $short += "$unregisteredCnt of $totalEnabled enabled member(s) have not registered a method. They will be asked to register at their next sign-in, so whoever holds their password can enroll the second factor - or they are excluded from the policy. Sample: $sample.$syncNote" }
+    elseif ($unregisteredCnt -eq 0 -and $regUnread.Count -eq 0) { $verified += "All $totalEnabled enabled member account(s) have registered an MFA method.$syncNote" }
+    elseif ($unregisteredCnt -gt 0) { $short += "$unregisteredCnt of $totalEnabled enabled member(s) have not registered a method. They will be asked to register at their next sign-in, so whoever holds their password can enroll the second factor - or they are excluded from the policy. Sample: $sample.$syncNote" }
+    # A registration flag not read is neither a pass nor a shortfall: named.
+    if ($mfaRegCollected -and $regUnread.Count -gt 0) { $unknown += "whether $($regUnread.Count) of $totalEnabled enabled member(s) have registered an MFA method; the registration report did not return isMfaRegistered for them. Sample: $unreadSample." }
     Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control ([pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'; Remediation = 'Require MFA (or an authentication strength) for All users on All cloud apps, excluding only emergency access accounts, and run an MFA registration campaign so every enabled user registers.' }) `
         -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown -AffectedObjects $cv.AffectedObjects `
-        -CurrentValue "MFA enforcement: $($cov.Kind); $(if ($mfaRegCollected) { "$registeredPct% registered ($($totalEnabled - $unregisteredCnt)/$totalEnabled)" } else { $regText })" -RequiredValue $req
+        -CurrentValue "MFA enforcement: $($cov.Kind); $(if ($mfaRegCollected) { "$registeredPct% registered ($registeredCnt/$totalEnabled)$(if ($regUnread.Count) { ", $($regUnread.Count) not read" })" } else { $regText })" -RequiredValue $req
 }
