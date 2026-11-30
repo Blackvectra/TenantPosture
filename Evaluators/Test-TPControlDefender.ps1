@@ -124,9 +124,9 @@ function Get-TPInForcePolicies {
         # Shadowed only when EVERY enabled rule of the policy is provably below
         # (higher Priority number than) a rule that covers everyone; an unknown
         # priority keeps it.
-        $pr2 = $c.Priorities
-        $shadowed = ($null -ne $coverPriority) -and ($null -ne $pr2) -and @($pr2).Count -gt 0 -and
-                    (@(@($pr2) | Where-Object { $null -eq $_ -or $_ -le $coverPriority }).Count -eq 0)
+        $rulePriorities = $c.Priorities
+        $shadowed = ($null -ne $coverPriority) -and ($null -ne $rulePriorities) -and @($rulePriorities).Count -gt 0 -and
+                    (@(@($rulePriorities) | Where-Object { $null -eq $_ -or $_ -le $coverPriority }).Count -eq 0)
         if (-not $shadowed) { $inForce.Add($c.Policy) }
     }
     if (-not $customCovers) { foreach ($f in $fallback) { $inForce.Add($f) } }

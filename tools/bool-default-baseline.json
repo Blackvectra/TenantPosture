@@ -207,25 +207,7 @@
     },
     {
       "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "Enabled = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)",
-      "Count": 2,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "IsTransportRuleScoped = [bool](Get-TPObjectField -Item $_ -Key 'IsTransportRuleScoped' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
       "Text": "NoExpiration = [bool]($(if ($allow) { ($null -ne $neverValues) -and ($neverValues -contains $val) } else { Get-TPObjectField -Item $i -Key 'NoExpiration' -Default $false }))",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "TestMode = [bool](Get-TPObjectField -Item $_ -Key 'TestMode' -Default $false)",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
     },
@@ -855,18 +837,6 @@
     },
     {
       "Path": "Evaluators/Test-TPControlMailFlow.ps1",
-      "Text": "$enabledIn = @($inbound | Where-Object { Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
-      "Text": "$enabledOut = @($outbound | Where-Object { Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
       "Text": "$permanent = @($other | Where-Object { [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) -and [bool](Get-TPObjectField -Item $_ -Key 'NoExpiration' -Default $false) })",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
@@ -874,12 +844,6 @@
     {
       "Path": "Evaluators/Test-TPControlMailFlow.ps1",
       "Text": "$unread = @($other | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
-      "Text": "if (Get-TPObjectField -Item $c -Key 'TestMode' -Default $false) { $name = \"$name (test mode)\" }",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
     },

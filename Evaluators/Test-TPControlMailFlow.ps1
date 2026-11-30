@@ -98,8 +98,20 @@ function Test-TPControlEXOMailFlowConnectors {
 
     $inbound  = @(Get-TPNestedProperty -Object $inv -Path 'Data.InboundConnectors'  -Default @())
     $outbound = @(Get-TPNestedProperty -Object $inv -Path 'Data.OutboundConnectors' -Default @())
-    $enabledIn  = @($inbound  | Where-Object { Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false })
-    $enabledOut = @($outbound | Where-Object { Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false })
+    # A connector is left out only when it is positively disabled. One whose
+    # Enabled flag was not read may be routing mail, so it is reviewed as
+    # enabled; reading it as off dropped it from review (and could pass the
+    # control with "no enabled connectors").
+    $enabledIn  = @($inbound  | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)) -ne $false })
+    $enabledOut = @($outbound | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)) -ne $false })
+    # Settings a verdict needs that the collector did not return, named in the
+    # finding. With no weakening found they make the control not assessed.
+    $unread = [System.Collections.Generic.List[string]]::new()
+    # Connectors whose Enabled flag was not read. Named, but not a reason to
+    # withhold the verdict: one that passes reviewed as enabled passes either way.
+    $enabledNotRead = @(@($enabledIn + $enabledOut) |
+        Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)) } |
+        ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name') })
 
     # No connectors is the common and correct state for a tenant with no hybrid
     # or third-party mail gateway, and the section status above already proved
@@ -116,15 +128,12 @@ function Test-TPControlEXOMailFlowConnectors {
     # a connector" — it is the specific weakenings that make one dangerous.
     $concerns = [System.Collections.Generic.List[object]]::new()
     $certNames = [System.Collections.Generic.List[string]]::new()
-    $unread = [System.Collections.Generic.List[object]]::new()
     foreach ($c in $enabledIn) {
         $name = [string](Get-TPObjectField -Item $c -Key 'Name')
-        # RequireTls is read once and judged only when it is a boolean. Unread
-        # is unknown: never "accepts cleartext" (a weakening nobody saw) and
-        # never "TLS enforced" (a pass nobody saw).
-        $requireTls = Get-TPObjectField -Item $c -Key 'RequireTls' -Default $null
-        $tlsRead = $requireTls -is [bool]
-        if ($tlsRead -and -not $requireTls) {
+        # Only a RequireTls read as $false is the weakening; one not read is
+        # unknown, never "does not require TLS" and never "requires it".
+        $requireTls = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $null)
+        if ($requireTls -eq $false) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Does not require TLS — mail accepted over cleartext.' })
         }
         $ips = @(Get-TPObjectField -Item $c -Key 'SenderIPAddresses' -Default @())
@@ -139,28 +148,27 @@ function Test-TPControlEXOMailFlowConnectors {
         # RestrictDomainsToCertificate, or RequireTls with a certificate name,
         # is that scoping; an unread property is not evidence of it.
         $certName = [string](Get-TPObjectField -Item $c -Key 'TlsSenderCertificateName' -Default '')
-        $certScoped = ((Get-TPObjectField -Item $c -Key 'RestrictDomainsToCertificate' -Default $null) -eq $true) -or
-                      ([bool]$certName -and $tlsRead -and $requireTls)
+        $certScoped = ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $c -Key 'RestrictDomainsToCertificate' -Default $null)) -eq $true) -or
+                      ($certName -and $requireTls -eq $true)
         $unscoped = $ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)
         # Microsoft applies TlsSenderCertificateName only when RequireTls is
         # $true, so with RequireTls unread an otherwise unscoped connector that
         # names a certificate is either scoped by it or open to any domain.
-        # Named, not judged either way.
-        $scopeUnread = $unscoped -and [bool]$certName -and -not $certScoped -and -not $tlsRead
+        # Named as not read, never judged "accepts any domain" on that unknown.
+        $scopeUnread = $unscoped -and [bool]$certName -and -not $certScoped -and $null -eq $requireTls
         if ($certScoped) { $certNames.Add("$name (certificate $(if ($certName) { $certName } else { 'subject not read' }))") }
-        elseif ($scopeUnread) {
-            $unread.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = "RequireTls was not read, so neither its TLS enforcement nor its scoping by certificate $certName (applied only when RequireTls is `$true) is assessed." })
-        }
-        elseif ($unscoped) {
+        elseif ($unscoped -and -not $scopeUnread) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Scoped to no sender IP range and no specific sender domain — accepts mail claiming any domain from anywhere.' })
         }
-        if (-not $tlsRead -and -not $scopeUnread) {
-            $unread.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'RequireTls was not read, so its TLS enforcement is not assessed.' })
+        if ($scopeUnread) {
+            $unread.Add("${name}: RequireTls not read, so neither its TLS enforcement nor its scoping by certificate $certName (applied only when RequireTls is `$true) is known")
+        } elseif ($null -eq $requireTls) {
+            $unread.Add("${name}: RequireTls not read")
         }
     }
     foreach ($c in $enabledOut) {
         $name = [string](Get-TPObjectField -Item $c -Key 'Name')
-        if (Get-TPObjectField -Item $c -Key 'TestMode' -Default $false) { $name = "$name (test mode)" }
+        if ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $c -Key 'TestMode' -Default $null)) -eq $true) { $name = "$name (test mode)" }
         $tls  = [string](Get-TPObjectField -Item $c -Key 'TlsSettings')
         if (-not $tls -or $tls -eq 'None') {
             $concerns.Add(@{ Connector = $name; Direction = 'Outbound'; Issue = 'No TLS setting — organizational mail can leave in cleartext.' })
@@ -173,21 +181,20 @@ function Test-TPControlEXOMailFlowConnectors {
 
     $summary = "$($enabledIn.Count) inbound, $($enabledOut.Count) outbound connector(s) enabled"
     $certNote = if ($certNames.Count -gt 0) { " Scoped by sender TLS certificate: $(@($certNames) -join '; ')." } else { '' }
-    $unreadList = (@($unread | ForEach-Object { "$($_.Connector) ($($_.Direction)) — $($_.Issue)" }) | Select-Object -First 5) -join ' '
-    $unreadNote = if ($unread.Count -gt 0) { " Not assessed for $($unread.Count) connector(s): $unreadList" } else { '' }
-    if ($concerns.Count -eq 0 -and $unread.Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title `
-            -Severity 'Informational' -FrameworkIds $cit -CurrentValue $summary `
-            -Detail "$summary, each TLS-enforced and scoped.$certNote Confirm every one is expected — a connector nobody recognizes is durable persistence that survives a password reset." `
+    $unreadNote = if ($unread.Count -gt 0) { " Not read: $((@($unread) | Select-Object -First 5) -join '; ')." } else { '' }
+    if ($enabledNotRead.Count -gt 0) { $unreadNote += " Enabled state not read, reviewed as enabled: $((@($enabledNotRead) | Select-Object -First 5) -join '; ')." }
+    if ($concerns.Count -eq 0 -and $unread.Count -gt 0) {
+        # No weakening among the settings that were read, but a setting the
+        # verdict depends on was not returned: not assessed, never a pass.
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
+            -FrameworkIds $cit -CurrentValue "$summary; $($unread.Count) setting(s) not read" `
+            -Detail "Not assessed. $summary and no weakening was found among the settings that were read, but $($unread.Count) setting(s) a verdict depends on were not returned by Exchange.$unreadNote$certNote Re-run with an account that can read the connector settings, or confirm them in the Exchange admin center." `
             -AffectedObjects (@($enabledIn + $enabledOut))
     } elseif ($concerns.Count -eq 0) {
-        # A connector whose RequireTls was not read is neither a weakening nor a
-        # pass, and a partly read list never supports "each TLS-enforced".
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
-            -FrameworkIds $cit `
-            -CurrentValue "$summary; $($unread.Count) not assessed" `
-            -Detail "Not assessed. $summary. No weakening was found in the settings that were read, but RequireTls was not read for $($unread.Count) inbound connector(s): $unreadList$certNote Confirm each with Get-InboundConnector (RequireTls, TlsSenderCertificateName, RestrictDomainsToCertificate) and re-run." `
-            -AffectedObjects $unread.ToArray()
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title `
+            -Severity 'Informational' -FrameworkIds $cit -CurrentValue $summary `
+            -Detail "$summary, each TLS-enforced and scoped.$certNote$unreadNote Confirm every one is expected — a connector nobody recognizes is durable persistence that survives a password reset." `
+            -AffectedObjects (@($enabledIn + $enabledOut))
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity $ctrl.Severity -FrameworkIds $cit `
@@ -242,6 +249,10 @@ function Test-TPControlEXOTransportRuleContents {
         $outByName[[string](Get-TPObjectField -Item $c -Key 'Name')] = $c
     }
 
+    # The rule actions that hand a message, or a copy, to another recipient,
+    # and the two Mode values that are test mode. One list each, read below.
+    $ruleVerbs = @('RedirectMessageTo', 'BlindCopyTo', 'CopyTo', 'AddToRecipients', 'ModerateMessageByUser', 'GenerateIncidentReport')
+    $testModes = @('Audit', 'AuditAndNotify')
     $flagged   = [System.Collections.Generic.List[object]]::new()
     $unknown   = [System.Collections.Generic.List[object]]::new()
     $scl       = [System.Collections.Generic.List[object]]::new()
@@ -250,19 +261,22 @@ function Test-TPControlEXOTransportRuleContents {
         $name = [string](Get-TPObjectField -Item $r -Key 'Name')
         # Audit / AuditAndNotify is test mode: Exchange evaluates the rule and
         # logs it but does not run its delivery actions, so they move no mail.
-        # An incident report is generated in every mode. A rule with no Mode
-        # (older results) is judged as enforced, the cautious reading.
+        # An incident report is generated in every mode. Only those two named
+        # test modes stand a rule down: Enforce, no Mode (older results) and a
+        # value this tool does not know are all judged as enforced, the
+        # cautious reading. (An allow-list of 'Enforce' read every unknown
+        # value as test mode and passed the rule.)
         $mode = [string](Get-TPObjectField -Item $r -Key 'Mode' -Default '')
-        $enforced = (-not $mode -or $mode -eq 'Enforce')
-        $verbs = [System.Collections.Generic.List[string]]::new()
-        if ($enforced) { $verbs.AddRange([string[]]@('RedirectMessageTo', 'BlindCopyTo', 'CopyTo', 'AddToRecipients', 'ModerateMessageByUser')) }
-        $verbs.Add('GenerateIncidentReport')
-        $testHit = $false
-        foreach ($verb in @('RedirectMessageTo', 'BlindCopyTo', 'CopyTo', 'AddToRecipients', 'ModerateMessageByUser', 'GenerateIncidentReport')) {
+        $enforced = $mode.Trim() -notin $testModes
+        $heldByTestMode = $false
+        foreach ($verb in $ruleVerbs) {
+            # The delivery verbs act only when the rule is enforced; the
+            # incident report goes out in every mode.
+            $acts = $enforced -or $verb -eq 'GenerateIncidentReport'
             foreach ($rcpt in @(Get-TPObjectField -Item $r -Key $verb -Default @())) {
                 if (-not $rcpt) { continue }
                 $ext = Test-TPRecipientIsExternal -Recipient ([string]$rcpt) -AcceptedDomains $domains
-                if (-not $verbs.Contains($verb)) { if ($ext -ne $false) { $testHit = $true }; continue }
+                if (-not $acts) { if ($ext -ne $false) { $heldByTestMode = $true }; continue }
                 if ($ext -eq $true) {
                     $flagged.Add(@{ Rule = $name; Action = $verb; Recipient = [string]$rcpt })
                 } elseif ($null -eq $ext) {
@@ -273,7 +287,7 @@ function Test-TPControlEXOTransportRuleContents {
             }
         }
         $route = [string](Get-TPObjectField -Item $r -Key 'RouteMessageOutboundConnector' -Default '')
-        if ($route -and -not $enforced) { $testHit = $true }
+        if ($route -and -not $enforced) { $heldByTestMode = $true }
         elseif ($route) {
             # Routing through a connector sends mail wherever its smart host
             # points, with no forwarding flag anywhere. A smart host in an
@@ -291,7 +305,7 @@ function Test-TPControlEXOTransportRuleContents {
                 $unknown.Add(@{ Rule = $name; Action = 'RouteMessageOutboundConnector'; Recipient = "$route ($where)" })
             }
         }
-        if ($testHit) { $testMode.Add("$name ($mode)") }
+        if ($heldByTestMode) { $testMode.Add("$name ($mode)") }
         $s = [string](Get-TPObjectField -Item $r -Key 'SetSCL')
         if ($s -eq '-1') { $scl.Add(@{ Rule = $name; Issue = 'Sets SCL -1, bypassing spam filtering for matching mail.' }) }
     }
