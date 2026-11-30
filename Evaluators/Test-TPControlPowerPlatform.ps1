@@ -3,7 +3,8 @@
 # Test-TPControlPowerPlatform.ps1
 # Evaluates Power Platform controls. Reads: Get-TPRawData -Key 'PowerPlatform'
 #
-# Controls: PPL-1.1 through PPL-3.5 (11 controls).
+# Controls: PPL-1.1 through PPL-2.3 (the PPL-3.x Copilot controls are in
+#   Test-TPControlCopilot.ps1, PPL-4.x in Test-TPControlCopilotStudio.ps1).
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
 #   names the function in this file that scores it.
 #

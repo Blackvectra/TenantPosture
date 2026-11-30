@@ -2,7 +2,7 @@
 #
 # Invoke-TPCollectAADDirectorySettings.ps1
 # Dependencies: Invoke-TPGraphRequest, Get-TPGraphAllPages, Get-TPObjectField,
-#               Set-TPRawData, Register-TPException, Register-TPCoverage
+#               ConvertTo-TPTriStateBool, Set-TPRawData, Register-TPException, Register-TPCoverage
 #
 # Purpose:  Reads the Entra ID group-creation and device-registration settings
 #           the CIS Microsoft 365 Foundations v7.0.0 5.1.3.x and 5.1.4.x
@@ -25,22 +25,6 @@
 #   https://learn.microsoft.com/graph/api/resources/defaultuserrolepermissions
 #   https://learn.microsoft.com/graph/group-directory-settings  (Group.Unified)
 #   https://learn.microsoft.com/graph/api/deviceregistrationpolicy-get
-
-function ConvertTo-TPDirectorySettingBool {
-    [CmdletBinding()]
-    param([Parameter(Position = 0)][AllowNull()][object] $Value)
-    # Graph returns JSON booleans for the policy objects and the STRINGS
-    # 'True'/'False' for directory setting values; [bool]'False' is $true, so
-    # nothing is cast. Anything else is not a value the tool can read.
-    if ($Value -is [bool]) { return $Value }
-    switch -CaseSensitive ([string]$Value) {
-        'True'  { return $true }
-        'true'  { return $true }
-        'False' { return $false }
-        'false' { return $false }
-    }
-    return $null
-}
 
 function Invoke-TPCollectAADDirectorySettings {
     [CmdletBinding()] param()
@@ -69,8 +53,8 @@ function Invoke-TPCollectAADDirectorySettings {
         $durp = Get-TPObjectField -Item $pol -Key 'defaultUserRolePermissions' -Default $null
         $result.Data.AuthorizationPolicy = [ordered]@{
             DefaultUserRolePermissionsReturned       = ($null -ne $durp)
-            AllowedToCreateSecurityGroups            = (ConvertTo-TPDirectorySettingBool (Get-TPObjectField -Item $durp -Key 'allowedToCreateSecurityGroups' -Default $null))
-            AllowedToReadBitlockerKeysForOwnedDevice = (ConvertTo-TPDirectorySettingBool (Get-TPObjectField -Item $durp -Key 'allowedToReadBitlockerKeysForOwnedDevice' -Default $null))
+            AllowedToCreateSecurityGroups            = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $durp -Key 'allowedToCreateSecurityGroups' -Default $null))
+            AllowedToReadBitlockerKeysForOwnedDevice = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $durp -Key 'allowedToReadBitlockerKeysForOwnedDevice' -Default $null))
         }
         $result.Data.SectionStatus.AuthorizationPolicy = 'Collected'
     } catch {
@@ -100,7 +84,7 @@ function Invoke-TPCollectAADDirectorySettings {
             $result.Data.GroupUnified = [ordered]@{
                 Present                     = $true
                 EnableGroupCreationReturned = $values.ContainsKey('EnableGroupCreation')
-                EnableGroupCreation         = (ConvertTo-TPDirectorySettingBool $values['EnableGroupCreation'])
+                EnableGroupCreation         = (ConvertTo-TPTriStateBool $values['EnableGroupCreation'])
                 GroupCreationAllowedGroupId = [string]($values['GroupCreationAllowedGroupId'] ?? '')
             }
         }
@@ -142,9 +126,9 @@ function Invoke-TPCollectAADDirectorySettings {
         $result.Data.DeviceRegistration = [ordered]@{
             AllowedToJoin         = (& $membership $atj)
             UserDeviceQuota       = $quota
-            EnableGlobalAdmins    = (ConvertTo-TPDirectorySettingBool (Get-TPObjectField -Item $la -Key 'enableGlobalAdmins' -Default $null))
+            EnableGlobalAdmins    = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $la -Key 'enableGlobalAdmins' -Default $null))
             RegisteringUsers      = (& $membership $ru)
-            LocalAdminPasswordEnabled = (ConvertTo-TPDirectorySettingBool (Get-TPObjectField -Item $laps -Key 'isEnabled' -Default $null))
+            LocalAdminPasswordEnabled = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $laps -Key 'isEnabled' -Default $null))
             # 'required' / 'notRequired' / 'unknownFutureValue'; '' when not
             # returned. "Require MFA to register or join devices" (the CA
             # checklist's MT.1061 row: it conflicts with a CA policy on the

@@ -179,7 +179,8 @@ relationship, a reference that is not an https Microsoft URL or has no
 retrieval date, or a suggested role outside the fixed set (Business owner,
 Security/IT administrator, Data owner, Privacy/legal adviser) is an error, and
 nothing is written. Catalog membership is separate from `controls.json`: the
-210 controls not in the catalog are not reviewed here and the page says so.
+controls not in the catalog are not reviewed here, and the page states how many
+of the assessment's controls it reviews.
 
 ## Limits
 

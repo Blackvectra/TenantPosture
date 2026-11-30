@@ -72,19 +72,6 @@ function Test-TPDlHasField {
     return ($null -ne $Item.PSObject.Properties[$Key])
 }
 
-# A boolean read from API data. [bool]"False" is $true, so a string is parsed, and
-# anything that is not clearly True or False is $null (not read), never a default.
-function ConvertTo-TPDlBool {
-    [CmdletBinding()]
-    param([AllowNull()] $Value)
-    if ($null -eq $Value) { return $null }
-    if ($Value -is [bool]) { return $Value }
-    $s = ([string]$Value).Trim()
-    if ($s -ieq 'True') { return $true }
-    if ($s -ieq 'False') { return $false }
-    return $null
-}
-
 # Strings out of a multi-valued property, dropping empties and keeping order.
 function ConvertTo-TPDlStringList {
     [CmdletBinding()]
@@ -322,17 +309,17 @@ function Invoke-TPCollectDistributionLists {
                 # Exchange omits a property it does not return; absent is not the same as empty, so these say which.
                 OwnersKnown                        = (Test-TPDlHasField -Item $g -Key 'ManagedBy')
                 # $null means Exchange did not return the setting: not read, never defaulted to the safe value.
-                RequireSenderAuthenticationEnabled = ConvertTo-TPDlBool -Value (Get-TPObjectField -Item $g -Key 'RequireSenderAuthenticationEnabled' -Default $null)
+                RequireSenderAuthenticationEnabled = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'RequireSenderAuthenticationEnabled' -Default $null)
                 AllowedSenders                     = @($allowed)
                 AllowedSendersKnown                = $allowedKnown
-                ModerationEnabled                  = ConvertTo-TPDlBool -Value (Get-TPObjectField -Item $g -Key 'ModerationEnabled' -Default $null)
+                ModerationEnabled                  = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'ModerationEnabled' -Default $null)
                 ModeratedBy                        = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $g -Key 'ModeratedBy' -Default $null))
                 ModeratedByKnown                   = (Test-TPDlHasField -Item $g -Key 'ModeratedBy')
                 MemberJoinRestriction              = $(if ($joinRaw) { $joinRaw } else { $null })
                 MemberDepartRestriction            = $(if ($departRaw) { $departRaw } else { $null })
-                HiddenFromAddressListsEnabled      = ConvertTo-TPDlBool -Value (Get-TPObjectField -Item $g -Key 'HiddenFromAddressListsEnabled' -Default $null)
+                HiddenFromAddressListsEnabled      = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'HiddenFromAddressListsEnabled' -Default $null)
                 # Microsoft: a group created by directory synchronization must be managed on-premises. $null = not returned.
-                IsDirSynced                        = ConvertTo-TPDlBool -Value (Get-TPObjectField -Item $g -Key 'IsDirSynced' -Default $null)
+                IsDirSynced                        = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'IsDirSynced' -Default $null)
                 # Dynamic: 'DynamicCalculated' is the list Microsoft stores on the group (Get-DynamicDistributionGroupMember);
                 # 'DynamicPreview' is a preview of the list's filter, used only when that cmdlet is unavailable.
                 MembershipBasis                    = $(if ($kind -eq 'Dynamic') { 'DynamicCalculated' } else { 'Static' })
