@@ -4,7 +4,7 @@
 # Evaluates Intune controls. Reads from the three split raw-data keys produced by
 # Invoke-TPCollectIntuneEndpointSecurity / DeviceCompliance / AppProtection.
 #
-# Controls: INT-1.1 through INT-4.4 (17 controls).
+# Controls: INT-1.1 through INT-4.4.
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
 #   names the function in this file that scores it.
 #

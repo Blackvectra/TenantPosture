@@ -19,14 +19,33 @@ Describe 'Python runs through the helper; the sensitive writer never follows a l
         $script:HaveOpenpyxl = $false
         if ($script:Py) { $script:HaveOpenpyxl = Test-TPPythonModule -Python $script:Py -Module 'openpyxl' }
         $script:Sources = @(Get-ChildItem -LiteralPath $script:RepoRoot -Recurse -Include '*.ps1' -File | Where-Object { $_.FullName -notmatch '[\\/](Testing|output|\.git)[\\/]' })
+        # A call operator on any variable whose name holds "py", in any case, with or without a
+        # scope prefix, braces or a space after &: $Python, $script:Python, ${script:Python}, &$py.
+        $script:PyCallPattern = '(?i)&\s*\$\{?(?:(?:script|global|local|private|using):)?\w*py\w*\}?[^\r\n]*'
     }
+
     AfterAll { Remove-Module 'TenantPosture' -Force -ErrorAction SilentlyContinue }
+
+    It 'the call pattern catches <Call>' -ForEach @(
+        @{ Call = '& $script:Python -c x' }
+        @{ Call = '& $python x' }
+        @{ Call = '&$Py x' }
+        @{ Call = '& ${script:Python} x' }
+        @{ Call = '& $pythonExe x' }
+        @{ Call = '& $python3 x' }
+    ) {
+        $Call | Should -Match $script:PyCallPattern
+    }
+
+    It 'the call pattern leaves a call to another program alone' {
+        '& $git status' | Should -Not -Match $script:PyCallPattern
+    }
 
     It 'every Python invocation outside Lib/Invoke-TPPython.ps1 goes through the helper, and no helper .py file path is built' {
         $bad = foreach ($f in $script:Sources) {
             if ($f.Name -eq 'Invoke-TPPython.ps1') { continue }
             $t = Get-Content -LiteralPath $f.FullName -Raw
-            foreach ($m in [regex]::Matches($t, '& \$(py|pythonCmd|Python)\b[^\r\n]*')) {
+            foreach ($m in [regex]::Matches($t, $script:PyCallPattern)) {
                 if ($m.Value -notmatch '--version') { "$($f.Name): $($m.Value.Trim())" }
             }
             if ($t -match '\$pyTmp') { "$($f.Name): still builds a helper file path" }

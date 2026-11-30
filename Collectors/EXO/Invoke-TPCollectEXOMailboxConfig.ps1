@@ -206,12 +206,13 @@ function Invoke-TPCollectEXOMailboxConfig {
             $org = Get-OrganizationConfig -ErrorAction Stop
             # CustomerLockBoxEnabled is on Get-OrganizationConfig for every
             # tenant; $null only when the property was not returned.
-            $lockbox = Get-TPObjectField -Item $org -Key 'CustomerLockBoxEnabled' -Default $null
+            # Each flag is tri-state ($null = not returned); a [bool] cast read
+            # the string 'False' as $true.
             $result.Data.OrganizationConfig = @{
-                AuditDisabled             = $(if ($null -ne ($v = Get-TPObjectField -Item $org -Key 'AuditDisabled' -Default $null)) { [bool]$v } else { $null })
-                OAuth2ClientProfileEnabled= $(if ($null -ne ($v = Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $null)) { [bool]$v } else { $null })
+                AuditDisabled             = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $org -Key 'AuditDisabled' -Default $null)
+                OAuth2ClientProfileEnabled= ConvertTo-TPTriStateBool (Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $null)
                 DefaultMinimumNumberOfDaysForDumpster = Get-TPObjectField -Item $org -Key 'DefaultMinimumNumberOfDaysForDumpster' -Default $null
-                CustomerLockBoxEnabled    = $(if ($null -ne $lockbox) { [bool]$lockbox } else { $null })
+                CustomerLockBoxEnabled    = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $org -Key 'CustomerLockBoxEnabled' -Default $null)
                 Name                      = [string](Get-TPObjectField -Item $org -Key 'Name' -Default '')
             }
             $result.Data.MailboxAuditSummary.AuditDisabledOrg = $result.Data.OrganizationConfig.AuditDisabled

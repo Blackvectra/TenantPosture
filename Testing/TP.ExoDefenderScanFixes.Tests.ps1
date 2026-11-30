@@ -14,7 +14,9 @@
 #      not read (ATPRead false).
 #   5. A preset covering everyone left the policies it shadows "in force" (false Partial).
 #   6. EXO-8.2 judged rules in test mode (Audit / AuditAndNotify) as enforced (false Gap).
-#   7. EXO-8.1 called a certificate-scoped inbound connector "accepts any domain" (false Gap).
+#   7. EXO-8.1 called a certificate-scoped inbound connector "accepts any domain" (false Gap);
+#      a RequireTls or Enabled flag not read was read as off.
+#   8. ConvertTo-TPTriStateBool, the one boolean reading the collectors share.
 #
 # Data keys: EXO-Inventory, EXO-MailboxConfig, Defender-Policies, AAD-Users.
 # Collector cases inject cmdlet stand-ins into module scope and feed raw
@@ -215,6 +217,18 @@ Describe 'Exchange and Defender scan findings' {
             Rules @(@{ Name = 'Old'; State = 'Enabled'; RedirectMessageTo = @('x@evil.example') })
             (Verdict 'Test-TPControlEXOTransportRuleContents' 'EXO-8.2').State | Should -Be 'Gap'
         }
+        It 'a mode this tool does not know is judged as enforced (was: test mode, Satisfied)' {
+            # Only Audit and AuditAndNotify stand a rule down; an allow-list of
+            # 'Enforce' read any other value as test mode and passed the redirect.
+            Accepted
+            Rules @(@{ Name = 'Odd'; State = 'Enabled'; Mode = 'SomeFutureMode'; RedirectMessageTo = @('x@evil.example') })
+            (Verdict 'Test-TPControlEXOTransportRuleContents' 'EXO-8.2').State | Should -Be 'Gap'
+        }
+        It 'the test-mode names match in any letter case' {
+            Accepted
+            Rules @(@{ Name = 'Testing'; State = 'Enabled'; Mode = 'audit'; RedirectMessageTo = @('x@evil.example') })
+            (Verdict 'Test-TPControlEXOTransportRuleContents' 'EXO-8.2').State | Should -Be 'Satisfied'
+        }
     }
 
     Context '7. EXO-8.1 recognizes certificate-scoped inbound connectors' {
@@ -229,6 +243,56 @@ Describe 'Exchange and Defender scan findings' {
             Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
                 InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
             (Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1').State | Should -Be 'Gap'
+        }
+        It 'RequireTls not read is not assessed, never Satisfied (was: Gap "does not require TLS")' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Partner'; Enabled = $true; SenderDomains = @('smtp:partner.example;1'); SenderIPAddresses = @() }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'Partner: RequireTls not read'
+        }
+        It 'RequireTls read as the string False is the cleartext concern' {
+            # A deserialized Exchange object carries 'False'; [bool]'False' is $true.
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Partner'; Enabled = 'True'; RequireTls = 'False'; SenderDomains = @('smtp:partner.example;1'); SenderIPAddresses = @() }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'cleartext'
+        }
+        It 'a connector whose Enabled flag was not read is reviewed, not dropped (was: left out)' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Open'; RequireTls = $false; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Enabled state not read, reviewed as enabled: Open'
+        }
+        It 'a connector read as disabled is still left out' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Off'; Enabled = 'False'; RequireTls = $false; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
+            (Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1').State | Should -Not -Be 'Gap'
+        }
+        It 'the collector reads string flags tri-state and keeps a one-entry list a list' {
+            # Exchange over remoting returns booleans as strings and a one-value
+            # multivalued property as a scalar.
+            Inject 'Get-InboundConnector' { [pscustomobject]@{ Name = "In"; Enabled = "True"; RequireTls = "False"; SenderDomains = "smtp:partner.example;1"; SenderIPAddresses = "203.0.113.5" } }
+            Inject 'Get-OutboundConnector' { param($IncludeTestModeConnectors) [pscustomobject]@{ Name = "Out"; Enabled = "False"; TestMode = "False"; SmartHosts = "relay.partner.example"; RecipientDomains = "partner.example" } }
+            try {
+                $r = Invoke-TPCollectEXOInventory 3>$null
+                $in  = $r.Data.InboundConnectors[0]
+                $out = $r.Data.OutboundConnectors[0]
+                $in.Enabled     | Should -BeTrue
+                $in.RequireTls  | Should -BeFalse
+                $null -eq $in.RequireTls | Should -BeFalse
+                $null -eq $in.RestrictDomainsToCertificate | Should -BeTrue
+                $out.Enabled    | Should -BeFalse
+                $out.TestMode   | Should -BeFalse
+                $null -eq $out.IsTransportRuleScoped | Should -BeTrue
+                , $in.SenderDomains      | Should -BeOfType [object[]]
+                , $in.SenderIPAddresses  | Should -BeOfType [object[]]
+                , $out.SmartHosts        | Should -BeOfType [object[]]
+                , $out.RecipientDomains  | Should -BeOfType [object[]]
+                @($in.SenderDomains) | Should -Be @('smtp:partner.example;1')
+            } finally { Remove 'Get-InboundConnector'; Remove 'Get-OutboundConnector' }
         }
         It 'RequireTls with a certificate name is certificate scoping, with no RestrictDomainsToCertificate' {
             Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
@@ -259,6 +323,38 @@ Describe 'Exchange and Defender scan findings' {
                 $c.RestrictDomainsToCertificate | Should -BeTrue
                 $null -eq $c.RestrictDomainsToIPAddresses | Should -BeTrue
             } finally { Remove 'Get-InboundConnector'; Remove 'Get-OutboundConnector' }
+        }
+    }
+
+    Context '8. ConvertTo-TPTriStateBool, the one boolean reading' {
+        It 'reads <Label> as <Expected>' -TestCases @(
+            @{ Label = '$true';            Value = $true;               Expected = $true }
+            @{ Label = '$false';           Value = $false;              Expected = $false }
+            @{ Label = "'True'";           Value = 'True';              Expected = $true }
+            @{ Label = "'False'";          Value = 'False';             Expected = $false }
+            @{ Label = "' false ' (case and padding)"; Value = ' false '; Expected = $false }
+            @{ Label = "'TRUE'";           Value = 'TRUE';              Expected = $true }
+            @{ Label = 'a wrapped $false'; Value = ([psobject]$false);  Expected = $false }
+        ) {
+            param($Label, $Value, $Expected)
+            $r = ConvertTo-TPTriStateBool $Value
+            $r | Should -BeOfType [bool]
+            $r | Should -Be $Expected
+        }
+        It 'reads <Label> as not read ($null)' -TestCases @(
+            @{ Label = '$null';  Value = $null }
+            @{ Label = "''";     Value = '' }
+            @{ Label = "'0'";    Value = '0' }
+            @{ Label = "'yes'";  Value = 'yes' }
+            @{ Label = '1';      Value = 1 }
+        ) {
+            param($Label, $Value)
+            $null -eq (ConvertTo-TPTriStateBool $Value) | Should -BeTrue
+        }
+        It 'is the only definition: the two collector-local copies are gone' {
+            $hits = Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Collectors') -Recurse -Filter '*.ps1' |
+                Select-String -Pattern 'function\s+(ConvertTo-TPDlBool|ConvertTo-TPDirectorySettingBool)\b'
+            @($hits) | Should -BeNullOrEmpty
         }
     }
 }
