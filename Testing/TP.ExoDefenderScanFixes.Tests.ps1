@@ -311,7 +311,7 @@ Describe 'Exchange and Defender scan findings' {
                                          TlsSenderCertificateName = 'mail.contoso.com' }) })
             $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
             $f.State | Should -Be 'NotApplicable'
-            $f.Detail | Should -Match 'Hybrid: RequireTls not read, so neither its TLS enforcement nor its scoping by certificate mail\.contoso\.com'
+            $f.Detail | Should -Match 'Hybrid: RequireTls not read, so neither its TLS enforcement nor its scoping by certificate mail\.contoso\.com is known \(RestrictDomainsToCertificate not read either\)'
             $f.Detail | Should -Not -Match 'Scoped by sender TLS certificate'
             $f.Detail | Should -Not -Match 'cleartext|accepts mail claiming any domain'
         }
@@ -327,7 +327,22 @@ Describe 'Exchange and Defender scan findings' {
             $issues | Should -Not -Match 'cleartext'
             $f.Detail | Should -Match 'Partner: RequireTls not read'
         }
-        It 'RequireTls read as $false with a certificate name is both concerns, unchanged' {
+        It 'RequireTls and RestrictDomainsToCertificate both read as $false with a certificate name is both concerns, unchanged' {
+            # Both read and neither $true: the certificate name is known not to scope it.
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $false; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com'; RestrictDomainsToCertificate = $false }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Gap'
+            $issues = @($f.AffectedObjects | ForEach-Object { $_.Issue }) -join ' '
+            $issues | Should -Match 'cleartext'
+            $issues | Should -Match 'accepts mail claiming any domain'
+        }
+        It 'an unread RestrictDomainsToCertificate is not evidence of an open connector (was: "accepts any domain")' {
+            # RequireTls read as $false, so the cleartext concern stands and the
+            # verdict stays a Gap; but RestrictDomainsToCertificate $true would scope
+            # the connector by its certificate, so with it unread "accepts any domain"
+            # rests on nothing that was read. Named as not read instead.
             Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
                 InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $false; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
                                          TlsSenderCertificateName = 'mail.contoso.com' }) })
@@ -335,7 +350,21 @@ Describe 'Exchange and Defender scan findings' {
             $f.State | Should -Be 'Gap'
             $issues = @($f.AffectedObjects | ForEach-Object { $_.Issue }) -join ' '
             $issues | Should -Match 'cleartext'
-            $issues | Should -Match 'accepts mail claiming any domain'
+            $issues | Should -Not -Match 'accepts mail claiming any domain'
+            $f.CurrentValue | Should -Match '; 1 weakening\(s\)$'
+            $f.Detail | Should -Match 'Hybrid: RestrictDomainsToCertificate not read, so whether certificate mail\.contoso\.com scopes it is not known'
+        }
+        It 'RestrictDomainsToCertificate $true scopes a certificate-named connector even with RequireTls $false' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $false; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com'; RestrictDomainsToCertificate = $true }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Gap'
+            $issues = @($f.AffectedObjects | ForEach-Object { $_.Issue }) -join ' '
+            $issues | Should -Match 'cleartext'
+            $issues | Should -Not -Match 'accepts mail claiming any domain'
+            $f.Detail | Should -Match 'Scoped by sender TLS certificate: Hybrid \(certificate mail\.contoso\.com\)'
+            $f.Detail | Should -Not -Match 'not read'
         }
         It 'the collector keeps the certificate fields and an unread restriction as unknown' {
             Inject 'Get-InboundConnector' { [pscustomobject]@{ Name = "Hybrid"; Enabled = $true; RequireTls = $true; SenderDomains = @("smtp:*;1"); SenderIPAddresses = @(); TlsSenderCertificateName = "mail.contoso.com"; RestrictDomainsToCertificate = $true } }
