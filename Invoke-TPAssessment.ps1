@@ -1437,7 +1437,9 @@ if (-not $skipCollection) {
         Invoke-TPCollectorStep 'Device compliance results'              'Invoke-TPCollectDeviceCompliance' -Params @{ ResultsPath = $DeviceResults }
         $devRaw = Get-TPRawData -Key 'Device-Compliance'
         if ($devRaw -and $devRaw.Success) {
-            $ne = [int]$devRaw.Data.DeviceCount - [int]$devRaw.Data.ElevatedCount
+            # Counted from the devices, not as DeviceCount - ElevatedCount: a result file that did
+            # not record Elevated ($null) is not a device known to have run without administrative rights.
+            $ne = @(@($devRaw.Data.Devices) | Where-Object { (Get-TPObjectField -Item $_ -Key 'Elevated' -Default $null) -eq $false }).Count
             if ($ne -gt 0) {
                 Write-Host "        $ne device(s) ran without administrative rights — encryption, TPM, Secure Boot and audit-policy checks are unassessed on those, not passed." -ForegroundColor DarkYellow
             }
