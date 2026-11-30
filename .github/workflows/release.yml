@@ -28,8 +28,10 @@ permissions:
 env:
   # The one allowlist of what ships. The package job copies these folders and
   # the authenticode job judges only them, so a test or maintenance script
-  # outside the archive can never mark a release unsigned.
-  SHIP_DIRS: 'Apply Build Collectors Config Device Email-IR Evaluators Lib Onboard Publishers Web baselines docs sample-headers sample-report tools'
+  # outside the archive can never mark a release unsigned. Every folder a shipped
+  # root script loads from must be named here; Testing/TP.WorkflowSecurity.Tests.ps1
+  # fails when one is not.
+  SHIP_DIRS: 'Apply Build Collectors Config Device Email-IR Evaluators Lib Mcp Onboard Publishers Web baselines docs sample-headers sample-report tools'
   SHIP_ROOT_EXTENSIONS: '.ps1 .psm1 .psd1 .md .txt'
 
 # One run per workflow and ref at a time; a release or scorecard run in
