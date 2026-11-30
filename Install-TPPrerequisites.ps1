@@ -80,10 +80,11 @@ function Get-TPRuntimeRequirement {
     # One file per set the operator can install on its own. pip's hash mode verifies a
     # whole requirements file and refuses a package named on the command line for
     # carrying no hash of its own, so openpyxl cannot share a file with pypdf, which
-    # stays optional.
+    # stays optional. Both live in tools/, a folder the release archive ships: this
+    # runs from an extracted release, and .github/ is never in the archive.
     $files = @(
-        (Join-Path $scriptDir '.github' 'runtime-xlsx-requirements.txt')
-        (Join-Path $scriptDir '.github' 'runtime-pdf-requirements.txt')
+        (Join-Path $scriptDir 'tools' 'runtime-xlsx-requirements.txt')
+        (Join-Path $scriptDir 'tools' 'runtime-pdf-requirements.txt')
     )
     foreach ($path in $files) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Runtime requirements file not found: $path" }

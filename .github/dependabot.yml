@@ -48,6 +48,21 @@ updates:
     commit-message:
       prefix: "ci(deps)"
 
+  # The pinned, hash-locked Python packages the tool itself runs:
+  # tools/runtime-xlsx-requirements.txt (openpyxl, the XLSX publishers) and
+  # tools/runtime-pdf-requirements.txt (pypdf, the questionnaire importers).
+  # They live in tools/, not .github/, because Install-TPPrerequisites.ps1 reads
+  # them from an extracted release and the archive ships only SHIP_DIRS.
+  - package-ecosystem: "pip"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "deps"
+
   # The OSS Scanner image: its base image digest and its hash-locked Python
   # packages (.oss-scanner/Dockerfile, .oss-scanner/requirements.txt).
   - package-ecosystem: "docker"

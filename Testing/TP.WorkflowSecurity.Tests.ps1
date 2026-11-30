@@ -321,12 +321,12 @@ Describe 'Workflow security' {
                     [pscustomobject]@{ Key = '{0} -> {1}/' -f $r.File, $dir; Where = '{0}:{1} -> {2}/' -f $r.File, $r.Line, $dir }
                 }
             })
-            # Known gaps, each fixed in a change of its own. They report as Skipped with
-            # the reason; one that is no longer found fails, so the fixing change
-            # removes its entry here.
-            $script:KnownShipGaps = @{
-                'Install-TPPrerequisites.ps1 -> .github/' = 'Get-TPRuntimeRequirement reads .github/runtime-xlsx-requirements.txt and .github/runtime-pdf-requirements.txt, which the archive does not ship, so in an extracted release the installer throws at step 6/6 whenever Python is found and -SkipPython is not given'
-            }
+            # Known gaps, each fixed in a change of its own, keyed '<script> -> <folder>/'
+            # with the reason as the value. They report as Skipped with the reason; one
+            # that is no longer found fails, so the fixing change removes its entry here.
+            # Empty: the installer's .github/ read was fixed by moving the runtime pins
+            # to tools/.
+            $script:KnownShipGaps = @{}
         }
 
         It 'reads the allowlist from release.yml and the shipped root scripts from git' {
@@ -340,6 +340,17 @@ Describe 'Workflow security' {
             foreach ($d in $script:ShipDirs) {
                 ($script:TrackedTopDirs -ccontains $d) | Should -BeTrue -Because "SHIP_DIRS names '$d', and no tracked file is under that exact name"
             }
+        }
+
+        It 'names no dot-folder, which the archive would leave out without a word' {
+            # On the Linux runner a dot-folder is hidden. The copy loop would stage its
+            # files, but Compress-Archive 1.2.5 leaves a hidden folder out of the zip,
+            # while FILES.sha256 (built with -Force) would still list them. So '.github'
+            # on the list would ship nothing and record that it had (checked with pwsh
+            # 7.4.6 and Microsoft.PowerShell.Archive 1.2.5). A file a shipped script reads
+            # belongs in a listed folder instead, as the runtime requirements files moved
+            # from .github/ to tools/.
+            @($script:ShipDirs | Where-Object { $_.StartsWith('.') }) | Should -BeNullOrEmpty
         }
 
         It 'traces every dot-source and folder join in a shipped root script' {
