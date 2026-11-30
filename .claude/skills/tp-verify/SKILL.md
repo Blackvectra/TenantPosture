@@ -186,12 +186,16 @@ documentation to make verification pass.**
 - **What the executed checks already cover** (stages 1 and 5):
   - `tools/Test-MarkdownDocs.py`: unclosed fences and broken relative links,
     **tracked files only**, **anchors not checked**.
-  - `TP.DocAccuracy`: total-control and `(WL, n)` claims in `README.md`,
-    `CLAUDE.md`, `docs/agent/*.md`, `docs/WHAT-CAN-I-RUN.md` and
-    `docs/TP-BENCHMARK-MAP.md` (undated lines only), the export and suite
-    counts in `README.md`, the scope list in
-    `docs/agent/collection-and-evaluation.md`, and the README parameter table
-    against `Invoke-TPAssessment.ps1`.
+  - `TP.DocAccuracy`: in `README.md`, `CLAUDE.md`, `docs/agent/*.md`,
+    `docs/WHAT-CAN-I-RUN.md` and `docs/TP-BENCHMARK-MAP.md` (undated
+    sentences only), every `\d+ controls` (the total, a per-file or
+    per-workload count, or a CIS, AI use or device-guide subset; any other
+    fails), the workload, severity and scope counts, and the anchored
+    baseline, CIS, AI use, device-guide and workflow counts; in `README.md`,
+    the export and suite counts, the architecture block (evaluator files and
+    their counts, collector file counts, the workflow list) and the CI/CD
+    table; the scope list in `docs/agent/collection-and-evaluation.md`; and
+    the README parameter table against `Invoke-TPAssessment.ps1`.
   - `TP.BaselineDocs`, `TP.FrameworkAccuracy` and `TP.DistributionListRbacDoc`:
     those documents against the catalogs.
 - **Manual review.** Label each item as manual in the report.
@@ -202,8 +206,10 @@ documentation to make verification pass.**
     `(Get-Command ./<Script>.ps1).Parameters.Keys`, which parses the script
     without running it. Never execute a documented example.
   - *Count claims `TP.DocAccuracy` does not check*: docs outside its set,
-    dated lines, subset counts (`\d+ controls` for one file or framework),
-    and `\d+ Pester suites` / `\d+ exported` outside `README.md`.
+    dated sentences, counts of anything other than controls, workloads,
+    severities, scopes and the anchored phrases (settings, rules, rows,
+    recommendations outside the anchored sentences), and
+    `\d+ Pester suites` / `\d+ exported` outside `README.md`.
   - *Claims to flag for review* (grep the affected docs): `compliant`,
     `compliance`, `certified`, `hardened against`, `fully`,
     `complete coverage`, `100%`, `production[- ]ready`, `never written`,

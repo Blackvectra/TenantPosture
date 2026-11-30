@@ -59,26 +59,38 @@ exit 0
         & $script:Git -C $script:Repo remote add origin 'https://github.com/acme/widgets.git'
         & $script:Git -C $script:Repo remote add fork 'git@github.com:someone/widgets-fork.git'
 
-        # Runs the hook on one Bash command; returns the exit code and what gh was asked.
+        # Runs the hook on one Bash command; returns the exit code and what gh was asked. Every
+        # variable the hook or the fake gh reads is set here and put back afterward, so no test
+        # depends on what an earlier test or the caller's shell left in the environment.
         function script:Invoke-Hook {
             param(
                 [string]$Command,
                 [string]$OpenBranch = '',
                 [string]$Mode = '',
+                [string]$Parent = '',
+                [string]$PrefixHit = '',
+                [string]$HeadRepo = '',
+                [string]$Timeout = '',
                 [string]$Path = "$($script:FakeBin):$([System.IO.Path]::GetDirectoryName($script:Git)):$([System.IO.Path]::GetDirectoryName($script:Python))",
                 [string]$Cwd = $script:Repo
             )
             Remove-Item -LiteralPath $script:GhLog -ErrorAction SilentlyContinue
             $json = @{ tool_name = 'Bash'; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress
-            $saved = @{ PATH = $env:PATH; FAKE_GH_OPEN = $env:FAKE_GH_OPEN; FAKE_GH_MODE = $env:FAKE_GH_MODE; FAKE_GH_LOG = $env:FAKE_GH_LOG; TP_HOOK_TIMEOUT = $env:TP_HOOK_TIMEOUT }
+            $set = [ordered]@{
+                PATH = $Path; FAKE_GH_OPEN = $OpenBranch; FAKE_GH_MODE = $Mode; FAKE_GH_LOG = $script:GhLog
+                FAKE_GH_PARENT = $Parent; FAKE_GH_PREFIX_HIT = $PrefixHit; FAKE_GH_HEAD_REPO = $HeadRepo; TP_HOOK_TIMEOUT = $Timeout
+            }
+            $saved = @{}
+            foreach ($k in $set.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
             try {
-                $env:PATH = $Path; $env:FAKE_GH_OPEN = $OpenBranch; $env:FAKE_GH_MODE = $Mode; $env:FAKE_GH_LOG = $script:GhLog
+                # An empty value unsets the variable, which is how the fake gh reads "not set".
+                foreach ($k in $set.Keys) { [Environment]::SetEnvironmentVariable($k, $(if ($set[$k]) { $set[$k] } else { $null })) }
                 Push-Location -LiteralPath $Cwd
                 $stderr = $json | & $script:Python $script:Hook 2>&1 | Out-String
                 $code = $LASTEXITCODE
             } finally {
                 Pop-Location
-                foreach ($k in $saved.Keys) { Set-Item -Path "env:$k" -Value $saved[$k] }
+                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
             }
             $calls = @()
             if (Test-Path -LiteralPath $script:GhLog) { $calls = @(Get-Content -LiteralPath $script:GhLog) }
@@ -163,13 +175,8 @@ exit 0
         }
 
         It 'blocks when gh hangs past the lookup timeout' {
-            $env:TP_HOOK_TIMEOUT = '1'
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            try {
-                $r = Invoke-Hook -Command 'git push --force origin feature' -Mode 'hang'
-            } finally {
-                $env:TP_HOOK_TIMEOUT = $null
-            }
+            $r = Invoke-Hook -Command 'git push --force origin feature' -Mode 'hang' -Timeout '1'
             $sw.Stop()
             $r.ExitCode | Should -Be 2
             $r.Stderr | Should -Match 'could not run'
@@ -248,12 +255,7 @@ exit 0
 
         It 'also checks the parent repository of a fork' {
             # The fake gh reports widgets-fork's parent as acme/widgets, where the PR is open.
-            $env:FAKE_GH_PARENT = 'acme/widgets'
-            try {
-                $r = Invoke-Hook -Command 'git push --force fork feature'
-            } finally {
-                $env:FAKE_GH_PARENT = $null
-            }
+            $r = Invoke-Hook -Command 'git push --force fork feature' -Parent 'acme/widgets'
             ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets '
         }
 
@@ -307,12 +309,7 @@ exit 0
         }
 
         It 'allows a branch whose name only starts the same as an open PR head' {
-            $env:FAKE_GH_PREFIX_HIT = '1'
-            try {
-                $r = Invoke-Hook -Command 'git push --force origin change' -OpenBranch 'change-docs'
-            } finally {
-                $env:FAKE_GH_PREFIX_HIT = $null
-            }
+            $r = Invoke-Hook -Command 'git push --force origin change' -OpenBranch 'change-docs' -PrefixHit '1'
             $r.ExitCode | Should -Be 0
             @($r.GhCalls -match 'pulls/7').Count | Should -Be 1
         }
@@ -325,11 +322,9 @@ exit 0
 
         It 'checks the remote the current branch tracks when no remote is named' {
             & $script:Git -C $script:Repo config branch.feature.remote fork
-            $env:FAKE_GH_HEAD_REPO = 'someone/widgets-fork'
             try {
-                $r = Invoke-Hook -Command 'git push --force' -OpenBranch 'feature'
+                $r = Invoke-Hook -Command 'git push --force' -OpenBranch 'feature' -HeadRepo 'someone/widgets-fork'
             } finally {
-                $env:FAKE_GH_HEAD_REPO = $null
                 & $script:Git -C $script:Repo config --unset branch.feature.remote
             }
             $r.ExitCode | Should -Be 2
@@ -342,22 +337,12 @@ exit 0
         }
 
         It 'allows a push when the open PR with that branch name comes from another fork' {
-            $env:FAKE_GH_HEAD_REPO = 'bob/widgets'
-            try {
-                $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature'
-            } finally {
-                $env:FAKE_GH_HEAD_REPO = $null
-            }
+            $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature' -HeadRepo 'bob/widgets'
             $r.ExitCode | Should -Be 0
         }
 
         It 'blocks when the open PR head fork was deleted' {
-            $env:FAKE_GH_HEAD_REPO = 'none'
-            try {
-                $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature'
-            } finally {
-                $env:FAKE_GH_HEAD_REPO = $null
-            }
+            $r = Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature' -HeadRepo 'none'
             $r.ExitCode | Should -Be 2
         }
 
@@ -588,6 +573,173 @@ exit 0
             }
             ($r.GhCalls -join "`n") | Should -Match 'repo:acme/push-target '
             ($r.GhCalls -join "`n") | Should -Not -Match 'repo:acme/widgets is:'
+        }
+    }
+
+    Context 'Runs each case in a known environment' {
+        It 'puts back a variable the caller had set' {
+            $env:FAKE_GH_PARENT = 'sentinel'
+            try {
+                $r = Invoke-Hook -Command 'git push --force fork feature' -Parent 'acme/widgets'
+                ($r.GhCalls -join "`n") | Should -Match 'repo:acme/widgets '
+                $env:FAKE_GH_PARENT | Should -Be 'sentinel'
+            } finally {
+                $env:FAKE_GH_PARENT = $null
+            }
+        }
+
+        It 'does not let a variable the caller left set reach the hook' {
+            $env:FAKE_GH_HEAD_REPO = 'bob/widgets'
+            try {
+                # Leaked, bob/widgets would read as another fork's PR and allow the push.
+                (Invoke-Hook -Command 'git push --force origin feature' -OpenBranch 'feature').ExitCode | Should -Be 2
+            } finally {
+                $env:FAKE_GH_HEAD_REPO = $null
+            }
+        }
+    }
+
+    Context 'Follows git aliases, wrapper directory options and branch deletion' {
+        It 'resolves an alias for a forced push and blocks it' {
+            & $script:Git -C $script:Repo config alias.fp 'push --force'
+            try {
+                $r = Invoke-Hook -Command 'git fp origin feature' -OpenBranch 'feature'
+            } finally {
+                & $script:Git -C $script:Repo config --unset alias.fp
+            }
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'open pull request'
+        }
+
+        It 'checks the branch an aliased forced push writes to' {
+            & $script:Git -C $script:Repo config alias.fp 'push --force'
+            try {
+                $r = Invoke-Hook -Command 'git fp origin feature' -OpenBranch 'other'
+            } finally {
+                & $script:Git -C $script:Repo config --unset alias.fp
+            }
+            $r.ExitCode | Should -Be 0
+            ($r.GhCalls -join "`n") | Should -Match 'head:feature '
+        }
+
+        It 'reads a force flag given after an alias for push' {
+            & $script:Git -C $script:Repo config alias.p 'push'
+            try {
+                (Invoke-Hook -Command 'git p --force origin feature' -OpenBranch 'feature').ExitCode | Should -Be 2
+            } finally {
+                & $script:Git -C $script:Repo config --unset alias.p
+            }
+        }
+
+        It 'blocks a shell alias that pushes' {
+            & $script:Git -C $script:Repo config alias.fp '!git push --force origin feature'
+            try {
+                $r = Invoke-Hook -Command 'git fp' -OpenBranch 'other'
+            } finally {
+                & $script:Git -C $script:Repo config --unset alias.fp
+            }
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'shell'
+        }
+
+        It 'blocks an alias defined inline with -c' {
+            (Invoke-Hook -Command 'git -c "alias.fp=push --force" fp origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'blocks an alias defined earlier in the same command' {
+            (Invoke-Hook -Command 'git config alias.zz "push --force"; git zz origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'blocks when the git configuration cannot be read to resolve an alias' {
+            $bad = Join-Path $script:Tmp 'broken.gitconfig'
+            Set-Content -LiteralPath $bad -Value '[bad' -Encoding utf8
+            $old = $env:GIT_CONFIG_GLOBAL
+            $env:GIT_CONFIG_GLOBAL = $bad
+            try {
+                $r = Invoke-Hook -Command 'git fp origin feature' -OpenBranch 'other'
+            } finally {
+                $env:GIT_CONFIG_GLOBAL = $old
+            }
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'alias'
+        }
+
+        It 'blocks an unknown command when help.autocorrect may run another one' {
+            & $script:Git -C $script:Repo config help.autocorrect immediate
+            try {
+                (Invoke-Hook -Command 'git pussh --force origin feature' -OpenBranch 'other').ExitCode | Should -Be 2
+            } finally {
+                & $script:Git -C $script:Repo config --unset help.autocorrect
+            }
+        }
+
+        It 'allows an alias for a command that is not a push, with no lookups' {
+            & $script:Git -C $script:Repo config alias.st 'status'
+            try {
+                $r = Invoke-Hook -Command 'git st' -OpenBranch 'feature'
+            } finally {
+                & $script:Git -C $script:Repo config --unset alias.st
+            }
+            $r.ExitCode | Should -Be 0
+            $r.GhCalls | Should -BeNullOrEmpty
+        }
+
+        It 'blocks a forced push run through <Wrapper>, which moves the repository' -ForEach @(
+            @{ Wrapper = 'env -C /elsewhere' }
+            @{ Wrapper = 'env --chdir=/elsewhere' }
+            @{ Wrapper = 'env --chdir /elsewhere' }
+            @{ Wrapper = 'sudo -D /elsewhere' }
+            @{ Wrapper = 'sudo --chdir=/elsewhere' }
+            @{ Wrapper = 'chroot /elsewhere' }
+        ) {
+            $r = Invoke-Hook -Command "$Wrapper git push --force origin feature" -OpenBranch 'other'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls | Where-Object { $_ -match 'search/issues' }).Count | Should -Be 0 -Because 'the open-PR check in the wrong repository proves nothing'
+        }
+
+        It 'blocks a plain push run through env -C, whose configured mirror cannot be read' {
+            (Invoke-Hook -Command 'env -C /elsewhere git push origin' -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'still checks a forced push run through env with only a variable' {
+            $r = Invoke-Hook -Command 'env FOO=bar git push --force origin feature' -OpenBranch 'other'
+            $r.ExitCode | Should -Be 0
+            @($r.GhCalls | Where-Object { $_ -match 'search/issues' }).Count | Should -Be 1
+        }
+
+        # Spec, not Args: $Args is an automatic variable and would hide the -ForEach value.
+        It 'blocks git push <Spec> when the branch heads an open pull request' -ForEach @(
+            @{ Spec = 'origin --delete feature' }
+            @{ Spec = 'origin -d feature' }
+            @{ Spec = 'origin :feature' }
+            @{ Spec = 'origin +:feature' }
+            @{ Spec = '--delete origin feature' }
+            @{ Spec = 'origin :refs/heads/feature' }
+            @{ Spec = 'origin --del feature' }
+        ) {
+            $r = Invoke-Hook -Command "git push $Spec" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'open pull request'
+        }
+
+        It 'allows deleting a branch that heads no open pull request' {
+            $r = Invoke-Hook -Command 'git push origin --delete scratch' -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 0
+            ($r.GhCalls -join "`n") | Should -Match 'head:scratch '
+        }
+
+        It 'blocks a deletion inside bash -c' {
+            (Invoke-Hook -Command "bash -c 'git push origin --delete feature'" -OpenBranch 'feature').ExitCode | Should -Be 2
+        }
+
+        It 'blocks --prune, which deletes branches it does not name' {
+            $r = Invoke-Hook -Command 'git push --prune origin feature' -OpenBranch 'other'
+            $r.ExitCode | Should -Be 2
+            @($r.GhCalls | Where-Object { $_ -match 'search/issues' }).Count | Should -Be 0
+        }
+
+        It 'allows a later local branch deletion after an unforced push' {
+            (Invoke-Hook -Command 'git push origin feature && git branch -d scratch' -OpenBranch 'feature').ExitCode | Should -Be 0
         }
     }
 }

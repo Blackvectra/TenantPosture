@@ -405,7 +405,7 @@ New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two r
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (519 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (520 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -415,29 +415,44 @@ Lib/                              ← Shared infrastructure
   Invoke-TPDistributionListScan.ps1  The -DistributionListsOnly run: Exchange Online only, read-only
 
 Collectors/                       READ-ONLY — raw data collection, no scoring
-  AAD/    (7 files)               Auth policies, CA, users+MFA, roles, PIM, identity governance, inventory
+  AAD/    (11 files)              Auth policies, CA, CA What If, users+MFA, roles, PIM, identity governance,
+                                  directory settings, app permissions, sign-in evidence, inventory
   EXO/    (4 files)               Mailbox config, EXO inventory, Defender policies, distribution lists (-DistributionListsOnly)
   DNS/    (1 file)                SPF, DKIM, DMARC, MTA-STS, TLS-RPT, DNSSEC
   Intune/ (3 files)               Device compliance, app protection, endpoint security
   PowerPlatform/ (2 files)        Environments, DLP, tenant settings; Copilot Studio agents (Dataverse)
-  SharePoint/ Teams/ Purview/ AI/   (1 file each)
+  SharePoint/ Teams/ Purview/ AI/ Device/   (1 file each)
 
 Evaluators/                       SCORING ONLY — reads raw data, writes findings
-  Test-TPControl-AAD.ps1         46 controls
+  Test-TPControl-AAD.ps1           43 controls
+  Test-TPControlEXO.ps1            27 controls
+  Test-TPControlDefender.ps1       23 controls
+  Test-TPControlTeams.ps1          22 controls
+  Test-TPControlIntune.ps1         18 controls
+  Test-TPControlPurview.ps1        18 controls
+  Test-TPControlSharePoint.ps1     17 controls
+  Test-TPControlCollabCis.ps1      13 controls  (CIS v7.0.0 Teams and SharePoint settings, TMS-5.x / SPO-5.x)
+  Test-TPControlCopilotStudio.ps1  10 controls  (Copilot Studio agents, read from Dataverse)
+  Test-TPControlDNS.ps1            10 controls
+  Test-TPControl-Inventory.ps1      9 controls  (named users, mailboxes and apps as AffectedObjects)
+  Test-TPControlEntraDirectory.ps1  8 controls
+  Test-TPControlExchangeCis.ps1     7 controls
+  Test-TPControlEntraAuthMethods.ps1  6 controls
+  Test-TPControlPowerPlatform.ps1   6 controls
+  Test-TPControlCopilot.ps1         5 controls  (Microsoft 365 Copilot, PPL-3.x)
+  Test-TPControlMailFlow.ps1        3 controls  (connectors, transport rules, Tenant Allow/Block List)
+  Test-TPControlRecoverability.ps1  3 controls
   Test-TPControlAppPermissions.ps1  2 controls  (app-only Graph/EXO/SPO permissions)
-  Test-TPControlEXO.ps1          31 controls
-  Test-TPControlDefender.ps1     23 controls
-  Test-TPControlTeams.ps1        22 controls
-  Test-TPControlPurview.ps1      18 controls
-  Test-TPControlSharePoint.ps1   17 controls
-  Test-TPControlIntune.ps1       17 controls
-  Test-TPControlPowerPlatform.ps1 11 controls
-  Test-TPControlCopilotStudio.ps1 10 controls  (Copilot Studio agents, read from Dataverse)
-  Test-TPControlDNS.ps1          10 controls
+  Test-TPControlAADCA.ps1           1 control
+  Test-TPControlAADMFA.ps1          1 control
+  Test-TPControlAADPrivAccess.ps1   1 control
+  Test-TPControlAppCredentials.ps1  1 control
+  Test-TPControlDevice.ps1          DEV-* endpoint findings (not catalog controls)
+  Test-TPDistributionLists.ps1      DL-* recommendations for -DistributionListsOnly (not catalog controls)
 
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
-Publishers/                       (7 files)
+Publishers/                       (30 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
   Publish-TPComplianceMatrix.ps1 Framework compliance matrix (XLSX when openpyxl present)
@@ -460,7 +475,7 @@ Testing/                          163 Pester suites — the FULL suite gates eve
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
   ...                             coverage-score, license, maturity-tier, report, helper suites
 
-.github/workflows/                9 workflows: ci, secret-scan, codeql, dependency-review, scorecard, zizmor, oss-scanner-image, dast, release
+.github/workflows/                10 workflows: ci, secret-scan, codeql, dependency-review, scorecard, zizmor, oss-scanner-image, osv-scanner, dast, release
 ```
 
 ---
@@ -825,7 +840,7 @@ GDAP relationships must be active in Partner Center before the batch runner can 
 
 ## CI/CD
 
-Nine GitHub Actions workflows cover the repository. All run automatically on push and pull request to `main` (the OSS Scanner image and the DAST scan only when their inputs change) (plus the scheduled sweeps noted below), and each also accepts a manual `workflow_dispatch`. Every job carries a `timeout-minutes` bound so a hung job cannot run to the six-hour default and burn a month of Actions minutes:
+Ten GitHub Actions workflows cover the repository. All run automatically on push and pull request to `main` (the OSS Scanner image, OSV-Scanner and the DAST scan only when their inputs change) (plus the scheduled sweeps noted below), and each also accepts a manual `workflow_dispatch`. Every job carries a `timeout-minutes` bound so a hung job cannot run to the six-hour default and burn a month of Actions minutes:
 
 | Workflow | What it does |
 |---|---|
@@ -836,6 +851,7 @@ Nine GitHub Actions workflows cover the repository. All run automatically on pus
 | **Scorecard** | OpenSSF Scorecard supply-chain posture, weekly |
 | **zizmor** | Static security analysis of the workflows themselves at the strictest persona; any finding fails; hash-locked install; weekly sweep |
 | **OSS Scanner image** | Builds `.oss-scanner/Dockerfile` (pinned base image plus Ubuntu security updates, pinned packages, module import, full suite through the test gate inside the image), fails on any test failure recorded in the image, starts it with no network, then scans the built image with Trivy (HIGH/CRITICAL vulnerabilities, SARIF to Code Scanning) and checks the Dockerfile against Trivy's rules at every severity; any finding fails unless reviewed into `.trivyignore.yaml` with a statement; on changes to its inputs and weekly, when it also checks every pinned PowerShell module against the gallery |
+| **OSV-Scanner** | Checks every pinned Python package in the repository's requirement files against the OSV vulnerability database; any finding fails unless accepted in an `osv-scanner.toml` with an `ignoreUntil` date and a reason; scanner image pinned by tag and digest; SARIF to Code Scanning; on changes to its inputs and weekly |
 | **DAST** | OWASP ZAP baseline scan against the real `-Web` GUI running on loopback over a data-only fixture, with the AJAX spider driving the page; every alert not reviewed in `.zap/rules.tsv` (with its reason) fails; scanner image pinned by digest and tracked by Dependabot; on changes to the GUI and weekly |
 | **Release** | On `v*` tags: CycloneDX SBOM generation + Authenticode signature/integrity verification |
 
@@ -864,4 +880,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 519 exported functions · full Pester suite (163 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 520 exported functions · full Pester suite (163 suites) gating CI*

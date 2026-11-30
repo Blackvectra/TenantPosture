@@ -4,7 +4,7 @@
 # Evaluates SharePoint Online controls. Reads: Get-TPRawData -Key 'SharePoint'
 # (SPO-1.5 also reads Security Defaults via Get-TPSecurityDefaultsState.)
 #
-# Controls: SPO-1.1 through SPO-3.4 (17 controls).
+# Controls: SPO-1.1 through SPO-3.4 (SPO-5.x are in Test-TPControlCollabCis.ps1).
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
 #   names the function in this file that scores it.
 #

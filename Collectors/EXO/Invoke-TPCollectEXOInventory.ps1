@@ -615,19 +615,24 @@ function Invoke-TPCollectEXOInventory {
             $result.Data.InboundConnectors = @($inb | ForEach-Object {
                 @{
                     Name             = [string](Get-TPObjectField -Item $_ -Key 'Name')
-                    Enabled          = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)
+                    # Every flag is tri-state: a property the cmdlet did not return
+                    # is unknown ($null), never "off", and a string 'False' (results
+                    # JSON, remoting) is $false, where a [bool] cast reads it as $true.
+                    Enabled          = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)
                     ConnectorType    = [string](Get-TPObjectField -Item $_ -Key 'ConnectorType')
-                    SenderDomains    = @(Get-TPObjectField -Item $_ -Key 'SenderDomains' -Default @()) | ForEach-Object { [string]$_ }
-                    SenderIPAddresses= @(Get-TPObjectField -Item $_ -Key 'SenderIPAddresses' -Default @()) | ForEach-Object { [string]$_ }
-                    RequireTls       = [bool](Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $false)
-                    # Tri-state: a property the cmdlet did not return is unknown, not "off".
-                    RestrictDomainsToIPAddresses = $(if ($null -ne ($v = Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $null)) { [bool]$v } else { $null })
+                    # @() around the WHOLE pipeline: wrapped only around its input,
+                    # a one-entry list unrolls to a bare string and an empty list
+                    # to $null (read as "not collected").
+                    SenderDomains    = @(@(Get-TPObjectField -Item $_ -Key 'SenderDomains' -Default @()) | ForEach-Object { [string]$_ })
+                    SenderIPAddresses= @(@(Get-TPObjectField -Item $_ -Key 'SenderIPAddresses' -Default @()) | ForEach-Object { [string]$_ })
+                    RequireTls       = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'RequireTls' -Default $null)
+                    RestrictDomainsToIPAddresses = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'RestrictDomainsToIPAddresses' -Default $null)
                     # A connector can instead be scoped to the sending server's TLS
                     # certificate (hybrid and partner connectors): the certificate
                     # subject is the sender check, so SenderDomains '*' and no IP
                     # range is not "accepts any domain from anywhere".
                     TlsSenderCertificateName     = [string](Get-TPObjectField -Item $_ -Key 'TlsSenderCertificateName' -Default '')
-                    RestrictDomainsToCertificate = $(if ($null -ne ($v = Get-TPObjectField -Item $_ -Key 'RestrictDomainsToCertificate' -Default $null)) { [bool]$v } else { $null })
+                    RestrictDomainsToCertificate = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'RestrictDomainsToCertificate' -Default $null)
                     WhenCreated      = [string](Get-TPObjectField -Item $_ -Key 'WhenCreated')
                 }
             })
@@ -643,13 +648,13 @@ function Invoke-TPCollectEXOInventory {
             $result.Data.OutboundConnectors = @($outb | ForEach-Object {
                 @{
                     Name          = [string](Get-TPObjectField -Item $_ -Key 'Name')
-                    Enabled       = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)
+                    Enabled       = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)
                     ConnectorType = [string](Get-TPObjectField -Item $_ -Key 'ConnectorType')
-                    SmartHosts    = @(Get-TPObjectField -Item $_ -Key 'SmartHosts' -Default @()) | ForEach-Object { [string]$_ }
-                    RecipientDomains = @(Get-TPObjectField -Item $_ -Key 'RecipientDomains' -Default @()) | ForEach-Object { [string]$_ }
+                    SmartHosts    = @(@(Get-TPObjectField -Item $_ -Key 'SmartHosts' -Default @()) | ForEach-Object { [string]$_ })
+                    RecipientDomains = @(@(Get-TPObjectField -Item $_ -Key 'RecipientDomains' -Default @()) | ForEach-Object { [string]$_ })
                     TlsSettings   = [string](Get-TPObjectField -Item $_ -Key 'TlsSettings')
-                    IsTransportRuleScoped = [bool](Get-TPObjectField -Item $_ -Key 'IsTransportRuleScoped' -Default $false)
-                    TestMode      = [bool](Get-TPObjectField -Item $_ -Key 'TestMode' -Default $false)
+                    IsTransportRuleScoped = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsTransportRuleScoped' -Default $null)
+                    TestMode      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'TestMode' -Default $null)
                     WhenCreated   = [string](Get-TPObjectField -Item $_ -Key 'WhenCreated')
                 }
             })
@@ -681,19 +686,19 @@ function Invoke-TPCollectEXOInventory {
                     Mode         = [string](Get-TPObjectField -Item $_ -Key 'Mode')
                     # The three redirection verbs. Each takes a recipient list;
                     # any entry outside an accepted domain is an external hop.
-                    RedirectMessageTo = @(Get-TPObjectField -Item $_ -Key 'RedirectMessageTo' -Default @()) | ForEach-Object { [string]$_ }
-                    BlindCopyTo       = @(Get-TPObjectField -Item $_ -Key 'BlindCopyTo'       -Default @()) | ForEach-Object { [string]$_ }
-                    CopyTo            = @(Get-TPObjectField -Item $_ -Key 'CopyTo'            -Default @()) | ForEach-Object { [string]$_ }
+                    RedirectMessageTo = @(@(Get-TPObjectField -Item $_ -Key 'RedirectMessageTo' -Default @()) | ForEach-Object { [string]$_ })
+                    BlindCopyTo       = @(@(Get-TPObjectField -Item $_ -Key 'BlindCopyTo'       -Default @()) | ForEach-Object { [string]$_ })
+                    CopyTo            = @(@(Get-TPObjectField -Item $_ -Key 'CopyTo'            -Default @()) | ForEach-Object { [string]$_ })
                     # A rule that routes through a named connector is the other
                     # way mail leaves without a forwarding flag anywhere.
                     RouteMessageOutboundConnector = [string](Get-TPObjectField -Item $_ -Key 'RouteMessageOutboundConnector')
                     # The other actions that hand a message (or a copy) to another
                     # recipient: Bcc-style adds, an incident report carrying the
                     # original, and moderation (the moderator receives the message).
-                    AddToRecipients        = @(Get-TPObjectField -Item $_ -Key 'AddToRecipients'        -Default @()) | ForEach-Object { [string]$_ }
-                    GenerateIncidentReport = @(Get-TPObjectField -Item $_ -Key 'GenerateIncidentReport' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ }
-                    IncidentReportContent  = @(Get-TPObjectField -Item $_ -Key 'IncidentReportContent'  -Default @()) | ForEach-Object { [string]$_ }
-                    ModerateMessageByUser  = @(Get-TPObjectField -Item $_ -Key 'ModerateMessageByUser'  -Default @()) | ForEach-Object { [string]$_ }
+                    AddToRecipients        = @(@(Get-TPObjectField -Item $_ -Key 'AddToRecipients'        -Default @()) | ForEach-Object { [string]$_ })
+                    GenerateIncidentReport = @(@(Get-TPObjectField -Item $_ -Key 'GenerateIncidentReport' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+                    IncidentReportContent  = @(@(Get-TPObjectField -Item $_ -Key 'IncidentReportContent'  -Default @()) | ForEach-Object { [string]$_ })
+                    ModerateMessageByUser  = @(@(Get-TPObjectField -Item $_ -Key 'ModerateMessageByUser'  -Default @()) | ForEach-Object { [string]$_ })
                     # SCL -1 skips spam filtering outright.
                     SetSCL       = [string](Get-TPObjectField -Item $_ -Key 'SetSCL')
                     WhenChanged  = [string](Get-TPObjectField -Item $_ -Key 'WhenChanged')

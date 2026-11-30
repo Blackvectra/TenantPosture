@@ -5,7 +5,7 @@
 # (TMS-1.5 and TMS-3.4 read 'Purview'; TMS-1.6 reads the Entra guest-invite
 # setting from AAD-IdentityGovernance / AAD-AuthPolicies).
 #
-# Controls: TMS-1.1 through TMS-4.4 (22 controls).
+# Controls: TMS-1.1 through TMS-4.4 (TMS-5.x are in Test-TPControlCollabCis.ps1).
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
 #   names the function in this file that scores it.
 #
