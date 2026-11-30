@@ -135,8 +135,6 @@ function Test-TPControlEXOMailFlowConnectors {
         $requireTls = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $null)
         if ($requireTls -eq $false) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Does not require TLS — mail accepted over cleartext.' })
-        } elseif ($null -eq $requireTls) {
-            $unread.Add("${name}: RequireTls not read")
         }
         $ips = @(Get-TPObjectField -Item $c -Key 'SenderIPAddresses' -Default @())
         # SenderDomains is an address-space list rendered "smtp:*;1"
@@ -152,9 +150,20 @@ function Test-TPControlEXOMailFlowConnectors {
         $certName = [string](Get-TPObjectField -Item $c -Key 'TlsSenderCertificateName' -Default '')
         $certScoped = ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $c -Key 'RestrictDomainsToCertificate' -Default $null)) -eq $true) -or
                       ($certName -and $requireTls -eq $true)
+        $unscoped = $ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)
+        # Microsoft applies TlsSenderCertificateName only when RequireTls is
+        # $true, so with RequireTls unread an otherwise unscoped connector that
+        # names a certificate is either scoped by it or open to any domain.
+        # Named as not read, never judged "accepts any domain" on that unknown.
+        $scopeUnread = $unscoped -and [bool]$certName -and -not $certScoped -and $null -eq $requireTls
         if ($certScoped) { $certNames.Add("$name (certificate $(if ($certName) { $certName } else { 'subject not read' }))") }
-        elseif ($ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)) {
+        elseif ($unscoped -and -not $scopeUnread) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Scoped to no sender IP range and no specific sender domain — accepts mail claiming any domain from anywhere.' })
+        }
+        if ($scopeUnread) {
+            $unread.Add("${name}: RequireTls not read, so neither its TLS enforcement nor its scoping by certificate $certName (applied only when RequireTls is `$true) is known")
+        } elseif ($null -eq $requireTls) {
+            $unread.Add("${name}: RequireTls not read")
         }
     }
     foreach ($c in $enabledOut) {
