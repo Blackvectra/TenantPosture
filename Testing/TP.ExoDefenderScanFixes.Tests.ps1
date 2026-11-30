@@ -230,6 +230,25 @@ Describe 'Exchange and Defender scan findings' {
                 InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @() }) })
             (Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1').State | Should -Be 'Gap'
         }
+        It 'RequireTls with a certificate name is certificate scoping, with no RestrictDomainsToCertificate' {
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; RequireTls = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Satisfied'
+            $f.Detail | Should -Match 'Scoped by sender TLS certificate: Hybrid \(certificate mail\.contoso\.com\)'
+        }
+        It 'an unread RequireTls is not evidence of certificate scoping' {
+            # A results file without the field: the certificate name alone does not
+            # scope the connector, so the any-domain concern stands.
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ SectionStatus = @{ MailFlowConnectors = 'Collected' }; OutboundConnectors = @()
+                InboundConnectors = @(@{ Name = 'Hybrid'; Enabled = $true; SenderDomains = @('smtp:*;1'); SenderIPAddresses = @()
+                                         TlsSenderCertificateName = 'mail.contoso.com' }) })
+            $f = Verdict 'Test-TPControlEXOMailFlowConnectors' 'EXO-8.1'
+            $f.State | Should -Be 'Gap'
+            $f.Detail | Should -Match 'accepts mail claiming any domain'
+            $f.Detail | Should -Not -Match 'Scoped by sender TLS certificate'
+        }
         It 'the collector keeps the certificate fields and an unread restriction as unknown' {
             Inject 'Get-InboundConnector' { [pscustomobject]@{ Name = "Hybrid"; Enabled = $true; RequireTls = $true; SenderDomains = @("smtp:*;1"); SenderIPAddresses = @(); TlsSenderCertificateName = "mail.contoso.com"; RestrictDomainsToCertificate = $true } }
             Inject 'Get-OutboundConnector' { param($IncludeTestModeConnectors) @() }
