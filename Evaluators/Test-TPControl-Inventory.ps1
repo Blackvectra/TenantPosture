@@ -464,7 +464,7 @@ function Test-TPControlInventoryMailboxAuditDisabled {
     $st = Get-TPMailboxAuditBypassState -Inventory $inv
     if ($st.Kind -eq 'Bypass') {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "$($st.Names.Count) account(s) have a mailbox audit bypass: nothing they do in any mailbox — their own, a shared mailbox, or one they administer — is recorded. A BEC incident involving these accounts cannot be investigated." `
+            -Detail "$($st.Names.Count) account(s) have a mailbox audit bypass: nothing they do in any mailbox — their own, a shared mailbox, or one they administer — is recorded. A BEC incident involving these accounts cannot be investigated.$($st.UnreadNote)" `
             -CurrentValue "$($st.Names.Count) account(s) with AuditBypassEnabled = True" -RequiredValue 'No mailbox audit bypass associations' `
             -Remediation 'For each account: Set-MailboxAuditBypassAssociation -Identity <account> -AuditBypassEnabled $false. Bypass is only appropriate for high-volume service accounts whose actions are logged elsewhere.' -AffectedObjects $st.Names
     } elseif ($st.Kind -eq 'Clean') {
@@ -596,7 +596,20 @@ function Get-TPMailboxAuditBypassState {
         $n = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
         if (-not $n) { $n = [string](Get-TPObjectField -Item $_ -Key 'Identity' -Default '') }
         $n } | Where-Object { $_ })
-    if ($names.Count -gt 0) { return @{ Kind = 'Bypass'; Names = $names; Detail = '' } }
+    # Associations whose AuditBypassEnabled was not returned (absent from older
+    # results: none counted). Never read as "not exempt": named beside a bypass,
+    # and with no bypass found they leave the question not assessed.
+    $unreadCount = [int](Get-TPObjectField -Item $Inventory.Data -Key 'AuditBypassUnreadCount' -Default 0)
+    $unreadNames = @(@(Get-TPObjectField -Item $Inventory.Data -Key 'AuditBypassUnread' -Default @()) | ForEach-Object {
+        $n = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
+        if (-not $n) { $n = [string](Get-TPObjectField -Item $_ -Key 'Identity' -Default '') }
+        $n } | Where-Object { $_ })
+    $unreadList = if ($unreadNames.Count) { " ($((@($unreadNames) | Select-Object -First 5) -join ', ')$(if ($unreadCount -gt 5) { ', ...' }))" } else { '' }
+    $unreadNote = if ($unreadCount -gt 0) { " AuditBypassEnabled was not returned for $unreadCount further association(s)$unreadList; not counted." } else { '' }
+    if ($names.Count -gt 0) { return @{ Kind = 'Bypass'; Names = $names; Detail = ''; UnreadNote = $unreadNote } }
+    if ($unreadCount -gt 0) {
+        return @{ Kind = 'NotRead'; Names = @(); UnreadNote = $unreadNote; Detail = "No account was read with a mailbox audit bypass, but AuditBypassEnabled was not returned for $unreadCount association(s)$unreadList, so whether those accounts are exempt from mailbox auditing was not assessed." }
+    }
     if ($null -eq $orgOff) {
         return @{ Kind = 'OrgUnknown'; Names = @(); Detail = 'No account has a mailbox audit bypass, but whether mailbox auditing is on for the organization (Get-OrganizationConfig AuditDisabled) was not read; not assessed.' }
     }
