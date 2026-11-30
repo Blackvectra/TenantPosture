@@ -34,10 +34,17 @@ function Test-TPControlPowerPlatform {
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'PPL-1.1'
         $iso = Get-TPObjectField -Item $d -Key 'TenantIsolation' -Default $null
+        # Tri-state: $null means the policy did not return isDisabled. That is
+        # not read, never "isolation off".
+        $isoDisabled = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $iso -Key 'IsDisabled' -Default $null)
         if (-not (Test-TPSectionCollected $raw 'TenantIsolation') -or $null -eq $iso) {
             Add-TPFinding -ControlId 'PPL-1.1' -State 'NotApplicable' -Category 'Power Platform' -Title $c.Title -FrameworkIds $cit `
                 -Detail 'TenantIsolation was not collected; tenant isolation not assessed.'
-        } elseif ((Get-TPObjectField -Item $iso -Key 'IsDisabled' -Default $true) -eq $false) {
+        } elseif ($null -eq $isoDisabled) {
+            Add-TPFinding -ControlId 'PPL-1.1' -State 'NotApplicable' -Category 'Power Platform' -Title $c.Title -FrameworkIds $cit `
+                -Detail 'Not assessed. The tenant isolation policy was read, but it did not return isDisabled, so whether tenant isolation is on was not established. Not read: tenant isolation policy: isDisabled. Confirm in the Power Platform admin center > Security > Identity and access > Tenant isolation (Restrict cross-tenant connections).' `
+                -CurrentValue 'Tenant isolation state not read' -RequiredValue 'Tenant isolation on, with an explicit allow list'
+        } elseif ($isoDisabled -eq $false) {
             $allowed = @(Get-TPObjectField -Item $iso -Key 'Rules' -Default @()).Count
             Add-TPFinding -ControlId 'PPL-1.1' -State 'Satisfied' -Category 'Power Platform' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit `
                 -Detail "Power Platform tenant isolation is on: connections to and from other tenants are blocked except $allowed allow-listed tenant rule(s)." -CurrentValue "Isolation on; $allowed allowed tenant rule(s)"
@@ -131,8 +138,10 @@ function Test-TPControlPPLConnectorClassification {
     }
     # Invoke-TPCollectPowerPlatform now stores per-policy connector
     # classification (Business/Blocked connectors) from Get-DlpPolicy.
-    # A failed DLP read is not "no DLP policies configured".
-    if (-not (Get-TPObjectField -Item $ppl.Data -Key 'DLPAvailable' -Default $true) -or -not (Test-TPSectionCollected $ppl 'DLPPolicies')) {
+    # A failed DLP read is not "no DLP policies configured". An absent
+    # DLPAvailable is not "available" either: only $true says the read ran,
+    # as PPL-1.2 reads it.
+    if ((Get-TPObjectField -Item $ppl.Data -Key 'DLPAvailable' -Default $null) -ne $true -or -not (Test-TPSectionCollected $ppl 'DLPPolicies')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Power Platform DLP policies were not collected; connector classification not assessed.'
         return
     }
