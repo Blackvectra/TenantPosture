@@ -62,7 +62,7 @@ Describe 'Documentation stays in sync with the source of truth' {
             Where-Object { $_ -and $_ -notmatch '^\s*#' }).Count
         $script:Uncited = @((Read-TPTestJson 'Config/cis-m365-uncited-controls.json').controls.PSObject.Properties).Count
 
-        # The NRG Security Baseline rows: one per recommendation, the manual ones
+        # The Security Baseline rows: one per recommendation, the manual ones
         # carrying a CIS-* id instead of a catalog control.
         $baselineRows = @((Read-TPTestJson 'Config/tp-baseline.json').controls)
         $script:BaselineRows   = $baselineRows.Count
