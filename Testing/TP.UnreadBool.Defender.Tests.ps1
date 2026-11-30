@@ -266,6 +266,13 @@ Describe 'Defender boolean reads: unread is unknown' {
                     Rules = @() } }
             (Verdict 'Test-TPControlDefender' 'DEF-1.5').State | Should -Be 'Satisfied'
         }
+        It 'a policy no rule names, with IsDefault not read, is not the default when another policy is read as the default' {
+            Def @{ AntiPhishing = @{ Available = $true
+                    Policies = @(@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true; PhishThresholdLevel = 4 },
+                                 @{ Name = 'Orphan'; IsDefault = $null; PhishThresholdLevel = 1 })
+                    Rules = @() } }
+            (Verdict 'Test-TPControlDefender' 'DEF-1.5').State | Should -Be 'Satisfied' -Because 'Exchange keeps one default policy per kind'
+        }
         It 'a policy whose IsDefault was not read but has a rule is a custom policy, judged by its rule' {
             Def @{ AntiPhishing = @{ Available = $true
                     Policies = @(@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true; PhishThresholdLevel = 4 },

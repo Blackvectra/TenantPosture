@@ -394,7 +394,6 @@ function Test-TPDistributionLists {
 
     # DL-3.3 anti-spam allowed senders / domains
     $asEntries = @()
-    $unknownEntries = @()
     $asOffNote = ''
     if (-not $asOk) {
         Add-TPDlFinding -Entry $Rec['DL-3.3'] -State 'NotApplicable' -Detail 'Not assessed: the anti-spam policies were not read, so whether allowed senders or domains skip spam filtering for the lists is unknown.'
@@ -411,37 +410,24 @@ function Test-TPDistributionLists {
         if ($acceptedOk) { $forceArgs['AcceptedDomains'] = $accepted }
         $forcedNames = @(Get-TPInForcePolicies @forceArgs | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '') })
         $skipped = 0
-        # A policy that did not return IsDefault may be the default policy, which applies to every recipient no enabled rule
-        # covers, so when no enabled rule applies it its entries are neither judged nor skipped as bypassing nothing.
         foreach ($p in $pols) {
             $pn = [string](Get-TPObjectField -Item $p -Key 'Name' -Default '')
-            $isDefaultUnread = $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'IsDefault' -Default $null))
             foreach ($kv in @(@{ K = 'AllowedSenders'; Label = 'allowed sender' }, @{ K = 'AllowedSenderDomains'; Label = 'allowed domain' })) {
                 foreach ($v in @(Get-TPObjectField -Item $p -Key $kv.K -Default @())) {
                     if ($v -isnot [string] -and $null -eq $v) { continue }
-                    if ($pn -notin $forcedNames) {
-                        if ($isDefaultUnread) { $unknownEntries += [pscustomobject]@{ Policy = $pn; Kind = $kv.Label; Value = [string]$v }; continue }
-                        $skipped++; continue   # a policy no enabled rule applies: it bypasses nothing
-                    }
+                    if ($pn -notin $forcedNames) { $skipped++; continue }   # a policy no enabled rule applies: it bypasses nothing
                     $asEntries += [pscustomobject]@{ Policy = $pn; Kind = $kv.Label; Value = [string]$v }
                 }
             }
         }
-        $unknownNote = ''
-        if ($unknownEntries.Count -gt 0) {
-            $unknownPols = @($unknownEntries | ForEach-Object { "'$($_.Policy)'" } | Sort-Object -Unique)
-            $unknownNote = " Not assessed: $($unknownEntries.Count) entr$(if ($unknownEntries.Count -eq 1) { 'y' } else { 'ies' }) on $($unknownPols -join ', '), which no enabled rule applies and which did not return IsDefault, so whether it is the default policy (which applies to every recipient no enabled rule covers) is unknown. Confirm with Get-HostedContentFilterPolicy | Format-List Name,IsDefault."
-        }
         if ($skipped) { $asOffNote = " $skipped further entr$(if ($skipped -eq 1) { 'y is' } else { 'ies are' }) on a policy that applies to no recipient (a custom policy no enabled rule applies, or the default policy when an enabled rule covers every accepted domain), so they bypass nothing and were not judged." }
         $rulesNote = if (-not [bool](Get-TPObjectField -Item $bypass -Key 'AntiSpamRulesRead' -Default $false)) { ' The anti-spam rules were not read, so whether a custom policy is applied to anyone is unknown and its entries are counted.' } else { '' }
-        if ($asEntries.Count -eq 0 -and $unknownEntries.Count -gt 0) {
-            Add-TPDlFinding -Entry $Rec['DL-3.3'] -State 'NotApplicable' -CurrentValue 'No allowed senders or domains in a policy known to apply' -Detail "Read: no anti-spam policy known to apply lists an allowed sender or an allowed domain.$unknownNote$asOffNote$rulesNote"
-        } elseif ($asEntries.Count -eq 0) {
+        if ($asEntries.Count -eq 0) {
             Add-TPDlFinding -Entry $Rec['DL-3.3'] -State 'Satisfied' -CurrentValue 'No allowed senders or domains' -Detail "Read: no anti-spam policy that applies lists an allowed sender or an allowed domain.$asOffNote$rulesNote"
         } else {
             $ao = @($asEntries | ForEach-Object { [ordered]@{ Source = 'Anti-spam policy'; Name = $_.Value; Class = $_.Kind; Policy = $_.Policy; Detail = "policy '$($_.Policy)'" } })
             Add-TPDlFinding -Entry $Rec['DL-3.3'] -State 'Gap' -AffectedObjects $ao -CurrentValue "$($asEntries.Count) allow entr$(if ($asEntries.Count -eq 1) { 'y' } else { 'ies' })" -RequiredValue $Rec['DL-3.3'].Recommended `
-                -Detail ("Shortfall: $($asEntries.Count) allowed sender/domain entr$(if ($asEntries.Count -eq 1) { 'y' } else { 'ies' }) in policies that apply: " + (($asEntries | ForEach-Object { "$($_.Value) ($($_.Kind), policy '$($_.Policy)')" }) -join '; ') + ". Microsoft: avoid these lists if at all possible; senders on them skip spam, spoof and phishing protection except high confidence phishing.$unknownNote$asOffNote$rulesNote")
+                -Detail ("Shortfall: $($asEntries.Count) allowed sender/domain entr$(if ($asEntries.Count -eq 1) { 'y' } else { 'ies' }) in policies that apply: " + (($asEntries | ForEach-Object { "$($_.Value) ($($_.Kind), policy '$($_.Policy)')" }) -join '; ') + ". Microsoft: avoid these lists if at all possible; senders on them skip spam, spoof and phishing protection except high confidence phishing.$asOffNote$rulesNote")
         }
     }
 
@@ -465,17 +451,12 @@ function Test-TPDistributionLists {
         }
         $ao = @($ownRule + $ownAs)
         $unreadSrc = @(); if (-not $trOk) { $unreadSrc += 'mail flow rules' }; if (-not $asOk) { $unreadSrc += 'anti-spam policies' }
-        # An own-domain entry on a policy whose IsDefault was not returned (DL-3.3) may apply to everyone: unknown, not clean.
-        $unknownOwn = @($unknownEntries | Where-Object { Test-TPDlOwnDomain -Domain $(if ($_.Kind -eq 'allowed sender') { ([string]$_.Value -split '@')[-1] } else { [string]$_.Value }) -AcceptedDomains $accepted })
         if ($ownRule.Count -gt 0) {
             Add-TPDlFinding -Entry $Rec['DL-3.4'] -State 'Gap' -AffectedObjects $ao -CurrentValue "$($ao.Count) own-domain entr$(if ($ao.Count -eq 1) { 'y' } else { 'ies' })" -RequiredValue $Rec['DL-3.4'].Recommended `
                 -Detail ("Shortfall: a domain this tenant owns is the condition of a mail flow rule that skips spam filtering: " + (($ownRule | ForEach-Object { $_.Detail }) -join '; ') + ". Microsoft: do not use accepted domains as mail flow rule conditions. Unlike an allowed-domain entry, a rule carries no requirement that the mail pass authentication." + $(if ($ownAs.Count) { " Also on an anti-spam allow list: " + (($ownAs | ForEach-Object { $_.Name }) -join ', ') + '.' } else { '' }) + $(if ($unreadSrc.Count) { " Not assessed: $($unreadSrc -join ' and ')." } else { '' }))
         } elseif ($ownAs.Count -gt 0) {
             Add-TPDlFinding -Entry $Rec['DL-3.4'] -State 'Partial' -AffectedObjects $ao -CurrentValue "$($ownAs.Count) own-domain allow entr$(if ($ownAs.Count -eq 1) { 'y' } else { 'ies' })" -RequiredValue $Rec['DL-3.4'].Recommended `
                 -Detail ("Shortfall: a domain this tenant owns is on an anti-spam allow list: " + (($ownAs | ForEach-Object { "$($_.Name) ($($_.Detail))" }) -join '; ') + ". Microsoft notes that since September 2022 allowed entries in your own accepted domains must pass email authentication to skip spam filtering, so spoofed mail claiming that domain does not skip filtering by this route; the entry is still a standing exception." + $(if ($unreadSrc.Count) { " Not assessed: $($unreadSrc -join ' and ')." } else { '' }))
-        } elseif ($unknownOwn.Count -gt 0) {
-            Add-TPDlFinding -Entry $Rec['DL-3.4'] -State 'NotApplicable' `
-                -Detail ("Not assessed: an own-domain entry is on an anti-spam policy that no enabled rule applies and that did not return IsDefault: " + (($unknownOwn | ForEach-Object { "$($_.Value) ($($_.Kind), policy '$($_.Policy)')" }) -join '; ') + ". Whether that policy is the default policy, which applies to every recipient no enabled rule covers, is unknown." + $(if ($unreadSrc.Count) { " Also not read: $($unreadSrc -join ' and ')." } else { '' }))
         } elseif ($unreadSrc.Count -gt 0) {
             Add-TPDlFinding -Entry $Rec['DL-3.4'] -State 'NotApplicable' -Detail "Not assessed: $($unreadSrc -join ' and ') were not read, so no own-domain entry was found in what was read but the rest is unknown."
         } else {

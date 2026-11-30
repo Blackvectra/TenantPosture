@@ -302,15 +302,23 @@ Describe 'Unread booleans: endpoint ingest, Intune enrollment restrictions and t
             (@(F 'DL-2.4' 'small@*')[0]).State | Should -Be 'Satisfied'
         }
 
-        It 'DL-3.3: allow entries on a policy that did not return IsDefault and that no enabled rule applies are not assessed (was: skipped, Satisfied)' {
+        # IsDefault not read is decided once, in Get-TPInForcePolicies: a policy no rule names is kept
+        # in force as the possible default unless another policy of the kind is read as the default.
+        It 'DL-3.3: allow entries on a policy that did not return IsDefault, with no policy read as the default, are judged (was: skipped, Satisfied)' {
+            Set-TPRawData -Key 'EXO-DistributionLists' -Data (DlRaw -AntiSpam @(
+                @{ Name = 'Mystery'; AllowedSenders = @('a@partner.example'); AllowedSenderDomains = @() }))
+            Test-TPDistributionLists
+            $f = @(F 'DL-3.3')[0]
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match "policy 'Mystery'"
+        }
+
+        It 'DL-3.3: a policy that did not return IsDefault is not the default when another policy is read as the default (bypasses nothing)' {
             Set-TPRawData -Key 'EXO-DistributionLists' -Data (DlRaw -AntiSpam @(
                 @{ Name = 'Default'; IsDefault = $true; AllowedSenders = @(); AllowedSenderDomains = @() }
                 @{ Name = 'Mystery'; AllowedSenders = @('a@partner.example'); AllowedSenderDomains = @() }))
             Test-TPDistributionLists
-            $f = @(F 'DL-3.3')[0]
-            $f.State  | Should -Be 'NotApplicable'
-            $f.Detail | Should -Match "'Mystery'"
-            $f.Detail | Should -Match 'did not return IsDefault'
+            (@(F 'DL-3.3')[0]).State | Should -Be 'Satisfied'
         }
 
         It 'DL-3.3: a policy with IsDefault $false and no enabled rule still bypasses nothing (Satisfied, unchanged)' {
@@ -321,25 +329,23 @@ Describe 'Unread booleans: endpoint ingest, Intune enrollment restrictions and t
             (@(F 'DL-3.3')[0]).State | Should -Be 'Satisfied'
         }
 
-        It 'DL-3.3: an entry on a policy that applies is still a Gap, and the unread policy is named' {
+        It 'DL-3.3: an entry on the default policy is a Gap; an unread-IsDefault policy beside it is not judged' {
             Set-TPRawData -Key 'EXO-DistributionLists' -Data (DlRaw -AntiSpam @(
                 @{ Name = 'Default'; IsDefault = $true; AllowedSenders = @(); AllowedSenderDomains = @('x.example') }
                 @{ Name = 'Mystery'; AllowedSenders = @('a@partner.example'); AllowedSenderDomains = @() }))
             Test-TPDistributionLists
             $f = @(F 'DL-3.3')[0]
             $f.State | Should -Be 'Gap'
-            @($f.AffectedObjects).Count | Should -Be 1 -Because 'only the entry on a policy known to apply is judged'
-            $f.Detail | Should -Match "Not assessed: 1 entry on 'Mystery'"
+            @($f.AffectedObjects).Count | Should -Be 1 -Because 'Mystery cannot be the default policy, so it applies to nobody'
         }
 
-        It 'DL-3.4: an own-domain entry on a policy that did not return IsDefault is not assessed (was: Satisfied)' {
+        It 'DL-3.4: an own-domain entry on a policy that did not return IsDefault, with no policy read as the default, is judged (was: Satisfied)' {
             Set-TPRawData -Key 'EXO-DistributionLists' -Data (DlRaw -AntiSpam @(
-                @{ Name = 'Default'; IsDefault = $true; AllowedSenders = @(); AllowedSenderDomains = @() }
                 @{ Name = 'Mystery'; AllowedSenders = @(); AllowedSenderDomains = @('contoso.com') }))
             Test-TPDistributionLists
             $f = @(F 'DL-3.4')[0]
-            $f.State  | Should -Be 'NotApplicable'
-            $f.Detail | Should -Match "contoso\.com \(allowed domain, policy 'Mystery'\)"
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'contoso\.com'
         }
     }
 }

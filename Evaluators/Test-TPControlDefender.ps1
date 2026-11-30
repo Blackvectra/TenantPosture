@@ -87,7 +87,10 @@ function Get-TPInForcePolicies {
     # protection policy plays that part) and their cmdlets return no IsDefault. Every other
     # kind has a default policy, so there an IsDefault that was not read leaves open that a
     # policy no rule names is the default, which applies to everyone no other policy covers.
-    $kindHasDefault = $RulePolicyKey -notin @('SafeAttachmentPolicy', 'SafeLinksPolicy')
+    # Exchange keeps exactly one default policy per kind, so once a policy is read as the
+    # default, a policy whose IsDefault was not read is not it.
+    $kindHasDefault = $RulePolicyKey -notin @('SafeAttachmentPolicy', 'SafeLinksPolicy') -and
+        @(@($Policies | Where-Object { $null -ne $_ }) | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)) -eq $true }).Count -eq 0
     foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
         $name = [string](Get-TPObjectField -Item $p -Key 'Name' -Default '')
         $type = [string](Get-TPObjectField -Item $p -Key 'RecommendedPolicyType' -Default '')
@@ -106,8 +109,9 @@ function Get-TPInForcePolicies {
         }
         if ($null -eq $Rules) { $custom.Add(@{ Policy = $p; Priorities = $null }); continue }   # rules not collected: cannot tell, keep it
         $mine = @(@($Rules) | Where-Object { [string](Get-TPObjectField -Item $_ -Key $RulePolicyKey -Default '') -eq $name })
-        # Named by no rule with IsDefault not read: possibly the default policy, so it is kept as
-        # the fallback (it may apply to someone), never dropped as a policy that applies to nobody.
+        # Named by no rule with IsDefault not read and no other policy read as the default: possibly
+        # the default policy, so it is kept as the fallback (it may apply to someone), never dropped
+        # as a policy that applies to nobody.
         if ($mine.Count -eq 0 -and $null -eq $isDefault -and $kindHasDefault) { $fallback.Add($p); continue }
         $on   = @($mine | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Enabled' })
         if ($on.Count -eq 0) { continue }
