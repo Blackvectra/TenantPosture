@@ -226,7 +226,10 @@ function Test-TPControlTeamsSecurityReporting {
         $unread += 'The user reported settings were not read (the results file predates the Get-ReportSubmissionPolicy read).'
     } elseif (-not (Get-TPObjectField -Item $rsp -Key 'Available' -Default $false)) {
         $unread += "Get-ReportSubmissionPolicy failed: $([string](Get-TPObjectField -Item $rsp -Key 'Error' -Default 'no reason recorded'))"
-    } elseif (-not (Get-TPObjectField -Item $rsp -Key 'Exists' -Default $false)) {
+    } elseif ($null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rsp -Key 'Exists' -Default $null))) {
+        # Absent is unknown, never "no policy".
+        $unread += 'Whether a report submission policy exists was not recorded (Exists not returned).'
+    } elseif ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rsp -Key 'Exists' -Default $null)) -eq $false) {
         $short += 'No report submission policy exists, so reported messages have no reporting mailbox.'
     } else {
         foreach ($sw in @(

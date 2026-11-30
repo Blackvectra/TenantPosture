@@ -2,1012 +2,424 @@
   "description": "Reviewed boolean-defaulted field reads in Collectors/ and Evaluators/, held by Testing/TP.BoolDefault.Tests.ps1.",
   "entries": [
     {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADAppPermissions.ps1",
-      "Text": "Enabled = [bool](Get-TPNestedProperty -Object $sp -Path 'accountEnabled' -Default $true)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADCAPolicies.ps1",
-      "Text": "IsTrusted = [bool](Get-TPObjectField -Item $_ -Key 'isTrusted' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADCAWhatIf.ps1",
-      "Text": "(Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
       "Path": "Collectors/AAD/Invoke-TPCollectAADCAWhatIf.ps1",
       "Text": "if ($null -eq $usersRaw -or -not [bool](Get-TPObjectField -Item $usersRaw -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADRoles.ps1",
-      "Text": "IsBuiltIn = [bool](Get-TPObjectField -Item $rd -Key 'isBuiltIn' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADRoles.ps1",
-      "Text": "IsEnabled = [bool](Get-TPObjectField -Item $rd -Key 'isEnabled' -Default $true)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
-      "Text": "IsAdmin = [bool](Get-TPObjectField -Item $r -Key 'isAdmin' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
-      "Text": "IsMfaCapable = [bool](Get-TPObjectField -Item $r -Key 'isMfaCapable' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
-      "Text": "IsMfaRegistered = [bool](Get-TPObjectField -Item $r -Key 'isMfaRegistered' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AAD/Invoke-TPCollectAADUsers.ps1",
-      "Text": "IsPasswordlessCapable = [bool](Get-TPObjectField -Item $r -Key 'isPasswordlessCapable' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/AI/Invoke-TPCollectM365Copilot.ps1",
-      "Text": "$ualOn = [bool](Get-TPObjectField -Item $auditCfg -Key 'UnifiedAuditLogIngestionEnabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Device/Invoke-TPCollectDeviceCompliance.ps1",
-      "Text": "Elevated = [bool] (Get-TPObjectField -Item $obj -Key 'Elevated' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "ActionOnError = [bool](Get-TPObjectField -Item $_ -Key 'ActionOnError' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "AllowClickThrough = [bool](Get-TPObjectField -Item $_ -Key 'AllowClickThrough' -Default $true)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "AnyBlockEnabled = @($saPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Action' -Default 'Allow') -eq 'Block' -and (Get-TPObjectField -Item $_ -Key 'Enable' -Default $false) }).Count -gt 0",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "DeliverMessageAfterScan = [bool](Get-TPObjectField -Item $_ -Key 'DeliverMessageAfterScan' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "DisableUrlRewrite = [bool](Get-TPObjectField -Item $_ -Key 'DisableUrlRewrite' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "Enable = [bool](Get-TPObjectField -Item $_ -Key 'Enable' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "EnabledNonDefaultCount = @($saPolicies | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -and (Get-TPObjectField -Item $_ -Key 'Enable' -Default $false) -eq $true }).Count",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "EnabledNonDefaultCount = @($slPolicies | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -and (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $false) }).Count",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "EnableForInternalSenders = [bool](Get-TPObjectField -Item $_ -Key 'EnableForInternalSenders' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "EnableSafeLinksForEmail = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "EnableSafeLinksForOffice = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForOffice' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "EnableSafeLinksForTeams = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForTeams' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "IsDefault = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)",
-      "Count": 4,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "Redirect = [bool](Get-TPObjectField -Item $_ -Key 'Redirect' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "ScanUrls = [bool](Get-TPObjectField -Item $_ -Key 'ScanUrls' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDefender.ps1",
-      "Text": "TrackClicks = [bool](Get-TPObjectField -Item $_ -Key 'TrackClicks' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDistributionLists.ps1",
-      "Text": "$hasExc = if (Test-TPDlHasField -Item $_ -Key 'HasExceptions') { [bool](Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $true) }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADUsers; the default $false takes the not-assessed path (UnavailableReason UsersNotRead, nothing is simulated, Available false)."
     },
     {
       "Path": "Collectors/EXO/Invoke-TPCollectDistributionLists.ps1",
       "Text": "if ($cfRaw -and [bool](Get-TPObjectField -Item $cfRaw -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectDistributionLists.ps1",
-      "Text": "IsDefault = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)",
-      "Count": 3,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "$licRecon = Get-TPObjectField -Item $mbx -Key 'LicenseReconciliationNeeded' -Default $false",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "$lit = [bool](Get-TPObjectField -Item $m -Key 'LitigationHoldEnabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "$skuAsg = Get-TPObjectField -Item $mbx -Key 'SkuAssigned' -Default $false",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "NoExpiration = [bool]($(if ($allow) { ($null -ne $neverValues) -and ($neverValues -contains $val) } else { Get-TPObjectField -Item $i -Key 'NoExpiration' -Default $false }))",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOInventory.ps1",
-      "Text": "Where-Object { (Get-TPObjectField -Item $_ -Key 'AuditBypassEnabled' -Default $false) -eq $true })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "AllEnabled = (@($mailboxes | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'AuditEnabled' -Default $false) }).Count -eq 0)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "AuditEnabled = [bool](Get-TPObjectField -Item $sample -Key 'AuditEnabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "AutoForwardEnabled = [bool](Get-TPObjectField -Item $tc -Key 'AutoForwardEnabled' -Default $true)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "Enabled = [bool](Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "EnableExternalSenderTag = [bool](Get-TPObjectField -Item $_ -Key 'EnableExternalSenderTag' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "IsDefault = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)",
-      "Count": 3,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1",
-      "Text": "NotifyOutboundSpam = [bool](Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1",
-      "Text": "if ($r) { $blocks += @{ Platform = $plat; PlatformBlocked = [bool](Get-TPObjectField -Item $r -Key 'platformBlocked' -Default $false); PersonalBlocked = [bool](Get-TPObjectField -Item $r -Key 'personalDeviceEnrollmentBlocked' -Default $false); OsMinimumVersion = [string](Get-TPObjectField -Item $r -Key 'osMinimumVersion' -Default '') } }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1",
-      "Text": "if ($single) { $blocks += @{ Platform = [string](Get-TPObjectField -Item $p -Key 'platformType' -Default ''); PlatformBlocked = [bool](Get-TPObjectField -Item $single -Key 'platformBlocked' -Default $false); PersonalBlocked = [bool](Get-TPObjectField -Item $single -Key 'personalDeviceEnrollmentBlocked' -Default $false); OsMinimumVersion = [string](Get-TPObjectField -Item $single -Key 'osMinimumVersion' -Default '') } }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/PowerPlatform/Invoke-TPCollectCopilotStudio.ps1",
-      "Text": "$managed = [bool](Get-TPObjectField -Item $b -Key 'ismanaged' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectEXOConnectionFilter on its own EXO-ConnectionFilter result; the default $false takes the not-assessed path (the reused data is not trusted: the distribution-list collector reads Get-HostedConnectionFilterPolicy itself and SectionStatus.ConnectionFilter records whether that read completed)."
     },
     {
       "Path": "Collectors/PowerPlatform/Invoke-TPCollectCopilotStudio.ps1",
       "Text": "$ppOk = $pp -and (Get-TPObjectField -Item $pp -Key 'Success' -Default $false) -and",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/PowerPlatform/Invoke-TPCollectPowerPlatform.ps1",
-      "Text": "IsDisabled = [bool](Get-TPNestedProperty -Object $iso -Path 'properties.isDisabled' -Default $true)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "AdminAuditLogEnabled = [bool](Get-TPObjectField -Item $audit -Key 'AdminAuditLogEnabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "BlockAccess = $(if ($null -eq (Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $null)) { $null } else { [bool](Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $false) })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "Disabled = [bool] (Get-TPObjectField -Item $a -Key 'Disabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "Disabled = [bool] (Get-TPObjectField -Item $r -Key 'Disabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "IsRecordLabel = [bool](Get-TPObjectField -Item $_ -Key 'IsRecordLabel' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "Regulatory = [bool](Get-TPObjectField -Item $_ -Key 'Regulatory' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Collectors/Purview/Invoke-TPCollectPurview.ps1",
-      "Text": "UnifiedAuditLogIngestionEnabled = [bool](Get-TPObjectField -Item $audit -Key 'UnifiedAuditLogIngestionEnabled' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "(Get-TPObjectField -Item $_ -Key 'Synced' -Default $false) -ne $true -and",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "(Get-TPObjectField -Item $a -Key 'IsPriv' -Default $false) -eq $true -or",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "} elseif ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectPowerPlatform (Success); the default $false takes the not-reused path (the Copilot Studio collector does not reuse the Power Platform environment list and reads it from the admin API itself, or records SectionStatus.Environments Failed with the reason)."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "$candidates = @($allGAs | Where-Object { $_.CAExcluded -eq $false -and -not $_.Synced -and (Get-TPObjectField -Item $_ -Key 'BlockingExcluded' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag computed by the identity-governance collector since #119 (2026-10-07), and $null when the group was unreadable. Absent or null never makes a Global Administrator a candidate, so it can only keep the Gap that the read CAExcluded=$false established, never raise it to Partial."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "$nearMiss = @($allGAs | Where-Object { $_.CAExcluded -eq $false -and -not $_.Synced -and (Get-TPObjectField -Item $_ -Key 'BlockingExcluded' -Default $false) -ne $true } | ForEach-Object {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag (as the entry above). nearMiss only names policies from NotExcludedFrom (empty in an older file) in the Detail and does not affect the verdict."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "$syncedN = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'Synced' -Default $false) -eq $true }).Count",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag Synced is always set by the identity-governance collector (see entry 11). The count is worded 'marked as synchronized' and does not affect the verdict."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "$trusted = @($locs | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsTrusted' -Default $false) -eq $true }).Count",
+      "Text": "(Get-TPObjectField -Item $_ -Key 'Synced' -Default $false) -ne $true -and",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag computed by Invoke-TPCollectAADIdentityGovernance as (OnPremisesSyncEnabled -eq $true) on every BreakGlassIndicators row since the key existed (ba5fd86). The detail says 'not marked as synchronized', and an absent flag can only add a candidate, which moves toward the manual-verification NotApplicable."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "(Get-TPObjectField -Item $a -Key 'IsPriv' -Default $false) -eq $true -or",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: classification flag computed by Invoke-TPCollectAADRoles from its own $privRoleNames list (the same list this line also checks by name) on every assignment and eligibility row since AAD-DirectoryRoles existed (ba5fd86); always present."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "foreach ($d in $defs) { if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true) { $privIds[[string](Get-TPObjectField -Item $d -Key 'Id' -Default '')] = $true } }",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if (-not $ca -or -not (Get-TPObjectField -Item $ca -Key 'Success' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if (-not $ca -or (Get-TPObjectField -Item $ca -Key 'Success' -Default $false) -ne $true) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true -and -not $anyShortEnabled -and -not $listIncomplete) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if ((Get-TPObjectField -Item $b -Key 'CAExcluded' -Default $false) -eq $true -and -not (Get-TPObjectField -Item $b -Key 'Synced' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or (Get-TPObjectField -Item $d -Key 'IsPrivileged' -Default $false) -eq $true) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag IsPriv is computed by Invoke-TPCollectAADRoles from its own role-name list on every role definition row since ba5fd86; always present."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "if ($d -and (Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if ($null -eq $sif -or (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $false) -ne $true) { return $null }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-AAD.ps1",
-      "Text": "if ($null -ne $pb -and (Get-TPObjectField -Item $pb -Key 'IsEnabled' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $pb -Key 'Mode' -Default '') -eq 'never') { return 'Never' }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag IsPriv is computed by Invoke-TPCollectAADRoles on every role definition row (Get-TPPIMScopedPolicies); always present."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "if ($rid -and ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or $flag -eq $true)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag IsPriv is computed on every role definition row by Invoke-TPCollectAADRoles. $flag, Microsoft's isPrivileged, is already compared -eq $true here (AAD-10.4 privileged roles)."
     },
     {
       "Path": "Evaluators/Test-TPControl-AAD.ps1",
       "Text": "if ($roleRaw -and (Get-TPObjectField -Item $roleRaw -Key 'Success' -Default $false) -eq $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADRoles; the default $false takes the not-assessed path (privIds stays empty, so AAD-11.7 is NotEstablished: 'the tenant's role catalog was not read')."
     },
     {
-      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
-      "Text": "(Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and",
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true -and -not $anyShortEnabled -and -not $listIncomplete) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADCAPolicies; the default $false takes the not-assessed path (the guest half becomes NotEstablished). The shortfall is raised only when no enabled policy of 24 hours or less exists for anyone, which does not depend on guest selection."
     },
     {
-      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
-      "Text": "$fwd = @($allFwd | Where-Object { Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false })",
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ((Get-TPObjectField -Item $b -Key 'CAExcluded' -Default $false) -eq $true -and -not (Get-TPObjectField -Item $b -Key 'Synced' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flags from the identity-governance collector. If CAExcluded is absent or null, the account stays in the permanent-privileged list (flagged, never set aside), and Synced is always set."
     },
     {
-      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
-      "Text": "elseif ((Get-TPObjectField -Item $acct -Key 'AccountEnabled' -Default $false) -eq $true) { $enabledShared += $mb }",
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or $msFlag -eq $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag IsPriv is computed by Invoke-TPCollectAADRoles from its own role-name list on every role definition row since ba5fd86; always present. Microsoft's isPrivileged ($msFlag) is read tri-state on the line above."
     },
     {
-      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
-      "Text": "if ((Get-TPObjectField -Item $inv.Data -Key 'SignInActivityLicensed' -Default $true) -eq $false) {",
-      "Count": 2,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
-      "Text": "IsMfaRegistered = [bool]($rec -and (Get-TPObjectField -Item $rec -Key 'IsMfaRegistered' -Default $false))",
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if (-not $ca -or (Get-TPObjectField -Item $ca -Key 'Success' -Default $false) -ne $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADCAPolicies; the default $false takes the not-assessed path (Get-TPPIMAuthContextMfa returns State Unknown, not assessed)."
     },
     {
-      "Path": "Evaluators/Test-TPControl-Inventory.ps1",
-      "Text": "IsMfaRegistered = [bool](Get-TPObjectField -Item $_ -Key 'IsMfaRegistered' -Default $false)",
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "if (-not $ca -or -not (Get-TPObjectField -Item $ca -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADCAPolicies; the default $false takes the not-assessed path (Get-TPLegacyAuthBlockState returns Kind Unknown)."
+    },
+    {
+      "Path": "Evaluators/Test-TPControl-AAD.ps1",
+      "Text": "} elseif ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADCAPolicies; the default $false takes the not-assessed path (the guest half is NotEstablished: 'this results file predates the read')."
     },
     {
       "Path": "Evaluators/Test-TPControlAppPermissions.ps1",
       "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
-      "Text": "} elseif (-not (Get-TPObjectField -Item $rsp -Key 'Available' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
-      "Text": "} elseif (-not (Get-TPObjectField -Item $rsp -Key 'Exists' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADAppPermissions; the default $false takes the not-assessed path (NotApplicable 'Application permission data not collected')."
     },
     {
       "Path": "Evaluators/Test-TPControlCollabCis.ps1",
       "Text": "if (-not $def -or -not (Get-TPObjectField -Item $def -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (Success); the default $false takes the not-assessed path (TMS-5.6 lists \"The Defender collector did not run\" as not read)."
     },
     {
       "Path": "Evaluators/Test-TPControlCollabCis.ps1",
       "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) { return $null }",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectSharePoint (Success); the default $false takes the not-assessed path (Get-TPCollabSpoContext returns $null and each SPO-5.x control reports \"SharePoint collector did not run; not assessed\")."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlCollabCis.ps1",
+      "Text": "} elseif (-not (Get-TPObjectField -Item $rsp -Key 'Available' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (ReportSubmissionPolicy.Available: $true with the read, $false with Error); the default $false takes the not-assessed path (TMS-5.6 lists \"Get-ReportSubmissionPolicy failed\" as not read, never a shortfall)."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilot.ps1",
       "Text": "$planesRead = (Get-TPObjectField -Item $p -Key 'PlanesRead' -Default $false) -eq $true",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectPurview on every DLP policy row (whether EnforcementPlanes was returned); the default $false takes the not-assessed path (a policy with the Applications workload or a Copilot name is held as unconfirmed, and PPL-3.2 reports NotApplicable rather than Gap; a policy counts as Copilot-scoped only when its EnforcementPlanes name CopilotExperiences, whatever this flag says)."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilot.ps1",
       "Text": "if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels') -and (Get-TPObjectField -Item $d -Key 'LabelsRead' -Default $false) -ne $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectM365Copilot only when the Graph sensitivity-label fallback succeeds; the default $false takes the not-assessed path (PPL-3.1 NotApplicable, 'sensitivity labels were not collected', unless the Purview SensitivityLabels section was collected)."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$managed = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsManaged' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag computed by Invoke-TPCollectCopilotStudio on every agent since the collector's first version (now $true, $false, or $null when bot.ismanaged was not returned); only $true sets an agent aside, so an absent or unread value keeps the agent in every PPL-4 verdict (it can only add a Gap, never hide an offender) and never counts it among the managed agents the Detail reports."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$ok = $raw -and (Get-TPObjectField -Item $raw -Key 'Success' -Default $false) -and",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectCopilotStudio (Success); the default $false takes the not-assessed path (Get-TPCopilotStudioView returns Available $false, and every PPL-4 control reports NotApplicable with the collector's recorded reason)."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$open = @($nodes | Where-Object { (Get-TPObjectField -Item $_ -Key 'Undetermined' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: computed by Get-TPCopilotStudioComponentFacts on every HttpNodes entry since the collector's first version (Undetermined = scheme Unknown, set beside Risky), so the default applies only to data the collector did not write."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$published = @($view.Agents | Where-Object { (Get-TPObjectField -Item $_ -Key 'Published' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Active' })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: computed by Invoke-TPCollectCopilotStudio on every agent since the collector's first version (Published = publishedon returned and not empty), so the default applies only to data the collector did not write; PPL-4.10 judges dormancy only for agents with Published $true and State Active."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$risky = @($nodes | Where-Object { (Get-TPObjectField -Item $_ -Key 'Risky' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: computed by Get-TPCopilotStudioComponentFacts on every HttpNodes entry since the collector's first version (Risky = scheme http or a port other than 443, set beside Undetermined = scheme Unknown), so the default applies only to data the collector did not write."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$tools = @(@(Get-TPObjectField -Item $a -Key 'EmailTools' -Default @()) | Where-Object { $_ -and (Get-TPObjectField -Item $_ -Key 'AIControlled' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: computed by Get-TPCopilotStudioComponentFacts on every EmailTools entry since the collector's first version (AIControlled = To, Subject or Body not a literal custom value, or a Cc/Bcc input not literal), so the default applies only to data the collector did not write."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$usersRead = $users -and (Get-TPObjectField -Item $users -Key 'Success' -Default $false) -and ($null -eq $usersStatus -or [string]$usersStatus -eq 'Collected')",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADUsers (Success); the default $false takes the not-assessed path (PPL-4.9 records each user-owned agent as not established, 'the Entra ID member list (AAD-Users) was not read in full', and reports NotApplicable unless an offender is found)."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$view.Agents = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsManaged' -Default $false) -ne $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag computed by Invoke-TPCollectCopilotStudio on every agent since the collector's first version (now $true, $false, or $null when bot.ismanaged was not returned); only $true sets an agent aside, so an absent or unread value keeps the agent in every PPL-4 verdict (it can only add a Gap, never hide an offender) and never counts it among the managed agents the Detail reports."
     },
     {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$view.Dataverse = @($view.Environments | Where-Object { (Get-TPObjectField -Item $_ -Key 'HasDataverse' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "(Get-TPObjectField -Item $p -Key 'IsBuiltInProtection' -Default $false) -eq $true -or $name -eq 'Built-In Protection Policy') {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "$office = { param($p) (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForOffice' -Default $false) -eq $true -or (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForO365' -Default $false) -eq $true }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "$prKnown = [bool](Get-TPObjectField -Item $pr -Key 'Available' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "$protRead = (Get-TPObjectField -Item $pa -Key 'ProtectionRead' -Default $false) -eq $true",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if (-not $mf -or -not (Get-TPObjectField -Item $mf -Key 'Available' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if (-not $pr -or (Get-TPObjectField -Item $pr -Key 'Available' -Default $false) -ne $true) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if (-not $sim -or -not (Get-TPObjectField -Item $sim -Key 'Available' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if ((Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $false) -eq $true -and",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if ((Get-TPObjectField -Item $p -Key 'IsDefault' -Default $false) -eq $true -or",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if ((Get-TPObjectField -Item $pa -Key 'Available' -Default $false) -ne $true) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDefender.ps1",
-      "Text": "if ((Get-TPObjectField -Item $r -Key 'HasExceptions' -Default $true) -ne $false) { return $false }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDevice.ps1",
-      "Text": "if ([bool](Get-TPObjectField -Item $c -Key 'Inventory' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDevice.ps1",
-      "Text": "if ([bool](Get-TPObjectField -Item $d -Key 'Conflict' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlDevice.ps1",
-      "Text": "if ($intune -and (Get-TPObjectField -Item $intune -Key 'Success' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: computed by Invoke-TPCollectCopilotStudio on every environment record since the collector's first version (initialized $false, set $true when the environment has a Dataverse URL), so the default applies only to data the collector did not write."
     },
     {
       "Path": "Evaluators/Test-TPControlDNS.ps1",
       "Text": "} elseif (-not $d.MTASTS.Mode -and (Get-TPObjectField -Item $d.MTASTS -Key 'PolicyHostMissing' -Default $false) -eq $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal flag set by Invoke-TPCollectDNSEmailRecords (initialized $false for every domain, $true only on an authoritative public-DNS NoRecord for mta-sts.<domain>, in the step that has already recorded PolicyFetchError for the refused host); the default $false takes the not-assessed path (a results file without the flag reaches the PolicyFetchError branch, DNS-1.4 NotApplicable, never the host-missing Gap)."
     },
     {
-      "Path": "Evaluators/Test-TPControlEntraAuthMethods.ps1",
-      "Text": "if ((Get-TPObjectField -Item $beta -Key 'AuthenticatorConfigReturned' -Default $false) -ne $true) {",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "$prKnown = [bool](Get-TPObjectField -Item $pr -Key 'Available' -Default $false)",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (PresetRules.Available is pre-initialized $false and set $true only after Get-EOPProtectionPolicyRule answers); the default $false takes the not-assessed path (Get-TPInForcePolicies treats no preset as known on or off, so every preset policy stays in force and none shadows a lower policy)."
     },
     {
-      "Path": "Evaluators/Test-TPControlEntraDirectory.ps1",
-      "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "$protRead = (Get-TPObjectField -Item $pa -Key 'ProtectionRead' -Default $false) -eq $true",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (PriorityAccounts.ProtectionRead starts $false and is set $true only when Get-EmailTenantSettings returns EnablePriorityAccountProtection as True or False); the default $false takes the not-assessed path (DEF-4.4 states that the protection switch was not read, as context, never a shortfall or a verified component)."
     },
     {
-      "Path": "Evaluators/Test-TPControlExchangeCis.ps1",
-      "Text": "if (-not $mf -or (Get-TPObjectField -Item $mf -Key 'Available' -Default $false) -ne $true) {",
-      "Count": 2,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlExchangeCis.ps1",
-      "Text": "if ((Get-TPObjectField -Item $tp -Key 'Available' -Default $false) -ne $true) {",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if ((Get-TPObjectField -Item $pa -Key 'Available' -Default $false) -ne $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (PriorityAccounts.Available, $true only after Get-User -IsVIP answers in the Exchange Online session, $false with the reason when it fails); the default $false takes the not-assessed path (DEF-4.4 is NotApplicable: 'Priority accounts were not read ... not assessed')."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "-not (Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false) -and",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if ((Get-TPObjectField -Item $r -Key 'HasExceptions' -Default $true) -ne $false) { return $false }",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag computed by our own collectors for every rule they store (Invoke-TPCollectDefender Safe Attachments, Safe Links, anti-phishing, malware-filter and preset rules; Invoke-TPCollectEXOMailboxConfig anti-spam rules); the default $true makes a rule whose exceptions are unknown not cover everyone, so it shadows no lower policy and the in-force set only grows (more policies judged), never toward a pass; a stored $null takes the same path and the string 'False' still reads as no exceptions."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "-not (Get-TPObjectField -Item $_ -Key 'IsUnresolved' -Default $false) })",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if (-not $mf -or -not (Get-TPObjectField -Item $mf -Key 'Available' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (MalwareFilter.Available, $true only after Get-MalwareFilterPolicy answers, $false with the error when it fails); the default $false takes the not-assessed path (DEF-2.2 lists malware ZAP under Not assessed: 'the anti-malware policies were not read')."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "-not [bool](Get-TPObjectField -Item $_ -Key 'Disabled' -Default $false) })",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if (-not $pr -or (Get-TPObjectField -Item $pr -Key 'Available' -Default $false) -ne $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (PresetRules.Available, pre-initialized $false and set $true only after Get-EOPProtectionPolicyRule answers); the default $false takes the not-assessed path (DEF-2.1 is NotApplicable: 'PresetRules (Get-EOPProtectionPolicyRule) was not collected; not assessed.')."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "-Pass { param($p) (Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $false) -eq $true } `",
+      "Path": "Evaluators/Test-TPControlDefender.ps1",
+      "Text": "if (-not $sim -or -not (Get-TPObjectField -Item $sim -Key 'Available' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (AttackSimulations.Available, $true only after the Graph attackSimulation/simulations read completes, $false with the error otherwise); the default $false takes the not-assessed path (DEF-4.6 is NotApplicable with the missing-consent or licensing reason)."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "-Value { param($p) \"HonorDmarcPolicy = $([bool](Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $false))\" } `",
+      "Path": "Evaluators/Test-TPControlDevice.ps1",
+      "Text": "if ($intune -and (Get-TPObjectField -Item $intune -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectIntuneDeviceCompliance on its own result; the default $false takes the not-assessed path (no expected fleet is read, so each DEV-* finding's Coverage carries 'the expected fleet size is not known (no Intune managed-device count)' and Complete = $false; no verdict uses it)."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "(Get-TPObjectField -Item $_ -Key 'IsOrphaned' -Default $false) -and",
+      "Path": "Evaluators/Test-TPControlDevice.ps1",
+      "Text": "if ([bool](Get-TPObjectField -Item $c -Key 'Inventory' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: Inventory is an opt-in flag in the tool's own Config/device-controls.json (true on DEV-4.1, DEV-5.1 and DEV-8.6, omitted on every judged check), not tenant or endpoint data; absent means the catalog defines the check as judged, so the default $false is the catalog's meaning, not a guess about an unread value."
     },
     {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "(Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false) -eq $true -and",
+      "Path": "Evaluators/Test-TPControlDevice.ps1",
+      "Text": "if ([bool](Get-TPObjectField -Item $d -Key 'Conflict' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "[bool](Get-TPObjectField -Item $_ -Key 'AutoForwardEnabled' -Default $false) } |",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification flag computed by Invoke-TPCollectDeviceCompliance and set as a real bool on every device row it writes ($d2['Conflict'] = $conflict); it is absent only from a results file written before host-name conflict detection existed, where the device is counted as that version counted it."
     },
     {
       "Path": "Evaluators/Test-TPControlEXO.ps1",
       "Text": "$bypass = if ($inv -and (Get-TPObjectField -Item $inv -Key 'Success' -Default $false)) { Get-TPMailboxAuditBypassState -Inventory $inv } else { $null }",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$capped = (Get-TPNestedProperty -Object $inv -Path 'Data.Stats.ScanLimitReached' -Default $false) -eq $true",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$disabledExt = @($rules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $true) -eq $false })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$enabledOrphaned = @($orphanedRules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $true) -ne $false }).Count",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$fwd = @($allFwd | Where-Object { Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$listed = { param($p) (Get-TPObjectField -Item $p -Key 'EnableTargetedUserProtection' -Default $false) -eq $true -and @(& $users $p).Count -gt 0 }",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectEXOInventory (result Success); the default $false takes the not-assessed path ($bypass stays $null and EXO-1.1 reports NotApplicable for the bypass half)."
     },
     {
       "Path": "Evaluators/Test-TPControlEXO.ps1",
       "Text": "$namedAllow = @($remotes | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -ne $true -and",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$on = (Get-TPObjectField -Item $rule -Key 'Enabled' -Default $true) -eq $true",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$remoteBlocked = -not [bool](Get-TPObjectField -Item $wildcardRemote -Key 'AutoForwardEnabled' -Default $true)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$unresolvedRules = @($allRules | Where-Object { Get-TPObjectField -Item $_ -Key 'IsUnresolved' -Default $false })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "$unsigned = @($domains | Where-Object { -not $cfgByDomain.ContainsKey($_) -or -not [bool](Get-TPObjectField -Item $cfgByDomain[$_] -Key 'Enabled' -Default $false) -or ((& $status $_) -and (& $status $_) -ne 'Valid') })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: IsDefault is computed by Invoke-TPCollectEXOMailboxConfig (DomainName -eq '*') and always present; absence only lists the domain for review, never passes."
     },
     {
       "Path": "Evaluators/Test-TPControlEXO.ps1",
       "Text": "$wildcardRemote = $remotes | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -eq $true } | Select-Object -First 1",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "if (-not (Get-TPObjectField -Item $atp -Key 'Available' -Default $false) -or $null -eq $on) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlEXO.ps1",
-      "Text": "if (-not $ap -or -not (Get-TPObjectField -Item $ap -Key 'Available' -Default $false)) {",
-      "Count": 3,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: IsDefault is computed by Invoke-TPCollectEXOMailboxConfig (DomainName -eq '*'); absence takes the no-default-remote-domain NotApplicable path."
     },
     {
       "Path": "Evaluators/Test-TPControlEXO.ps1",
       "Text": "Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -eq $true }) | Select-Object -First 1",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: classification read of collector-stored IsDefault (now tri-state); absence takes the No default connection filter found NotApplicable path."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "if (-not $ap -or -not (Get-TPObjectField -Item $ap -Key 'Available' -Default $false)) {",
+      "Count": 3,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (AntiPhish Available); the default $false takes the not-assessed path (the control reports NotApplicable)."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEXO.ps1",
+      "Text": "if (-not (Get-TPObjectField -Item $atp -Key 'Available' -Default $false) -or $null -eq $on) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (ATP Available); the default $false takes the not-assessed path (the control reports NotApplicable)."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEntraAuthMethods.ps1",
+      "Text": "if ((Get-TPObjectField -Item $beta -Key 'AuthenticatorConfigReturned' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADAuthPolicies as ($null -ne $authr); the default $false takes the not-assessed path (NotEstablished, so NotApplicable)."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlEntraDirectory.ps1",
+      "Text": "if (-not $raw -or -not (Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADDirectorySettings; the default $false takes the not-assessed path (NotApplicable 'AAD-DirectorySettings collector did not run')."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlExchangeCis.ps1",
+      "Text": "if ((Get-TPObjectField -Item $tp -Key 'Available' -Default $false) -ne $true) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (TeamsProtection.Available); the default $false takes the not-assessed path (Add-TPDefenderUnavailableFinding reports NotApplicable)."
+    },
+    {
+      "Path": "Evaluators/Test-TPControlExchangeCis.ps1",
+      "Text": "if (-not $mf -or (Get-TPObjectField -Item $mf -Key 'Available' -Default $false) -ne $true) {",
+      "Count": 2,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDefender (MalwareFilter.Available); the default $false takes the not-assessed path (a missing or False Available reports the control NotApplicable)."
     },
     {
       "Path": "Evaluators/Test-TPControlIntune.ps1",
       "Text": "$returned = (Get-TPObjectField -Item $p -Key 'Returned' -Default $false) -eq $true",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Get-TPDefaultPlatformRestriction (Invoke-TPCollectIntuneDeviceCompliance.ps1) for each of the five platforms; the default $false takes the not-assessed path (INT-3.1 lists the platform as not established, 'the default restriction returned no row for it', never verified and never a shortfall)."
     },
     {
       "Path": "Evaluators/Test-TPControlIntune.ps1",
       "Text": "if ((Get-TPObjectField -Item $def -Key 'Found' -Default $false) -ne $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
-      "Text": "$permanent = @($other | Where-Object { [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) -and [bool](Get-TPObjectField -Item $_ -Key 'NoExpiration' -Default $false) })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlMailFlow.ps1",
-      "Text": "$unread = @($other | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) })",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
-      "Text": "} elseif ((Get-TPObjectField -Item $iso -Key 'IsDisabled' -Default $true) -eq $false) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Get-TPDefaultPlatformRestriction (Invoke-TPCollectIntuneDeviceCompliance.ps1) on every result it returns; the default $false takes the not-assessed path (INT-3.1 is NotApplicable: no priority-0 default platform restriction was found, so the default restriction could not be judged)."
     },
     {
       "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
       "Text": "if (-not (Get-TPObjectField -Item $d -Key 'DLPAvailable' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
-      "Text": "if (-not (Get-TPObjectField -Item $ppl.Data -Key 'DLPAvailable' -Default $true) -or -not (Test-TPSectionCollected $ppl 'DLPPolicies')) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPurview.ps1",
-      "Text": "(Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectPowerPlatform (initialized $false, set $true only when the DLP policy read completes); the default $false takes the not-assessed path (PPL-1.2 NotApplicable, 'DLP policies were not collected'). PPL-2.1 now reads the same absence the same way."
     },
     {
       "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Text": "$allEnforced = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false) -eq $true -and ((& $modeOf $_) -eq 'Enable' -or -not (& $modeOf $_)) })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: DLPPolicies[].Enabled is computed by Invoke-TPCollectPurview as ($_.Mode -eq 'Enable') and always written as a [bool] (it is the only producer of the Purview key), and PVW-1.3 also requires Mode Enable or an empty Mode, so the default can apply only to data the collector did not write."
     },
     {
       "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Text": "$mbxRead = [bool](Get-TPObjectField -Item $p -Key 'ReviewMailboxRead' -Default $false)",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectPurview (ReviewMailboxRead, whether Get-SupervisoryReviewPolicyV2 returned ReviewMailbox); the default $false takes the not-assessed path (a Copilot-capturing policy with no mailbox read is listed as not established and PVW-2.2 is NotApplicable, never a Gap)."
     },
     {
       "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Text": "$unreadRules = @($pr | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'RuleXmlRead' -Default $false) })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectPurview (RuleXmlRead, from Get-TPCommComplianceRuleWorkloads); the default $false takes the not-assessed path (the rule is counted as unread and PVW-2.2 is NotApplicable, never a Gap)."
     },
     {
       "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Text": "$usersOk = ($null -ne $usersRaw -and (Get-TPObjectField -Item $usersRaw -Key 'Success' -Default $false) -eq $true -and $rows.Count -gt 0)",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectAADUsers (Success); the default $false takes the not-assessed path (PVW-4.1 records per-user subscription assignments as not read and is NotApplicable unless a shortfall was read)."
     },
     {
       "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Text": "if ((Get-TPObjectField -Item $licProfile -Key 'HasLicenseData' -Default $false) -ne $true) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlRecoverability.ps1",
-      "Text": "$holdsKnown = $withoutHold -ge 0 -and (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $true) -ne $false",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlRecoverability.ps1",
-      "Text": "if ($none -gt 0 -and (Get-TPObjectField -Item $rec -Key 'OrgHoldsRead' -Default $true) -eq $false) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
-      "Text": "$attest = [bool](Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
-      "Text": "$notify = [bool](Get-TPObjectField -Item $sp -Key 'NotifyOwnersWhenItemsReshared' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
-      "Text": "$required = [bool](Get-TPObjectField -Item $shell -Key 'ExternalUserExpirationRequired' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
-      "Text": "$required = [bool](Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlSharePoint.ps1",
-      "Text": "$required = [bool](Get-TPObjectField -Item $sp -Key 'ExternalUserExpirationRequired' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Get-TPTenantLicenseProfile (HasLicenseData, true only when SKU or service-plan data was read); the default $false takes the not-assessed path (PVW-4.1 NotApplicable: the tenant's subscriptions were not read)."
     },
     {
       "Path": "Evaluators/Test-TPControlTeams.ps1",
       "Text": "$enabledTeams = @($teamsPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $false) -eq $true })",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Text": "if ($bc -and (Get-TPObjectField -Item $bc -Key 'AllowBroadcastScheduling' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $bc -Key 'BroadcastAttendeeVisibilityMode' -Default '') -eq 'Everyone') {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPDistributionLists.ps1",
-      "Text": "} elseif (-not [bool](Get-TPObjectField -Item $l -Key 'ModeratedByKnown' -Default $false) -or -not [bool](Get-TPObjectField -Item $l -Key 'OwnersKnown' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: DLPPolicies[].Enabled is computed by Invoke-TPCollectPurview as ($_.Mode -eq 'Enable') and always written as a [bool] (it is the only producer of the Purview key), so the default can apply only to data the collector did not write; rules whose enabled state is unknown are handled separately (TMS-3.4 NotApplicable on Get-TPDlpRuleStates Unknown)."
     },
     {
       "Path": "Evaluators/Test-TPDistributionLists.ps1",
       "Text": "$allowedKnown = [bool](Get-TPObjectField -Item $l -Key 'AllowedSendersKnown' -Default $false)",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDistributionLists on every list row (true when Exchange returned any AcceptMessagesOnlyFrom* property); the default $false takes the not-assessed path (an allowed-senders list is never credited, so no Partial, and the DL-1.1 Detail says Exchange did not return an allowed-senders list, so it may be narrower than shown; the Gap rests on RequireSenderAuthenticationEnabled = False, which was read)."
     },
     {
       "Path": "Evaluators/Test-TPDistributionLists.ps1",
       "Text": "$conditionsKnown = [bool](Get-TPObjectField -Item $Rule -Key 'ConditionsKnown' -Default $false)",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDistributionLists on every SCL-setting rule (true when Exchange returned Conditions); the default $false takes the not-assessed path (an SCL -1 rule with no readable predicate is Unclassified, so DL-3.1 is NotApplicable, never NoSenderCondition)."
     },
     {
       "Path": "Evaluators/Test-TPDistributionLists.ps1",
       "Text": "$rulesNote = if (-not [bool](Get-TPObjectField -Item $bypass -Key 'AntiSpamRulesRead' -Default $false)) { ' The anti-spam rules were not read, so whether a custom policy is applied to anyone is unknown and its entries are counted.' } else { '' }",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDistributionLists (initialized $false, $true only when the anti-spam rules were read or reused); the default $false takes the not-assessed path (the DL-3.3 Detail says the anti-spam rules were not read, so whether a custom policy applies is unknown and its entries are counted)."
     },
     {
       "Path": "Evaluators/Test-TPDistributionLists.ps1",
       "Text": "$rulesRead = [bool](Get-TPObjectField -Item $bypass -Key 'AntiSpamRulesRead' -Default $false)",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPDistributionLists.ps1",
-      "Text": "$trunc = [bool](Get-TPObjectField -Item $l -Key 'MembersTruncated' -Default $false)",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
-    },
-    {
-      "Path": "Evaluators/Test-TPDistributionLists.ps1",
-      "Text": "if (-not [bool](Get-TPObjectField -Item $l -Key 'OwnersKnown' -Default $false)) {",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDistributionLists (initialized $false, $true only when the anti-spam rules were read or reused); the default $false takes the not-assessed path (no rules are passed to Get-TPInForcePolicies, which then keeps every custom policy in force, so no allow entry is skipped as bypassing nothing)."
     },
     {
       "Path": "Evaluators/Test-TPDistributionLists.ps1",
       "Text": "if (-not $raw -or -not [bool](Get-TPObjectField -Item $raw -Key 'Success' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDistributionLists on its own result; the default $false takes the not-assessed path (every DL-* finding is NotApplicable: the distribution-list inventory was not collected, so no list was judged)."
     },
     {
       "Path": "Evaluators/Test-TPDistributionLists.ps1",
-      "Text": "if ([bool](Get-TPObjectField -Item $limits -Key 'ListsTruncated' -Default $false)) {",
+      "Text": "if (-not [bool](Get-TPObjectField -Item $l -Key 'OwnersKnown' -Default $false)) {",
       "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-23 from the reads present when this check was added. Review whether the default is the passing value; fix to -Default $null or replace this reason."
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectDistributionLists on every list row (true only when Exchange returned ManagedBy); the default $false takes the not-assessed path (DL-2.1 is NotApplicable: Exchange did not return ManagedBy, so its owners are unknown)."
+    },
+    {
+      "Path": "Evaluators/Test-TPDistributionLists.ps1",
+      "Text": "} elseif (-not [bool](Get-TPObjectField -Item $l -Key 'ModeratedByKnown' -Default $false) -or -not [bool](Get-TPObjectField -Item $l -Key 'OwnersKnown' -Default $false)) {",
+      "Count": 1,
+      "Reason": "Reviewed 2026-11-30: tool-internal completion flags set by Invoke-TPCollectDistributionLists on every list row (true only when Exchange returned ModeratedBy / ManagedBy); the default $false takes the not-assessed path (DL-2.2 is NotApplicable: moderation is on but its moderators or owners were not returned)."
     }
   ]
 }

@@ -75,7 +75,7 @@ function Test-TPControlEXOMailboxAudit {
         } elseif ($bypass.Kind -eq 'Bypass') {
             Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
                 -Title $control.Title -Severity 'Medium' -FrameworkIds $citations `
-                -Detail "Verified: $switchText. Shortfall: $($bypass.Names.Count) account(s) are in the audit bypass list, so nothing they do in any mailbox is recorded." `
+                -Detail "Verified: $switchText. Shortfall: $($bypass.Names.Count) account(s) are in the audit bypass list, so nothing they do in any mailbox is recorded.$($bypass.UnreadNote)" `
                 -CurrentValue "Organization auditing on; $($bypass.Names.Count) account(s) in audit bypass" `
                 -RequiredValue 'Organization auditing enabled and no mailbox in the audit bypass list' `
                 -Remediation $control.Remediation
@@ -217,12 +217,21 @@ function Test-TPControlEXOAutoForward {
     $mode = { param($p) [string](Get-TPObjectField -Item $p -Key 'AutoForwardingMode' -Default '') }
     $blocks  = @($inForce | Where-Object { (& $mode $_) -eq 'Off' })
     $open    = @($inForce | Where-Object { (& $mode $_) -ne 'Off' })
-    $remoteBlocked = -not [bool](Get-TPObjectField -Item $wildcardRemote -Key 'AutoForwardEnabled' -Default $true)
+    # AutoForwardEnabled is tri-state: only a value read as False blocks, and one
+    # not read is unknown, never "allows forwarding" and never a block.
+    $af = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'AutoForwardEnabled' -Default $null) }
+    $remoteAf      = & $af $wildcardRemote
+    $remoteBlocked = $remoteAf -eq $false
+    $remoteText    = if ($null -eq $remoteAf) { 'not read' } else { [string]$remoteAf }
     $namedAllow = @($remotes | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -ne $true -and
-        [bool](Get-TPObjectField -Item $_ -Key 'AutoForwardEnabled' -Default $false) } |
-        ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DomainName' -Default '') })
+        (& $af $_) -ne $false } |
+        ForEach-Object { [pscustomobject]@{ Name = [string](Get-TPObjectField -Item $_ -Key 'DomainName' -Default ''); Read = ($null -ne (& $af $_)) } })
     $desc = { param($l) (@($l) | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?')) ($(& $mode $_))" }) -join '; ' }
-    $namedNote = if ($namedAllow.Count) { " Remote domains that explicitly allow forwarding: $($namedAllow -join ', ') — confirm each is intended." } else { '' }
+    $allowNames  = @($namedAllow | Where-Object { $_.Read } | ForEach-Object { $_.Name })
+    $unreadNames = @($namedAllow | Where-Object { -not $_.Read } | ForEach-Object { $_.Name })
+    $namedNote = if ($allowNames.Count) { " Remote domains that explicitly allow forwarding: $($allowNames -join ', ') — confirm each is intended." } else { '' }
+    if ($unreadNames.Count) { $namedNote += " AutoForwardEnabled was not read for remote domain(s): $($unreadNames -join ', ')." }
+    if ($null -eq $remoteAf) { $namedNote += ' AutoForwardEnabled was not read for the default remote domain (*), so whether it blocks forwarding is not established.' }
     $autoNote = if (@($open | Where-Object { (& $mode $_) -eq 'Automatic' }).Count) { ' Automatic (system-controlled) is Off for most organizations but can still allow forwarding in ones that used it before 2021; Microsoft recommends setting Off explicitly.' } else { '' }
     $required = 'AutoForwardingMode Off in every outbound spam policy in force'
 
@@ -238,12 +247,12 @@ function Test-TPControlEXOAutoForward {
         Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
             -Detail "External auto-forwarding is only partly blocked: $($why -join '; ').$autoNote$namedNote" `
-            -CurrentValue "Not blocked by: $(& $desc $open); default remote domain AutoForwardEnabled = $(-not $remoteBlocked)" `
+            -CurrentValue "Not blocked by: $(& $desc $open); default remote domain AutoForwardEnabled = $remoteText" `
             -RequiredValue $required -Remediation $control.Remediation
     } else {
         Add-TPFinding -ControlId $controlId -State 'Gap' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
-            -Detail "External auto-forwarding is not blocked: no outbound spam policy in force is set to Off ($(& $desc $open)), and the default remote domain allows it. Users or compromised accounts can forward all email to external addresses.$autoNote" `
+            -Detail "External auto-forwarding is not blocked: no outbound spam policy in force is set to Off ($(& $desc $open))$(if ($null -eq $remoteAf) { '. Whether the default remote domain blocks it was not read (AutoForwardEnabled not returned); a remote-domain block would not stop forwarding an administrator sets on a mailbox in any case.' } else { ', and the default remote domain allows it. Users or compromised accounts can forward all email to external addresses.' })$autoNote" `
             -CurrentValue (& $desc $open) -RequiredValue $required -Remediation $control.Remediation
     }
 }
@@ -304,15 +313,24 @@ function Test-TPControlEXODKIM {
     # saved) signs nothing, and 2.1.9 fails it. A Status that was not read (a
     # results file from before the collector stored it) is not established.
     $status   = { param($d) [string](Get-TPObjectField -Item $cfgByDomain[$d] -Key 'Status' -Default '') }
-    $unsigned = @($domains | Where-Object { -not $cfgByDomain.ContainsKey($_) -or -not [bool](Get-TPObjectField -Item $cfgByDomain[$_] -Key 'Enabled' -Default $false) -or ((& $status $_) -and (& $status $_) -ne 'Valid') })
-    $signed   = @($domains | Where-Object { $_ -notin $unsigned })
+    # Enabled is tri-state: only a value read as False is "not signing"; one not
+    # returned is not read, neither signing nor unsigned, and is named.
+    $enabled  = { param($d) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $cfgByDomain[$d] -Key 'Enabled' -Default $null) }
+    $unsigned = @($domains | Where-Object { -not $cfgByDomain.ContainsKey($_) -or (& $enabled $_) -eq $false -or ((& $status $_) -and (& $status $_) -ne 'Valid') })
+    $enabledUnread = @($domains | Where-Object { $_ -notin $unsigned -and $null -eq (& $enabled $_) })
+    $signed   = @($domains | Where-Object { $_ -notin $unsigned -and $_ -notin $enabledUnread })
+    $enabledNote = if ($enabledUnread.Count) { " The DKIM Enabled setting was not read for $($enabledUnread -join ', '); not judged." } else { '' }
     $statusUnread = @($signed | Where-Object { -not (& $status $_) })
     # Weak: no selector holds a 2048-bit key. One 1024-bit selector beside a
     # 2048-bit one is a rotation in progress, not a weakness.
     $weak     = @($signed | Where-Object { $b = & $keyBits $cfgByDomain[$_]; $null -ne $b -and $b -lt 2048 })
 
     $notSigning = @($unsigned | ForEach-Object { if ($cfgByDomain.ContainsKey($_) -and (& $status $_)) { "$_ (Status: $(& $status $_))" } else { $_ } })
-    if ($unsigned.Count -eq 0 -and $weak.Count -eq 0 -and $statusUnread.Count -gt 0) {
+    if ($unsigned.Count -eq 0 -and $weak.Count -eq 0 -and $enabledUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $controlId -State 'NotApplicable' -Category $control.Category `
+            -Title $control.Title -FrameworkIds $citations `
+            -Detail "Not assessed. No custom domain was found not signing, but the DKIM Enabled setting (Get-DkimSigningConfig) was not read for $($enabledUnread -join ', '), so whether they sign is not established.$(if ($statusUnread.Count) { " Whether Microsoft is signing (Status) was not recorded for $($statusUnread -join ', ')." }) Confirm with Get-DkimSigningConfig | Format-List Domain,Enabled,Status."
+    } elseif ($unsigned.Count -eq 0 -and $weak.Count -eq 0 -and $statusUnread.Count -gt 0) {
         Add-TPFinding -ControlId $controlId -State 'NotApplicable' -Category $control.Category `
             -Title $control.Title -FrameworkIds $citations `
             -Detail "DKIM signing is enabled for every custom domain, but whether Microsoft is signing (Status) was not recorded for $($statusUnread -join ', '); not assessed."
@@ -323,17 +341,17 @@ function Test-TPControlEXODKIM {
     } elseif ($unsigned.Count -gt 0 -and $signed.Count -gt 0) {
         Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
             -Title $control.Title -Severity 'High' -FrameworkIds $citations `
-            -Detail "DKIM signs $($signed.Count) domain(s) but not $($unsigned.Count): $($notSigning -join ', ')." `
+            -Detail "DKIM signs $($signed.Count) domain(s) but not $($unsigned.Count): $($notSigning -join ', ').$enabledNote" `
             -CurrentValue "DKIM not signing: $($unsigned -join ', ')" -RequiredValue 'DKIM enabled for all domains' -Remediation $control.Remediation
     } elseif ($unsigned.Count -eq 0) {
         Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
             -Title $control.Title -Severity 'Medium' -FrameworkIds $citations `
-            -Detail "DKIM is enabled, but $($weak.Count) domain(s) have no 2048-bit key: $($weak -join ', '). Rotate-DkimSigningConfig -KeySize 2048 upgrades them." `
+            -Detail "DKIM is enabled, but $($weak.Count) domain(s) have no 2048-bit key: $($weak -join ', '). Rotate-DkimSigningConfig -KeySize 2048 upgrades them.$enabledNote" `
             -CurrentValue 'Key size < 2048 bits' -RequiredValue '2048-bit DKIM keys' -Remediation $control.Remediation
     } else {
         Add-TPFinding -ControlId $controlId -State 'Gap' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
-            -Detail "DKIM is not signing for any custom domain: $($notSigning -join ', ')." `
+            -Detail "DKIM is not signing for any custom domain$(if ($enabledUnread.Count) { ' whose Enabled setting was read' }): $($notSigning -join ', ').$enabledNote" `
             -CurrentValue 'DKIM not signing any custom domain' -RequiredValue 'DKIM enabled for all domains' `
             -Remediation $control.Remediation
     }
@@ -532,11 +550,27 @@ function Test-TPControlEXOHonorDMARC {
     }
     $inForce = Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
         -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP'
-    Add-TPPolicySetFinding -ControlId 'EXO-1.7' -Control $control -FrameworkIds $citations -Policies $inForce `
-        -Pass { param($p) (Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $false) -eq $true } `
-        -Value { param($p) "HonorDmarcPolicy = $([bool](Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $false))" } `
+    # HonorDmarcPolicy is tri-state. A policy whose value was not read counts
+    # toward neither a pass nor a fail: it is named, and with no policy read as
+    # False the control is not assessed.
+    $dmarc      = { param($p) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'HonorDmarcPolicy' -Default $null) }
+    $all        = @($inForce | Where-Object { $null -ne $_ })
+    $dmarcRead  = @($all | Where-Object { $null -ne (& $dmarc $_) })
+    $dmarcNames = @($all | Where-Object { $null -eq (& $dmarc $_) } | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') })
+    if ($dmarcNames.Count -gt 0 -and @($dmarcRead | Where-Object { (& $dmarc $_) -eq $false }).Count -eq 0) {
+        Add-TPFinding -ControlId $controlId -State 'NotApplicable' -Category $control.Category `
+            -Title $control.Title -FrameworkIds $citations `
+            -CurrentValue "HonorDmarcPolicy not read for $($dmarcNames.Count) policy(ies) in force" `
+            -Detail "Not assessed. No anti-phishing policy in force was read with HonorDmarcPolicy = False, but HonorDmarcPolicy was not read for $($dmarcNames -join ', '). Confirm with Get-AntiPhishPolicy | Format-List Name,HonorDmarcPolicy." `
+            -RequiredValue 'HonorDmarcPolicy = $true in every anti-phishing policy in force'
+        return
+    }
+    $dmarcNote = if ($dmarcNames.Count) { " HonorDmarcPolicy was not read for $($dmarcNames -join ', '); not counted." } else { '' }
+    Add-TPPolicySetFinding -ControlId 'EXO-1.7' -Control $control -FrameworkIds $citations -Policies $dmarcRead `
+        -Pass { param($p) (& $dmarc $p) -eq $true } `
+        -Value { param($p) "HonorDmarcPolicy = $(& $dmarc $p)" } `
         -PassDetail 'Inbound mail failing DMARC is handled as the sending domain''s p=quarantine / p=reject policy asks.' `
-        -FailDetail 'Where DMARC is not honored, mail failing a sender''s p=reject policy can still be delivered.' `
+        -FailDetail "Where DMARC is not honored, mail failing a sender's p=reject policy can still be delivered.$dmarcNote" `
         -RequiredValue 'HonorDmarcPolicy = $true in every anti-phishing policy in force'
 }
 
@@ -908,18 +942,26 @@ function Test-TPControlEXOOutboundLimits {
     # Context, not part of the verdict: whether an administrator hears when a user is restricted.
     # Microsoft recommends the default alert policy "User restricted from sending email" for that
     # and recommends NotifyOutboundSpam not selected (Standard and Strict).
+    $nos = { param($p) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'NotifyOutboundSpam' -Default $null) }
     $notifying = @($inForce | Where-Object {
-        (Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpam' -Default $false) -eq $true -and
+        (& $nos $_) -eq $true -and
         @(Get-TPObjectField -Item $_ -Key 'NotifyOutboundSpamRecipients' -Default @() | Where-Object { $_ }).Count -gt 0 })
+    $nosUnread = @($inForce | Where-Object { $null -eq (& $nos $_) } | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') })
     $ctx = 'whether alert policies notify an administrator of a restricted user was not read (Get-ProtectionAlert, Security & Compliance session)'
     $pvw = Get-TPRawData -Key 'Purview'
     if ($pvw -and $pvw.Success -and (Get-TPNestedProperty -Object $pvw -Path 'Data.SectionStatus.ProtectionAlerts' -Default $null) -eq 'Collected') {
-        $alertOn = @(@(Get-TPObjectField -Item $pvw.Data -Key 'ProtectionAlerts' -Default @()) | Where-Object {
-            ([string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')) -match 'restricted from sending' -and
-            -not [bool](Get-TPObjectField -Item $_ -Key 'Disabled' -Default $false) })
-        $ctx = if ($alertOn.Count) { "alert policy '$([string](Get-TPObjectField -Item $alertOn[0] -Key 'Name' -Default ''))' is enabled" } else { 'no enabled "User restricted from sending email" alert policy was found' }
+        # Disabled is tri-state: an alert policy whose Disabled flag was not read
+        # is neither enabled nor disabled, and is named as such.
+        $restricted = @(@(Get-TPObjectField -Item $pvw.Data -Key 'ProtectionAlerts' -Default @()) | Where-Object {
+            ([string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')) -match 'restricted from sending' })
+        $alertOn     = @($restricted | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+        $alertUnread = @($restricted | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+        $ctx = if ($alertOn.Count) { "alert policy '$([string](Get-TPObjectField -Item $alertOn[0] -Key 'Name' -Default ''))' is enabled" }
+               elseif ($alertUnread.Count) { "alert policy '$([string](Get-TPObjectField -Item $alertUnread[0] -Key 'Name' -Default ''))' was found, but whether it is enabled was not read" }
+               else { 'no enabled "User restricted from sending email" alert policy was found' }
     }
     if ($notifying.Count) { $ctx += "; NotifyOutboundSpam is set on $(@($notifying | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '') }) -join ', ')" }
+    if ($nosUnread.Count) { $ctx += "; NotifyOutboundSpam was not read on $($nosUnread -join ', ')" }
 
     $parts = @()
     if ($verified.Count) { $parts += "Verified: $($verified -join ' ')" }
@@ -980,7 +1022,15 @@ function Test-TPControlEXOAlertForwarding {
     $matched  = @($policies | Where-Object {
         (@([string]$_.Name, [string]$_.ThreatType, (@($_.Operation) -join ' ')) -join ' ') -match $pattern
     })
-    $active = @($matched | Where-Object { -not $_.Disabled })
+    $active = @($matched | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+    # Disabled not read (Purview collector stores $null): neither coverage nor its absence.
+    $stateUnread = @($matched | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+    if ($active.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No alert policy covering forwarding or redirect rule creation was read as enabled, but whether $($stateUnread.Count) matching policy(ies) are turned on was not read (Disabled not returned): $((@($stateUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', '). Confirm in the Microsoft Defender portal > Policies & rules > Alert policy."
+        return
+    }
 
     if ($active.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
@@ -1064,7 +1114,15 @@ function Test-TPControlEXOAlertVolume {
     $matched  = @($policies | Where-Object {
         (@([string]$_.Name, [string]$_.ThreatType, (@($_.Operation) -join ' ')) -join ' ') -match $pattern
     })
-    $active = @($matched | Where-Object { -not $_.Disabled })
+    $active = @($matched | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+    # Disabled not read (Purview collector stores $null): neither coverage nor its absence.
+    $stateUnread = @($matched | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+    if ($active.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No alert policy covering unusual mail volume or user-reported phish was read as enabled, but whether $($stateUnread.Count) matching policy(ies) are turned on was not read (Disabled not returned): $((@($stateUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', '). Confirm in the Microsoft Defender portal > Policies & rules > Alert policy."
+        return
+    }
 
     if ($active.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
@@ -1356,13 +1414,26 @@ function Test-TPControlEXOPriorityAccountProtection {
     $inForce = @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
         -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP')
     $users = { param($p) @(Get-TPObjectField -Item $p -Key 'TargetedUsersToProtect' -Default @() | Where-Object { $_ }) }
-    $listed = { param($p) (Get-TPObjectField -Item $p -Key 'EnableTargetedUserProtection' -Default $false) -eq $true -and @(& $users $p).Count -gt 0 }
+    # EnableTargetedUserProtection is tri-state: only a value read as True lists
+    # users as protected; one not read is unknown and named below.
+    $utp    = { param($p) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'EnableTargetedUserProtection' -Default $null) }
+    $listed = { param($p) (& $utp $p) -eq $true -and @(& $users $p).Count -gt 0 }
     $acting = { param($p) [string](Get-TPObjectField -Item $p -Key 'TargetedUserProtectionAction' -Default 'NoAction') -notin @('','NoAction') }
     $protecting = @($inForce | Where-Object { (& $listed $_) -and (& $acting $_) })
     if ($protecting.Count -gt 0) {
         $total = @($protecting | ForEach-Object { & $users $_ } | ForEach-Object { $_ }).Count
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
             -Detail "User impersonation protection is in force and acting for $total named account(s) across $($protecting.Count) policy(ies): $(@($protecting | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?')) ($([string](Get-TPObjectField -Item $_ -Key 'TargetedUserProtectionAction' -Default '')))" }) -join '; ')."
+        return
+    }
+    # A policy in force that lists users with an action but whose switch was not
+    # read may be protecting them: no Gap on that unknown.
+    $utpUnread = @($inForce | Where-Object { $null -eq (& $utp $_) -and @(& $users $_).Count -gt 0 -and (& $acting $_) })
+    if ($utpUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -CurrentValue "EnableTargetedUserProtection not read for $($utpUnread.Count) policy(ies) in force" `
+            -Detail "Not assessed. No anti-phishing policy in force was read as acting on impersonation of named priority accounts, but EnableTargetedUserProtection was not read for $(@($utpUnread | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') }) -join ', '), which list(s) users with an action, so whether they protect those users is not established. Confirm with Get-AntiPhishPolicy | Format-List Name,EnableTargetedUserProtection,TargetedUsersToProtect,TargetedUserProtectionAction." `
+            -RequiredValue 'Executives in TargetedUsersToProtect, protection on, action Quarantine (or MoveToJmf), in a policy whose rule is enabled'
         return
     }
     $why = @()
@@ -1451,8 +1522,12 @@ function Test-TPControlEXOMailboxForwarding {
     # and Classification / ForwardingMechanism do not exist in result JSON
     # produced before this collector change.
     $allFwd     = @($inv.Data['ForwardingMailboxes'] ?? @())
-    $fwd        = @($allFwd | Where-Object { Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false })
-    $unresolved = @($allFwd | Where-Object { (Get-TPObjectField -Item $_ -Key 'Classification' -Default '') -eq 'Unresolved' })
+    # IsExternal is tri-state: a row with no classification recorded at all
+    # (neither Classification nor IsExternal) is not classified, never internal.
+    $fwdExt     = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsExternal' -Default $null) }
+    $fwd        = @($allFwd | Where-Object { (& $fwdExt $_) -eq $true })
+    $unresolved = @($allFwd | Where-Object { (Get-TPObjectField -Item $_ -Key 'Classification' -Default '') -eq 'Unresolved' -or
+        (-not (Get-TPObjectField -Item $_ -Key 'Classification' -Default '') -and $null -eq (& $fwdExt $_)) })
     $count      = @($fwd | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'UPN' -Default '') } | Sort-Object -Unique).Count
 
     if ($count -eq 0 -and $unresolved.Count -gt 0) {
@@ -1516,20 +1591,31 @@ function Test-TPControlEXOInboxRulesForwarding {
     # tracks disabled-rule fingerprints, but for this control we score on the
     # active exfil surface.
     $allRules    = @($inv.Data['InboxRulesForwarding'] ?? @())
-    $rules       = @($allRules | Where-Object { $_.IsExternal })
+    # Read through the helper, tri-state: a rule without IsExternal threw here
+    # under StrictMode; it is now a blind spot (below), never external or clean.
+    $rules       = @($allRules | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $null)) -eq $true })
     $count       = $rules.Count
     # A disabled rule forwards nothing now, but it is one click from
     # forwarding and attackers stage rules disabled; named separately.
-    $disabledExt = @($rules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $true) -eq $false })
-    $enabledExt  = $count - $disabledExt.Count
+    # Enabled is tri-state: a rule whose Enabled flag was not read is counted
+    # neither enabled nor disabled, and is named as not read.
+    $ruleOn      = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'Enabled' -Default $null) }
+    $disabledExt = @($rules | Where-Object { (& $ruleOn $_) -eq $false })
+    $enabledExt  = @($rules | Where-Object { (& $ruleOn $_) -eq $true }).Count
+    $onUnreadExt = $count - $disabledExt.Count - $enabledExt
 
     # The sweep is capped (InboxRuleScanLimit) and per-mailbox reads can
     # fail. A clean result over part of the tenant is not a clean tenant.
     $scanned  = [int](Get-TPNestedProperty -Object $inv -Path 'Data.Stats.MailboxesScanned' -Default 0)
-    $capped   = (Get-TPNestedProperty -Object $inv -Path 'Data.Stats.ScanLimitReached' -Default $false) -eq $true
+    # Whether the sweep stopped at its limit, tri-state: not recorded (a results
+    # file without it) is unknown, and an unknown truncation cannot support
+    # "nothing found".
+    $cappedRaw = ConvertTo-TPTriStateBool (Get-TPNestedProperty -Object $inv -Path 'Data.Stats.ScanLimitReached' -Default $null)
+    $capped   = $cappedRaw -eq $true
     $failedMb = [int](Get-TPNestedProperty -Object $inv -Path 'Data.Stats.MailboxesRuleScanFailed' -Default 0)
     $partialNote = ''
     if ($capped)       { $partialNote += " Only the first $scanned mailboxes were swept (scan limit reached); the rest were not checked." }
+    elseif ($null -eq $cappedRaw) { $partialNote += ' Whether the sweep stopped at its scan limit was not recorded (Stats.ScanLimitReached not read), so it may not have covered every mailbox.' }
     if ($failedMb -gt 0) { $partialNote += " Inbox rules could not be read on $failedMb mailbox(es)." }
 
     # Rules whose recipients could not be classified, and rules Exchange
@@ -1539,7 +1625,13 @@ function Test-TPControlEXOInboxRulesForwarding {
     # Get-TPObjectField, not dot-access: under StrictMode a missing property
     # THROWS, and result JSON replayed from a run before this field existed
     # does not carry it.
-    $unresolvedRules = @($allRules | Where-Object { Get-TPObjectField -Item $_ -Key 'IsUnresolved' -Default $false })
+    # IsUnresolved / IsExternal are tri-state: a rule that is not known to be
+    # external and whose classification was not recorded (a results file from
+    # before the field) is a blind spot too, never a rule that forwards nowhere.
+    $ruleFlag = { param($r, $k) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key $k -Default $null) }
+    $unresolvedRules = @($allRules | Where-Object {
+        $u = & $ruleFlag $_ 'IsUnresolved'; $e = & $ruleFlag $_ 'IsExternal'
+        $u -eq $true -or ($e -ne $true -and ($null -eq $u -or $null -eq $e)) })
     $unparseable     = @($inv.Data['UnparseableRules'] ?? @())
     $blindSpots      = $unresolvedRules.Count + $unparseable.Count
 
@@ -1551,9 +1643,9 @@ function Test-TPControlEXOInboxRulesForwarding {
     # also has an external recipient is counted as external; one that also
     # has an unresolved recipient stays a blind spot.
     $orphanedRules = @($allRules | Where-Object {
-        (Get-TPObjectField -Item $_ -Key 'IsOrphaned' -Default $false) -and
-        -not (Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false) -and
-        -not (Get-TPObjectField -Item $_ -Key 'IsUnresolved' -Default $false) })
+        (& $ruleFlag $_ 'IsOrphaned') -eq $true -and
+        (& $ruleFlag $_ 'IsExternal') -eq $false -and
+        (& $ruleFlag $_ 'IsUnresolved') -eq $false })
     $orphanedSummary = Get-TPUnresolvedRuleSummary -Rules $orphanedRules -Key 'OrphanedRecipients' -Fallback 'a recipient no longer in the directory'
     $orphanedNote = if ($orphanedRules.Count -gt 0) {
         " $($orphanedRules.Count) further rule(s) forward to a recipient the directory no longer holds (not an external address; mail to it is not delivered): $($orphanedSummary.Text). Remove or re-point them."
@@ -1600,10 +1692,11 @@ function Test-TPControlEXOInboxRulesForwarding {
         # not (why the rule exists), and the severity is Medium: a stale rule
         # is a hygiene gap, not the exfiltration path the control's High
         # severity describes.
-        $enabledOrphaned = @($orphanedRules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $true) -ne $false }).Count
+        $enabledOrphaned = @($orphanedRules | Where-Object { (& $ruleOn $_) -eq $true }).Count
+        $orphanOnUnread  = @($orphanedRules | Where-Object { $null -eq (& $ruleOn $_) }).Count
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
-            -Detail "No inbox rule forwards mail to an external address. $($orphanedRules.Count) rule(s) ($enabledOrphaned enabled) forward to a recipient the directory no longer holds — a legacy Exchange DN that no object carries as LegacyExchangeDN or as an X500 proxy address, so mail the rule forwards is not delivered (NDR 5.1.1): $($orphanedSummary.Text). A forwarding rule whose target is gone is a stale rule nobody has reviewed, one edit from forwarding elsewhere; decide whether each feed is still needed, then remove the rule or re-point it.$partialNote" `
+            -Detail "No inbox rule forwards mail to an external address. $($orphanedRules.Count) rule(s) ($enabledOrphaned enabled$(if ($orphanOnUnread) { ", $orphanOnUnread with enabled state not read" })) forward to a recipient the directory no longer holds — a legacy Exchange DN that no object carries as LegacyExchangeDN or as an X500 proxy address, so mail the rule forwards is not delivered (NDR 5.1.1): $($orphanedSummary.Text). A forwarding rule whose target is gone is a stale rule nobody has reviewed, one edit from forwarding elsewhere; decide whether each feed is still needed, then remove the rule or re-point it.$partialNote" `
             -CurrentValue "$($orphanedRules.Count) inbox rule(s) forwarding to a recipient not in the directory" `
             -RequiredValue 'Zero inbox rules forwarding to external or non-existent recipients' `
             -Remediation 'For each rule named: confirm the recipient is gone (Get-Recipient -Filter "EmailAddresses -eq ''X500:<legacy DN>''" returns nothing), then Remove-InboxRule -Mailbox <UPN> -Identity <RuleName>, or Set-InboxRule with the current address if the feed is still needed. Find every such rule: foreach ($m in Get-Mailbox -ResultSize Unlimited) { Get-InboxRule -Mailbox $m.UserPrincipalName | Where-Object { $_.ForwardTo -or $_.RedirectTo -or $_.ForwardAsAttachmentTo } }.' `
@@ -1639,7 +1732,7 @@ function Test-TPControlEXOInboxRulesForwarding {
     if ($disabledExt.Count -gt 0) { $blindNote = " $($disabledExt.Count) of them are disabled — not forwarding now, but staged; confirm who created them.$blindNote" }
     Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
         -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-        -Detail "$count inbox rule(s) forward externally ($enabledExt enabled) — attacker persistence (T1114.003) or insider data exfil.$blindNote" `
+        -Detail "$count inbox rule(s) forward externally ($enabledExt enabled$(if ($onUnreadExt) { ", $onUnreadExt with enabled state not read" })) — attacker persistence (T1114.003) or insider data exfil.$blindNote" `
         -CurrentValue "$count inbox rule(s) forwarding externally" `
         -RequiredValue 'Zero inbox rules forwarding to external recipients' `
         -Remediation 'Find: foreach ($m in Get-Mailbox -ResultSize Unlimited) { Get-InboxRule -Mailbox $m.UserPrincipalName | Where-Object { $_.ForwardTo -or $_.RedirectTo -or $_.ForwardAsAttachmentTo } | Select-Object @{n=''Mailbox'';e={$m.UserPrincipalName}}, Name, ForwardTo, RedirectTo, ForwardAsAttachmentTo }. Disable: Disable-InboxRule -Mailbox <UPN> -Identity <RuleName>. Block at transport layer: Set-RemoteDomain Default -AutoForwardEnabled $false plus a mail flow rule rejecting auto-forwarded mail to external recipients.' `
@@ -1668,10 +1761,12 @@ function Get-TPUnresolvedRuleSummary {
             } | Where-Object { $_ } | Select-Object -Unique)
         $mbx  = [string](Get-TPObjectField -Item $rule -Key 'Mailbox' -Default '')
         $name = [string](Get-TPObjectField -Item $rule -Key 'RuleName' -Default '')
-        $on   = (Get-TPObjectField -Item $rule -Key 'Enabled' -Default $true) -eq $true
-        $objects.Add([ordered]@{ DisplayName = $mbx; RuleName = $name; Enabled = $on; Recipients = ($names -join ', ') })
+        # Tri-state: a rule whose Enabled flag was not read is shown as not read,
+        # never as enabled or disabled.
+        $on   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rule -Key 'Enabled' -Default $null)
+        $objects.Add([ordered]@{ DisplayName = $mbx; RuleName = $name; Enabled = $(if ($null -eq $on) { 'not read' } else { $on }); Recipients = ($names -join ', ') })
         $shown = if ($names.Count -gt 4) { (($names | Select-Object -First 4) -join ', ') + " and $($names.Count - 4) more" } else { $names -join ', ' }
-        $lines.Add(("{0} rule '{1}'{2} forwards to {3}" -f $mbx, $name, $(if ($on) { '' } else { ' (disabled)' }), $(if ($shown) { $shown } else { $Fallback })))
+        $lines.Add(("{0} rule '{1}'{2} forwards to {3}" -f $mbx, $name, $(if ($on -eq $false) { ' (disabled)' } elseif ($null -eq $on) { ' (enabled state not read)' } else { '' }), $(if ($shown) { $shown } else { $Fallback })))
     }
     [pscustomobject]@{ Objects = @($objects); Text = (@($lines | Select-Object -First 6) -join '; ') + $(if ($lines.Count -gt 6) { "; and $($lines.Count - 6) more" } else { '' }) }
 }
@@ -1691,7 +1786,7 @@ function Test-TPControlEXOAuditDisabledMailboxes {
     $st = Get-TPMailboxAuditBypassState -Inventory $inv
     if ($st.Kind -eq 'Bypass') {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "$($st.Names.Count) account(s) have a mailbox audit bypass: nothing they do in any mailbox — their own, a shared mailbox, or one they administer — is recorded. A BEC incident involving these accounts cannot be investigated." `
+            -Detail "$($st.Names.Count) account(s) have a mailbox audit bypass: nothing they do in any mailbox — their own, a shared mailbox, or one they administer — is recorded. A BEC incident involving these accounts cannot be investigated.$($st.UnreadNote)" `
             -CurrentValue "$($st.Names.Count) account(s) with AuditBypassEnabled = True" -RequiredValue 'No mailbox audit bypass associations' `
             -Remediation 'For each account: Set-MailboxAuditBypassAssociation -Identity <account> -AuditBypassEnabled $false. Bypass is only appropriate for high-volume service accounts whose actions are logged elsewhere.' -AffectedObjects $st.Names
     } elseif ($st.Kind -eq 'Clean') {

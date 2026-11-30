@@ -113,7 +113,9 @@ function Invoke-TPCollectDeviceCompliance {
                     Serial      = [string](Get-TPObjectField -Item $dev -Key 'Serial'    -Default '')
                     JoinType    = [string](Get-TPObjectField -Item $dev -Key 'JoinType'  -Default 'Unknown')
                     CollectedAt = [string](Get-TPObjectField -Item $obj -Key 'CollectedAt' -Default '')
-                    Elevated    = [bool]  (Get-TPObjectField -Item $obj -Key 'Elevated'    -Default $false)
+                    # $null = the file did not say whether the endpoint script ran elevated: not read,
+                    # never "not elevated". A [bool] cast also read the string 'False' as elevated.
+                    Elevated    = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $obj -Key 'Elevated' -Default $null)
                     Checks      = @(Get-TPObjectField -Item $obj -Key 'Checks' -Default @())
                 })
             } catch {
@@ -175,7 +177,7 @@ function Invoke-TPCollectDeviceCompliance {
 
         $result.Data.Devices       = $devices.ToArray()
         $result.Data.DeviceCount   = $devices.Count
-        $result.Data.ElevatedCount = @($devices | Where-Object { $_.Elevated }).Count
+        $result.Data.ElevatedCount = @($devices | Where-Object { $_.Elevated -eq $true }).Count
         $result.Data.RejectedFiles = $rejected
 
         # Collected means the folder was read. Zero usable devices from a folder

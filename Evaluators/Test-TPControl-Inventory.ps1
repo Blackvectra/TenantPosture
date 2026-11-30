@@ -53,31 +53,41 @@ function Test-TPControlInventoryMFAUsers {
     # control say "185 users have no MFA" (mostly guests, who authenticate
     # in their home tenant) while AAD-1.2 in the same report said 49.5% of
     # 103 members. Fall back to the raw report only if the user list is absent.
-    $memberAll = @(Get-TPNestedProperty -Object $users -Path 'Data.Users' -Default @() | Where-Object {
-        (Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and
-        [string](Get-TPObjectField -Item $_ -Key 'UserType' -Default '') -eq 'Member'
+    # An account whose enabled state was not read is neither enabled nor
+    # disabled: it is not in the population, and when it is not shown MFA
+    # capable it is named as not judged (a disabled account without MFA is no gap).
+    $enabledOf = { param($u) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $u -Key 'AccountEnabled' -Default $null) }
+    $memberRows = @(Get-TPNestedProperty -Object $users -Path 'Data.Users' -Default @() | Where-Object {
+        $null -ne $_ -and [string](Get-TPObjectField -Item $_ -Key 'UserType' -Default '') -eq 'Member'
     })
+    $memberAll = @($memberRows | Where-Object { (& $enabledOf $_) -eq $true })
     # The directory-sync service account is left out here as in AAD-1.2, or the
     # two controls report different populations for the same tenant.
     $memberList = @($memberAll | Where-Object { -not (Test-TPDirectorySyncAccount $_) })
+    $memberUnknown = @($memberRows | Where-Object { $null -eq (& $enabledOf $_) -and -not (Test-TPDirectorySyncAccount $_) })
     $syncNote = if ($memberAll.Count -gt $memberList.Count) { " ($($memberAll.Count - $memberList.Count) Entra Connect sync service account(s) excluded; they cannot register MFA.)" } else { '' }
-    if ($memberList.Count -gt 0) {
+    $fromUsers = ($memberList.Count -gt 0 -or $memberUnknown.Count -gt 0)
+    $enabledUnknown = @()
+    if ($fromUsers) {
         $byUpn = @{}
         foreach ($r in $regDetails) { $u = [string](Get-TPObjectField -Item $r -Key 'UserPrincipalName' -Default ''); if ($u) { $byUpn[$u.ToLowerInvariant()] = $r } }
-        $enabled = @($memberList | ForEach-Object {
-            $upn = [string](Get-TPObjectField -Item $_ -Key 'UserPrincipalName' -Default '')
+        $toRow = { param($m)
+            $upn = [string](Get-TPObjectField -Item $m -Key 'UserPrincipalName' -Default '')
             $rec = $byUpn[$upn.ToLowerInvariant()]
             @{ UserPrincipalName = $upn
-               UserDisplayName   = [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default $upn)
-               # No registration record = no registered method (as AAD-1.2 treats it).
-               IsMfaRegistered   = [bool]($rec -and (Get-TPObjectField -Item $rec -Key 'IsMfaRegistered' -Default $false))
+               UserDisplayName   = [string](Get-TPObjectField -Item $m -Key 'DisplayName' -Default $upn)
+               # No registration record = no registered method (as AAD-1.2
+               # treats it); a record that did not return the flag is $null.
+               IsMfaRegistered   = $(if ($rec) { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rec -Key 'IsMfaRegistered' -Default $null) } else { $false })
                IsMfaCapable      = if ($rec) { Get-TPObjectField -Item $rec -Key 'IsMfaCapable' -Default $null } else { $false } }
-        })
+        }
+        $enabled = @($memberList | ForEach-Object { & $toRow $_ })
+        $enabledUnknown = @($memberUnknown | ForEach-Object { & $toRow $_ })
     } else {
         $enabled = @($regDetails | Where-Object { $_.IsEnabled -eq $true } | ForEach-Object {
             @{ UserPrincipalName = [string](Get-TPObjectField -Item $_ -Key 'UserPrincipalName' -Default '')
                UserDisplayName   = [string](Get-TPObjectField -Item $_ -Key 'UserDisplayName' -Default '')
-               IsMfaRegistered   = [bool](Get-TPObjectField -Item $_ -Key 'IsMfaRegistered' -Default $false)
+               IsMfaRegistered   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsMfaRegistered' -Default $null)
                IsMfaCapable      = Get-TPObjectField -Item $_ -Key 'IsMfaCapable' -Default $null }
         })
     }
@@ -88,14 +98,26 @@ function Test-TPControlInventoryMFAUsers {
     # turned off is registered and still cannot complete MFA. A results file
     # from before the collector stored isMfaCapable carries no such value; a
     # user registered there is "capability not recorded", never a pass.
-    $popLabel  = if ($memberList.Count -gt 0) { 'enabled member accounts (guests excluded)' } else { 'enabled users' }
+    $popLabel  = if ($fromUsers) { 'enabled member accounts (guests excluded)' } else { 'enabled users' }
     $withMFA   = @($enabled    | Where-Object { $_.IsMfaCapable -eq $true })
     $noMFA     = @($enabled    | Where-Object { $_.IsMfaCapable -eq $false -or $_.IsMfaRegistered -eq $false })
     $unknown   = @($enabled    | Where-Object { $_.IsMfaRegistered -eq $true -and $null -eq $_.IsMfaCapable })
     $total     = $enabled.Count
     $pct       = if ($total -gt 0) { [Math]::Round($withMFA.Count * 100 / $total, 1) } else { 0 }
+    # Not read, counted neither way: an enabled account whose registration
+    # report row returned neither flag, and an account not shown MFA capable
+    # whose enabled state was not read.
+    $unread = [System.Collections.Generic.List[string]]::new()
+    foreach ($e in @($enabled | Where-Object { $null -eq $_.IsMfaCapable -and $null -eq $_.IsMfaRegistered })) { $unread.Add("$($e.UserPrincipalName): isMfaCapable and isMfaRegistered not read") }
+    foreach ($e in @($enabledUnknown | Where-Object { $_.IsMfaCapable -ne $true })) { $unread.Add("$($e.UserPrincipalName): accountEnabled not read") }
+    $unreadNote = if ($unread.Count -gt 0) { " Not read: $((@($unread) | Select-Object -First 5) -join '; ')$(if ($unread.Count -gt 5) { " and $($unread.Count - 5) more" })." } else { '' }
 
-    if ($noMFA.Count -eq 0 -and $unknown.Count -gt 0) {
+    if ($noMFA.Count -eq 0 -and $unread.Count -gt 0) {
+        $oldNote = if ($unknown.Count -gt 0) { " MFA capability was also not recorded for $($unknown.Count) user(s) who have a method registered (a results file from before the collector read isMfaCapable)." } else { '' }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -CurrentValue "$($withMFA.Count)/$total users MFA capable; $($unread.Count) account(s) not judged" `
+            -Detail "Not assessed. No account that was read is short of MFA capability ($($withMFA.Count) of $total $popLabel are MFA capable), but $($unread.Count) account(s) could not be judged because a value the verdict depends on was not returned.$unreadNote$oldNote Confirm each one's registered methods and sign-in state in the Microsoft Entra admin center.$syncNote"
+    } elseif ($noMFA.Count -eq 0 -and $unknown.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "MFA capability was not recorded for $($unknown.Count) of $total $popLabel (a results file from before the collector read isMfaCapable); every one of them has a method registered, but whether the authentication methods policy allows it was not read. Not assessed.$syncNote"
     } elseif ($noMFA.Count -eq 0) {
@@ -108,6 +130,7 @@ function Test-TPControlInventoryMFAUsers {
         })
         $remaining = if ($noMFA.Count -gt 100) { " ($($noMFA.Count - 100) additional users in full results)" } else { '' }
         if ($unknown.Count -gt 0) { $remaining += " MFA capability was not recorded for $($unknown.Count) other user(s) who have a method registered (a results file from before the collector read isMfaCapable); they are counted neither way." }
+        if ($unread.Count -gt 0) { $remaining += " A further $($unread.Count) account(s) were not judged and are counted neither way.$unreadNote" }
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
             -Severity $ctrl.Severity -FrameworkIds $cit `
             -Detail "$($withMFA.Count) of $total $popLabel ($pct%) are MFA capable. The $($noMFA.Count) user(s) listed below are not: they have no strong method registered, or only one the authentication methods policy does not allow. That is a registration gap: it does not show whether a sign-in was attempted or succeeded, or which Conditional Access policies apply to the account, but a password alone may be enough to sign in wherever no policy requires more.$remaining$syncNote" `
@@ -128,8 +151,11 @@ function Test-TPControlInventoryStaleGuests {
     }
     # Last sign-in needs Entra ID P1 or P2; without it the collector re-read the
     # guest list and recorded the licensing fact. A license is an upgrade
-    # opportunity, never a collection failure and never a pass.
-    if ((Get-TPObjectField -Item $inv.Data -Key 'SignInActivityLicensed' -Default $true) -eq $false) {
+    # opportunity, never a collection failure and never a pass. A results file
+    # from before the flag (#162) is not read as licensed: it takes neither
+    # branch here, and the replay gates below (no LastSuccessfulSignIn here, no
+    # StaleMembersThresholdDays in AAD-12.3) decide what it can support.
+    if ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $inv.Data -Key 'SignInActivityLicensed' -Default $null)) -eq $false) {
         $n = @(Get-TPObjectField -Item $inv.Data -Key 'GuestUsers' -Default @()).Count
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "Not scored: last sign-in (Graph signInActivity) requires Microsoft Entra ID P1 or P2, which this tenant does not hold, so whether any of the $n guest account(s) read is stale is not known — surfaced as a licensing upgrade opportunity, not counted against the score. Review guest accounts by last sign-in in Entra ID > Users, or license Entra ID P1."
@@ -206,7 +232,7 @@ function Test-TPControlInventoryStaleMembers {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'StaleMembers was not collected; not assessed.'
         return
     }
-    if ((Get-TPObjectField -Item $inv.Data -Key 'SignInActivityLicensed' -Default $true) -eq $false) {
+    if ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $inv.Data -Key 'SignInActivityLicensed' -Default $null)) -eq $false) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail 'Not scored: last sign-in (Graph signInActivity) requires Microsoft Entra ID P1 or P2, which this tenant does not hold, so no member account can be judged inactive — surfaced as a licensing upgrade opportunity, not counted against the score. Review accounts by last sign-in in Entra ID > Users, or license Entra ID P1.'
         return
@@ -343,8 +369,15 @@ function Test-TPControlInventoryExternalForwarding {
     # a false Critical on a correctly-configured tenant.
     # Via the helper: StrictMode throws on a missing property, and result JSON
     # from a run before this collector change carries no Classification field.
-    $fwd        = @($allFwd | Where-Object { Get-TPObjectField -Item $_ -Key 'IsExternal' -Default $false })
-    $unresolved = @($allFwd | Where-Object { (Get-TPObjectField -Item $_ -Key 'Classification' -Default '') -eq 'Unresolved' })
+    # IsExternal is compared, never used as a truth value (the string 'False'
+    # is truthy). A row with neither IsExternal nor Classification recorded
+    # was not classified: it is counted with the unresolved targets, never
+    # read as internal (tri-state classification).
+    $extOf      = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsExternal' -Default $null) }
+    $fwd        = @($allFwd | Where-Object { (& $extOf $_) -eq $true })
+    $unresolved = @($allFwd | Where-Object {
+        $cls = [string](Get-TPObjectField -Item $_ -Key 'Classification' -Default '')
+        $cls -eq 'Unresolved' -or (-not $cls -and $null -eq (& $extOf $_)) })
 
     if ($fwd.Count -eq 0 -and $unresolved.Count -gt 0) {
         # A forwarding target we could not resolve is not evidence of internal
@@ -355,7 +388,7 @@ function Test-TPControlInventoryExternalForwarding {
             "$($_.DisplayName) ($($_.UPN)) → $($_.ForwardingAddress) [$mech]"
         })
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title `
-            -Detail "$($unresolved.Count) forwarding target(s) could not be resolved to an address, so they could not be classified as internal or external. Not assessed — resolve these manually before treating this control as clean." `
+            -Detail "$($unresolved.Count) forwarding target(s) could not be resolved to an address (or their classification was not recorded), so they could not be classified as internal or external. Not assessed — resolve these manually before treating this control as clean." `
             -AffectedObjects $objects
         return
     }
@@ -369,7 +402,7 @@ function Test-TPControlInventoryExternalForwarding {
             $mech    = [string](Get-TPObjectField -Item $_ -Key 'ForwardingMechanism' -Default 'ForwardingSmtpAddress')
             "$($_.DisplayName) ($($_.UPN)) → $($_.ForwardingAddress) [$mech]$deliver"
         })
-        $unresolvedNote = if ($unresolved.Count -gt 0) { " A further $($unresolved.Count) forwarding target(s) could not be resolved and are not counted here." } else { '' }
+        $unresolvedNote = if ($unresolved.Count -gt 0) { " A further $($unresolved.Count) forwarding target(s) could not be resolved or classified and are not counted here." } else { '' }
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
             -Detail "$mailboxCount mailbox(es) are configured to forward email to external addresses. This is the primary BEC data exfiltration technique — compromised accounts set forwarding rules to silently copy all incoming mail to attacker-controlled addresses. Each of these should be verified as intentional.$unresolvedNote" `
             -CurrentValue "$mailboxCount mailboxes forwarding externally" -RequiredValue 'All external forwarding rules reviewed and approved' `
@@ -422,6 +455,7 @@ function Test-TPControlInventorySharedMailboxSignIn {
     # never "blocked".
     $enabledShared = @()
     $unmatched     = @()
+    $stateUnread   = @()
     $userIndex = @{}
     foreach ($u in @($users.Data['Users'])) {
         $k = [string](Get-TPObjectField -Item $u -Key 'UserPrincipalName' -Default '')
@@ -433,12 +467,22 @@ function Test-TPControlInventorySharedMailboxSignIn {
             $k = ([string]$key).ToLowerInvariant()
             if ($k -and $userIndex.ContainsKey($k)) { $acct = $userIndex[$k]; break }
         }
-        if (-not $acct) { $unmatched += $mb }
-        elseif ((Get-TPObjectField -Item $acct -Key 'AccountEnabled' -Default $false) -eq $true) { $enabledShared += $mb }
+        if (-not $acct) { $unmatched += $mb; continue }
+        # accountEnabled not returned is unknown, never "blocked".
+        $on = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $acct -Key 'AccountEnabled' -Default $null)
+        if ($on -eq $true) { $enabledShared += $mb }
+        elseif ($null -eq $on) { $stateUnread += $mb }
     }
+    $stateUnreadNote = if ($stateUnread.Count -gt 0) { " Not read: $((@($stateUnread | Select-Object -First 5 | ForEach-Object { "$(Get-TPObjectField -Item $_ -Key 'PrimarySmtp' -Default ''): accountEnabled not read" })) -join '; ')$(if ($stateUnread.Count -gt 5) { " and $($stateUnread.Count - 5) more" })." } else { '' }
     if ($enabledShared.Count -eq 0 -and $unmatched.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "$($unmatched.Count) of $($shared.Count) shared mailbox(es) could not be matched to an Entra account, so their sign-in state is unknown; not assessed."
+            -Detail "$($unmatched.Count) of $($shared.Count) shared mailbox(es) could not be matched to an Entra account, so their sign-in state is unknown; not assessed.$stateUnreadNote"
+        return
+    }
+    if ($enabledShared.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -CurrentValue "0 shared mailboxes with sign-in enabled; $($stateUnread.Count) not read" `
+            -Detail "Not assessed. No shared mailbox read has sign-in enabled, but the sign-in state of $($stateUnread.Count) of $($shared.Count) shared mailbox(es) was not returned by Entra ID.$stateUnreadNote Confirm their Block sign-in setting in the Microsoft 365 admin center."
         return
     }
     if ($enabledShared.Count -eq 0) {
@@ -446,7 +490,7 @@ function Test-TPControlInventorySharedMailboxSignIn {
     } else {
         $objects = @($enabledShared | ForEach-Object { "$($_.DisplayName) ($($_.PrimarySmtp))" })
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "$($enabledShared.Count) of $($shared.Count) shared mailbox(es) have sign-in enabled. Shared mailboxes should have BlockCredential = true — they are accessed via delegation, not direct login. An enabled shared mailbox account can be compromised and is not subject to MFA." `
+            -Detail "$($enabledShared.Count) of $($shared.Count) shared mailbox(es) have sign-in enabled. Shared mailboxes should have BlockCredential = true — they are accessed via delegation, not direct login. An enabled shared mailbox account can be compromised and is not subject to MFA.$stateUnreadNote" `
             -CurrentValue "$($enabledShared.Count) shared mailboxes with sign-in enabled" -RequiredValue 'All shared mailboxes: BlockCredential = $true' `
             -Remediation $ctrl.Remediation -AffectedObjects $objects
     }
@@ -464,7 +508,7 @@ function Test-TPControlInventoryMailboxAuditDisabled {
     $st = Get-TPMailboxAuditBypassState -Inventory $inv
     if ($st.Kind -eq 'Bypass') {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "$($st.Names.Count) account(s) have a mailbox audit bypass: nothing they do in any mailbox — their own, a shared mailbox, or one they administer — is recorded. A BEC incident involving these accounts cannot be investigated." `
+            -Detail "$($st.Names.Count) account(s) have a mailbox audit bypass: nothing they do in any mailbox — their own, a shared mailbox, or one they administer — is recorded. A BEC incident involving these accounts cannot be investigated.$($st.UnreadNote)" `
             -CurrentValue "$($st.Names.Count) account(s) with AuditBypassEnabled = True" -RequiredValue 'No mailbox audit bypass associations' `
             -Remediation 'For each account: Set-MailboxAuditBypassAssociation -Identity <account> -AuditBypassEnabled $false. Bypass is only appropriate for high-volume service accounts whose actions are logged elsewhere.' -AffectedObjects $st.Names
     } elseif ($st.Kind -eq 'Clean') {
@@ -596,7 +640,20 @@ function Get-TPMailboxAuditBypassState {
         $n = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
         if (-not $n) { $n = [string](Get-TPObjectField -Item $_ -Key 'Identity' -Default '') }
         $n } | Where-Object { $_ })
-    if ($names.Count -gt 0) { return @{ Kind = 'Bypass'; Names = $names; Detail = '' } }
+    # Associations whose AuditBypassEnabled was not returned (absent from older
+    # results: none counted). Never read as "not exempt": named beside a bypass,
+    # and with no bypass found they leave the question not assessed.
+    $unreadCount = [int](Get-TPObjectField -Item $Inventory.Data -Key 'AuditBypassUnreadCount' -Default 0)
+    $unreadNames = @(@(Get-TPObjectField -Item $Inventory.Data -Key 'AuditBypassUnread' -Default @()) | ForEach-Object {
+        $n = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
+        if (-not $n) { $n = [string](Get-TPObjectField -Item $_ -Key 'Identity' -Default '') }
+        $n } | Where-Object { $_ })
+    $unreadList = if ($unreadNames.Count) { " ($((@($unreadNames) | Select-Object -First 5) -join ', ')$(if ($unreadCount -gt 5) { ', ...' }))" } else { '' }
+    $unreadNote = if ($unreadCount -gt 0) { " AuditBypassEnabled was not returned for $unreadCount further association(s)$unreadList; not counted." } else { '' }
+    if ($names.Count -gt 0) { return @{ Kind = 'Bypass'; Names = $names; Detail = ''; UnreadNote = $unreadNote } }
+    if ($unreadCount -gt 0) {
+        return @{ Kind = 'NotRead'; Names = @(); UnreadNote = $unreadNote; Detail = "No account was read with a mailbox audit bypass, but AuditBypassEnabled was not returned for $unreadCount association(s)$unreadList, so whether those accounts are exempt from mailbox auditing was not assessed." }
+    }
     if ($null -eq $orgOff) {
         return @{ Kind = 'OrgUnknown'; Names = @(); Detail = 'No account has a mailbox audit bypass, but whether mailbox auditing is on for the organization (Get-OrganizationConfig AuditDisabled) was not read; not assessed.' }
     }

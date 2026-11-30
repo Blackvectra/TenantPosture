@@ -76,9 +76,11 @@ function Invoke-TPCollectAADCAWhatIf {
     if (-not $result.Data.UnavailableReason) {
         $all = @(Get-TPObjectField -Item (Get-TPObjectField -Item $usersRaw -Key 'Data' -Default $null) -Key 'Users' -Default @() | Where-Object { $null -ne $_ })
         foreach ($u in $all) { $directory[([string](Get-TPObjectField -Item $u -Key 'Id' -Default '')).ToLowerInvariant()] = $u }
+        # The sample is of accounts read as enabled; one whose accountEnabled
+        # was not read is not known to be enabled and is not sampled.
         $regular = @($all | Where-Object {
                 ([string](Get-TPObjectField -Item $_ -Key 'UserType' -Default '')) -eq 'Member' -and
-                (Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $false) -eq $true -and
+                (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'AccountEnabled' -Default $null)) -eq $true -and
                 ([string](Get-TPObjectField -Item $_ -Key 'Id' -Default '')).ToLowerInvariant() -cmatch $guid -and
                 ([string](Get-TPObjectField -Item $_ -Key 'Id' -Default '')).ToLowerInvariant() -notin $emergency
             } | Sort-Object { [string](Get-TPObjectField -Item $_ -Key 'UserPrincipalName' -Default '') } | Select-Object -First $SampleSize)

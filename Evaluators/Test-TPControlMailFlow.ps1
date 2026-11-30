@@ -380,8 +380,12 @@ function Test-TPControlDefenderTenantAllowBlockList {
     # 45-days-after-last-use default, not "permanent".
     $spoof     = @($allows | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ListType' -Default '') -eq 'Spoof' })
     $other     = @($allows | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ListType' -Default '') -ne 'Spoof' })
-    $unread    = @($other | Where-Object { -not [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) })
-    $permanent = @($other | Where-Object { [bool](Get-TPObjectField -Item $_ -Key 'ExpiryRead' -Default $false) -and [bool](Get-TPObjectField -Item $_ -Key 'NoExpiration' -Default $false) })
+    # Both flags tri-state: an entry is judged only when ExpiryRead reads True and
+    # NoExpiration reads True or False. NoExpiration not read is not "expires".
+    $expiryRead = { param($e) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $e -Key 'ExpiryRead' -Default $null) }
+    $noExpiry   = { param($e) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $e -Key 'NoExpiration' -Default $null) }
+    $unread    = @($other | Where-Object { (& $expiryRead $_) -ne $true -or $null -eq (& $noExpiry $_) })
+    $permanent = @($other | Where-Object { (& $expiryRead $_) -eq $true -and (& $noExpiry $_) -eq $true })
     # Inline lists are bounded to five names plus the count of the rest: Microsoft
     # permits thousands of entries per list subtype, a workbook cell holds 32,767
     # characters, and every entry is kept in the results file (EXO-Inventory,

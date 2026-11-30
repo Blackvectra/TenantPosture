@@ -271,11 +271,16 @@ function Invoke-TPCollectAADCAPolicies {
             # tenant that has them. Get-TPObjectField never throws on an
             # absent key.
             $result.Data.NamedLocations = @($locRows | ForEach-Object {
+                $odataType = [string](Get-TPObjectField -Item $_ -Key '@odata.type' -Default '')
                 @{
                     Id          = [string](Get-TPObjectField -Item $_ -Key 'id' -Default '')
                     DisplayName = [string](Get-TPObjectField -Item $_ -Key 'displayName' -Default '')
-                    OdataType   = [string](Get-TPObjectField -Item $_ -Key '@odata.type' -Default '')
-                    IsTrusted   = [bool](Get-TPObjectField -Item $_ -Key 'isTrusted' -Default $false)
+                    OdataType   = $odataType
+                    # Microsoft offers "Mark as trusted location" for IP range
+                    # locations only, so a country location is not trusted by
+                    # its type. Any other row's isTrusted not returned is $null
+                    # (not read), never "not trusted".
+                    IsTrusted   = $(if ($odataType -eq '#microsoft.graph.countryNamedLocation') { $false } else { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'isTrusted' -Default $null) })
                     IpRanges    = @(Get-TPObjectField -Item $_ -Key 'ipRanges' -Default @() | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'cidrAddress' -Default '') })
                     CountriesAndRegions = @(Get-TPObjectField -Item $_ -Key 'countriesAndRegions' -Default @())
                 }

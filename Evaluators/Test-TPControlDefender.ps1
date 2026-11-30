@@ -83,11 +83,20 @@ function Get-TPInForcePolicies {
     $presetCovers = @{ Strict = $false; Standard = $false }
     $coverPriority = $null    # lowest Priority of an enabled custom rule that covers everyone
     $customCovers  = $false
+    # Microsoft documents no default Safe Links or Safe Attachments policy (the Built-in
+    # protection policy plays that part) and their cmdlets return no IsDefault. Every other
+    # kind has a default policy, so there an IsDefault that was not read leaves open that a
+    # policy no rule names is the default, which applies to everyone no other policy covers.
+    # Exchange keeps exactly one default policy per kind, so once a policy is read as the
+    # default, a policy whose IsDefault was not read is not it.
+    $kindHasDefault = $RulePolicyKey -notin @('SafeAttachmentPolicy', 'SafeLinksPolicy') -and
+        @(@($Policies | Where-Object { $null -ne $_ }) | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)) -eq $true }).Count -eq 0
     foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
         $name = [string](Get-TPObjectField -Item $p -Key 'Name' -Default '')
         $type = [string](Get-TPObjectField -Item $p -Key 'RecommendedPolicyType' -Default '')
-        if ((Get-TPObjectField -Item $p -Key 'IsDefault' -Default $false) -eq $true -or
-            (Get-TPObjectField -Item $p -Key 'IsBuiltInProtection' -Default $false) -eq $true -or $name -eq 'Built-In Protection Policy') {
+        $isDefault = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'IsDefault' -Default $null)
+        if ($isDefault -eq $true -or
+            (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'IsBuiltInProtection' -Default $null)) -eq $true -or $name -eq 'Built-In Protection Policy') {
             $fallback.Add($p); continue
         }
         $preset = if ($type -in @('Standard','Strict')) { $type } elseif ($name -match '^(Standard|Strict) Preset Security Policy') { $Matches[1] } else { '' }
@@ -100,6 +109,10 @@ function Get-TPInForcePolicies {
         }
         if ($null -eq $Rules) { $custom.Add(@{ Policy = $p; Priorities = $null }); continue }   # rules not collected: cannot tell, keep it
         $mine = @(@($Rules) | Where-Object { [string](Get-TPObjectField -Item $_ -Key $RulePolicyKey -Default '') -eq $name })
+        # Named by no rule with IsDefault not read and no other policy read as the default: possibly
+        # the default policy, so it is kept as the fallback (it may apply to someone), never dropped
+        # as a policy that applies to nobody.
+        if ($mine.Count -eq 0 -and $null -eq $isDefault -and $kindHasDefault) { $fallback.Add($p); continue }
         $on   = @($mine | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Enabled' })
         if ($on.Count -eq 0) { continue }
         $prios = [System.Collections.Generic.List[object]]::new()
@@ -136,13 +149,19 @@ function Get-TPInForcePolicies {
 # One verdict over the policies in force: Satisfied when every one passes,
 # Gap when none does, Partial when some recipients are protected and some
 # are not — naming the policies that fall short.
+# With -Unread, Pass may also return $null: no shortfall among the settings
+# read, but a setting the verdict depends on was not returned. Such a policy is
+# counted neither as protected nor as falling short; Unread names the settings
+# ("<policy>: <Setting> not read"). With no shortfall anywhere the control is
+# then not assessed; a shortfall among read values is still the Gap or Partial.
 function Add-TPPolicySetFinding {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $ControlId, [Parameter(Mandatory)] $Control, [AllowNull()] $FrameworkIds,
         [AllowNull()] [object[]] $Policies, [Parameter(Mandatory)] [scriptblock] $Pass, [Parameter(Mandatory)] [scriptblock] $Value,
         [Parameter(Mandatory)] [string] $PassDetail, [Parameter(Mandatory)] [string] $FailDetail, [Parameter(Mandatory)] [string] $RequiredValue,
-        [string] $Empty = 'No policy applies to any recipient; not assessed.'
+        [string] $Empty = 'No policy applies to any recipient; not assessed.',
+        [AllowNull()] [scriptblock] $Unread = $null
     )
     $all = @($Policies | Where-Object { $null -ne $_ })
     if ($all.Count -eq 0) {
@@ -150,17 +169,26 @@ function Add-TPPolicySetFinding {
         return
     }
     $good = @($all | Where-Object { & $Pass $_ })
-    $bad  = @($all | Where-Object { -not (& $Pass $_) })
+    $unk  = @($all | Where-Object { $null -ne $Unread -and $null -eq (& $Pass $_) })
+    $bad  = @($all | Where-Object { -not (& $Pass $_) -and -not ($null -ne $Unread -and $null -eq (& $Pass $_)) })
     $desc = { param($l) (@($l) | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?')) ($(& $Value $_))" }) -join '; ' }
-    if ($bad.Count -eq 0) {
+    $unreadList = @($unk | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?')): $(@(& $Unread $_) -join ', ') not read" })
+    $unreadNote = if ($unreadList.Count -gt 0) { " Not read: $((@($unreadList) | Select-Object -First 5) -join '; ')$(if ($unreadList.Count -gt 5) { "; and $($unreadList.Count - 5) more" })." } else { '' }
+    if ($bad.Count -eq 0 -and $unk.Count -gt 0) {
+        # No shortfall among the settings read, but a setting the verdict depends on was not
+        # returned: not assessed, never a pass.
+        Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $FrameworkIds `
+            -Detail "Not assessed. No policy in force falls short among the settings that were read, but $($unk.Count) polic$(if ($unk.Count -eq 1) { 'y' } else { 'ies' }) in force had a setting the verdict depends on that Exchange did not return.$unreadNote$(if ($good.Count) { " Meets the requirement: $(& $desc $good)." }) Re-run with an account that can read the policy settings, or confirm them in the Microsoft Defender portal." `
+            -CurrentValue "$(if ($good.Count) { "Meets: $(& $desc $good) | " })Not read: $(& $desc $unk)" -RequiredValue $RequiredValue
+    } elseif ($bad.Count -eq 0) {
         Add-TPFinding -ControlId $ControlId -State 'Satisfied' -Category $Control.Category -Title $Control.Title -Severity 'Informational' -FrameworkIds $FrameworkIds `
             -Detail "$PassDetail Policies in force: $(& $desc $good)." -CurrentValue (& $desc $good) -RequiredValue $RequiredValue
     } elseif ($good.Count -eq 0) {
         Add-TPFinding -ControlId $ControlId -State 'Gap' -Category $Control.Category -Title $Control.Title -Severity $Control.Severity -FrameworkIds $FrameworkIds `
-            -Detail "$FailDetail Policies in force: $(& $desc $bad)." -CurrentValue (& $desc $bad) -RequiredValue $RequiredValue -Remediation $Control.Remediation
+            -Detail "$FailDetail Policies in force: $(& $desc $bad).$unreadNote" -CurrentValue (& $desc $bad) -RequiredValue $RequiredValue -Remediation $Control.Remediation
     } else {
         Add-TPFinding -ControlId $ControlId -State 'Partial' -Category $Control.Category -Title $Control.Title -Severity $Control.Severity -FrameworkIds $FrameworkIds `
-            -Detail "Recipients covered by $(& $desc $good) are protected; recipients covered by $(& $desc $bad) are not. $FailDetail" `
+            -Detail "Recipients covered by $(& $desc $good) are protected; recipients covered by $(& $desc $bad) are not. $FailDetail$unreadNote" `
             -CurrentValue "Meets: $(& $desc $good) | Falls short: $(& $desc $bad)" -RequiredValue $RequiredValue -Remediation $Control.Remediation
     }
 }
@@ -213,9 +241,13 @@ function Test-TPControlDefender {
         $cit = Get-TPFrameworkCitations -ControlId 'DEF-1.1'
         if (-not $sa -or -not $sa.Available) { Add-TPDefenderUnavailableFinding -ControlId 'DEF-1.1' -Control $ctrl -FrameworkIds $cit -Section $sa -Feature 'Safe Attachments' }
         else {
+            # Enable is read tri-state: not read is neither on nor off. A policy whose action is
+            # not Block falls short whatever Enable is; one with Block and Enable unread is not assessed.
+            $saOn = { param($p) ConvertTo-TPTriStateBool (& $f $p 'Enable') }
             Add-TPPolicySetFinding -ControlId 'DEF-1.1' -Control $ctrl -FrameworkIds $cit -Policies $saForce `
-                -Pass { (& $f $_ 'Enable' $false) -eq $true -and [string](& $f $_ 'Action' '') -eq 'Block' } `
-                -Value { "Enable=$(& $f $_ 'Enable' '?'), Action=$(& $f $_ 'Action' '?')" } `
+                -Pass { $en = & $saOn $_; if ([string](& $f $_ 'Action' '') -ne 'Block' -or $en -eq $false) { $false } elseif ($en -eq $true) { $true } else { $null } } `
+                -Unread { param($p) if ($null -eq (& $saOn $p)) { 'Enable' } } `
+                -Value { $en = & $saOn $_; "Enable=$(if ($null -eq $en) { 'not read' } else { $en }), Action=$(& $f $_ 'Action' '?')" } `
                 -PassDetail 'Safe Attachments is on with the Block action for every recipient.' `
                 -FailDetail 'Malicious attachments are not blocked for these recipients (Safe Attachments off, or an action other than Block).' `
                 -RequiredValue "Safe Attachments enabled with Action = 'Block' in every policy in force"
@@ -233,15 +265,21 @@ function Test-TPControlDefender {
             # policy (AllowClickThrough on, internal senders off, rewrite off)
             # was called hardened because only an 'IsDefault' row was checked
             # and Safe Links policies have none.
+            # Each setting is read tri-state: only a value read as the weak one is a weakening,
+            # and a setting not read is named as not read, never as weak or as hardened.
+            $slv = { param($p, $k) ConvertTo-TPTriStateBool (& $f $p $k) }
             $weak = { param($p) @(
-                if ((& $f $p 'EnableSafeLinksForEmail' $false) -ne $true) { 'email scanning off' }
-                if ((& $f $p 'AllowClickThrough' $true) -ne $false)       { 'click-through allowed' }
-                if ((& $f $p 'TrackClicks' $false) -ne $true)             { 'clicks not tracked' }
-                if ((& $f $p 'EnableForInternalSenders' $false) -ne $true) { 'internal senders not covered' }
-                if ((& $f $p 'DisableUrlRewrite' $false) -eq $true)       { 'URL rewrite disabled' }) }
+                if ((& $slv $p 'EnableSafeLinksForEmail') -eq $false)  { 'email scanning off' }
+                if ((& $slv $p 'AllowClickThrough') -eq $true)         { 'click-through allowed' }
+                if ((& $slv $p 'TrackClicks') -eq $false)              { 'clicks not tracked' }
+                if ((& $slv $p 'EnableForInternalSenders') -eq $false) { 'internal senders not covered' }
+                if ((& $slv $p 'DisableUrlRewrite') -eq $true)         { 'URL rewrite disabled' }) }
+            $slUnread = { param($p) @(foreach ($k in @('EnableSafeLinksForEmail', 'AllowClickThrough', 'TrackClicks', 'EnableForInternalSenders', 'DisableUrlRewrite')) {
+                if ($null -eq (& $slv $p $k)) { $k } }) }
             Add-TPPolicySetFinding -ControlId 'DEF-1.2' -Control $ctrl -FrameworkIds $cit -Policies $slForce `
-                -Pass { @(& $weak $_).Count -eq 0 } `
-                -Value { $w = @(& $weak $_); if ($w.Count) { $w -join ', ' } else { 'hardened' } } `
+                -Pass { if (@(& $weak $_).Count) { $false } elseif (@(& $slUnread $_).Count) { $null } else { $true } } `
+                -Unread $slUnread `
+                -Value { $w = @(& $weak $_) + @(@(& $slUnread $_) | ForEach-Object { "$_ not read" }); if ($w.Count) { $w -join ', ' } else { 'hardened' } } `
                 -PassDetail 'Safe Links scans email with click-through blocked, clicks tracked, internal senders covered and URLs rewritten.' `
                 -FailDetail 'Safe Links is missing or not hardened for these recipients.' `
                 -RequiredValue 'EnableSafeLinksForEmail, AllowClickThrough=False, TrackClicks=True, EnableForInternalSenders=True, URL rewrite on'
@@ -358,7 +396,7 @@ function Test-TPControlDefenderPresetPolicies {
             foreach ($x in @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default @())) { if ($x) { "group:$x" } }
             foreach ($x in @(Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default @())) { if ($x) { "domain:$x" } }
             # An older result carries only the flag: the exclusion exists, its identity is unknown.
-            if ((Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $false) -eq $true -and
+            if ((ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $null)) -eq $true -and
                 @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default @()).Count -eq 0 -and @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default @()).Count -eq 0 -and
                 @(Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default @()).Count -eq 0) { "unnamed-exclusion:$($g.Name)" }
         } | Sort-Object -Unique)
@@ -372,6 +410,13 @@ function Test-TPControlDefenderPresetPolicies {
             if ($r0 -is [System.Collections.IDictionary]) { $r0.Contains('ExceptIfSentToMemberOf') } else { $null -ne $r0.PSObject.Properties['ExceptIfSentToMemberOf'] } }).Count -eq $rules.Count
         if ($doms.Count -eq 0 -and $shaped) { $cands += [pscustomobject]@{ Name = $g.Name; Exclusions = $ex }; continue }
         if ($doms.Count -eq 0) { $scopeUnknown += "$($g.Name): the rule returned no recipient scope and this result predates the exclusion fields, so who it applies to is not established"; continue }
+        # A rule carrying neither the exclusion fields nor the HasExceptions flag says nothing about
+        # exclusions: who it applies to is not established, never "no recipient exclusions".
+        $exUnread = @($rules | Where-Object {
+            $r0 = $_
+            $hasFields = if ($r0 -is [System.Collections.IDictionary]) { $r0.Contains('ExceptIfSentToMemberOf') } else { $null -ne $r0.PSObject.Properties['ExceptIfSentToMemberOf'] }
+            -not $hasFields -and $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r0 -Key 'HasExceptions' -Default $null)) })
+        if ($exUnread.Count -gt 0) { $scopeUnknown += "$($g.Name): the rule carries neither its exclusion fields nor the HasExceptions flag, so whether it excludes any recipient is not established"; continue }
         # Unread accepted domains establish nothing either way: not assessed, never a shortfall.
         if ($accepted.Count -eq 0) { $scopeUnread += "$($g.Name): the accepted domains were not read, so whether it covers every domain is not established"; continue }
         if ($missingDoms.Count -gt 0) { $scopeNotes += "$($g.Name) does not include accepted domain(s): $($missingDoms -join ', ')"; continue }
@@ -684,9 +729,20 @@ function Test-TPControlDefenderAlertNotification {
         return
     }
 
-    $enabled = @($policies | Where-Object { -not $_.Disabled })
+    $enabled = @($policies | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
     $high    = @($enabled  | Where-Object { $_.Severity -in @('High','Critical') })
     $silent  = @($high     | Where-Object { @($_.NotifyUser).Count -eq 0 })
+    # A High/Critical policy whose Disabled was not read (Purview collector stores $null) may be
+    # an enabled one: never counted, and while nothing read falls short, the verdict waits on it.
+    $highUnread = @($policies | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -and $_.Severity -in @('High','Critical') })
+    $unreadNote = if ($highUnread.Count -gt 0) { " Not read: whether $($highUnread.Count) High/Critical alert policy(ies) are turned on (Disabled not returned): $((@($highUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', ')." } else { '' }
+
+    if ($high.Count -eq 0 -and $highUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No High or Critical alert policy was read as enabled.$unreadNote"
+        return
+    }
 
     if ($high.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category `
@@ -705,9 +761,13 @@ function Test-TPControlDefenderAlertNotification {
         if (-not $routing.Configured) {
             Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
                 -Title $ctrl.Title -FrameworkIds $cit `
-                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have email recipients configured. Not assessed: whether any recipient is the NRG monitoring address, because no monitoring address is configured (-MonitoringAddress, MonitoringAddresses in clients.json, or MonitoringAddresses in branding.psd1)." `
+                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have email recipients configured. Not assessed: whether any recipient is the NRG monitoring address, because no monitoring address is configured (-MonitoringAddress, MonitoringAddresses in clients.json, or MonitoringAddresses in branding.psd1).$unreadNote" `
                 -CurrentValue "$($high.Count) of $($high.Count) High/Critical policies have recipients; routing to NRG not checked" `
                 -RequiredValue 'Every enabled High/Critical alert policy notifies the NRG monitoring address'
+        } elseif ($routing.Unrouted.Count -eq 0 -and $highUnread.Count -gt 0) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+                -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Not assessed. All $($high.Count) High/Critical alert policy(ies) read as enabled notify a configured NRG monitoring address.$unreadNote"
         } elseif ($routing.Unrouted.Count -eq 0) {
             Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
                 -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
@@ -719,7 +779,7 @@ function Test-TPControlDefenderAlertNotification {
             $st = if ($routing.Routed.Count -gt 0) { 'Partial' } else { 'Gap' }
             Add-TPFinding -ControlId $cid -State $st -Category $ctrl.Category `
                 -Title $ctrl.Title -Severity $(if ($st -eq 'Gap') { $ctrl.Severity } else { 'Medium' }) -FrameworkIds $cit `
-                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have recipients. Shortfall: $($routing.Unrouted.Count) of $($high.Count) do not notify a configured NRG monitoring address, so those alerts go to people who may not be watching for them." `
+                -Detail "Verified: all $($high.Count) enabled High/Critical alert policy(ies) have recipients. Shortfall: $($routing.Unrouted.Count) of $($high.Count) do not notify a configured NRG monitoring address, so those alerts go to people who may not be watching for them.$unreadNote" `
                 -CurrentValue "$($routing.Routed.Count) of $($high.Count) policies notify the NRG monitoring address" `
                 -RequiredValue 'Every enabled High/Critical alert policy notifies the NRG monitoring address' `
                 -Remediation $ctrl.Remediation -AffectedObjects $affected
@@ -734,7 +794,7 @@ function Test-TPControlDefenderAlertNotification {
         })
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "$($silent.Count) of $($high.Count) enabled High/Critical alert policy(ies) have no email recipients. These alerts fire into the portal where nobody is watching — during an incident the tenant is generating exactly the signal that is needed and delivering it to no one." `
+            -Detail "$($silent.Count) of $($high.Count) enabled High/Critical alert policy(ies) have no email recipients. These alerts fire into the portal where nobody is watching — during an incident the tenant is generating exactly the signal that is needed and delivering it to no one.$unreadNote" `
             -CurrentValue "$($silent.Count) High/Critical policies with no recipients" `
             -RequiredValue 'Every enabled High/Critical alert policy has at least one notification recipient' `
             -Remediation $ctrl.Remediation -AffectedObjects $affected
@@ -908,14 +968,14 @@ function Test-TPControlDefenderDLPSITs {
             $tSits = @($testRules | ForEach-Object { $_.SITs } | Sort-Object -Unique)
             $verified += "Not counted (policy in test mode or off): $($testRules.Count) rule(s)$(if ($tSits.Count) { " that would detect $(@($tSits | Select-Object -First 6) -join ', ')" }) in $((@($testRules | ForEach-Object { $_.Policy } | Sort-Object -Unique)) -join ', ')."
         }
-        $unk = @(if ($unknownRules.Count -gt 0) { "whether $($unknownRules.Count) rule(s) are in an enforcing policy, because their parent policy was not found among the collected policies or its Mode was empty or not recognized." })
+        $unk = @(if ($unknownRules.Count -gt 0) { "whether $($unknownRules.Count) rule(s) are in an enforcing policy, because their parent policy was not found among the collected policies or its Mode was empty or not recognized, or the rule did not return its own enabled state (Disabled)." })
         Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -NotEstablished $unk `
             -CurrentValue "$($sitNames.Count) distinct sensitive information type(s) in enforcing rules"
     } elseif ($unknownSit.Count -gt 0) {
         # A rule matching a type whose parent policy was not found may be enforcing: not a Gap. A rule
         # matching no type cannot meet the requirement in any mode, so it does not hold the Gap back.
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "No rule in an enforcing policy matches a sensitive information type, but $($unknownSit.Count) enabled rule(s) that match one belong to a policy that was not found among the collected policies or whose Mode was empty or not recognized ($((@($unknownSit | ForEach-Object { $_.Policy } | Sort-Object -Unique)) -join ', ')), so whether they enforce is unknown; not assessed."
+            -Detail "No rule in an enforcing policy matches a sensitive information type, but $($unknownSit.Count) enabled rule(s) that match one belong to a policy that was not found among the collected policies or whose Mode was empty or not recognized, or did not return their own enabled state (Disabled) ($((@($unknownSit | ForEach-Object { $_.Policy } | Sort-Object -Unique)) -join ', ')), so whether they enforce is unknown; not assessed."
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
@@ -972,7 +1032,15 @@ function Test-TPControlDefenderRiskyAppAlerts {
         ) -join ' '
         $hay -match $pattern
     })
-    $active = @($matched | Where-Object { -not $_.Disabled })
+    $active = @($matched | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) -eq $false })
+    # Disabled not read (Purview collector stores $null): neither coverage nor its absence.
+    $stateUnread = @($matched | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Disabled' -Default $null)) })
+    if ($active.Count -eq 0 -and $stateUnread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
+            -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No alert policy covering OAuth consent or application permission grants was read as enabled, but whether $($stateUnread.Count) matching policy(ies) are turned on was not read (Disabled not returned): $((@($stateUnread | ForEach-Object { [string]$_.Name }) | Select-Object -First 5) -join ', '). Confirm in the Microsoft Defender portal > Policies & rules > Alert policy."
+        return
+    }
 
     if ($active.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
@@ -1114,7 +1182,11 @@ function Test-TPControlDefenderEndpointDLP {
             $states = @(Get-TPDlpRuleStates -Policies $enforcing -Rules @($pvw.Data['DLPRules'] ?? @()))
             $live   = @($states | Where-Object { $_.State -eq 'Enforcing' })
             $off    = @($states | Where-Object { $_.State -eq 'Disabled' })
-            if ($live.Count -gt 0) {
+            # Unknown here: the rule's own Disabled was not read (the parent policy is enforcing).
+            $ruleUnk = @($states | Where-Object { $_.State -eq 'Unknown' })
+            if ($live.Count -eq 0 -and $ruleUnk.Count -gt 0) {
+                $unknown += "whether the enforcing Endpoint DLP polic$plural ($enfNames) has an enabled rule, because $($ruleUnk.Count) rule(s) did not return their enabled state (Disabled): $(($ruleUnk | ForEach-Object { "$($_.Rule) [$($_.Policy)]" }) -join ', ')."
+            } elseif ($live.Count -gt 0) {
                 $blocks = @($live | Where-Object { $_.Blocks -eq $true }).Count
                 $notify = @($live | Where-Object { $_.Blocks -eq $false }).Count
                 $unread = @($live | Where-Object { $null -eq $_.Blocks }).Count
@@ -1194,9 +1266,15 @@ function Test-TPControlDefenderSafeLinksOffice {
     $policies = @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $sl -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $sl -Key 'Rules') -RulePolicyKey 'SafeLinksPolicy' -PresetKind 'ATP')
     # EnableSafeLinksForOffice (EnableSafeLinksForO365 is the old name; a bare
     # read of it threw under StrictMode and scored this control an Error).
-    $office = { param($p) (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForOffice' -Default $false) -eq $true -or (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForO365' -Default $false) -eq $true }
+    # Read tri-state: $true when either name reads True, $false when one reads
+    # False and neither True, $null (not read) when neither was returned.
+    $office = { param($p)
+        $now = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForOffice' -Default $null)
+        $old = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'EnableSafeLinksForO365' -Default $null)
+        if ($now -eq $true -or $old -eq $true) { $true } elseif ($now -eq $false -or $old -eq $false) { $false } else { $null } }
     Add-TPPolicySetFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $policies `
-        -Pass { & $office $_ } -Value { "EnableSafeLinksForOffice=$(& $office $_)" } `
+        -Pass { & $office $_ } -Unread { param($p) if ($null -eq (& $office $p)) { 'EnableSafeLinksForOffice' } } `
+        -Value { $o = & $office $_; "EnableSafeLinksForOffice=$(if ($null -eq $o) { 'not read' } else { $o })" } `
         -PassDetail 'Safe Links checks links clicked in Office apps (Word, Excel, PowerPoint, Teams).' `
         -FailDetail 'Links in Office documents are not checked at click time for these recipients.' `
         -RequiredValue 'EnableSafeLinksForOffice = True'

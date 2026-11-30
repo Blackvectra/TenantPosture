@@ -131,7 +131,9 @@ function Test-TPControlDevice {
     }
 
     $total       = $devices.Count
-    $notElevated = @($devices | Where-Object { -not $_.Elevated }).Count
+    # Elevated $null = the result file did not record it: neither elevated nor not elevated.
+    $notElevated = @($devices | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Elevated' -Default $null)) -eq $false }).Count
+    $elevationUnread = @($devices | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Elevated' -Default $null)) }).Count
 
     # Age of each device's result. An unreadable timestamp is treated as stale:
     # a result whose age cannot be shown is not shown to be current.
@@ -252,6 +254,9 @@ function Test-TPControlDevice {
             $blockedNote = " $($notAssessed.Count) device(s) could not run this check"
             if ($notElevated -gt 0 -and [bool]$c.RequiresElevation) {
                 $blockedNote += " (the collector ran without administrative rights on $notElevated device(s))"
+            }
+            if ($elevationUnread -gt 0 -and [bool]$c.RequiresElevation) {
+                $blockedNote += " (whether the collector had administrative rights was not recorded on $elevationUnread device(s))"
             }
             $blockedNote += '.'
         }

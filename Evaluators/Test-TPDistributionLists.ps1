@@ -206,8 +206,13 @@ function Test-TPDistributionLists {
     $gaps = @()
     if (-not $listsOk) { $gaps += 'distribution lists (Get-DistributionGroup failed or did not run)' }
     if (-not $dynOk)   { $gaps += 'dynamic distribution lists (Get-DynamicDistributionGroup failed or did not run)' }
-    if ([bool](Get-TPObjectField -Item $limits -Key 'ListsTruncated' -Default $false)) {
+    # $null = the collector's truncation flag was not recorded: whether every list was read is unknown, so the inventory
+    # cannot support "no list" or "every list" (principle 9).
+    $listsTrunc = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $limits -Key 'ListsTruncated' -Default $null)
+    if ($listsTrunc -eq $true) {
         $gaps += ("lists beyond the first $([int](Get-TPObjectField -Item $limits -Key 'MaxLists' -Default 0)) of $([int](Get-TPObjectField -Item $limits -Key 'ListsSeen' -Default 0)) seen (raise the cap and re-run)")
+    } elseif ($null -eq $listsTrunc) {
+        $gaps += 'whether lists beyond the read cap exist (the inventory''s truncation flag, Limits.ListsTruncated, was not recorded; re-run the scan)'
     }
     if ($gaps.Count -gt 0) {
         Add-TPDlFinding -Entry $Rec['DL-1.1'] -State 'NotApplicable' -Detail ('Not assessed: ' + ($gaps -join '; ') + '. A list that was not read is not a clean list; the findings below cover only the lists that were read.')
@@ -286,16 +291,19 @@ function Test-TPDistributionLists {
         if ($capStd.Approved) {
             $mst = [string](Get-TPObjectField -Item $l -Key 'MemberStatus' -Default 'NotRun')
             $cnt = [int](Get-TPObjectField -Item $l -Key 'MemberCount' -Default 0)
-            $trunc = [bool](Get-TPObjectField -Item $l -Key 'MembersTruncated' -Default $false)
+            # $null = the truncation flag was not recorded: whether more members exist than were read is unknown (principle 9).
+            $trunc = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $l -Key 'MembersTruncated' -Default $null)
             $capN = [int]$capStd.Value
             if ($mst -ne 'Collected') {
                 Add-TPDlFinding -Entry $Rec['DL-2.4'] -State 'NotApplicable' -Instance $inst -AffectedObjects @($ref) -Detail "Not assessed: the members of $who were not read, so its size is unknown."
-            } elseif ((($trunc) -and $cnt -ge $capN) -or (-not $trunc -and $cnt -gt $capN)) {
+            } elseif ((($trunc -eq $true) -and $cnt -ge $capN) -or ($trunc -ne $true -and $cnt -gt $capN)) {
                 # A truncated read means the list has MORE than the $cnt read, so $cnt already at the cap proves it is over.
-                Add-TPDlFinding -Entry $Rec['DL-2.4'] -State 'Gap' -Instance $inst -AffectedObjects @($ref) -CurrentValue "$(if ($trunc) { 'More than ' })$cnt member(s)" -RequiredValue "At most $capN (approved NRG standard)" `
-                    -Detail "Shortfall against the approved NRG standard: $who has $(if ($trunc) { 'more than ' })$cnt member(s); the approved maximum is $capN."
-            } elseif ($trunc) {
+                Add-TPDlFinding -Entry $Rec['DL-2.4'] -State 'Gap' -Instance $inst -AffectedObjects @($ref) -CurrentValue "$(if ($trunc -eq $true) { 'More than ' })$cnt member(s)" -RequiredValue "At most $capN (approved NRG standard)" `
+                    -Detail "Shortfall against the approved NRG standard: $who has $(if ($trunc -eq $true) { 'more than ' })$cnt member(s); the approved maximum is $capN."
+            } elseif ($trunc -eq $true) {
                 Add-TPDlFinding -Entry $Rec['DL-2.4'] -State 'NotApplicable' -Instance $inst -AffectedObjects @($ref) -Detail "Not assessed: only the first $cnt members of $who were read and the list has more, so whether it exceeds $capN is not established. Raise -MaxMembersPerList to settle it."
+            } elseif ($null -eq $trunc) {
+                Add-TPDlFinding -Entry $Rec['DL-2.4'] -State 'NotApplicable' -Instance $inst -AffectedObjects @($ref) -Detail "Not assessed: $cnt member(s) of $who were read, but whether the read reached every member was not recorded (MembersTruncated not read), so whether it exceeds $capN is not established. Re-run the scan to settle it."
             } else {
                 Add-TPDlFinding -Entry $Rec['DL-2.4'] -State 'Satisfied' -Instance $inst -AffectedObjects @($ref) -CurrentValue "$cnt member(s)" -Detail "Read: $who has $cnt member(s), within the approved maximum of $capN."
             }

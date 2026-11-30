@@ -105,7 +105,8 @@ Describe 'Collector shape regressions — live-tenant-confirmed omissions' {
         It 'does not throw and reports SafeAttachments Available when IsDefault/OperationMode are omitted' {
             $result = Invoke-TPCollectDefender
             $result.Data['SafeAttachments'].Available | Should -Be $true
-            $result.Data['SafeAttachments'].Policies[0].IsDefault     | Should -Be $false
+            # An omitted IsDefault is not read ($null), never "not the default" (unknown-as-a-value).
+            $result.Data['SafeAttachments'].Policies[0].IsDefault     | Should -Be $null
             $result.Data['SafeAttachments'].Policies[0].OperationMode | Should -Be 'Delay'
             $result.Data['SafeAttachments'].EnabledNonDefaultCount    | Should -Be 1
         }
@@ -113,16 +114,16 @@ Describe 'Collector shape regressions — live-tenant-confirmed omissions' {
         It 'does not throw and reports SafeLinks Available when IsDefault is omitted' {
             $result = Invoke-TPCollectDefender
             $result.Data['SafeLinks'].Available | Should -Be $true
-            $result.Data['SafeLinks'].Policies[0].IsDefault        | Should -Be $false
+            $result.Data['SafeLinks'].Policies[0].IsDefault        | Should -Be $null
             $result.Data['SafeLinks'].EnabledNonDefaultCount       | Should -Be 1
         }
 
         It 'does not throw and reports AntiPhishing/MalwareFilter Available when IsDefault is omitted' {
             $result = Invoke-TPCollectDefender
             $result.Data['AntiPhishing'].Available  | Should -Be $true
-            $result.Data['AntiPhishing'].Policies[0].IsDefault | Should -Be $false
+            $result.Data['AntiPhishing'].Policies[0].IsDefault | Should -Be $null
             $result.Data['MalwareFilter'].Available | Should -Be $true
-            $result.Data['MalwareFilter'].Policies[0].IsDefault | Should -Be $false
+            $result.Data['MalwareFilter'].Policies[0].IsDefault | Should -Be $null
         }
     }
 

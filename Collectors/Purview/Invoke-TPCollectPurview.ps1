@@ -18,7 +18,8 @@ function Invoke-TPCollectPurview {
         Success = $false
         Data    = @{
             AuditConfig         = $null
-            UnifiedAuditEnabled = $false
+            # $null until read: an unread switch is unknown, never "off".
+            UnifiedAuditEnabled = $null
             DLPPolicies         = @()
             # DLP RULES, not policies. Sensitive information types are defined on
             # the rule (ContentContainsSensitiveInformation), never on the parent
@@ -85,9 +86,11 @@ function Invoke-TPCollectPurview {
             try {
                 $audit = & $auditCmd.Command -ErrorAction Stop
                 if ($audit) {
+                    # Each switch is True, False or $null (not returned): an
+                    # unread switch is unknown, never "off".
                     $result.Data.AuditConfig = @{
-                        UnifiedAuditLogIngestionEnabled = [bool](Get-TPObjectField -Item $audit -Key 'UnifiedAuditLogIngestionEnabled' -Default $false)
-                        AdminAuditLogEnabled            = [bool](Get-TPObjectField -Item $audit -Key 'AdminAuditLogEnabled' -Default $false)
+                        UnifiedAuditLogIngestionEnabled = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $audit -Key 'UnifiedAuditLogIngestionEnabled' -Default $null)
+                        AdminAuditLogEnabled            = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $audit -Key 'AdminAuditLogEnabled' -Default $null)
                         AdminAuditLogAgeLimit           = [string](Get-TPObjectField -Item $audit -Key 'AdminAuditLogAgeLimit' -Default '')
                         # ExchangeOnline / SecurityCompliance / Unknown. A False
                         # read from anything but ExchangeOnline is not evidence.
@@ -153,9 +156,10 @@ function Invoke-TPCollectPurview {
                     @{
                         Name             = [string](Get-TPObjectField -Item $r -Key 'Name'             -Default '')
                         ParentPolicyName = [string](Get-TPObjectField -Item $r -Key 'ParentPolicyName' -Default '')
-                        Disabled         = [bool]  (Get-TPObjectField -Item $r -Key 'Disabled'         -Default $false)
+                        # $null when not returned: unknown, never read as on or off.
+                        Disabled         = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'Disabled' -Default $null)
                         # Enforcement: $null when the property is not returned (never assumed to block).
-                        BlockAccess      = $(if ($null -eq (Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $null)) { $null } else { [bool](Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $false) })
+                        BlockAccess      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $null)
                         SensitiveInfoTypes = @($sitNames)
                     }
                 })
@@ -250,7 +254,8 @@ function Invoke-TPCollectPurview {
                         Name         = [string](Get-TPObjectField -Item $a -Key 'Name'       -Default '')
                         Category     = [string](Get-TPObjectField -Item $a -Key 'Category'   -Default '')
                         Severity     = [string](Get-TPObjectField -Item $a -Key 'Severity'   -Default '')
-                        Disabled     = [bool]  (Get-TPObjectField -Item $a -Key 'Disabled'   -Default $false)
+                        # $null when not returned: neither enabled nor turned off.
+                        Disabled     = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $a -Key 'Disabled' -Default $null)
                         NotifyUser   = @(       Get-TPObjectField -Item $a -Key 'NotifyUser' -Default @())
                         ThreatType   = [string](Get-TPObjectField -Item $a -Key 'ThreatType' -Default '')
                         Operation    = @(       Get-TPObjectField -Item $a -Key 'Operation'  -Default @())
@@ -350,14 +355,14 @@ function Invoke-TPCollectPurview {
         }
 
         # Retention labels (PVW-4.4). IsRecordLabel marks a records label;
-        # Regulatory marks a regulatory record.
+        # Regulatory marks a regulatory record. Each is $null when not returned.
         & $scc 'RetentionLabels' 'Get-ComplianceTag' {
             param($rows)
             $result.Data.RetentionLabels = @($rows | Where-Object { $_ } | ForEach-Object {
                 @{
                     Name          = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                    IsRecordLabel = [bool](Get-TPObjectField -Item $_ -Key 'IsRecordLabel' -Default $false)
-                    Regulatory    = [bool](Get-TPObjectField -Item $_ -Key 'Regulatory' -Default $false)
+                    IsRecordLabel = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsRecordLabel' -Default $null)
+                    Regulatory    = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Regulatory' -Default $null)
                 }
             })
         }

@@ -11,13 +11,19 @@
 
 # The collector stores a Get-SPOTenant property the installed module did not
 # return as $null (not read). Returns the not-assessed detail when any of
-# $Keys is unread, else $null, so no evaluator scores unread as $false or 0.
+# $Keys is unread, or any of $BoolKeys does not read as True or False, else
+# $null, so no evaluator scores unread as $false or 0.
 function Get-TPSpoShellUnread {
     [CmdletBinding()]
-    param([AllowNull()] $Shell, [Parameter(Mandatory)] [string[]] $Keys)
-    $missing = @($Keys | Where-Object { $null -eq (Get-TPObjectField -Item $Shell -Key $_ -Default $null) })
-    if ($missing.Count -eq 0) { return $null }
-    "Get-SPOTenant did not return $($missing -join ', ') (the installed SharePoint Online Management Shell may predate it), so this setting was not assessed."
+    param([AllowNull()] $Shell, [Parameter(Mandatory)] [string[]] $Keys, [string[]] $BoolKeys = @())
+    $missing = @(@($Keys) + @($BoolKeys) | Select-Object -Unique | Where-Object { $null -eq (Get-TPObjectField -Item $Shell -Key $_ -Default $null) })
+    if ($missing.Count -gt 0) {
+        return "Get-SPOTenant did not return $($missing -join ', ') (the installed SharePoint Online Management Shell may predate it), so this setting was not assessed."
+    }
+    # A switch is judged only when it reads as True or False: [bool]'False' is $true.
+    $notBool = @($BoolKeys | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $Shell -Key $_ -Default $null)) })
+    if ($notBool.Count -eq 0) { return $null }
+    "Get-SPOTenant returned $(@($notBool | ForEach-Object { "$_ = '$([string](Get-TPObjectField -Item $Shell -Key $_ -Default ''))'" }) -join ', '), which is neither True nor False, so this setting was not assessed."
 }
 
 function Test-TPControlSharePoint {
@@ -151,7 +157,7 @@ function Test-TPControlSharePoint {
     $c = Get-TPControlById -ControlId 'SPO-1.4'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'SPO-1.4'
-        $unread14 = if ($null -ne $shell) { Get-TPSpoShellUnread -Shell $shell -Keys 'ExternalUserExpirationRequired', 'ExternalUserExpireInDays' } else { $null }
+        $unread14 = if ($null -ne $shell) { Get-TPSpoShellUnread -Shell $shell -Keys 'ExternalUserExpirationRequired', 'ExternalUserExpireInDays' -BoolKeys 'ExternalUserExpirationRequired' } else { $null }
         if ($cap -eq 'disabled') {
             Add-TPFinding -ControlId 'SPO-1.4' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit `
                 -Detail 'External sharing is disabled, so there is no guest access to expire.'
@@ -160,7 +166,8 @@ function Test-TPControlSharePoint {
         } elseif ($unread14) {
             Add-TPFinding -ControlId 'SPO-1.4' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit -Detail $unread14
         } else {
-            $required = [bool](Get-TPObjectField -Item $shell -Key 'ExternalUserExpirationRequired' -Default $false)
+            # Read as True or False ($unread14 above stops any other value).
+            $required = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $shell -Key 'ExternalUserExpirationRequired' -Default $null)) -eq $true
             $expDays  = [int](Get-TPObjectField -Item $shell -Key 'ExternalUserExpireInDays' -Default 0)
             # 30 days: CIS Microsoft 365 Foundations v7.0.0 7.2.9 (the setting
             # accepts 30 to 730, so 30 or less means exactly 30).
@@ -413,9 +420,10 @@ function Test-TPControlSPOEmailAttestation {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'External sharing is disabled, so there are no external recipients to attest.'
         return
     }
-    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'EmailAttestationRequired', 'EmailAttestationReAuthDays'
+    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'EmailAttestationRequired', 'EmailAttestationReAuthDays' -BoolKeys 'EmailAttestationRequired'
     if ($unread) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $unread; return }
-    $required = [bool](Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $false)
+    # Read as True or False ($unread above stops any other value).
+    $required = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $null)) -eq $true
     $reauth   = [int](Get-TPObjectField -Item $sp -Key 'EmailAttestationReAuthDays' -Default 0)
     # 15 days or fewer: CIS Microsoft 365 Foundations v7.0.0 7.2.10.
     if ($required -and $reauth -gt 0 -and $reauth -le 15) {
@@ -451,9 +459,10 @@ function Test-TPControlSPOReauth {
     # EmailAttestationReAuthDays applies ONLY when EmailAttestationRequired is
     # on (Set-SPOTenant docs); a leftover day count with attestation off used
     # to read as "Reauthentication required every N day(s)".
-    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'EmailAttestationRequired', 'EmailAttestationReAuthDays'
+    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'EmailAttestationRequired', 'EmailAttestationReAuthDays' -BoolKeys 'EmailAttestationRequired'
     if ($unread) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $unread; return }
-    $attest     = [bool](Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $false)
+    # Read as True or False ($unread above stops any other value).
+    $attest     = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $sp -Key 'EmailAttestationRequired' -Default $null)) -eq $true
     $reauthDays = [int](Get-TPObjectField -Item $sp -Key 'EmailAttestationReAuthDays' -Default 0)
     # 15 days or fewer: CIS Microsoft 365 Foundations v7.0.0 7.2.10 (CISA
     # SCuBA MS.SHAREPOINT.3.3v2 allows 30, so a pass here meets both).
@@ -532,9 +541,10 @@ function Test-TPControlSPOSharingNotifications {
             -Title $ctrl.Title `
             -Detail 'Requires SharePoint Online Management Shell (Connect-SPOService); not connected. Not exposed by Graph. Re-run with -IncludeSharePointShell to read it.'; return
     }
-    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'NotifyOwnersWhenItemsReshared'
+    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'NotifyOwnersWhenItemsReshared' -BoolKeys 'NotifyOwnersWhenItemsReshared'
     if ($unread) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $unread; return }
-    $notify = [bool](Get-TPObjectField -Item $sp -Key 'NotifyOwnersWhenItemsReshared' -Default $false)
+    # Read as True or False ($unread above stops any other value).
+    $notify = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $sp -Key 'NotifyOwnersWhenItemsReshared' -Default $null)) -eq $true
     if ($notify) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Site owners are notified when their content is reshared — unexpected resharing is visible for review.'
     } else {
@@ -633,9 +643,10 @@ function Test-TPControlSPOGuestExpiry {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'External sharing is disabled, so there is no guest access to expire.'
         return
     }
-    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'ExternalUserExpirationRequired', 'ExternalUserExpireInDays'
+    $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'ExternalUserExpirationRequired', 'ExternalUserExpireInDays' -BoolKeys 'ExternalUserExpirationRequired'
     if ($unread) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $unread; return }
-    $required = [bool](Get-TPObjectField -Item $sp -Key 'ExternalUserExpirationRequired' -Default $false)
+    # Read as True or False ($unread above stops any other value).
+    $required = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $sp -Key 'ExternalUserExpirationRequired' -Default $null)) -eq $true
     $expDays  = [int](Get-TPObjectField -Item $sp -Key 'ExternalUserExpireInDays' -Default 0)
     # 30 days, as SPO-1.4 (CIS Microsoft 365 Foundations v7.0.0 7.2.9).
     if ($required -and $expDays -gt 0 -and $expDays -le 30) {

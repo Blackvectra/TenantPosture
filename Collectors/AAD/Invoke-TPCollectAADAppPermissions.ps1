@@ -112,7 +112,8 @@ function Invoke-TPCollectAADAppPermissions {
                         DisplayName   = [string](Get-TPNestedProperty -Object $sp -Path 'displayName' -Default '')
                         OwnerOrgId    = [string](Get-TPNestedProperty -Object $sp -Path 'appOwnerOrganizationId' -Default '')
                         Type          = [string](Get-TPNestedProperty -Object $sp -Path 'servicePrincipalType' -Default '')
-                        Enabled       = [bool](Get-TPNestedProperty -Object $sp -Path 'accountEnabled' -Default $true)
+                        # Tri-state: not returned is $null (not read), never "enabled".
+                        Enabled       = ConvertTo-TPTriStateBool (Get-TPNestedProperty -Object $sp -Path 'accountEnabled' -Default $null)
                     }
                 }
                 # NOT Get-TPNestedProperty: it splits the path on '.', so
@@ -177,12 +178,14 @@ function Invoke-TPCollectAADAppPermissions {
 
                         $ownerOrg = ''
                         $appId    = ''
-                        $enabled  = $true
+                        # $null: the grantee's accountEnabled was not read (not in
+                        # the directory read, or not returned), never "enabled".
+                        $enabled  = $null
                         if ($principalId -and $principals.Contains($principalId)) {
                             $p        = $principals[$principalId]
                             $ownerOrg = [string]$p.OwnerOrgId
                             $appId    = [string]$p.AppId
-                            $enabled  = [bool]$p.Enabled
+                            $enabled  = $p.Enabled
                         }
 
                         $grants.Add([ordered]@{

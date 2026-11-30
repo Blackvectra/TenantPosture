@@ -487,13 +487,19 @@ function Test-TPControlTeamsChatCopy {
     # one with no enabled rule inspects nothing; the same rule DEF-4.5 applies.
     $teamsNames = (@($enabledTeams | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') }) -join ', ')
     $liveRules  = @()
+    $unknownRules = @()
     if ($enabledTeams.Count -gt 0 -and (Test-TPSectionCollected $pvw 'DLPRules')) {
-        $liveRules = @(Get-TPDlpRuleStates -Policies $enabledTeams -Rules @(Get-TPObjectField -Item $pvw.Data -Key 'DLPRules' -Default @()) |
-            Where-Object { $_.State -eq 'Enforcing' })
+        $ruleStates = @(Get-TPDlpRuleStates -Policies $enabledTeams -Rules @(Get-TPObjectField -Item $pvw.Data -Key 'DLPRules' -Default @()))
+        $liveRules  = @($ruleStates | Where-Object { $_.State -eq 'Enforcing' })
+        # Unknown: the rule's own Disabled was not read (or its policy's Mode was not recognized).
+        $unknownRules = @($ruleStates | Where-Object { $_.State -eq 'Unknown' })
     }
     if ($enabledTeams.Count -gt 0 -and -not (Test-TPSectionCollected $pvw 'DLPRules')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "$($enabledTeams.Count) enabled DLP policy(ies) cover the Teams workload ($teamsNames), but DLP rules were not collected, so whether any of them has an enabled rule was not assessed. An enforcing policy with no enabled rule inspects nothing."
+    } elseif ($enabledTeams.Count -gt 0 -and $liveRules.Count -eq 0 -and $unknownRules.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. $($enabledTeams.Count) enabled DLP policy(ies) cover the Teams workload ($teamsNames) and no rule was read as enabled, but whether $($unknownRules.Count) rule(s) are enabled was not read (Disabled not returned, or the policy Mode not recognized): $((@($unknownRules | ForEach-Object { "$($_.Rule) [$($_.Policy)]" }) | Select-Object -First 5) -join ', '). Confirm the rules in Purview > Data loss prevention > Policies."
     } elseif ($enabledTeams.Count -gt 0 -and $liveRules.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
@@ -602,19 +608,33 @@ function Test-TPControlTeamsLiveEvents {
     # policy's attendee setting still decides who can join one. The tool does not
     # read the schedule, so through that date a public setting is reported as the
     # exposure it may still be; after it the setting governs nothing and is not judged.
+    # A broadcast policy not collected, or a scheduling switch or attendee setting
+    # not read, is unknown: never "live events closed".
+    $liveUnread = $null
     if (Test-TPLiveEventsSupported) {
         $bc = Get-TPTeamsSection -Teams $tms -Name 'BroadcastPolicy'
-        if ($bc -and (Get-TPObjectField -Item $bc -Key 'AllowBroadcastScheduling' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $bc -Key 'BroadcastAttendeeVisibilityMode' -Default '') -eq 'Everyone') {
+        $bcSched = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $bc -Key 'AllowBroadcastScheduling' -Default $null)
+        $bcVis   = [string](Get-TPObjectField -Item $bc -Key 'BroadcastAttendeeVisibilityMode' -Default '')
+        if ($bcSched -eq $true -and $bcVis -eq 'Everyone') {
             $open += 'live events scheduled before the June 30, 2026 retirement, which Microsoft supports through February 28, 2027 (BroadcastAttendeeVisibilityMode = Everyone)'
+        } elseif (-not $bc) {
+            $liveUnread = 'the Teams live events broadcast policy (Get-CsTeamsMeetingBroadcastPolicy) was not collected'
+        } elseif ($null -eq $bcSched) {
+            $liveUnread = 'AllowBroadcastScheduling (Get-CsTeamsMeetingBroadcastPolicy) was not read'
+        } elseif ($bcSched -eq $true -and -not $bcVis) {
+            $liveUnread = 'BroadcastAttendeeVisibilityMode (Get-CsTeamsMeetingBroadcastPolicy) was not read'
         }
     }
+    $liveNote = if ($liveUnread) { " Not read: $liveUnread, so who can attend live events scheduled before the June 30, 2026 retirement (supported through February 28, 2027) is unknown." } else { '' }
     if (($open.Count + $closed.Count) -eq 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The events policy returned neither webinar nor town hall attendee settings; not assessed.'
+    } elseif ($open.Count -eq 0 -and $liveUnread) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "Not assessed. No webinar or town hall is open to anonymous internet users ($($closed -join '; ')).$liveNote Confirm with Get-CsTeamsMeetingBroadcastPolicy -Identity Global."
     } elseif ($open.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No Teams event type can be attended by anonymous internet users: $($closed -join '; ')."
     } elseif ($closed.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '); restricted: $($closed -join '; ')." -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '); restricted: $($closed -join '; ').$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '). Organizers can publish company content to a fully public, unauthenticated audience." -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '). Organizers can publish company content to a fully public, unauthenticated audience.$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
     }
 }

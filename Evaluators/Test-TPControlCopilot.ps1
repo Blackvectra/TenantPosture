@@ -245,7 +245,7 @@ function Test-TPControlAICopilotDLP {
             -RequiredValue $req `
             -Detail "An enforcing DLP policy scoped to Microsoft 365 Copilot (EnforcementPlanes CopilotExperiences, Mode Enable) has an enabled rule: $(& $names $enforcing). What each rule restricts (sensitive information types in prompts, labeled content) is not judged here."
     } elseif ($unknown.Count -gt 0 -or ($copilot.Count -eq 0 -and $unconfirmed.Count -gt 0)) {
-        $why = if ($unknown.Count -gt 0) { "the Mode of Copilot DLP policy(ies) $(& $names $unknown) was not read or not recognized" } else { "the policies' EnforcementPlanes were not returned, so whether $(& $names $unconfirmed) is scoped to the Microsoft 365 Copilot location (and not another Applications location) could not be confirmed; a policy name or the Applications workload alone is not the Copilot location" }
+        $why = if ($unknown.Count -gt 0) { "the Mode of Copilot DLP policy(ies) $(& $names $unknown), or the enabled state (Disabled) of their rules, was not read or not recognized" } else { "the policies' EnforcementPlanes were not returned, so whether $(& $names $unconfirmed) is scoped to the Microsoft 365 Copilot location (and not another Applications location) could not be confirmed; a policy name or the Applications workload alone is not the Copilot location" }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -RequiredValue $req `
             -Detail "Copilot DLP coverage not assessed: $why."
     } elseif ($testMode.Count -gt 0) {

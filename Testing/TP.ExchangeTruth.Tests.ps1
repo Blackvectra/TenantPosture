@@ -477,7 +477,7 @@ return @{ value = @() }
         It 'EXO-7.2 names the mailbox, the rule and the recipients of a rule it could not resolve (synthetic values in the shape of a live tenant run)' {
             $dn1 = '"Pat Example" [EX:/o=ExchangeLabs/ou=Exchange Administrative Group (FYDIBOHF23SPDLT)/cn=Recipients/cn=00000000000000000000000000000001-pat.exampl]'
             $dn2 = '"Sam Q. Sample" [EX:/o=ExampleOrg/ou=Example Unit/cn=Recipients/cn=ssample_unmapped00000000000000000000000000000002]'
-            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ UnparseableRules = @(); Stats = @{ MailboxesScanned = 12 }
+            Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ UnparseableRules = @(); Stats = @{ MailboxesScanned = 12; ScanLimitReached = $false }
                 InboxRulesForwarding = @(
                     @{ Mailbox = 'pat@contoso.com'; RuleName = 'Newsletter Distribution'; Enabled = $true; IsExternal = $false; IsUnresolved = $true; ExternalRecipients = @(); UnresolvedRecipients = @($dn1) }
                     @{ Mailbox = 'reports@contoso.com'; RuleName = 'Subscription Services Report'; Enabled = $true; IsExternal = $false; IsUnresolved = $true; ExternalRecipients = @(); UnresolvedRecipients = @($dn2) })
@@ -839,7 +839,9 @@ return
                 @{ Mailbox = $Mbx; RuleName = $Name; Enabled = $Enabled
                    ExternalRecipients = $External; UnresolvedRecipients = $Unresolved; OrphanedRecipients = $Orphaned
                    IsExternal = ($External.Count -gt 0); IsUnresolved = ($Unresolved.Count -gt 0); IsOrphaned = ($Orphaned.Count -gt 0) } }
-            function script:Inv { param([object[]] $Rules, [hashtable] $Stats = @{ MailboxesScanned = 10 })
+            # The completed-sweep shape the collector writes: ScanLimitReached is always set,
+            # and a Stats block without it is a sweep of unknown coverage (TP.UnreadBool.Exchange).
+            function script:Inv { param([object[]] $Rules, [hashtable] $Stats = @{ MailboxesScanned = 10; ScanLimitReached = $false })
                 Set-TPRawData -Key 'EXO-Inventory' -Data (Raw @{ UnparseableRules = @(); Stats = $Stats; InboxRulesForwarding = @($Rules); SectionStatus = @{ InboxRulesForwarding = 'Collected' } }) }
         }
 
@@ -882,7 +884,9 @@ return
             Inv @(@{ Mailbox = 'a@contoso.com'; RuleName = 'Legacy'; Enabled = $true; IsExternal = $false; IsUnresolved = $true; ExternalRecipients = @(); UnresolvedRecipients = @('"X" [EX:/o=x/cn=y]') })
             (Verdict 'Test-TPControlEXOInboxRulesForwarding' 'EXO-7.2').State | Should -Be 'NotApplicable'
             Clear-TPState
-            Inv @(@{ Mailbox = 'a@contoso.com'; RuleName = 'Old'; Enabled = $true; IsExternal = $false; ExternalRecipients = @() })
+            # Before IsOrphaned existed the collector already wrote IsUnresolved; a rule
+            # without it is not classified (TP.UnreadBool.Exchange) and is not this case.
+            Inv @(@{ Mailbox = 'a@contoso.com'; RuleName = 'Old'; Enabled = $true; IsExternal = $false; IsUnresolved = $false; ExternalRecipients = @() })
             (Verdict 'Test-TPControlEXOInboxRulesForwarding' 'EXO-7.2').State | Should -Be 'Satisfied'
         }
     }

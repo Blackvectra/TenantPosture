@@ -142,18 +142,21 @@ function Invoke-TPCollectAADUsers {
                     # shape existing evaluators (Test-TPControlInventoryMFAUsers)
                     # already read. Fields read via Get-TPObjectField since this
                     # is unverified live shape and optional keys may be omitted.
+                    # The four flags are tri-state: a flag not returned stays
+                    # $null (not read), never "not registered" or "not an
+                    # admin", and the string 'False' reads as $false.
                     $methodsRegistered = @(Get-TPObjectField -Item $r -Key 'methodsRegistered' -Default @())
                     $regDetails.Add(@{
                         Id                    = [string](Get-TPObjectField -Item $r -Key 'id' -Default '')
                         UserPrincipalName     = [string](Get-TPObjectField -Item $r -Key 'userPrincipalName' -Default '')
                         UserDisplayName       = [string](Get-TPObjectField -Item $r -Key 'userDisplayName' -Default '')
-                        IsAdmin               = [bool](Get-TPObjectField -Item $r -Key 'isAdmin' -Default $false)
+                        IsAdmin               = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isAdmin' -Default $null)
                         IsRegistered          = ($methodsRegistered.Count -gt 0)
                         IsEnabled             = $true
-                        IsMfaRegistered       = [bool](Get-TPObjectField -Item $r -Key 'isMfaRegistered' -Default $false)
-                        IsMfaCapable          = [bool](Get-TPObjectField -Item $r -Key 'isMfaCapable' -Default $false)
+                        IsMfaRegistered       = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isMfaRegistered' -Default $null)
+                        IsMfaCapable          = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isMfaCapable' -Default $null)
                         AuthMethodsRegistered = $methodsRegistered
-                        IsPasswordlessCapable = [bool](Get-TPObjectField -Item $r -Key 'isPasswordlessCapable' -Default $false)
+                        IsPasswordlessCapable = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isPasswordlessCapable' -Default $null)
                     })
                 }
                 $regLink = $regResp['@odata.nextLink']
@@ -166,8 +169,10 @@ function Invoke-TPCollectAADUsers {
                 }
             }
 
-            $mfaRegistered   = @($regDetails | Where-Object { $_.IsMfaRegistered }).Count
-            $mfaUnregistered = @($regDetails | Where-Object { -not $_.IsMfaRegistered }).Count
+            # Counted only from a read flag: a row whose isMfaRegistered was not
+            # returned is in neither total.
+            $mfaRegistered   = @($regDetails | Where-Object { $_.IsMfaRegistered -eq $true }).Count
+            $mfaUnregistered = @($regDetails | Where-Object { $_.IsMfaRegistered -eq $false }).Count
 
             $result.Data.MFARegistration = @{
                 TotalUsersWithMFA    = $mfaRegistered
