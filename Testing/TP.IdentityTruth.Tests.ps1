@@ -1567,7 +1567,10 @@ Describe 'Benchmark gap fixes (AAD)' {
         function script:Ca([object[]] $Policies) {
             Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @($Policies); SectionStatus = @{ TokenProtection = 'Collected'; PolicyCompleteness = 'Collected' } })
         }
-        function script:PrivCatalog { Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(@{ Id = $script:GA; DisplayName = 'Global Administrator'; IsPriv = $true }, @{ Id = 'reader'; DisplayName = 'Reports Reader'; IsPriv = $false }) }) }
+        # The reader role carries Microsoft's isPrivileged = false as read: a flag
+        # not read leaves AAD-11.7 not assessed for a policy scoped to it
+        # (TP.UnreadBool.Identity.Tests.ps1), so "not privileged" must be read.
+        function script:PrivCatalog { Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(@{ Id = $script:GA; DisplayName = 'Global Administrator'; IsPriv = $true }, @{ Id = 'reader'; DisplayName = 'Reports Reader'; IsPriv = $false; IsPrivileged = $false }) }) }
     }
 
     BeforeEach { Clear-TPState }

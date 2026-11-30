@@ -273,21 +273,31 @@ function Get-TPChangeImpactEvidence {
             $known = @($script:TPPhishResistantMethods + $script:TPPhoneMfaMethods + $script:TPNonMfaMethods + $script:TPOtherMfaMethods)
             $rows = [System.Collections.Generic.List[object]]::new()
             $unrecognized = 0
+            # Registration and admin flags the report row did not return: not
+            # read, so the account is neither listed nor called clear.
+            $flagUnread = 0
             foreach ($d in $details) {
                 $id = [string](Get-TPObjectField -Item $d -Key 'Id' -Default '')
                 if ($id -and $disabled.Contains($id)) { continue }
                 $upn = [string](Get-TPObjectField -Item $d -Key 'UserPrincipalName' -Default '')
                 $name = [string](Get-TPObjectField -Item $d -Key 'UserDisplayName' -Default '')
-                $isAdmin = [bool](Get-TPObjectField -Item $d -Key 'IsAdmin' -Default $false)
+                $isAdmin = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $d -Key 'IsAdmin' -Default $null)
                 $methods = @(Get-TPObjectField -Item $d -Key 'AuthMethodsRegistered' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
                 $methodText = if ($methods.Count) { 'Registered: ' + ($methods -join ', ') + '.' } else { 'Nothing registered.' }
                 switch ($type) {
                     'MfaUnregistered' {
-                        if ((Get-TPObjectField -Item $d -Key 'IsMfaRegistered' -Default $false) -eq $true) { continue }
-                        $rows.Add((& $acct $name $upn $id ("No MFA method registered.$(if ($isAdmin) { ' Holds an admin role.' })")))
+                        $registered = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $d -Key 'IsMfaRegistered' -Default $null)
+                        if ($registered -eq $true) { continue }
+                        if ($null -eq $registered) { $flagUnread++; continue }
+                        $rows.Add((& $acct $name $upn $id ("No MFA method registered.$(if ($isAdmin -eq $true) { ' Holds an admin role.' })")))
                     }
                     'AdminsWithoutPhishResistant' {
-                        if (-not $isAdmin) { continue }
+                        if ($null -eq $isAdmin) {
+                            # Counted only when it would be listed: no phishing-resistant method.
+                            if (@($methods | Where-Object { $_ -in $script:TPPhishResistantMethods }).Count -eq 0) { $flagUnread++ }
+                            continue
+                        }
+                        if ($isAdmin -ne $true) { continue }
                         if (@($methods | Where-Object { $_ -in $script:TPPhishResistantMethods }).Count -gt 0) { continue }
                         $extra = if ($methods -contains 'passKeySynced') { ' Has a synced passkey: whether the tenant''s phishing-resistant strength accepts it depends on its passkey settings.' } else { '' }
                         $rows.Add((& $acct $name $upn $id "$methodText$extra"))
@@ -308,6 +318,11 @@ function Get-TPChangeImpactEvidence {
                 $note = "$unrecognized account(s) registered a method this tool does not recognize, so whether they rely on phone methods alone is not established; they are not listed."
             }
             if ($type -eq 'AdminsWithoutPhishResistant') { $note = 'Admin status is Microsoft''s isAdmin flag on the registration report; a role assigned to a group is not resolved to its members.' }
+            if ($flagUnread -gt 0) {
+                $complete = $false
+                $flagName = if ($type -eq 'MfaUnregistered') { 'whether a method is registered (isMfaRegistered)' } else { 'whether the account is an administrator (isAdmin)' }
+                $note = ("$note $flagUnread account(s) were not read for $flagName, so whether they belong in this list is not established; they are not listed.").Trim()
+            }
             return (& $block $label $rows.ToArray() $true $complete $note)
         }
 

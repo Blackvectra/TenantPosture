@@ -1269,7 +1269,9 @@ function Get-TPAiUseUserReadiness {
             $capable = & $get 'IsMfaCapable'; $registered = & $get 'IsMfaRegistered'
             if ($capable -eq $true) { & $row 'Multifactor authentication registered' 'Met' 'The account has a usable multifactor method registered. Whether a policy requires it at sign-in is the tenant control AAD-1.2.' }
             elseif ($registered -eq $true) { & $row 'Multifactor authentication registered' 'NotMet' 'A method is registered, but Microsoft does not report the account as able to complete multifactor authentication.' 'Have the user register a method they can use, such as Microsoft Authenticator.' }
-            else { & $row 'Multifactor authentication registered' 'NotMet' 'No multifactor method is registered for this account.' 'Have the user register a multifactor method before the license is assigned.' }
+            elseif ($registered -eq $false) { & $row 'Multifactor authentication registered' 'NotMet' 'No multifactor method is registered for this account.' 'Have the user register a multifactor method before the license is assigned.' }
+            elseif ($capable -eq $false) { & $row 'Multifactor authentication registered' 'NotMet' 'Microsoft does not report the account as able to complete multifactor authentication; whether a method is registered was not read.' 'Have the user register a method they can use, such as Microsoft Authenticator.' }
+            else { & $row 'Multifactor authentication registered' 'NotEstablished' 'The registration report has a row for this account, but whether a method is registered was not read.' 'Confirm the account''s registered methods in the Microsoft Entra admin center.' }
         } else {
             $why = if ($mfaRead -eq 'Collected') { 'The registration report was read and has no row for this account.' } elseif ($mfaRead -eq 'Failed') { 'The registration report could not be read (it needs Microsoft Entra ID P1 or P2).' } else { 'This results file does not record the registration report.' }
             & $row 'Multifactor authentication registered' 'NotEstablished' $why 'Confirm the account''s registered methods in the Microsoft Entra admin center.'

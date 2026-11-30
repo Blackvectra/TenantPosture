@@ -151,9 +151,24 @@ function Get-TPCAChecklist {
         $inc = @(& $incRoles $Pol); $exc = @(& $excRoles $Pol); $everyone = & $allUsers $Pol
         @($adminRoleIds | Where-Object { ((-not $everyone) -and ($_ -notin $inc)) -or ($_ -in $exc) }).Count -eq 0
     }
-    $trustedIds = @()
+    # Trusted named locations, and those whose trusted flag was not read
+    # ($null: neither trusted nor untrusted; MT.1011 is not assessed when one
+    # of them decides the row).
+    $trustedIds = @(); $trustUnreadIds = @()
     if ($caRead) {
-        $trustedIds = @(& $field $caEntry 'Data.NamedLocations' | Where-Object { $null -ne $_ -and (Get-TPObjectField -Item $_ -Key 'IsTrusted' -Default $false) -eq $true } | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') })
+        foreach ($loc in @(& $field $caEntry 'Data.NamedLocations' | Where-Object { $null -ne $_ })) {
+            $t = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $loc -Key 'IsTrusted' -Default $null)
+            $lid = [string](Get-TPObjectField -Item $loc -Key 'Id' -Default '')
+            if ($t -eq $true) { $trustedIds += $lid } elseif ($null -eq $t) { $trustUnreadIds += $lid }
+        }
+    }
+    $mt1011 = { param($Pol, [string[]] $Ids)
+        $exc = @(& $list $Pol 'Conditions.Locations.Exclude')
+        $trusted = (& $has $exc 'AllTrusted') -or @($exc | Where-Object { $_ -in $Ids }).Count -gt 0
+        $apps = @(& $clientApp $Pol)
+        (-not (& $has (& $grants $Pol) 'passwordChange')) -and (& $allUsers $Pol) -and $apps.Count -eq 1 -and $apps[0] -eq 'all' -and
+        (& $has (& $list $Pol 'Conditions.Applications.UserActions') 'urn:user:registersecurityinfo') -and
+        (& $has (& $list $Pol 'Conditions.Locations.Include') 'All') -and $trusted
     }
 
     # ── Presence rules: one scriptblock per Maester test (the port) ─────────
@@ -171,14 +186,7 @@ function Get-TPCAChecklist {
             $apps = @(& $incApps $Pol)
             (& $has (& $grants $Pol) 'block') -and (& $has (& $clientApp $Pol) 'exchangeActiveSync') -and ((& $has $apps $exchangeOnline) -or (& $has $apps 'All')) -and (& $allUsers $Pol)
         }
-        'MT.1011' = { param($Pol)
-            $exc = @(& $list $Pol 'Conditions.Locations.Exclude')
-            $trusted = (& $has $exc 'AllTrusted') -or @($exc | Where-Object { $_ -in $trustedIds }).Count -gt 0
-            $apps = @(& $clientApp $Pol)
-            (-not (& $has (& $grants $Pol) 'passwordChange')) -and (& $allUsers $Pol) -and $apps.Count -eq 1 -and $apps[0] -eq 'all' -and
-            (& $has (& $list $Pol 'Conditions.Applications.UserActions') 'urn:user:registersecurityinfo') -and
-            (& $has (& $list $Pol 'Conditions.Locations.Include') 'All') -and $trusted
-        }
+        'MT.1011' = { param($Pol) & $mt1011 $Pol $trustedIds }
         'MT.1012' = { param($Pol)
             $levels = @(Get-TPCASignInRiskLevels -Policy $Pol)
             (-not (& $has (& $grants $Pol) 'passwordChange')) -and (& $requiresMfa $Pol) -and (& $allUsers $Pol) -and (& $allApps $Pol) -and (& $has $levels 'high') -and (& $has $levels 'medium')
@@ -272,6 +280,13 @@ function Get-TPCAChecklist {
             if ($on.Count -gt 0) {
                 $rows.Add((& $newRow $check 'Pass' ("Met by: " + (@($on | ForEach-Object { & $name $_ }) -join '; ') + '.') @($on | ForEach-Object { & $policyRef $_ })))
                 continue
+            }
+            if ($id -eq 'MT.1011' -and $trustUnreadIds.Count -gt 0) {
+                $maybe = @($policies | Where-Object { (& $state $_) -eq 'enabled' -and (& $mt1011 $_ @($trustedIds + $trustUnreadIds)) })
+                if ($maybe.Count -gt 0) {
+                    $rows.Add((& $newRow $check 'NotAssessed' ("Whether the trusted location this needs is excluded is not known: the trusted flag of a named location excluded by " + (@($maybe | ForEach-Object { & $name $_ }) -join '; ') + ' was not read.') @($maybe | ForEach-Object { & $policyRef $_ })))
+                    continue
+                }
             }
             $staged = @($policies | Where-Object { (& $state $_) -eq 'enabledForReportingButNotEnforced' -and (& $rule $_) })
             if (-not (& $licensed ([string]$check.LicenseRequirement))) {

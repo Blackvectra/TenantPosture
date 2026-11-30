@@ -868,9 +868,10 @@ function Test-TPControlAADNamedLocations {
                 -Remediation $ctrl.Remediation -NeedsConditionalAccess
             return
         }
-        $trusted = @($locs | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsTrusted' -Default $false) -eq $true }).Count
+        $trusted = @($locs | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsTrusted' -Default $null)) -eq $true }).Count
+        $trustUnread = @($locs | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsTrusted' -Default $null)) }).Count
         Add-TPSecurityDefaultsFinding @sdLoc -State 'NotApplicable' `
-            -Detail "$($locs.Count) named location(s) are defined ($trusted marked trusted), but named locations are a Conditional Access condition and Security Defaults has no location conditions an administrator can configure, so no policy in force can use them and they earn no credit. The absence of Conditional Access is reported under AAD-2.1." `
+            -Detail "$($locs.Count) named location(s) are defined ($trusted marked trusted$(if ($trustUnread) { "; whether $trustUnread more are trusted was not read" })), but named locations are a Conditional Access condition and Security Defaults has no location conditions an administrator can configure, so no policy in force can use them and they earn no credit. The absence of Conditional Access is reported under AAD-2.1." `
             -CurrentValue "Security Defaults enabled; named locations: $($locs.Count) defined ($trusted trusted)"
         return
     }
@@ -887,9 +888,18 @@ function Test-TPControlAADNamedLocations {
         return
     }
     $namedLocations   = @(Get-TPNestedProperty -Object $ca -Path 'Data.NamedLocations' -Default @())
-    $trustedLocations = @($namedLocations | Where-Object { $_.IsTrusted })
+    # IsTrusted compared, never used as a truth value: the string 'False' is
+    # truthy, and $null (not read) is neither trusted nor untrusted.
+    $trustOf          = { param($l) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $l -Key 'IsTrusted' -Default $null) }
+    $trustedLocations = @($namedLocations | Where-Object { (& $trustOf $_) -eq $true })
+    $trustUnread      = @($namedLocations | Where-Object { $null -ne $_ -and $null -eq (& $trustOf $_) })
     if ($trustedLocations.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($trustedLocations.Count) trusted named location(s) defined." -CurrentValue "$($trustedLocations.Count) trusted of $($namedLocations.Count) named location(s)"
+    } elseif ($trustUnread.Count -gt 0) {
+        $names = (@($trustUnread | Select-Object -First 5 | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '')): isTrusted not read" })) -join '; '
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. $($namedLocations.Count) named location(s) are defined and none was read as trusted, but whether $($trustUnread.Count) of them are marked trusted was not returned by Graph. Not read: $names. Confirm the trusted flag under Conditional Access > Named locations in the Microsoft Entra admin center." `
+            -CurrentValue "$($namedLocations.Count) named location(s); trusted flag not read for $($trustUnread.Count)" -RequiredValue 'At least one trusted IP range defined'
     } elseif ($namedLocations.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Low' -FrameworkIds $cit -Detail "$($namedLocations.Count) named location(s) defined but none marked as trusted." -CurrentValue 'Named locations defined, none trusted' -RequiredValue 'At least one trusted IP range defined'
     } else {
@@ -2176,11 +2186,15 @@ function Test-TPControlAADBreakGlassMonitoring {
 # assessed, and an unread role catalog the privileged half.
 function Get-TPSignInFrequencyHours {
     # Hours a sign-in frequency session control allows: [double], 0 for every
-    # time, or $null when it is off or its value is not a positive number.
+    # time, or $null when it is off, its on/off setting was not read, or its
+    # value is not a positive number. -AssumeOn reads the value whatever the
+    # on/off setting says (AAD-10.4 uses it to tell whether a control whose
+    # setting was not read could matter).
     [CmdletBinding()]
-    param([AllowNull()] $Policy)
+    param([AllowNull()] $Policy, [switch] $AssumeOn)
     $sif = Get-TPNestedProperty -Object $Policy -Path 'SessionControls.SignInFrequency' -Default $null
-    if ($null -eq $sif -or (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $false) -ne $true) { return $null }
+    if ($null -eq $sif) { return $null }
+    if (-not $AssumeOn -and (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $null)) -ne $true) { return $null }
     $type = [string](Get-TPObjectField -Item $sif -Key 'Type' -Default '')
     if (-not $type -and [string](Get-TPObjectField -Item $sif -Key 'FrequencyInterval' -Default '') -eq 'everyTime') { return [double]0 }
     $raw = [string](Get-TPObjectField -Item $sif -Key 'Value' -Default '')
@@ -2254,13 +2268,18 @@ function Test-TPControlAADSignInFrequency {
         $type = [string](Get-TPNestedProperty -Object $p -Path 'SessionControls.SignInFrequency.Type' -Default '')
         $null -ne $h -and $type -eq 'hours' -and $h -le 4
     }
-    # 'Never' (persistent browser session on and set to never persistent), 'Other', or
-    # 'NotRead' for a results file from before the session control was read.
+    # 'Never' (persistent browser session on and set to never persistent), 'Other',
+    # 'NotRead' for a results file from before the session control was read, or
+    # 'OnOffNotRead' for a never-persistent control whose on/off setting was not
+    # returned (neither on nor off; named, like 'NotRead', never a shortfall).
     $pbState = { param($p)
         $sc = Get-TPObjectField -Item $p -Key 'SessionControls' -Default $null
         if (-not (Test-TPFieldPresent -Item $sc -Key 'PersistentBrowser')) { return 'NotRead' }
         $pb = Get-TPObjectField -Item $sc -Key 'PersistentBrowser' -Default $null
-        if ($null -ne $pb -and (Get-TPObjectField -Item $pb -Key 'IsEnabled' -Default $false) -eq $true -and [string](Get-TPObjectField -Item $pb -Key 'Mode' -Default '') -eq 'never') { return 'Never' }
+        if ($null -eq $pb -or [string](Get-TPObjectField -Item $pb -Key 'Mode' -Default '') -ne 'never') { return 'Other' }
+        $pbOn = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $pb -Key 'IsEnabled' -Default $null)
+        if ($pbOn -eq $true) { return 'Never' }
+        if ($null -eq $pbOn) { return 'OnOffNotRead' }
         return 'Other'
     }
     $privMet = { param($p) (& $privFreq $p) -and (& $pbState $p) -ne 'Other' }
@@ -2291,6 +2310,20 @@ function Test-TPControlAADSignInFrequency {
     if ($privPbUnread.Count -gt 0) {
         $u += "whether $($privPbUnread -join ', ') also set the persistent browser session to never persistent, because this results file predates the read of that session control."
     }
+    $privPbOnOffUnread = @($privEnabled | Where-Object { (& $pbState $_) -eq 'OnOffNotRead' } | ForEach-Object { & $nameOf $_ })
+    if ($privPbOnOffUnread.Count -gt 0) {
+        $u += "whether $($privPbOnOffUnread -join ', ') turn on their never-persistent browser session control, because its on/off setting was not read."
+    }
+    # A sign-in frequency control whose on/off setting was not read is neither
+    # on nor off: it is not counted, and when its value could meet a requirement
+    # (24 hours or less, or every time) the shortfalls are not asserted either.
+    $sifOnOf = { param($p)
+        $sif = Get-TPNestedProperty -Object $p -Path 'SessionControls.SignInFrequency' -Default $null
+        if ($null -eq $sif) { return $false }
+        ConvertTo-TPTriStateBool (Get-TPObjectField -Item $sif -Key 'IsEnabled' -Default $null)
+    }
+    $sifCouldMeet = { param($p) $h = Get-TPSignInFrequencyHours -Policy $p -AssumeOn; $null -ne $h -and $h -le 24 }
+    $sifUnread = @($policies | Where-Object { (& $stateOf $_) -eq 'enabled' -and $null -eq (& $sifOnOf $_) -and (& $sifCouldMeet $_) } | ForEach-Object { & $nameOf $_ })
     $privNarrowed = [ordered]@{}
     if ($privRoles.Count -eq 0 -and $privEnabled.Count -eq 0 -and -not $listIncomplete) {
         # Every tenant has a Global Administrator role; with no enabled role-scoped
@@ -2435,6 +2468,15 @@ function Test-TPControlAADSignInFrequency {
         $sentence = "every counted policy for $who excludes the same principal(s), so their sessions are not limited: $((@($sharedExclusions) | ForEach-Object { Get-TPCAPrincipalLabel -Principal $_ }) -join ', '). If these are emergency-access accounts, record them as an approved exception (the tenant's EmergencyAccess record in Config/baseline-exceptions), which reports the exclusion as approved and keeps it named."
         $s += $sentence
         $ao = @(@($sharedExclusions) | ForEach-Object { [ordered]@{ Principal = [string]$_; Exclusion = 'SharedByEveryQualifyingPolicy'; Sentence = $sentence } })
+    }
+    if ($sifUnread.Count -gt 0) {
+        $u += "whether $($sifUnread -join ', ') turn their sign-in frequency control on, because its on/off setting was not read; they are not counted."
+        if ($s.Count -gt 0) {
+            # A policy not counted could meet what these say is missing, so
+            # they are not asserted.
+            $u += "whether the following stand, since a policy whose sign-in frequency setting was not read may cover them: $($s -join ' ')"
+            $s = @()
+        }
     }
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit `
         -Verified $v -Shortfalls $s -NotEstablished $u -AffectedObjects $ao `
@@ -2776,13 +2818,22 @@ function Test-TPControlAADPrivilegedWorkstation {
     # named, not counted, and a report-only one is a shortfall naming it.
     $roleRaw = Get-TPRawData -Key 'AAD-DirectoryRoles'
     $privIds = @{}
+    # Roles not on the tool's list whose Microsoft isPrivileged flag was not
+    # read: neither privileged nor not privileged. A policy scoped only to them
+    # is neither counted nor called "no privileged role included".
+    $flagUnread = @{}
     if ($roleRaw -and (Get-TPObjectField -Item $roleRaw -Key 'Success' -Default $false) -eq $true) {
         foreach ($d in @(Get-TPNestedProperty -Object $roleRaw -Path 'Data.RoleDefinitions' -Default @())) {
-            if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or (Get-TPObjectField -Item $d -Key 'IsPrivileged' -Default $false) -eq $true) {
-                $privIds[[string](Get-TPObjectField -Item $d -Key 'Id' -Default '')] = $true
+            $did = [string](Get-TPObjectField -Item $d -Key 'Id' -Default '')
+            $msFlag = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $d -Key 'IsPrivileged' -Default $null)
+            if ((Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true -or $msFlag -eq $true) {
+                $privIds[$did] = $true
+            } elseif ($null -eq $msFlag -and $did) {
+                $flagUnread[$did] = [string](Get-TPObjectField -Item $d -Key 'DisplayName' -Default $did)
             }
         }
         foreach ($rid in @(Get-TPNestedProperty -Object $roleRaw -Path 'Data.PrivilegedRoleIds' -Default @() | Where-Object { $_ })) { $privIds[[string]$rid] = $true }
+        foreach ($rid in @($flagUnread.Keys)) { if ($privIds.ContainsKey($rid)) { $flagUnread.Remove($rid) } }
     }
     $pols = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ })
     $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?') }
@@ -2790,6 +2841,7 @@ function Test-TPControlAADPrivilegedWorkstation {
     $rolesOf = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
     $roleScoped = @($pols | Where-Object { @(& $rolesOf $_).Count -gt 0 })
     $privScoped = @($roleScoped | Where-Object { @(& $rolesOf $_ | Where-Object { $privIds.ContainsKey($_) }).Count -gt 0 })
+    $unknownScoped = @($roleScoped | Where-Object { $_ -notin $privScoped -and @(& $rolesOf $_ | Where-Object { $flagUnread.ContainsKey($_) }).Count -gt 0 })
     $usersIgnore = 'applies to only some users, groups or roles'
     $judge = { param([object[]] $Candidates, [string[]] $Ignore, [string[]] $Clients)
         $ok = @(); $narrow = @(); $staged = @()
@@ -2799,25 +2851,36 @@ function Test-TPControlAADPrivilegedWorkstation {
             if ((& $stateOf $p) -eq 'enabled') { $ok += (& $nameOf $p) } elseif ((& $stateOf $p) -eq 'enabledForReportingButNotEnforced') { $staged += (& $nameOf $p) }
         }
         [pscustomobject]@{ Ok = $ok; Narrow = $narrow; Staged = $staged } }
-    $compliant = & $judge @($privScoped | Where-Object { Test-TPCAGrantRequires -Policy $_ -Any @('compliantDevice') }) @($usersIgnore) (Get-TPCAInteractiveClientAppTypes)
-    $pawBlock  = & $judge @($privScoped | Where-Object {
-            [string](Get-TPNestedProperty -Object $_ -Path 'Conditions.Devices.FilterMode' -Default '') -eq 'exclude' -and
-            [string](Get-TPNestedProperty -Object $_ -Path 'Conditions.Devices.FilterRule' -Default '') -and
-            @(Get-TPNestedProperty -Object $_ -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' }) @($usersIgnore, 'limited by a device filter') @()
+    $needsCompliant = { param($p) Test-TPCAGrantRequires -Policy $p -Any @('compliantDevice') }
+    $pawSel = { param($p)
+            [string](Get-TPNestedProperty -Object $p -Path 'Conditions.Devices.FilterMode' -Default '') -eq 'exclude' -and
+            [string](Get-TPNestedProperty -Object $p -Path 'Conditions.Devices.FilterRule' -Default '') -and
+            @(Get-TPNestedProperty -Object $p -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' }
+    $compliant = & $judge @($privScoped | Where-Object { & $needsCompliant $_ }) @($usersIgnore) (Get-TPCAInteractiveClientAppTypes)
+    $pawBlock  = & $judge @($privScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') @()
+    # The same judgment over policies scoped only to roles whose flag was not
+    # read: one that would count leaves its half not established, never a shortfall.
+    $compliantMaybe = @((& $judge @($unknownScoped | Where-Object { & $needsCompliant $_ }) @($usersIgnore) (Get-TPCAInteractiveClientAppTypes)).Ok)
+    $pawMaybe       = @((& $judge @($unknownScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') @()).Ok)
     $v = @(); $sf = @(); $ne = @()
     foreach ($half in @(
-            @{ R = $compliant; Ok = 'A privileged role must use a compliant device'; Miss = 'no enabled Conditional Access policy for a privileged role requires a compliant device' },
-            @{ R = $pawBlock;  Ok = 'Privileged roles are blocked outside the designated devices (device filter, exclude mode, block)'; Miss = 'no enabled Conditional Access policy for a privileged role blocks every device outside a device filter (filter mode exclude, grant block), so administrators are not kept on designated workstations' })) {
+            @{ R = $compliant; Maybe = $compliantMaybe; Ok = 'A privileged role must use a compliant device'; Miss = 'no enabled Conditional Access policy for a privileged role requires a compliant device' },
+            @{ R = $pawBlock;  Maybe = $pawMaybe; Ok = 'Privileged roles are blocked outside the designated devices (device filter, exclude mode, block)'; Miss = 'no enabled Conditional Access policy for a privileged role blocks every device outside a device filter (filter mode exclude, grant block), so administrators are not kept on designated workstations' })) {
         $r = $half.R
         if (@($r.Ok).Count) { $v += "$($half.Ok): $(@($r.Ok) -join ', ')." }
         else {
             $m = $half.Miss
             if (@($r.Staged).Count) { $m += "; report-only, which enforces nothing: $(@($r.Staged) -join ', ')" }
             if (@($r.Narrow).Count) { $m += "; narrower and not counted: $(@($r.Narrow) -join '; ')" }
-            if ($privIds.Count -eq 0) { $ne += "whether a privileged role is targeted: the tenant's role catalog was not read." } else { $sf += "$m." }
+            if ($privIds.Count -eq 0) { $ne += "whether a privileged role is targeted: the tenant's role catalog was not read." }
+            elseif (@($half.Maybe).Count) {
+                $roleNames = @(@($unknownScoped | ForEach-Object { & $rolesOf $_ }) | Where-Object { $flagUnread.ContainsKey($_) } | ForEach-Object { $flagUnread[$_] } | Sort-Object -Unique | Select-Object -First 5) -join ', '
+                $ne += "whether $($half.Ok.Substring(0,1).ToLowerInvariant() + $half.Ok.Substring(1)): $(@($half.Maybe) -join ', ') include no role known to be privileged, and Microsoft's isPrivileged flag was not read for the role(s) they include ($roleNames)."
+            }
+            else { $sf += "$m." }
         }
     }
-    $other = @($roleScoped | Where-Object { $_ -notin $privScoped -and (& $stateOf $_) -eq 'enabled' -and ([string](Get-TPNestedProperty -Object $_ -Path 'Conditions.Devices.FilterRule' -Default '') -or (Test-TPCAGrantRequires -Policy $_ -Any @('compliantDevice','domainJoinedDevice'))) } | ForEach-Object { & $nameOf $_ })
+    $other = @($roleScoped | Where-Object { $_ -notin $privScoped -and $_ -notin $unknownScoped -and (& $stateOf $_) -eq 'enabled' -and ([string](Get-TPNestedProperty -Object $_ -Path 'Conditions.Devices.FilterRule' -Default '') -or (Test-TPCAGrantRequires -Policy $_ -Any @('compliantDevice','domainJoinedDevice'))) } | ForEach-Object { & $nameOf $_ })
     if ($other.Count -and $privIds.Count) { if ($sf.Count) { $sf += "Not counted (no privileged role included): $($other -join ', ')." } else { $v += "Not counted (no privileged role included): $($other -join ', ')." } }
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $v -Shortfalls $sf -NotEstablished $ne `
         -CurrentValue "Compliant-device policy: $(if (@($compliant.Ok).Count) { @($compliant.Ok) -join ', ' } else { 'none' }); PAW device-filter block: $(if (@($pawBlock.Ok).Count) { @($pawBlock.Ok) -join ', ' } else { 'none' })" `
