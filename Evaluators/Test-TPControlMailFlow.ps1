@@ -134,7 +134,7 @@ function Test-TPControlEXOMailFlowConnectors {
         # is that scoping; an unread property is not evidence of it.
         $certName = [string](Get-TPObjectField -Item $c -Key 'TlsSenderCertificateName' -Default '')
         $certScoped = ((Get-TPObjectField -Item $c -Key 'RestrictDomainsToCertificate' -Default $null) -eq $true) -or
-                      ($certName -and (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $false) -eq $true)
+                      ($certName -and (Get-TPObjectField -Item $c -Key 'RequireTls' -Default $null) -eq $true)
         if ($certScoped) { $certNames.Add("$name (certificate $(if ($certName) { $certName } else { 'subject not read' }))") }
         elseif ($ips.Count -eq 0 -and ($doms -contains '*' -or $doms.Count -eq 0)) {
             $concerns.Add(@{ Connector = $name; Direction = 'Inbound'; Issue = 'Scoped to no sender IP range and no specific sender domain — accepts mail claiming any domain from anywhere.' })
