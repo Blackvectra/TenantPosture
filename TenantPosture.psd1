@@ -106,6 +106,7 @@
         'Get-TPDeviceControlDefinitions',
         'Get-TPDeviceFrameworkIds',
         'Get-TPObjectField',
+        'ConvertTo-TPTriStateBool',
         'Test-TPDnsLookupSucceeded',
         'Get-TPRecipientClass',
         'Invoke-TPGraphRequest',

@@ -3,7 +3,7 @@
 # Test-TPControlPurview.ps1
 # Evaluates Purview controls. Reads: Get-TPRawData -Key 'Purview'
 #
-# Controls: PVW-1.1 through PVW-4.4 (18 controls).
+# Controls: PVW-1.1 through PVW-4.4.
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
 #   names the function in this file that scores it.
 #
