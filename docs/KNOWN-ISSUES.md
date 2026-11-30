@@ -240,14 +240,14 @@ Not defects in this tool, but they stop it or its companions from running.
 
 Found on a real workstation on 2026-10-04; each fix is its own change.
 
-- **Fixed (PR #PRNUM): it accepted Microsoft.Graph.Authentication 2.0 or later.** The module manifest
+- **Fixed (Blackvectra/TenantPosture#323): it accepted Microsoft.Graph.Authentication 2.0 or later.** The module manifest
   requires 2.20.0 to 2.99.99, so a machine holding only an older 2.x (2.9.1 was seen) passed the
   installer and the module then failed to load. The installer, the entry point's preflight and
   `Get-TPModuleHealth` now read the range from the manifest (`Get-TPRequiredModuleRange`), and the
   two batch runners' `#Requires` lines name 2.20.0. `TP.InstallerReadiness.Tests.ps1` runs the
   installer with the module commands mocked and holds it to installing the range on 2.9.1. Not yet
   seen on a Windows workstation.
-- **Fixed (PR #PRNUM): the Microsoft Store `python` alias counted as Python.** On Windows,
+- **Fixed (Blackvectra/TenantPosture#323): the Microsoft Store `python` alias counted as Python.** On Windows,
   `python.exe` under `WindowsApps` can be a stub that opens the Store. The installer reported
   "Python found" and the openpyxl step failed. The installer now takes the first interpreter
   that reports a Python 3 version (`Find-TPPython`), tries every match on PATH for each name, and
@@ -256,7 +256,7 @@ Found on a real workstation on 2026-10-04; each fix is its own change.
   not observed here, and the rule does not depend on it. Still open: the XLSX publishers look for
   `python3` then `python` by name and keep the first that imports openpyxl, so an interpreter
   reachable only as `py` is not used at run time. That needs a Windows workstation to confirm.
-- **Fixed (PR #PRNUM): the duplicate MSAL check needed a module function it had not loaded.** The
+- **Fixed (Blackvectra/TenantPosture#323): the duplicate MSAL check needed a module function it had not loaded.** The
   installer dot-sourced `Lib/Repair-TPModuleHealth.ps1`, which calls `Get-TPObjectField`, without
   loading it, so the check reported "Duplicate check skipped" before `Import-Module`. Every helper
   the installer dot-sources now loads from one list (`$helperPaths`), which includes
