@@ -60,6 +60,7 @@ Parameters worth knowing:
 | `-ImprovementPlan` | Also emit the NIST 800-53 improvement plan — what to do next, in order. |
 | `-OnboardingReport` | Also emit the new-client onboarding report (where you stand, a 30/60/90-day plan). Refused on a `-ControlId` run. |
 | `-AccountLifecycle` | Also emit the account lifecycle view: leavers still holding licenses, roles or forwarding, inactive members, and direct license and role assignments. |
+| `-GroupHygiene` | Also emit the group hygiene view: group names against the naming convention in `Config/group-naming/<tenant-domain>.json`, likely duplicate groups for review, and Entra ID's group naming policy as read. Reads each group's members too. |
 | `-ProofAgainst <json>` | After the run, write a proof-of-fix certificate against that earlier run of the same tenant. |
 | `-DeviceResults <folder>` | Fold in endpoint scan results (see below). |
 | `-AllFiles` | Every sidecar deliverable, not just the two-file default. Implies `-NISTMatrix`. |

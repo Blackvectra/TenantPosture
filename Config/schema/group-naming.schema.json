@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://blackvectra.com/schemas/tp-group-naming-v1.schema.json",
+  "title": "TenantPosture group naming convention v1",
+  "description": "Validates Config/group-naming/<tenant-domain>.json, one client's group naming convention, read by Get-TPGroupNamingConvention for the group hygiene view (-GroupHygiene). A group name matches the convention when it matches ANY pattern that applies to its type: the list for its type when that list is present, otherwise the All list. A group whose type has no list and no All list is not judged. Patterns are .NET regular expressions, matched with a timeout; IgnoreCase defaults to false.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "Patterns"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "Description": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "IgnoreCase": {
+      "type": "boolean"
+    },
+    "Patterns": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "All": { "$ref": "#/definitions/patternList" },
+        "Security": { "$ref": "#/definitions/patternList" },
+        "Microsoft365": { "$ref": "#/definitions/patternList" },
+        "MailEnabledSecurity": { "$ref": "#/definitions/patternList" },
+        "Distribution": { "$ref": "#/definitions/patternList" }
+      }
+    }
+  },
+  "definitions": {
+    "patternList": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    }
+  }
+}

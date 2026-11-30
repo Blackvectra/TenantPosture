@@ -52,5 +52,10 @@ trivy-out/
 Config/profiles/*.psd1
 !Config/profiles/example.psd1
 
+# Per-client group naming conventions are named by the client's tenant domain.
+# Only the example is tracked.
+Config/group-naming/*.json
+!Config/group-naming/example.json
+
 # Python bytecode (the force-push hook is compiled when checked)
 __pycache__/

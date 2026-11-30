@@ -92,5 +92,5 @@ The only source of any company name or services content a client can see. The de
 _Avoid_: theme, NRG profile
 
 **Evidence complete**:
-Every collector the run attempted finished its reads. A collector skipped on purpose does not count against it; a failed or partial one does, and the maturity label is provisional until it holds.
+Every collector the run attempted finished its reads. A collector skipped on purpose does not count against it, nor does one that feeds a view only and is read by no control; a failed or partial one does, and the maturity label is provisional until it holds.
 _Avoid_: collection succeeded, full coverage

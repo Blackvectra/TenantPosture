@@ -121,7 +121,7 @@ For automation pipelines and fast triage:
     -FailOnCritical 1 -FailOnHigh 5 -FailOnScoreBelow 70
 ```
 
-Every run now classifies the tenant into a **Tenant Security Maturity Tier** (Initial / Developing / Defined / Managed / Optimizing) — the label appears in the console summary and is embedded in the JSON metadata for downstream dashboards. The tier is computed over the controls that were scored; when any check produced no verdict (an errored evaluator, an unrecognized state), a collection the run attempted failed or came back partial, or no control was scored, `Maturity.EvidenceComplete` is false, the label reads `… (provisional: evidence incomplete)` and `Maturity.Qualification` says how many findings the tier claims nothing about.
+Every run now classifies the tenant into a **Tenant Security Maturity Tier** (Initial / Developing / Defined / Managed / Optimizing) — the label appears in the console summary and is embedded in the JSON metadata for downstream dashboards. The tier is computed over the controls that were scored; when any check produced no verdict (an errored evaluator, an unrecognized state), a collection the run attempted failed or came back partial (a view-only collection no control reads, such as the group hygiene list, excepted), or no control was scored, `Maturity.EvidenceComplete` is false, the label reads `… (provisional: evidence incomplete)` and `Maturity.Qualification` says how many findings the tier claims nothing about.
 
 ### Every `Invoke-TPAssessment.ps1` parameter
 
@@ -175,6 +175,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-IntuneChecklist` | The Intune and endpoint checklist the way Maester checks it (`<base>-intune-checklist.html` / `.md`): Intune tenant settings, iOS / Android / macOS compliance policies, iOS and Android app protection, the standard protection ASR rules, Windows LAPS and Defender Antivirus values, each with what to set when it is not met. Always in the results JSON (`IntuneChecklist`); implied by `-AllFiles`; works with `-FromResults`. |
 | `-SecurityReview` | The client-facing security configuration review (`<base>-security-review.html`, and a PDF with `-Pdf`): the Conditional Access and Intune checklists as recommended next steps with what to change, policies ready to turn on, what is in place and what could not be checked, in plain language with no policy names; accounts are named only in its Account lifecycle section (display name and UPN, up to 25 per check with the total). Not written from a partial or quick run. `New-TPSecurityReview.ps1 -ResultsPath` builds it offline from a saved results file. |
 | `-AccountLifecycle` | Leavers and direct access (`<base>-account-lifecycle.html` / `.md`): disabled accounts that still hold a license, an admin role (permanent or eligible) or mailbox forwarding; enabled member accounts with no sign-in in 35 days (AAD-12.3's read; guests are out of scope); licenses and admin roles assigned directly to a person rather than through a group. Each check is named, none found (a complete read, covering only what was read), not established (an incomplete read that found nobody) or not read (with the reason); up to 25 accounts per check with the total. A view: no finding, no score. Always in the results JSON (`AccountLifecycle`) and in the client security review; implied by `-AllFiles`; works with `-FromResults`. |
+| `-GroupHygiene` | Group hygiene (`<base>-group-hygiene.html` / `.md`): Entra ID groups whose names do not match the client's naming convention, likely duplicate groups for review, and what Entra ID's own group naming policy (`PrefixSuffixNamingRequirement`, `CustomBlockedWordsList`) is set to, as read. The convention is one or more regular expressions, optionally per group type, in `Config/group-naming/<tenant-domain>.json` (schema `Config/schema/group-naming.schema.json`, example `Config/group-naming/example.json`; per-client files are not tracked); with none, the naming section says "No naming convention configured; not assessed". Duplicates are named by the rule that matched: the same name once case, spaces and punctuation are ignored; names one or two edits apart (a typo); identical member sets, compared only where both memberships were read completely. Dynamic, synced and role-assignable groups are labeled. Groups are shown by display name and object id with a member count, never a member. Suggests renames and merges; performs none. A view: no finding, no score. The switch (or `-AllFiles`) also reads each group's members, one request or more per group, capped. Always in the results JSON (`GroupHygiene`); implied by `-AllFiles`; works with `-FromResults`. |
 | `-OnboardingReport` | The new-client onboarding report (`<base>-onboarding.html` / `.md`): executive one-pager, what is working, what needs attention, a 30/60/90-day plan from the operational-impact effort classes and the license gate, the license decisions, and the coming Microsoft changes when `Config/microsoft-changes.json` exists. Covers the whole tenant: refused with `-ControlId` (exit 4 before sign-in); implied by `-AllFiles`, which skips it with a note on a partial or quick run. |
 | `-ProofAgainst` | Proof of fix: after this run, compare it with an earlier results file of the same tenant and write `<tenant>-proof-<time>.html` / `.md` (each control this run covered: state before and after, Resolved / Improved / Not resolved / Regressed / Not verifiable / No earlier verdict / Already met). The file is checked before anything signs in; another tenant's file or an older "after" run is refused. Pair it with a `-ControlId` re-check after fixing. |
 | `-DistributionListsOnly` | The distribution-list scan: signs in to Exchange Online only and writes `<tenant>-<time>-distribution-lists.txt` and `.csv` (members, settings, who can reach each list, the recommendation). Read-only; every other area is not assessed. See [Distribution-list scan](#distribution-list-scan--distributionlistsonly). Not part of `-AllFiles`. |
@@ -405,7 +406,7 @@ New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two r
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (520 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (524 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -415,8 +416,8 @@ Lib/                              ← Shared infrastructure
   Invoke-TPDistributionListScan.ps1  The -DistributionListsOnly run: Exchange Online only, read-only
 
 Collectors/                       READ-ONLY — raw data collection, no scoring
-  AAD/    (11 files)              Auth policies, CA, CA What If, users+MFA, roles, PIM, identity governance,
-                                  directory settings, app permissions, sign-in evidence, inventory
+  AAD/    (12 files)              Auth policies, CA, CA What If, users+MFA, roles, PIM, identity governance,
+                                  directory settings, groups, app permissions, sign-in evidence, inventory
   EXO/    (4 files)               Mailbox config, EXO inventory, Defender policies, distribution lists (-DistributionListsOnly)
   DNS/    (1 file)                SPF, DKIM, DMARC, MTA-STS, TLS-RPT, DNSSEC
   Intune/ (3 files)               Device compliance, app protection, endpoint security
@@ -452,7 +453,7 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
 
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
-Publishers/                       (30 files; the main deliverables below)
+Publishers/                       (31 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
   Publish-TPComplianceMatrix.ps1 Framework compliance matrix (XLSX when openpyxl present)
@@ -466,10 +467,11 @@ Config/
   frameworks.json                 CIS, SCuBA, NIST, CMMC, MITRE metadata
   distribution-list-baseline.json Distribution-list recommendations, each with its Microsoft Learn source
   clients.json                    MSP client registry (TenantId + GDAP config)
-  schema/                         JSON Schemas for controls.json + clients.json (CI-enforced)
+  schema/                         JSON Schemas for controls.json + clients.json (CI-enforced) and the group naming files
+  group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          169 Pester suites — the FULL suite gates every PR
+Testing/                          170 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -786,7 +788,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **169 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **170 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -844,7 +846,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (169 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (170 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -880,4 +882,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 520 exported functions · full Pester suite (169 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 524 exported functions · full Pester suite (170 suites) gating CI*

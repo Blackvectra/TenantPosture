@@ -6,7 +6,9 @@
 #
 # Purpose:  Reads the Entra ID group-creation and device-registration settings
 #           the CIS Microsoft 365 Foundations v7.0.0 5.1.3.x and 5.1.4.x
-#           recommendations audit, for the AAD-16.x controls.
+#           recommendations audit, for the AAD-16.x controls, and the
+#           Group.Unified naming policy values (PrefixSuffixNamingRequirement,
+#           CustomBlockedWordsList) the group hygiene view shows.
 # Sets:     AAD-DirectorySettings (Data.AuthorizationPolicy, Data.GroupUnified,
 #           Data.DeviceRegistration, Data.SectionStatus)
 # Consumes: nothing
@@ -73,19 +75,33 @@ function Invoke-TPCollectAADDirectorySettings {
         $GROUP_UNIFIED_TEMPLATE_ID = '62375ab9-6b52-47ed-826b-58e47e0e304b'
         $rows    = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/groupSettings')
         $unified = @($rows | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'templateId' -Default '') -eq $GROUP_UNIFIED_TEMPLATE_ID }) | Select-Object -First 1
+        # The naming policy values (PrefixSuffixNamingRequirement,
+        # CustomBlockedWordsList; group hygiene view) are strings kept as
+        # returned, and $null with *Returned = $false when the setting object
+        # does not carry them: not read, never "no policy".
         if ($null -eq $unified) {
-            $result.Data.GroupUnified = [ordered]@{ Present = $false; EnableGroupCreation = $null; EnableGroupCreationReturned = $false; GroupCreationAllowedGroupId = '' }
+            $result.Data.GroupUnified = [ordered]@{
+                Present = $false; EnableGroupCreation = $null; EnableGroupCreationReturned = $false; GroupCreationAllowedGroupId = ''
+                PrefixSuffixNamingRequirement = $null; PrefixSuffixNamingRequirementReturned = $false
+                CustomBlockedWordsList = $null; CustomBlockedWordsListReturned = $false
+            }
         } else {
             $values = @{}
             foreach ($v in @(Get-TPObjectField -Item $unified -Key 'values' -Default @())) {
                 $n = [string](Get-TPObjectField -Item $v -Key 'name' -Default '')
                 if ($n) { $values[$n] = Get-TPObjectField -Item $v -Key 'value' -Default $null }
             }
+            $prefixReturned = ($values.ContainsKey('PrefixSuffixNamingRequirement') -and $null -ne $values['PrefixSuffixNamingRequirement'])
+            $blockedReturned = ($values.ContainsKey('CustomBlockedWordsList') -and $null -ne $values['CustomBlockedWordsList'])
             $result.Data.GroupUnified = [ordered]@{
                 Present                     = $true
                 EnableGroupCreationReturned = $values.ContainsKey('EnableGroupCreation')
                 EnableGroupCreation         = (ConvertTo-TPTriStateBool $values['EnableGroupCreation'])
                 GroupCreationAllowedGroupId = [string]($values['GroupCreationAllowedGroupId'] ?? '')
+                PrefixSuffixNamingRequirementReturned = $prefixReturned
+                PrefixSuffixNamingRequirement         = $(if ($prefixReturned) { [string]$values['PrefixSuffixNamingRequirement'] } else { $null })
+                CustomBlockedWordsListReturned        = $blockedReturned
+                CustomBlockedWordsList                = $(if ($blockedReturned) { [string]$values['CustomBlockedWordsList'] } else { $null })
             }
         }
         $result.Data.SectionStatus.GroupSettings = 'Collected'
