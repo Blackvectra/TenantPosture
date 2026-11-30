@@ -7,12 +7,14 @@
 # (runtime-pdf-requirements.txt) because pip verifies a whole requirements file
 # in hash mode: naming one package on the command line is refused for having no
 # hash of its own, so a set that must be installable on its own needs its own
-# file. Dependabot (the pip ecosystem for /.github, weekly, 7-day cooldown)
+# file. Dependabot (the pip ecosystem for /tools, weekly, 7-day cooldown)
 # proposes new versions with new hashes.
 #
 # Install-TPPrerequisites.ps1 reads the version of each package from the file
 # that pins it and installs from that same file; the SBOM generator and the docs
-# must agree with it (TP.RuntimePins.Tests.ps1 checks).
+# must agree with it (TP.RuntimePins.Tests.ps1 checks). The file lives in tools/
+# because the installer reads it from an extracted release, and the release
+# archive ships only the SHIP_DIRS folders in .github/workflows/release.yml.
 
 openpyxl==3.1.5 \
     --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2

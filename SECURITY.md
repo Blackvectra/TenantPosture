@@ -188,7 +188,7 @@ Where a row says findings upload to Code Scanning, the upload step is `continue-
 12. **CycloneDX SBOM** (`release.yml`) — software bill of materials generated from `tools/Generate-SBOM.ps1` and attached to the workflow run.
 13. **Authenticode + integrity check** (`release.yml`, windows-latest) — verifies the integrity manifest and Authenticode signature status. Fails on tamper (HashMismatch / Expired / UntrustedRoot); tolerates unsigned in-house builds (operator signs locally via `Build/Sign-Release.ps1`).
 
-**Dependency hygiene:** Dependabot (`dependabot.yml`) opens weekly PRs, after a seven-day cooldown, for GitHub Actions version bumps, the hash-locked Python tools, the OSS Scanner image's base digest and the Trivy and ZAP scanner images; every third-party action is SHA-pinned and every image is pinned by digest.
+**Dependency hygiene:** Dependabot (`dependabot.yml`) opens weekly PRs, after a seven-day cooldown, for GitHub Actions version bumps, the hash-locked Python tools CI installs (`.github/`), the hash-locked Python packages the tool runs (`tools/runtime-xlsx-requirements.txt`, `tools/runtime-pdf-requirements.txt`), the OSS Scanner image's base digest and the Trivy and ZAP scanner images; every third-party action is SHA-pinned and every image is pinned by digest.
 
 ---
 

@@ -16,6 +16,10 @@ SECURITY.md                             @Blackvectra
 CODEOWNERS                              @Blackvectra
 .github/                                @Blackvectra
 .github/workflows/                      @Blackvectra
+# The hash-locked Python runtime pins moved out of .github/ so the release
+# archive ships them; they keep the explicit owner they had there.
+tools/runtime-xlsx-requirements.txt     @Blackvectra
+tools/runtime-pdf-requirements.txt      @Blackvectra
 Lib/Connect-TPServices.ps1             @Blackvectra
 Lib/Register-TPTenantApp.ps1           @Blackvectra
 Lib/ConvertTo-TPHtmlSafe.ps1           @Blackvectra

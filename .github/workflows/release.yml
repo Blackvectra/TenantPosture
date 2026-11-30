@@ -30,7 +30,9 @@ env:
   # the authenticode job judges only them, so a test or maintenance script
   # outside the archive can never mark a release unsigned. Every folder a shipped
   # root script loads from must be named here; Testing/TP.WorkflowSecurity.Tests.ps1
-  # fails when one is not.
+  # fails when one is not. A dot-folder (.github) can never ship: Compress-Archive
+  # leaves hidden folders out of the zip on Linux, so a file a shipped script reads
+  # goes in a listed folder (the runtime requirements files are in tools/).
   SHIP_DIRS: 'Apply Build Collectors Config Device Email-IR Evaluators Lib Mcp Onboard Publishers Web baselines docs sample-headers sample-report tools'
   SHIP_ROOT_EXTENSIONS: '.ps1 .psm1 .psd1 .md .txt'
 
