@@ -3,7 +3,8 @@
 # Dependency Review (dependency-review.yml) judges only what a pull request
 # changes, so a vulnerability published later against a version that is already
 # pinned is never reported by it. This job reads every requirement file in the
-# repository (the .github/*-requirements.txt files CI and the questionnaire
+# repository (the .github/*-requirements.txt files CI installs from, the
+# tools/runtime-*-requirements.txt files the installer and the questionnaire
 # importers install from, and .oss-scanner/requirements.txt) and checks each
 # pinned version against the OSV database, on every change to those files and
 # weekly with no change at all.

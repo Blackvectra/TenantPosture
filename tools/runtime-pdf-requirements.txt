@@ -8,12 +8,14 @@
 # on the command line is refused for having no hash of its own, so a set that
 # must be installable on its own needs its own file. pypdf stays the operator's
 # to install -- most runs never import a questionnaire -- which is exactly why it
-# cannot share a file with openpyxl. Dependabot (the pip ecosystem for /.github,
+# cannot share a file with openpyxl. Dependabot (the pip ecosystem for /tools,
 # weekly, 7-day cooldown) proposes new versions with new hashes.
 #
 # Install-TPPrerequisites.ps1 reads the version of each package from the file
 # that pins it and installs from that same file; the SBOM generator and the docs
-# must agree with it (TP.RuntimePins.Tests.ps1 checks).
+# must agree with it (TP.RuntimePins.Tests.ps1 checks). The file lives in tools/
+# because the installer reads it from an extracted release, and the release
+# archive ships only the SHIP_DIRS folders in .github/workflows/release.yml.
 
 pypdf==6.21.4 \
     --hash=sha256:33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c \

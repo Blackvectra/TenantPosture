@@ -6,9 +6,11 @@
 # The runtime dependencies are pinned, not floating: the Microsoft modules the tool signs in
 # with are pinned in tools/pinned-modules.psd1 (exact version and SHA-256, the same freshness
 # check the CI pins get), and the Python packages it runs are pinned by version and hash in
-# .github/runtime-xlsx-requirements.txt (the XLSX publishers) and
-# .github/runtime-pdf-requirements.txt (the questionnaire PDF importers), which Dependabot
-# updates. Two files, not one, because pip verifies a whole requirements file in hash mode and
+# tools/runtime-xlsx-requirements.txt (the XLSX publishers) and
+# tools/runtime-pdf-requirements.txt (the questionnaire PDF importers), which Dependabot
+# updates. They live in tools/ because the installer reads them from an extracted release,
+# which ships only the SHIP_DIRS folders (TP.WorkflowSecurity.Tests.ps1, 'release package').
+# Two files, not one, because pip verifies a whole requirements file in hash mode and
 # refuses a package named on the command line for carrying no hash, so either set has to be
 # installable on its own. These tests keep each pin exact, keep every install going through
 # --require-hashes, and keep the copies that must agree (the installer, the SBOM, the docs)
@@ -18,8 +20,8 @@ BeforeAll {
     $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
     $script:Pins = Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'tools/pinned-modules.psd1')
     $script:ReqFile = [ordered] @{
-        xlsx = Join-Path $script:RepoRoot '.github/runtime-xlsx-requirements.txt'
-        pdf  = Join-Path $script:RepoRoot '.github/runtime-pdf-requirements.txt'
+        xlsx = Join-Path $script:RepoRoot 'tools/runtime-xlsx-requirements.txt'
+        pdf  = Join-Path $script:RepoRoot 'tools/runtime-pdf-requirements.txt'
     }
     $script:Req = @{}
     foreach ($key in @($script:ReqFile.Keys)) {
@@ -49,6 +51,17 @@ Describe 'Runtime dependencies are pinned' {
         }
         $script:Req['xlsx'] | Should -Match '(?m)^openpyxl==\d+\.\d+\.\d+ \\'
         $script:Req['pdf'] | Should -Match '(?m)^pypdf==\d+\.\d+\.\d+ \\'
+    }
+
+    It 'keeps both files in one folder that Dependabot watches, with the cooldown every ecosystem has' {
+        # The folder is read from the paths above, so moving the files again without moving
+        # the Dependabot entry fails here instead of leaving the pins untracked.
+        $dirs = @($script:ReqFile.Values | ForEach-Object {
+            '/' + [System.IO.Path]::GetRelativePath($script:RepoRoot, (Split-Path -Parent $_)).Replace('\', '/')
+        } | Sort-Object -Unique)
+        $dirs.Count | Should -Be 1 -Because 'one Dependabot entry covers both files only when they share a folder'
+        $dependabot = Get-Content -LiteralPath (Join-Path $script:RepoRoot '.github/dependabot.yml') -Raw
+        $dependabot | Should -Match ('package-ecosystem: "pip"\s+directory: "{0}"\s+schedule:\s+interval: "weekly"[\s\S]*?cooldown:\s+default-days: 7' -f [regex]::Escape($dirs[0]))
     }
 
     It 'gives each file its own dependency closure, so either installs without the other' {
