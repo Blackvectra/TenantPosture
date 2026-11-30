@@ -30,18 +30,20 @@ function Invoke-TPCollectDefender {
             $saPolicies = @(Get-SafeAttachmentPolicy -ErrorAction Stop)
             $saRules    = @(Get-SafeAttachmentRule   -ErrorAction Stop)
 
+            # A switch read through ConvertTo-TPTriStateBool is $true, $false, or $null when
+            # Exchange did not return it. An unread switch is unknown, never "off" and never "on".
             $result.Data['SafeAttachments'] = @{
                 Available              = $true
                 Policies               = @($saPolicies | ForEach-Object {
                     @{
                         Name             = [string]$_.Name
-                        IsDefault        = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                        IsDefault        = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                         IsBuiltInProtection = [bool](Get-TPObjectField -Item $_ -Key 'IsBuiltInProtection' -Default ([string]$_.Name -eq 'Built-In Protection Policy'))
                         RecommendedPolicyType = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
-                        Enable           = [bool](Get-TPObjectField -Item $_ -Key 'Enable' -Default $false)
+                        Enable           = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enable' -Default $null)
                         Action           = [string](Get-TPObjectField -Item $_ -Key 'Action' -Default 'Allow')
-                        ActionOnError    = [bool](Get-TPObjectField -Item $_ -Key 'ActionOnError' -Default $false)
-                        Redirect         = [bool](Get-TPObjectField -Item $_ -Key 'Redirect' -Default $false)
+                        ActionOnError    = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'ActionOnError' -Default $null)
+                        Redirect         = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Redirect' -Default $null)
                         RedirectAddress  = [string](Get-TPObjectField -Item $_ -Key 'RedirectAddress' -Default '')
                         OperationMode    = [string](Get-TPObjectField -Item $_ -Key 'OperationMode' -Default 'Delay')
                     }
@@ -58,9 +60,20 @@ function Invoke-TPCollectDefender {
                         HasExceptions     = [bool]@(@(Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default @()) + @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default @()) + @(Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default @()) | Where-Object { $_ }).Count
                     }
                 })
-                EnabledNonDefaultCount = @($saPolicies | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -and (Get-TPObjectField -Item $_ -Key 'Enable' -Default $false) -eq $true }).Count
+                # Counted from the values read: an Enable that was not read leaves the count and
+                # AnyBlockEnabled unknown ($null), never a lower count or "no Block policy on".
+                # Microsoft documents no default Safe Attachments or Safe Links policy and the
+                # cmdlets return no IsDefault, so a policy is non-default unless read as default.
+                EnabledNonDefaultCount = $(
+                    $saNonDef = @($saPolicies | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)) -ne $true })
+                    if (@($saNonDef | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enable' -Default $null)) }).Count -gt 0) { $null }
+                    else { @($saNonDef | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enable' -Default $null)) -eq $true }).Count })
                 BlockActionCount       = @($saPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Action' -Default 'Allow') -eq 'Block' }).Count
-                AnyBlockEnabled        = @($saPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Action' -Default 'Allow') -eq 'Block' -and (Get-TPObjectField -Item $_ -Key 'Enable' -Default $false) }).Count -gt 0
+                AnyBlockEnabled        = $(
+                    $saBlock = @($saPolicies | Where-Object { (Get-TPObjectField -Item $_ -Key 'Action' -Default 'Allow') -eq 'Block' })
+                    if (@($saBlock | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enable' -Default $null)) -eq $true }).Count -gt 0) { $true }
+                    elseif (@($saBlock | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enable' -Default $null)) }).Count -gt 0) { $null }
+                    else { $false })
             }
         } catch {
             $result.Data['SafeAttachments'] = @{ Available = $false; Error = $_.Exception.Message }
@@ -80,18 +93,18 @@ function Invoke-TPCollectDefender {
                 Policies               = @($slPolicies | ForEach-Object {
                     @{
                         Name                         = [string]$_.Name
-                        IsDefault                    = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                        IsDefault                    = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                         IsBuiltInProtection = [bool](Get-TPObjectField -Item $_ -Key 'IsBuiltInProtection' -Default ([string]$_.Name -eq 'Built-In Protection Policy'))
                         RecommendedPolicyType = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
-                        EnableSafeLinksForEmail      = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $false)
-                        EnableSafeLinksForTeams      = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForTeams' -Default $false)
-                        EnableSafeLinksForOffice     = [bool](Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForOffice' -Default $false)
-                        ScanUrls                     = [bool](Get-TPObjectField -Item $_ -Key 'ScanUrls' -Default $false)
-                        EnableForInternalSenders     = [bool](Get-TPObjectField -Item $_ -Key 'EnableForInternalSenders' -Default $false)
-                        AllowClickThrough            = [bool](Get-TPObjectField -Item $_ -Key 'AllowClickThrough' -Default $true)
-                        TrackClicks                  = [bool](Get-TPObjectField -Item $_ -Key 'TrackClicks' -Default $false)
-                        DisableUrlRewrite            = [bool](Get-TPObjectField -Item $_ -Key 'DisableUrlRewrite' -Default $false)
-                        DeliverMessageAfterScan      = [bool](Get-TPObjectField -Item $_ -Key 'DeliverMessageAfterScan' -Default $false)
+                        EnableSafeLinksForEmail      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $null)
+                        EnableSafeLinksForTeams      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForTeams' -Default $null)
+                        EnableSafeLinksForOffice     = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForOffice' -Default $null)
+                        ScanUrls                     = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'ScanUrls' -Default $null)
+                        EnableForInternalSenders     = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableForInternalSenders' -Default $null)
+                        AllowClickThrough            = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'AllowClickThrough' -Default $null)
+                        TrackClicks                  = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'TrackClicks' -Default $null)
+                        DisableUrlRewrite            = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'DisableUrlRewrite' -Default $null)
+                        DeliverMessageAfterScan      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'DeliverMessageAfterScan' -Default $null)
                     }
                 })
                 Rules                  = @($slRules | ForEach-Object {
@@ -106,7 +119,11 @@ function Invoke-TPCollectDefender {
                         HasExceptions     = [bool]@(@(Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default @()) + @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default @()) + @(Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default @()) | Where-Object { $_ }).Count
                     }
                 })
-                EnabledNonDefaultCount = @($slPolicies | Where-Object { -not (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false) -and (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $false) }).Count
+                # As for Safe Attachments: an EnableSafeLinksForEmail not read leaves the count unknown ($null).
+                EnabledNonDefaultCount = $(
+                    $slNonDef = @($slPolicies | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)) -ne $true })
+                    if (@($slNonDef | Where-Object { $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $null)) }).Count -gt 0) { $null }
+                    else { @($slNonDef | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $null)) -eq $true }).Count })
             }
         } catch {
             $result.Data['SafeLinks'] = @{ Available = $false; Error = $_.Exception.Message }
@@ -143,7 +160,7 @@ function Invoke-TPCollectDefender {
                 Policies  = @($apPolicies | ForEach-Object {
                     @{
                         Name                                     = [string]$_.Name
-                        IsDefault                                = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                        IsDefault                                = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                         IsBuiltInProtection = [bool](Get-TPObjectField -Item $_ -Key 'IsBuiltInProtection' -Default ([string]$_.Name -eq 'Built-In Protection Policy'))
                         RecommendedPolicyType = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
 
@@ -353,7 +370,7 @@ function Invoke-TPCollectDefender {
                     @{
                         Name                     = [string]$_.Name
                         RecommendedPolicyType    = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
-                        IsDefault                = [bool](Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $false)
+                        IsDefault                = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                         EnableFileFilter         = [bool]($_.EnableFileFilter ?? $false)
                         ZapEnabled               = (Get-TPObjectField -Item $_ -Key 'ZapEnabled' -Default $null)
                         FileTypes                = @($_.FileTypes ?? @())
