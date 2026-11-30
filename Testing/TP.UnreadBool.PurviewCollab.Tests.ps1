@@ -44,8 +44,10 @@ Describe 'Unread booleans in the Purview and collaboration controls are unknown'
         function script:Collect([hashtable] $Cmds = @{}, [hashtable] $Gc = @{}) {
             & $script:Mod { param($c, $g, $names)
                 Clear-TPState; $script:UB_Cmds = $c
+                # One body for every stand-in: it answers with the entry named after the command it runs as.
+                $stub = { [CmdletBinding()] param() $script:UB_Gc[$MyInvocation.MyCommand.Name] }
                 foreach ($n in $names) {
-                    if ($g.ContainsKey($n)) { Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create("[CmdletBinding()] param() `$script:UB_Gc['$n']")) }
+                    if ($g.ContainsKey($n)) { Set-Item -Path "function:script:$n" -Value $stub }
                     else { Remove-Item -Path "function:script:$n" -ErrorAction SilentlyContinue }
                 }
                 $script:UB_Gc = $g
