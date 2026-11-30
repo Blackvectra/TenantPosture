@@ -166,7 +166,9 @@ function Invoke-TPCollectPowerPlatform {
         try {
             $iso = Invoke-TPPowerPlatformApi -Token $token -Uri "$script:TPBapRoot/PowerPlatform.Governance/v1/tenants/$tenantId/tenantIsolationPolicy"
             $result.Data.TenantIsolation = [ordered]@{
-                IsDisabled = [bool](Get-TPNestedProperty -Object $iso -Path 'properties.isDisabled' -Default $true)
+                # $true, $false, or $null when the policy did not return
+                # isDisabled: not read, never "isolation off" (PPL-1.1).
+                IsDisabled = ConvertTo-TPTriStateBool (Get-TPNestedProperty -Object $iso -Path 'properties.isDisabled' -Default $null)
                 Rules      = @(Get-TPNestedProperty -Object $iso -Path 'properties.allowedTenants' -Default @())
             }
             $result.Data.SectionStatus.TenantIsolation = 'Collected'

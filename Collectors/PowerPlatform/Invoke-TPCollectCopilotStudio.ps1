@@ -759,8 +759,10 @@ function Invoke-TPCollectCopilotStudio {
                 } elseif ($owningTeam) {
                     $owner.Kind = 'Team'
                 }
-                $managed = [bool](Get-TPObjectField -Item $b -Key 'ismanaged' -Default $false)
-                if ($managed) { $rec.ManagedAgentCount++ }
+                # $null when ismanaged was not returned: not read, so the agent
+                # is not set aside as managed (the evaluators judge it).
+                $managed = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $b -Key 'ismanaged' -Default $null)
+                if ($managed -eq $true) { $rec.ManagedAgentCount++ }
                 $pub = Get-TPObjectField -Item $b -Key 'publishedon' -Default $null
                 $agents.Add([ordered]@{
                     Id                         = $id

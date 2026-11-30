@@ -470,9 +470,10 @@ function Invoke-TPCollectM365Copilot {
                 # A False read anywhere but the Exchange Online session is not
                 # evidence (Security & Compliance always reports False) — record
                 # it as unknown ($null) so PPL-3.5 does not score a false Gap.
-                $ualOn  = [bool](Get-TPObjectField -Item $auditCfg -Key 'UnifiedAuditLogIngestionEnabled' -Default $false)
+                # An unread value is unknown too, and the string 'False' is off.
+                $ualOn  = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $auditCfg -Key 'UnifiedAuditLogIngestionEnabled' -Default $null)
                 $ualSrc = [string](Get-TPObjectField -Item $auditCfg -Key 'Source' -Default 'Unknown')
-                $result.Data.AuditCopilotEnabled = if ($ualOn) { $true } elseif ($ualSrc -eq 'ExchangeOnline') { $false } else { $null }
+                $result.Data.AuditCopilotEnabled = if ($ualOn -eq $true) { $true } elseif ($ualOn -eq $false -and $ualSrc -eq 'ExchangeOnline') { $false } else { $null }
             }
 
             # Retention of Copilot interactions, judged from the "Teams chats and
