@@ -330,7 +330,8 @@ that is older, are refused.
 
 Run once on a fresh machine. Installs or updates the modules, choosing the
 ExchangeOnlineManagement version your PowerShell supports, sets execution
-policy, unblocks files, optionally installs Python + openpyxl for XLSX output.
+policy, unblocks files, and installs openpyxl for XLSX output when it finds a Python 3
+interpreter (the Microsoft Store `python` alias does not count; it does not install Python).
 
 Run it **elevated** if your PowerShell module path is inside OneDrive — it will
 tell you if it is.
