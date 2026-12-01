@@ -133,7 +133,14 @@ function Get-TPGraphPagesBounded {
 
         [Parameter()]
         [ValidateRange(1, 1000)]
-        [int] $MaxPages = 100
+        [int] $MaxPages = 100,
+
+        # Receives the number of requests made, set even when a later page
+        # throws, so a caller with a request budget can charge a read that
+        # failed part-way (the failed request counts: it was sent).
+        [Parameter()]
+        [AllowNull()]
+        [ref] $RequestCount
     )
 
     Set-StrictMode -Version Latest
@@ -142,7 +149,10 @@ function Get-TPGraphPagesBounded {
     $items = [System.Collections.Generic.List[object]]::new()
     $next  = $Uri
     $pages = 0
+    $requests = 0
+    try {
     while ($next -and $pages -lt $MaxPages) {
+        $requests++
         $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
         # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
         $raw = $null
@@ -155,6 +165,9 @@ function Get-TPGraphPagesBounded {
         foreach ($v in @($raw)) { if ($null -ne $v) { $items.Add($v) } }
         $next = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '')
         $pages++
+    }
+    } finally {
+        if ($null -ne $RequestCount) { $RequestCount.Value = $requests }
     }
     return [ordered]@{ Items = $items.ToArray(); Complete = (-not $next); Pages = $pages }
 }

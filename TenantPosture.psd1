@@ -45,6 +45,7 @@
         'Test-TPSensitiveOutputFolder',
         'Invoke-TPPython', 'Test-TPPythonModule', 'Find-TPPython', 'Get-TPPythonVersionText',
         'Get-TPTenantLicenseProfile',
+        'Get-TPLicenseProfileFromRawData',
         'Test-TPLicenseRequirementMet',
         'Get-TPControlLicenseStatus',
         'Get-TPSafeProperty',

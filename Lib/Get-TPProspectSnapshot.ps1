@@ -20,7 +20,8 @@
 #     is Get-TPMaturityTier's own Label (it says "provisional" when the
 #     evidence is incomplete); neither is recomputed here.
 #   - No account is named. A CurrentValue is shown only when it holds no
-#     address (no '@') and none of the account names the run's raw data holds;
+#     address (no '@') and none of the account names the run's raw data holds
+#     (a name shorter than three characters is matched as a whole word);
 #     when those names could not be read the value is not shown, because
 #     "not checked" is not "holds no names".
 #
@@ -93,7 +94,11 @@ function Get-TPProspectAccountNames {
     $complete = $true
     $stack = [System.Collections.Generic.Stack[object]]::new()
     $stack.Push($RawData)
-    $add = { param($v) $s = ([string]$v).Trim(); if ($s.Length -ge 3) { [void]$names.Add($s) } }
+    # Every name is kept, however short: ConvertTo-TPProspectValue screens a
+    # name of three or more characters as a substring and a shorter one ("Al",
+    # "JD") as a whole word, so a short name is caught without masking every
+    # value that merely contains its letters.
+    $add = { param($v) $s = ([string]$v).Trim(); if ($s.Length -ge 1) { [void]$names.Add($s) } }
     while ($stack.Count -gt 0) {
         if (--$budget -le 0) { $complete = $false; break }
         $node = $stack.Pop()
@@ -139,7 +144,14 @@ function ConvertTo-TPProspectValue {
         return [ordered]@{ Value = ''; Note = 'The current value is not shown on this page because the account names it could contain were not read in this run; the full report has it.' }
     }
     foreach ($n in @(Get-TPObjectField -Item $AccountNames -Key 'Names' -Default @())) {
-        if ($v.IndexOf([string]$n, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return [ordered]@{ Value = ''; Note = $hidden } }
+        $name = [string]$n
+        if (-not $name) { continue }
+        if ($name.Length -ge 3) {
+            if ($v.IndexOf($name, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return [ordered]@{ Value = ''; Note = $hidden } }
+        } elseif ([regex]::IsMatch($v, '(?<![\p{L}\p{N}])' + [regex]::Escape($name) + '(?![\p{L}\p{N}])', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+            # A short name as a whole word: "Al" hides "Owner: Al", not "Total".
+            return [ordered]@{ Value = ''; Note = $hidden }
+        }
     }
     if ($v.Length -gt 200) { $v = $v.Substring(0, 197).TrimEnd() + '...' }
     return [ordered]@{ Value = $v; Note = '' }

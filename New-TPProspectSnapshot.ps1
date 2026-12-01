@@ -13,7 +13,9 @@
     and offer from the loaded profile (Config/branding.psd1, or TP_PROFILE).
 
     The scope and the maturity label are computed from the file as -FromResults
-    computes them: the replayed findings, the recorded coverage and raw data. A
+    computes them: the replayed findings, the recorded coverage and raw data,
+    and the license profile from the file's own AAD-Inventory SubscribedSkus
+    (licensing unknown when that read did not succeed). A
     view: it creates no finding and moves no score. The page names no account.
 
     Refused (exit 4): a partial (-ControlId) or quick (-Quick) run, and an
@@ -74,7 +76,12 @@ try {
     }
     $meta = $run.Metadata
     $selection = Get-TPObjectField -Item $meta -Key 'ControlSelection' -Default $null
+    # The license profile from the file's own SubscribedSkus, as the live
+    # -ProspectSnapshot path passes the run's: without it the scope buckets
+    # differ from the report's. $null (unknown) when the inventory read did
+    # not succeed, never an empty profile, which would read as unlicensed.
     $scope = Get-TPAssessmentScope -Findings $run.Findings -Coverage $run.Coverage -RawData $run.RawData `
+        -LicenseProfile (Get-TPLicenseProfileFromRawData -RawData $run.RawData) `
         -QuickScan:([bool](Get-TPObjectField -Item $meta -Key 'QuickScan' -Default $false)) `
         -SelectedControls (Get-TPSelectedControlIds -Metadata $meta)
     $maturity = Get-TPMaturityTier -Findings $run.Findings -Selection $selection -Coverage $run.Coverage -RawData $run.RawData

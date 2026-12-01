@@ -7,6 +7,7 @@
 # Purpose:  Lists the tenant's Entra ID groups for the group hygiene view
 #           (naming convention, likely duplicates). No control reads it.
 # Sets:     AAD-Groups (Data.Groups, Data.GroupCount, Data.MembersRequested,
+#           Data.MembersEndpoint,
 #           Data.MembersNotReachedByBudget, Data.Caps, Data.SectionStatus
 #           Groups / Members, Data.SectionErrors). A view-only key
 #           (Get-TPCollectorCatalog ViewOnly): its completeness never makes
@@ -18,11 +19,16 @@
 # Reads:
 #   GET /v1.0/groups?$select=<the ten fields the view uses>&$top=999, to the
 #       last page or the page cap (SectionStatus.Groups 'Truncated').
-#   GET /v1.0/groups/{id}/members?$select=id&$top=999, per group, only with
+#   GET /beta/groups/{id}/members?$select=id&$top=999, per group, only with
 #       -ReadMembers (the entry point passes it with -GroupHygiene or
 #       -AllFiles, because it is one request or more per group). Direct members
-#       of any object type. Per-group page cap and a whole-run budget of groups
-#       and pages.
+#       of any object type. beta because v1.0 does not return service
+#       principals as members (Microsoft Graph known issue, "GET
+#       /groups/{id}/members doesn't return service principals in v1.0"; the
+#       beta endpoint is the documented workaround), so a v1.0 set could look
+#       complete while missing members. Per-group page cap and a whole-run
+#       budget of groups and requests: every request sent is charged, including
+#       those of a read that failed part-way.
 #
 # What is kept per group: the selected fields, and for membership only the
 # member count and a SHA-256 of the sorted member object ids (so two groups
@@ -39,6 +45,8 @@
 # Graph references:
 #   https://learn.microsoft.com/graph/api/group-list
 #   https://learn.microsoft.com/graph/api/group-list-members
+#   https://learn.microsoft.com/graph/known-issues (service principals and
+#     v1.0 /members)
 
 function Invoke-TPCollectAADGroups {
     [CmdletBinding()]
@@ -64,6 +72,10 @@ function Invoke-TPCollectAADGroups {
             Groups           = @()
             GroupCount       = 0
             MembersRequested = [bool]$ReadMembers
+            # Where membership was read: 'beta' lists service principals.
+            # Absent in an older results file (read from v1.0): the view then
+            # treats no member set as complete.
+            MembersEndpoint  = $(if ($ReadMembers) { 'beta' } else { '' })
             MembersNotReachedByBudget = 0
             Caps            = [ordered]@{
                 GroupPages          = $MaxGroupPages
@@ -153,10 +165,14 @@ function Invoke-TPCollectAADGroups {
                 $attempted++
                 if (($attempted % 25) -eq 0) { & $say "members of group $attempted of $($groups.Count)" }
                 $pages = [math]::Min($MaxMemberPagesPerGroup, $budget)
+                $sent = 0
                 try {
-                    $mUri = 'https://graph.microsoft.com/v1.0/groups/' + $gid.ToString('D') + '/members?$select=id&$top=999'
-                    $m = Get-TPGraphPagesBounded -Uri $mUri -MaxPages $pages
-                    $budget -= [int]$m.Pages
+                    # beta, not v1.0: v1.0 /members leaves service principals
+                    # out (Microsoft Graph known issue; beta is Microsoft's
+                    # documented workaround), so a v1.0 member set is never
+                    # known to be complete.
+                    $mUri = 'https://graph.microsoft.com/beta/groups/' + $gid.ToString('D') + '/members?$select=id&$top=999'
+                    $m = Get-TPGraphPagesBounded -Uri $mUri -MaxPages $pages -RequestCount ([ref]$sent)
                     $ids = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
                     foreach ($o in @($m.Items)) {
                         $oid = ([string](Get-TPObjectField -Item $o -Key 'id' -Default '')).ToLowerInvariant()
@@ -177,6 +193,10 @@ function Invoke-TPCollectAADGroups {
                     if ($failed -le 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
                         Register-TPException -Source 'AAD-Groups-Members' -Message "Members of group $($gid.ToString('D')) not read: $($_.Exception.Message)"
                     }
+                } finally {
+                    # Every request sent is charged, including the pages of a
+                    # read that failed part-way and the request that failed.
+                    $budget -= [int]$sent
                 }
             }
         } finally { $sha.Dispose() }

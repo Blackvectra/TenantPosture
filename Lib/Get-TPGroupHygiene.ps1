@@ -18,9 +18,13 @@
 #                        punctuation and separators are removed
 #     NearName           display names (8 or more letters and digits) at most
 #                        two edits apart (optimal string alignment, the
-#                        restricted Damerau-Levenshtein distance): typos
+#                        restricted Damerau-Levenshtein distance): typos;
+#                        not compared above 3,000 names or 1,000,000
+#                        deletion variants (the index grows with length^2)
 #     SameMembers        identical non-empty member sets, only where both
-#                        memberships were read completely
+#                        memberships were read completely from the beta
+#                        endpoint (v1.0 omits service principals, so a
+#                        results file read from v1.0 compares nothing)
 #     Naming policy      Group.Unified PrefixSuffixNamingRequirement and
 #                        CustomBlockedWordsList, as read
 #
@@ -225,7 +229,13 @@ function Get-TPGroupHygiene {
         [AllowNull()] [object] $NamingConvention,
         [ValidateRange(1, 5000)] [int] $ListCap = 100,
         [ValidateRange(1, 5000)] [int] $CandidateCap = 50,
-        [ValidateRange(2, 100000)] [int] $MaxNearNameGroups = 3000
+        [ValidateRange(2, 100000)] [int] $MaxNearNameGroups = 3000,
+        # The most deletion variants (comparison keys) NearName builds. A name
+        # of L letters and digits has up to 1 + L + L(L-1)/2 of them, so the
+        # index grows with name length squared: 3,000 names of 200 characters
+        # would need about 60 million strings. Above the bound the rule is not
+        # compared and says so.
+        [ValidateRange(1, 100000000)] [long] $MaxNearNameVariants = 1000000
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -470,11 +480,18 @@ function Get-TPGroupHygiene {
     # distance is computed for those pairs only.
     $found = [System.Collections.Generic.List[object]]::new()
     $longNames = @($named | Where-Object { $_.Key.Length -ge 8 })
+    # The index's upper bound, counted before anything is built: a name of L
+    # letters and digits has at most 1 + L + L(L-1)/2 deletion variants.
+    $variantBound = [long]0
+    foreach ($ln in $longNames) { $len = [long]$ln.Key.Length; $variantBound += [long](1 + $len + ($len * ($len - 1)) / 2) }
     $nearScope = 'Names of 8 or more letters and digits only, compared after removing case, spaces and punctuation. Names that differ only in their numbers ("Floor 1", "Floor 2") are a numbered series and are not listed.'
     if (-not $groupsRead) {
         $ruleOut.Add((& $finish 'NearName' $found 'NotRead' @($listNotRead)))
     } elseif ($longNames.Count -gt $MaxNearNameGroups) {
         $ruleOut.Add((& $finish 'NearName' $found 'NotEstablished' @("Not compared: $($longNames.Count) group names exceed the $MaxNearNameGroups this view compares by edit distance.", $nearScope)))
+    } elseif ($variantBound -gt $MaxNearNameVariants) {
+        $longest = [int](($longNames | ForEach-Object { $_.Key.Length } | Measure-Object -Maximum).Maximum)
+        $ruleOut.Add((& $finish 'NearName' $found 'NotEstablished' @("Not compared: these $($longNames.Count) group names (the longest $longest letters and digits) would need up to $variantBound comparison keys, more than the $MaxNearNameVariants this view builds.", $nearScope)))
     } else {
         $index = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[int]]]::new([System.StringComparer]::Ordinal)
         for ($x = 0; $x -lt $longNames.Count; $x++) {
@@ -522,6 +539,11 @@ function Get-TPGroupHygiene {
         $ruleOut.Add((& $finish 'SameMembers' $found 'NotRead' @($listNotRead)))
     } elseif (-not $membersRequested) {
         $ruleOut.Add((& $finish 'SameMembers' $found 'NotRead' @('Group membership was not read in this run (it is read with -GroupHygiene or -AllFiles).')))
+    } elseif ([string](Get-TPObjectField -Item $data -Key 'MembersEndpoint' -Default '') -ne 'beta') {
+        # A results file from before the beta read: Graph v1.0 /members does
+        # not return service principals (a documented known issue), so none of
+        # its member sets is known to be complete and none is compared.
+        $ruleOut.Add((& $finish 'SameMembers' $found 'NotEstablished' @('Not compared: this run read group membership from Microsoft Graph v1.0, which does not list service principals as group members (a documented known issue), so no member set is known to be complete. Re-run the assessment to compare members.', $sameScope)))
     } else {
         $complete = @($sortedGroups | Where-Object { $_.MembersRead -eq 'Complete' -and $_.Hash -and $null -ne $_.MemberCount -and $_.MemberCount -gt 0 })
         $unreadCount = @($sortedGroups | Where-Object { $_.MembersRead -ne 'Complete' }).Count

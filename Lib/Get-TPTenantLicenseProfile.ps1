@@ -12,6 +12,8 @@
 # Data consumed: AAD-Inventory (via Get-TPRawData)
 # Functions emitted:
 #   Get-TPTenantLicenseProfile        -> tier profile object
+#   Get-TPLicenseProfileFromRawData   -> the profile of a saved run's raw
+#                                         data, or $null when unknown
 #   Test-TPLicenseRequirementMet      -> $true/$false for a controls.json
 #                                         LicenseRequirement string against
 #                                         the supplied profile
@@ -238,6 +240,33 @@ function Get-TPTenantLicenseProfile {
         ServicePlans                  = $servicePlans
         SuppressedLicenseRequirements = $suppressedLicReqs
     })
+}
+
+# The license profile of a saved run, from the SubscribedSkus its own results
+# file holds (RawData.AAD-Inventory). An offline view that scopes controls (the
+# prospect snapshot) must pass the same profile the live run passed, or its
+# scope buckets differ from the report's. Returns $null (licensing unknown)
+# unless the inventory collector recorded Success = $true and returned at
+# least one SKU: an empty profile would read as "holds no license", and a
+# failed or absent read is unknown, never "unlicensed" (principle 2).
+function Get-TPLicenseProfileFromRawData {
+    [CmdletBinding()]
+    param([AllowNull()] [object] $RawData)
+    Set-StrictMode -Version Latest
+    $inventory = Get-TPObjectField -Item $RawData -Key 'AAD-Inventory' -Default $null
+    if ($null -eq $inventory) { return $null }
+    $ok = Get-TPObjectField -Item $inventory -Key 'Success' -Default $null
+    if (-not ($ok -is [bool] -and $ok)) { return $null }
+    $skus = @(Get-TPNestedProperty -Object $inventory -Path 'Data.SubscribedSkus' -Default @() | Where-Object { $null -ne $_ })
+    if ($skus.Count -eq 0) { return $null }
+    try {
+        $licProfile = Get-TPTenantLicenseProfile -SubscribedSkus $skus
+    } catch {
+        Write-Verbose "Licensing could not be profiled from the results file: $($_.Exception.Message)"
+        return $null
+    }
+    if ((Get-TPObjectField -Item $licProfile -Key 'HasLicenseData' -Default $false) -ne $true) { return $null }
+    return $licProfile
 }
 
 function Get-TPLicensePlanRules {
