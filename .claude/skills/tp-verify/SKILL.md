@@ -152,8 +152,8 @@ this skill does not.
 - the Windows-only test contexts, on any other OS;
 - `dast.yml` (ZAP), `codeql.yml`, `secret-scan.yml` (gitleaks, TruffleHog),
   `zizmor.yml`, `oss-scanner-image.yml` (Trivy), `scorecard.yml`,
-  `dependency-review.yml` and `release.yml`, which need images, network or
-  GitHub;
+  `dependency-review.yml`, `claude-security.yml` and `release.yml`, which
+  need images, network, a model credential or GitHub;
 - any live-tenant validation.
 
 ## 6. Inspect the results; don't trust the last line alone
