@@ -2,7 +2,8 @@
 
 A profile is the practice-specific data the tool runs with: company name and contact for the
 reports, colors, the default report framework, the DMARC reporting address, the EDR and awareness
-platforms declared across every client, monitoring addresses, and rates. Nothing in a profile
+platforms declared across every client, monitoring addresses, rates, and the offer text that closes
+the prospect snapshot (`ProspectOffer`). Nothing in a profile
 changes what is assessed or how it is scored.
 
 - `Config/branding.psd1` is the active profile by default. The shipped copy is neutral.

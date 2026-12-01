@@ -118,7 +118,11 @@ Describe 'Python runs through the helper; the sensitive writer never follows a l
     }
 
     It 'the installer loads the Python helper before probing' {
-        (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Install-TPPrerequisites.ps1') -Raw) | Should -Match "\. \(Join-Path \`$PSScriptRoot 'Lib/Invoke-TPPython\.ps1'\)"
+        # The installer loads every helper from its one list (TP.InstallerReadiness.Tests.ps1).
+        $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Install-TPPrerequisites.ps1') -Raw
+        $text | Should -Match "\(Join-Path \`$scriptDir 'Lib' 'Invoke-TPPython\.ps1'\)"
+        $text | Should -Match 'foreach \(\$helper in \$helperPaths\) \{ \. \$helper \}'
+        $text.IndexOf('foreach ($helper in $helperPaths)') | Should -BeLessThan $text.IndexOf('Find-TPPython')
     }
 
     It 'Set-TPSensitiveFileContent still writes an ordinary new or existing file' {

@@ -226,7 +226,18 @@ try {
 # fails under RemoteSigned with nothing installed. So the run stops HERE when
 # the policy would refuse a helper, names the files and asks for the review
 # before the relaunch, instead of failing half-way with a policy error.
-$helperPaths = @((Join-Path $scriptDir 'Lib' 'Get-TPModuleInstallScope.ps1'), (Join-Path $scriptDir 'Lib' 'Invoke-TPPython.ps1'))
+# Every helper the installer dot-sources is in this one list, in load order, and is
+# loaded from it below: the duplicate-MSAL check used to dot-source Get-TPModuleHealth
+# and Repair-TPModuleHealth on their own, without Get-TPObjectField, which
+# Repair-TPModuleHealth calls, so the check could not finish before the module was
+# imported. A helper outside the list would also escape the policy check here.
+$helperPaths = @(
+    (Join-Path $scriptDir 'Lib' 'Get-TPModuleInstallScope.ps1')
+    (Join-Path $scriptDir 'Lib' 'Invoke-TPPython.ps1')
+    (Join-Path $scriptDir 'Lib' 'Get-TPObjectField.ps1')
+    (Join-Path $scriptDir 'Lib' 'Get-TPModuleHealth.ps1')
+    (Join-Path $scriptDir 'Lib' 'Repair-TPModuleHealth.ps1')
+)
 $policyNow = [string](Get-ExecutionPolicy)
 if ($policyNow -in @('RemoteSigned', 'AllSigned')) {
     $refused = @(foreach ($h in $helperPaths) {
@@ -270,8 +281,7 @@ Write-Host "[4/6] Checking PowerShell modules..." -ForegroundColor Cyan
 # same conclusion — that prompt previously hardcoded CurrentUser with no
 # OneDrive check at all, silently recreating the exact condition this
 # installer exists to avoid.
-. (Join-Path $PSScriptRoot 'Lib/Get-TPModuleInstallScope.ps1')
-. (Join-Path $PSScriptRoot 'Lib/Invoke-TPPython.ps1')
+foreach ($helper in $helperPaths) { . $helper }
 $scopeInfo    = Get-TPModuleInstallScope
 $installScope = $scopeInfo.Scope
 
@@ -311,8 +321,12 @@ if ($exoFloor.StoreBuild) {
     Write-Host "      The Exchange Online module has failed to import from it. Install the MSI build:" -ForegroundColor Yellow
     Write-Host "      winget install --id Microsoft.PowerShell --source winget   (then use 'PowerShell 7 (x64)' from the Start menu)" -ForegroundColor DarkYellow
 }
+# Microsoft.Graph.Authentication's range is the one the module manifest requires
+# (Get-TPRequiredModuleRange): a floor below it passed a workstation whose module
+# then refused to load.
+$graphRange = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
 $moduleSpecs = @(
-    @{ Name='Microsoft.Graph.Authentication'; MinVersion='2.0.0';        PinVersion=$null; MaxVersion=$null          }
+    @{ Name='Microsoft.Graph.Authentication'; MinVersion=$graphRange.Min; PinVersion=$null; MaxVersion=$graphRange.Max }
     @{ Name='ExchangeOnlineManagement';       MinVersion=$exoFloor.Min;  PinVersion=$null; MaxVersion=$exoFloor.Max }
     @{ Name='MicrosoftTeams';                 MinVersion='5.0.0';  PinVersion=$null; MaxVersion=$null   }
 )
@@ -370,7 +384,9 @@ foreach ($spec in $moduleSpecs) {
             Write-Host "  [!] $name $min or later cannot be installed on PowerShell $psVer; skipped." -ForegroundColor Red
             continue
         }
-        if ($installed -and $max -and $installed.Version -gt [version]$max) {
+        if ($installed -and $max -and $installed.Version -gt [version]$max -and $name -ne 'ExchangeOnlineManagement') {
+            Write-Host "  [!] $name $($installed.Version) is newer than the module manifest allows (up to $max), so TenantPosture will not load with it alone. Install a version in [$min,$max]." -ForegroundColor Yellow
+        } elseif ($installed -and $max -and $installed.Version -gt [version]$max) {
             Write-Host "  [!] $name $($installed.Version) is newer than PowerShell $psVer supports (up to $max). Upgrade PowerShell, or install a version in [$min,$max]." -ForegroundColor Yellow
         }
         if ($installed -and $installed.Version -lt $min -and $name -eq 'ExchangeOnlineManagement') {
@@ -400,11 +416,9 @@ foreach ($spec in $moduleSpecs) {
 Write-Host ""
 Write-Host "[-] Checking for duplicate MSAL carrier versions..." -ForegroundColor Cyan
 try {
-    $repairLib = Join-Path $PSScriptRoot 'Lib/Repair-TPModuleHealth.ps1'
-    $healthLib = Join-Path $PSScriptRoot 'Lib/Get-TPModuleHealth.ps1'
-    if ((Test-Path -LiteralPath $repairLib) -and (Test-Path -LiteralPath $healthLib)) {
-        . $healthLib
-        . $repairLib
+    # Get-TPModuleHealth, Repair-TPModuleHealth and Get-TPObjectField were loaded
+    # with the other helpers ($helperPaths), so this runs before the module is imported.
+    if (Get-Command Repair-TPModuleHealth -ErrorAction SilentlyContinue) {
         $plan = Repair-TPModuleHealth -PlanOnly
         if (@($plan.Planned).Count -eq 0) {
             Write-Host "  [+] No duplicate versions of the MSAL carriers — OK" -ForegroundColor Green
@@ -456,13 +470,16 @@ Write-Host "[6/6] Optional: Python + openpyxl (for XLSX compliance matrix)..." -
 if ($SkipPython) {
     Write-Host "  [-] Skipped (XLSX matrix will not be generated)" -ForegroundColor DarkGray
 } else {
-    $pythonCmd = $null
-    foreach ($py in @('python','python3','py')) {
-        if (Get-Command $py -ErrorAction SilentlyContinue) { $pythonCmd = $py; break }
+    # A name that resolves is not a Python: the Microsoft Store alias python.exe
+    # resolves and opens the Store. Find-TPPython accepts only an interpreter
+    # that reports a Python 3 version, and returns its full path.
+    $found = Find-TPPython
+    foreach ($s in @($found.Skipped)) {
+        Write-Host "  [!] Passed over $($s.Path): $($s.Reason)" -ForegroundColor Yellow
     }
+    $pythonCmd = $found.Path
     if ($pythonCmd) {
-        $ver = & $pythonCmd --version 2>&1
-        Write-Host "  [+] Python found: $ver" -ForegroundColor Green
+        Write-Host "  [+] Python found: Python $($found.Version) ($pythonCmd)" -ForegroundColor Green
         # Check openpyxl
         $openpyxlOk = $false
         try {

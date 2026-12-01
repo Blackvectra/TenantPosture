@@ -1,0 +1,371 @@
+{
+  "_comment": "ASD Essential Eight Maturity Model mapping. The framework entry in Config/frameworks.json (Id EssentialEight) defines the eight mitigation strategies and their codes; this file holds the requirements the tool cites, which controls partly evidence each one and why, and the controls considered and not mapped. A citation in Config/controls.json References.EssentialEight names a requirement Id below, and every citation has exactly one Mappings entry (Testing/TP.EssentialEight.Tests.ps1). A VIEW over the findings (Get-TPEssentialEightView): it creates no finding, changes no verdict and moves no score, and it never states that a tenant reaches a maturity level. Requirement wording is the Australian Government Information Security Manual (ISM) control text as Microsoft Learn's Essential Eight pages reproduce it (US spelling); a requirement without a confirmed ISM number carries the ASD Blueprint wording and Ism null.",
+  "Source": {
+    "Document": "Essential Eight Maturity Model",
+    "Edition": "November 2023",
+    "Publisher": "Australian Signals Directorate (Australian Cyber Security Centre)",
+    "Url": "https://www.cyber.gov.au/resources-business-and-government/essential-cybersecurity/essential-eight/essential-eight-maturity-model",
+    "PdfUrl": "https://www.cyber.gov.au/sites/default/files/2026-10/Essential%20Eight%20maturity%20model%20%28November%202023%29.pdf",
+    "CheckedOn": "2026-11-30",
+    "EditionEvidence": "On 2026-11-30 the newest edition cyber.gov.au lists is November 2023: its maturity model PDF and change summary were re-published in 2025-03 and 2026-10 under the November 2023 title. ASD consulted on a successor (the ASD Essentials series) in mid-2026; no replacement had been released.",
+    "LevelSources": [
+      "ASD Blueprint for Secure Cloud, Essential Eight pages (https://blueprint.asd.gov.au/security-and-governance/essential-eight/), which state each strategy's requirements by maturity level",
+      "Microsoft Learn, ACSC Essential Eight guidance (https://learn.microsoft.com/compliance/anz/e8-overview), which tabulates the ISM control (March 2025 ISM) and maturity levels of each requirement"
+    ],
+    "Limitation": "cyber.gov.au returned HTTP 503 to every request on 2026-11-30, so the requirement wording and levels were read from the ASD Blueprint and Microsoft Learn rather than from the maturity model PDF itself. Where the two disagree (Secure Admin Workstations: the Blueprint places them at Maturity Level Three, Microsoft's ISM table at Two and Three) this file follows the Blueprint and says so in the requirement's LevelNote. Compare each requirement with the PDF before relying on a level."
+  },
+  "Relations": {
+    "Equivalent": "The evaluator judges every element the requirement states, for every system the requirement covers.",
+    "Partial": "The evaluator judges part of what the requirement states: some systems, some users, some of the settings, or a weaker form of it. The Note says which part. A Satisfied finding is evidence toward the requirement, never proof that it is met."
+  },
+  "Coverage": {
+    "AC": {
+      "Level": "None",
+      "Note": "No control reads application control (App Control for Business or AppLocker) policies, rule sets or the Microsoft recommended block lists. The Attack Surface Reduction prevalence rule INT-2.2 judges is not application control."
+    },
+    "PA": {
+      "Level": "None",
+      "Note": "No control reads application patch state, Microsoft 365 Apps update channels or deadlines, vulnerability scanning or asset discovery. Microsoft patches the Microsoft 365 online services themselves; the tool reads nothing that shows it."
+    },
+    "MAC": {
+      "Level": "Partial",
+      "Note": "INT-2.6 reads the Intune Office macro settings for Word, Excel, PowerPoint and Access, and INT-2.2 the Win32 API Attack Surface Reduction rule. Which users have a demonstrated business requirement for macros, macro antivirus scanning, trusted publisher lists and macro execution logging are not read."
+    },
+    "UAH": {
+      "Level": "Partial",
+      "Note": "INT-2.2 reads four of the Maturity Level Two Attack Surface Reduction rules. Web browser settings (Internet Explorer 11, Java, web advertisements), ASD and vendor hardening of browsers, Office and PDF software, OLE package activation, .NET Framework 3.5, PowerShell 2.0, Constrained Language Mode and PowerShell and command line logging are not read."
+    },
+    "RAP": {
+      "Level": "Partial",
+      "Note": "Evidence covers Microsoft Entra directory roles only: PIM eligibility, activation approval and duration, access reviews, inactive accounts, a device requirement for administrators and Windows LAPS. Separate privileged operating environments, jump servers, internet and email restrictions on privileged accounts, Credential Guard and the logging requirements are not read."
+    },
+    "POS": {
+      "Level": "Little",
+      "Note": "INT-2.5 reads the Windows Update for Business rings Intune assigns to workstations. Patch timeframes as released, servers, network devices, drivers, firmware, vulnerability scanning and operating system support status are not read."
+    },
+    "MFA": {
+      "Level": "Partial",
+      "Note": "Evidence covers sign-in to Microsoft 365 and other applications that authenticate through Microsoft Entra ID. MFA to systems (workstations and servers), to online services that do not use Entra ID and to data repositories, and the central logging and analysis of MFA events, are not read."
+    },
+    "RB": {
+      "Level": "Little",
+      "Note": "PVW-2.5 and EXO-9.1 read Microsoft 365 retention, which Microsoft's Essential Eight guidance treats as the backup of data stored in the service. Backups of applications and settings, restoration testing and access to backups are not read. Whether in-service retention counts as a backup for ASD's requirement is an owner decision (docs/TP-ESSENTIAL-EIGHT.md)."
+    }
+  },
+  "Requirements": [
+    {
+      "Id": "MAC-ML1-1488",
+      "Strategy": "MAC",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1488",
+      "Requirement": "Microsoft Office macros in files originating from the internet are blocked."
+    },
+    {
+      "Id": "MAC-ML1-1489",
+      "Strategy": "MAC",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1489",
+      "Requirement": "Microsoft Office macro security settings cannot be changed by users."
+    },
+    {
+      "Id": "MAC-ML2-1673",
+      "Strategy": "MAC",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1673",
+      "Requirement": "Microsoft Office macros are blocked from making Win32 API calls."
+    },
+    {
+      "Id": "MAC-ML3-1674",
+      "Strategy": "MAC",
+      "MaturityLevel": 3,
+      "Ism": "ISM-1674",
+      "Requirement": "Only Microsoft Office macros running from within a sandboxed environment, a Trusted Location or that are digitally signed by a trusted publisher are allowed to execute."
+    },
+    {
+      "Id": "UAH-ML2-1667",
+      "Strategy": "UAH",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1667",
+      "Requirement": "Microsoft Office is blocked from creating child processes."
+    },
+    {
+      "Id": "UAH-ML2-1668",
+      "Strategy": "UAH",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1668",
+      "Requirement": "Microsoft Office is blocked from creating executable content."
+    },
+    {
+      "Id": "UAH-ML2-1669",
+      "Strategy": "UAH",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1669",
+      "Requirement": "Microsoft Office is blocked from injecting code into other processes."
+    },
+    {
+      "Id": "UAH-ML2-1670",
+      "Strategy": "UAH",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1670",
+      "Requirement": "PDF software is blocked from creating child processes."
+    },
+    {
+      "Id": "RAP-ML1-1507",
+      "Strategy": "RAP",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1507",
+      "Requirement": "Requests for privileged access to systems, applications and data repositories are validated when first requested."
+    },
+    {
+      "Id": "RAP-ML2-1647",
+      "Strategy": "RAP",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1647",
+      "Requirement": "Privileged access to systems, applications and data repositories is disabled after 12 months unless revalidated."
+    },
+    {
+      "Id": "RAP-ML2-1648",
+      "Strategy": "RAP",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1648",
+      "Requirement": "Privileged access to systems and applications is disabled after 45 days of inactivity."
+    },
+    {
+      "Id": "RAP-ML2-CRED",
+      "Strategy": "RAP",
+      "MaturityLevel": 2,
+      "Ism": null,
+      "Requirement": "Credentials for break glass accounts, local administrator accounts and service accounts are long, unique, unpredictable and managed.",
+      "LevelNote": "Wording and level from the ASD Blueprint; the ISM number was not confirmed."
+    },
+    {
+      "Id": "RAP-ML3-JIT",
+      "Strategy": "RAP",
+      "MaturityLevel": 3,
+      "Ism": null,
+      "Requirement": "Just-in-time administration is used for administering systems and applications.",
+      "LevelNote": "Wording and level from the ASD Blueprint; the ISM number was not confirmed."
+    },
+    {
+      "Id": "RAP-ML3-1898",
+      "Strategy": "RAP",
+      "MaturityLevel": 3,
+      "Ism": "ISM-1898",
+      "Requirement": "Secure Admin Workstations are used in the performance of administrative activities.",
+      "LevelNote": "The ASD Blueprint places Secure Admin Workstations at Maturity Level Three (jump servers at Two); Microsoft's ISM table lists ISM-1898 at Levels Two and Three. Confirm against the maturity model."
+    },
+    {
+      "Id": "POS-ML1-1695",
+      "Strategy": "POS",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1695",
+      "Requirement": "Patches, updates or other vendor mitigations for vulnerabilities in operating systems of workstations, non-internet-facing servers and non-internet-facing network devices are applied within one month of release."
+    },
+    {
+      "Id": "MFA-ML1-1401",
+      "Strategy": "MFA",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1401",
+      "Requirement": "Multi-factor authentication uses either: something users have and something users know, or something users have that is unlocked by something users know or are."
+    },
+    {
+      "Id": "MFA-ML1-1504",
+      "Strategy": "MFA",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1504",
+      "Requirement": "Multi-factor authentication is used to authenticate users to their organization's online services that process, store or communicate their organization's sensitive data."
+    },
+    {
+      "Id": "MFA-ML2-1872",
+      "Strategy": "MFA",
+      "MaturityLevel": 2,
+      "Ism": "ISM-1872",
+      "Requirement": "Multi-factor authentication used for authenticating users of online services is phishing-resistant."
+    },
+    {
+      "Id": "RB-ML1-1511",
+      "Strategy": "RB",
+      "MaturityLevel": 1,
+      "Ism": "ISM-1511",
+      "Requirement": "Backups of data, applications and settings are performed and retained in accordance with business criticality and business continuity requirements."
+    }
+  ],
+  "Mappings": [
+    {
+      "Control": "AAD-1.2",
+      "Requirement": "MFA-ML1-1504",
+      "Relation": "Partial",
+      "Note": "Judges a Conditional Access policy requiring MFA for all users on all cloud apps (Security Defaults counts only in part). That covers Microsoft 365 and every application that signs users in through Microsoft Entra ID; online services that authenticate elsewhere are not read."
+    },
+    {
+      "Control": "AAD-17.3",
+      "Requirement": "MFA-ML1-1401",
+      "Relation": "Partial",
+      "Note": "SMS and Voice call disabled in the authentication methods policy removes SMS sign-in, a single-factor method Microsoft's Essential Eight guidance lists as not permitted at Maturity Level One. It does not establish that every method left enabled meets the requirement, and the legacy MFA and SSPR policies are not read."
+    },
+    {
+      "Control": "AAD-17.5",
+      "Requirement": "MFA-ML1-1401",
+      "Relation": "Partial",
+      "Note": "Email OTP disabled in the authentication methods policy removes a single-factor method Microsoft's Essential Eight guidance lists as not permitted at Maturity Level One. It does not establish that every method left enabled meets the requirement."
+    },
+    {
+      "Control": "AAD-1.3",
+      "Requirement": "MFA-ML2-1872",
+      "Relation": "Partial",
+      "Note": "Judges the phishing-resistant authentication strength required on all resources for the administrator roles CIS 5.2.2.5 names. The requirement covers every user of online services; other users are not judged here."
+    },
+    {
+      "Control": "AAD-3.5",
+      "Requirement": "RAP-ML1-1507",
+      "Relation": "Partial",
+      "Note": "Approval required for each Global Administrator activation in PIM validates requests for that role. Requests for other roles, and for privileged access to systems, applications and data repositories outside Microsoft Entra roles, are not read."
+    },
+    {
+      "Control": "AAD-8.2",
+      "Requirement": "RAP-ML2-1647",
+      "Relation": "Partial",
+      "Note": "Judges that a recurring access review covers privileged directory roles. The review interval (12 months or less) and whether access that is not revalidated is removed are not judged, and privileged access outside Microsoft Entra roles is not read."
+    },
+    {
+      "Control": "AAD-12.3",
+      "Requirement": "RAP-ML2-1648",
+      "Relation": "Partial",
+      "Note": "No enabled member account may be inactive for more than 35 days, which includes privileged accounts and is stricter than 45 days. Inactivity is judged from the account's last sign-in, not from use of its privileged access, and accounts outside Microsoft Entra ID are not read."
+    },
+    {
+      "Control": "INT-4.1",
+      "Requirement": "RAP-ML2-CRED",
+      "Relation": "Partial",
+      "Note": "Every assigned Windows LAPS policy backs local administrator passwords up to Microsoft Entra ID, so they are unique and managed on the devices it covers. Password length and complexity, break glass and service account credentials and the policy's assignment scope are not judged."
+    },
+    {
+      "Control": "AAD-3.2",
+      "Requirement": "RAP-ML3-JIT",
+      "Relation": "Partial",
+      "Note": "Privileged directory roles held only as PIM eligible assignments (break glass accounts excepted) are activated just in time. Administration of systems and applications outside Microsoft Entra roles is not read."
+    },
+    {
+      "Control": "AAD-3.6",
+      "Requirement": "RAP-ML3-JIT",
+      "Relation": "Partial",
+      "Note": "A maximum PIM activation duration bounds each just-in-time grant for directory roles. It does not establish that roles are held eligible rather than permanent (AAD-3.2), and systems outside Microsoft Entra roles are not read."
+    },
+    {
+      "Control": "AAD-11.7",
+      "Requirement": "RAP-ML3-1898",
+      "Relation": "Partial",
+      "Note": "Conditional Access requires a compliant device for privileged roles and blocks them outside a designated device filter. Whether the devices the filter selects are Secure Admin Workstations, and administration outside Microsoft Entra sign-in, are not read."
+    },
+    {
+      "Control": "INT-2.6",
+      "Requirement": "MAC-ML1-1488",
+      "Relation": "Partial",
+      "Note": "Judges Block macros from running in Office files from the Internet enabled for Word, Excel, PowerPoint and Access in the assigned Intune policies. Other Office applications and the policies' assignment scope are not judged."
+    },
+    {
+      "Control": "INT-2.6",
+      "Requirement": "MAC-ML1-1489",
+      "Relation": "Partial",
+      "Note": "Settings an Intune policy delivers cannot be changed by standard users (Microsoft's Essential Eight measure for ISM-1489). Only the macro settings INT-2.6 judges, for Word, Excel, PowerPoint and Access, are covered."
+    },
+    {
+      "Control": "INT-2.6",
+      "Requirement": "MAC-ML3-1674",
+      "Relation": "Partial",
+      "Note": "VBA Macro Notification Settings allow digitally signed macros only (or disable all macros) for Word, Excel and PowerPoint, and Trusted Locations on the network are not allowed. Whether a signer is a trusted publisher, sandboxing and local Trusted Locations are not judged."
+    },
+    {
+      "Control": "INT-2.2",
+      "Requirement": "MAC-ML2-1673",
+      "Relation": "Partial",
+      "Note": "The Block Win32 API calls from Office macros rule must be in Block mode in the assigned Attack Surface Reduction policies. The policies' assignment scope (every workstation) is not judged."
+    },
+    {
+      "Control": "INT-2.2",
+      "Requirement": "UAH-ML2-1667",
+      "Relation": "Partial",
+      "Note": "The Block all Office applications from creating child processes rule is accepted in Audit or Warn mode as well as Block, and Audit does not block. The policies' assignment scope is not judged."
+    },
+    {
+      "Control": "INT-2.2",
+      "Requirement": "UAH-ML2-1668",
+      "Relation": "Partial",
+      "Note": "The Block Office applications from creating executable content rule must be in Block mode in the assigned Attack Surface Reduction policies. The policies' assignment scope is not judged."
+    },
+    {
+      "Control": "INT-2.2",
+      "Requirement": "UAH-ML2-1669",
+      "Relation": "Partial",
+      "Note": "The Block Office applications from injecting code into other processes rule must be in Block mode in the assigned Attack Surface Reduction policies. The policies' assignment scope is not judged."
+    },
+    {
+      "Control": "INT-2.2",
+      "Requirement": "UAH-ML2-1670",
+      "Relation": "Partial",
+      "Note": "The Block Adobe Reader from creating child processes rule must be in Block mode. Other PDF software is not covered, and the policies' assignment scope is not judged."
+    },
+    {
+      "Control": "INT-2.5",
+      "Requirement": "POS-ML1-1695",
+      "Relation": "Partial",
+      "Note": "Every assigned Windows Update for Business ring keeps automatic updates on, installs every day and stops users pausing updates. Quality update deferral and deadlines are not read, so installation within one month is not established; servers and network devices are not read."
+    },
+    {
+      "Control": "PVW-2.5",
+      "Requirement": "RB-ML1-1511",
+      "Relation": "Partial",
+      "Note": "Enabled retention policies cover Exchange, SharePoint, OneDrive and Teams, which Microsoft's Essential Eight guidance treats as the backup of data held in Microsoft 365. Retention against business criticality and backups of applications and settings are not judged."
+    },
+    {
+      "Control": "EXO-9.1",
+      "Requirement": "RB-ML1-1511",
+      "Relation": "Partial",
+      "Note": "Every mailbox is under a hold or retention policy, so mailbox content survives deletion. Retention against business criticality, other data and backups of applications and settings are not judged."
+    }
+  ],
+  "NotMapped": [
+    {
+      "Control": "AAD-10.2",
+      "Considered": "RAP ISM-0445, a dedicated privileged account used solely for privileged duties",
+      "Reason": "The evaluator judges that administrator accounts are cloud-only, not that they are separate from the person's everyday account.",
+      "EarnBy": "Judge that each account holding an administrator role has no mailbox or productivity license and is not the holder's everyday account."
+    },
+    {
+      "Control": "INT-4.3",
+      "Considered": "POS ISM-1501, operating systems no longer supported by vendors are replaced",
+      "Reason": "The evaluator judges that a minimum OS version rule exists and that 90% of devices are compliant, not that the minimum is a supported version.",
+      "EarnBy": "Compare each policy's minimum OS version with the vendor's supported releases."
+    },
+    {
+      "Control": "AAD-16.7",
+      "Considered": "RAP, credentials for local administrator accounts are long, unique, unpredictable and managed",
+      "Reason": "The tenant switch is a prerequisite and rotates nothing; INT-4.1 judges the Intune policy that does.",
+      "EarnBy": ""
+    },
+    {
+      "Control": "AAD-1.1",
+      "Considered": "MFA ISM-1504",
+      "Reason": "Blocking legacy authentication closes a path around MFA, which Microsoft's Essential Eight guidance recommends in addition to the requirements; it does not itself require MFA.",
+      "EarnBy": ""
+    },
+    {
+      "Control": "PVW-1.1",
+      "Considered": "RAP ISM-1509 and ISM-1650 and MFA ISM-1683, privileged access, account management and MFA events centrally logged",
+      "Reason": "The unified audit log being on is not central logging of those events in the sense the requirement uses, and Microsoft Entra sign-in logs are not read.",
+      "EarnBy": "Read Microsoft Entra diagnostic settings and judge that sign-in and audit logs are exported to a central log store."
+    },
+    {
+      "Control": "PVW-3.1",
+      "Considered": "RAP ISM-1509 and ISM-1650, privileged access and account management events centrally logged",
+      "Reason": "Manual: the evaluator always reports not assessed, so it can never evidence the requirement.",
+      "EarnBy": ""
+    },
+    {
+      "Control": "INT-2.2",
+      "Considered": "AC, Microsoft's vulnerable driver block list (Maturity Level Three)",
+      "Reason": "The Block abuse of exploited vulnerable signed drivers Attack Surface Reduction rule is a different mechanism from the App Control for Business vulnerable driver block list the requirement names.",
+      "EarnBy": ""
+    }
+  ]
+}

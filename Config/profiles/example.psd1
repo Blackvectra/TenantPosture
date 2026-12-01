@@ -21,7 +21,7 @@
     LogoUrl        = ''
 
     # Which framework cards the HTML report shows when -Framework is not
-    # given: NIST, CIS, SCuBA, CMMC or All. Presentation only: every framework
+    # given: NIST, CIS, SCuBA, CMMC, EssentialEight or All. Presentation only: every framework
     # is still scored and the results JSON is unchanged.
     DefaultFramework = 'NIST'
 
@@ -62,4 +62,10 @@
     AssessmentFee  = 2500
     RegulatedFee   = 3500
     GovernanceFee  = 1500
+
+    # Optional: the offer text that closes the prospect snapshot
+    # (-ProspectSnapshot / New-TPProspectSnapshot.ps1), printed beside the
+    # contact details above. Empty prints no offer. Write what was checked and
+    # what you offer; never call a tenant compliant, secure or safe.
+    ProspectOffer  = 'A walkthrough of these results with one of our engineers, at no charge.'
 }

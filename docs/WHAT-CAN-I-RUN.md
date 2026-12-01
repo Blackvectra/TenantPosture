@@ -23,8 +23,10 @@ coming back to this after six months, start here.
 | Print device guidance (no scan) | `New-TPDeviceGuide.ps1` |
 | Compare two tenants (a prospect against a client) | `Compare-TPTenantBaseline.ps1 -ResultsA a.json -ResultsB b.json -OutputPath .\out` |
 | See every client at once (who is due, what regressed) | `New-TPFleetDashboard.ps1` |
+| See what got worse since the last run (scheduled monitoring) | `New-TPDriftReport.ps1 -Path .\output -Tenant <tenant>` |
 | Prove a fix to a client | `Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\<before>-results.json` |
 | Hand a new client "where you stand" + a 30/60/90 plan | Add `-OnboardingReport` |
+| Hand a prospective client a one-page snapshot | Add `-ProspectSnapshot`, or `New-TPProspectSnapshot.ps1 -ResultsPath <json>` |
 | Set up a new machine | `Install-TPPrerequisites.ps1` |
 | Actually change tenant settings | `Apply-TPBaseline.ps1` — the only one that writes |
 
@@ -59,6 +61,7 @@ Parameters worth knowing:
 | `-SSPAnswers <psd1>` | The client's written answers for the 69 requirements no scan reaches. |
 | `-ImprovementPlan` | Also emit the NIST 800-53 improvement plan — what to do next, in order. |
 | `-OnboardingReport` | Also emit the new-client onboarding report (where you stand, a 30/60/90-day plan). Refused on a `-ControlId` run. |
+| `-ProspectSnapshot` | Also emit the one-page prospect snapshot (evidence completeness, top five findings, what was not assessed, your contact and offer). Names no account. Refused on a `-ControlId` run. |
 | `-AccountLifecycle` | Also emit the account lifecycle view: leavers still holding licenses, roles or forwarding, inactive members, and direct license and role assignments. |
 | `-GroupHygiene` | Also emit the group hygiene view: group names against the naming convention in `Config/group-naming/<tenant-domain>.json`, likely duplicate groups for review, and Entra ID's group naming policy as read. Reads each group's members too. |
 | `-ProofAgainst <json>` | After the run, write a proof-of-fix certificate against that earlier run of the same tenant. |
@@ -323,6 +326,34 @@ state before and after with a verdict, both run times, tool versions and both
 files' SHA-256. Not verifiable is never shown as fixed; two tenants, or an "after"
 that is older, are refused.
 
+### `New-TPProspectSnapshot.ps1` — connects to nothing
+
+The one-page prospect snapshot from a saved full run (the same page as
+`-ProspectSnapshot`):
+
+```powershell
+.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-20261001-090000-results.json
+```
+
+**Gives you:** `<results base>-prospect-snapshot.html` (print it to PDF) and `.md`:
+the tenant and run date, controls scored and not assessed and why, the maturity
+label (provisional when the evidence is incomplete), the top five open findings
+with their business risk, what was not assessed, and the contact and offer from
+the profile (`ProspectOffer`). It names no account. A partial or quick run and an
+incident-response file are refused (exit 4).
+### `New-TPDriftReport.ps1` — connects to nothing
+
+What got worse since the previous run of one tenant, for a scheduled assessment
+(see "Scheduled drift monitoring" in the README for unattended app-only runs):
+
+.\New-TPDriftReport.ps1 -Path .\output -Tenant contoso      # newest run vs the one before it
+.\New-TPDriftReport.ps1 -BeforeResults earlier-results.json -AfterResults later-results.json
+
+**Gives you:** `<tenant>-drift-<time>.html` and `.md`: regressions first, then
+controls newly not assessed (never counted as regressions), then improvements.
+Exit 5 when something regressed, 6 when only coverage was lost, 0 otherwise, and
+4 when it could not compare (fewer than two runs, two tenants, two selections).
+
 ---
 
 ## Setup and write mode
@@ -331,7 +362,8 @@ that is older, are refused.
 
 Run once on a fresh machine. Installs or updates the modules, choosing the
 ExchangeOnlineManagement version your PowerShell supports, sets execution
-policy, unblocks files, optionally installs Python + openpyxl for XLSX output.
+policy, unblocks files, and installs openpyxl for XLSX output when it finds a Python 3
+interpreter (the Microsoft Store `python` alias does not count; it does not install Python).
 
 Run it **elevated** if your PowerShell module path is inside OneDrive — it will
 tell you if it is.

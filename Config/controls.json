@@ -60,7 +60,10 @@
         "ISO27001": "A.5.17, A.8.5",
         "SOC2": "CC6.1",
         "HIPAA": "§164.312(d)",
-        "PCIDSS": "Req 8.4"
+        "PCIDSS": "Req 8.4",
+        "EssentialEight": [
+          "MFA-ML1-1504"
+        ]
       },
       "LicenseRequirement": "M365 Business Premium or Entra ID P1"
     },
@@ -92,7 +95,10 @@
         "ISO27001": "A.8.2, A.8.5",
         "SOC2": "CC6.1",
         "HIPAA": "§164.312(d), §164.308(a)(4)(ii)(B)",
-        "PCIDSS": "Req 8.4"
+        "PCIDSS": "Req 8.4",
+        "EssentialEight": [
+          "MFA-ML2-1872"
+        ]
       },
       "LicenseRequirement": "M365 Business Premium or Entra ID P1"
     },
@@ -1825,7 +1831,10 @@
         "ISO27001": "A.8.2",
         "HIPAA": "§164.308(a)(4)(ii)(C)",
         "SOC2": "CC6.3",
-        "PCIDSS": "Req 7.2.5"
+        "PCIDSS": "Req 7.2.5",
+        "EssentialEight": [
+          "RAP-ML3-JIT"
+        ]
       },
       "LicenseRequirement": "Entra ID P2"
     },
@@ -1914,7 +1923,10 @@
         "ISO27001": "A.8.2",
         "HIPAA": "§164.308(a)(4)(ii)(B)",
         "SOC2": "CC6.3",
-        "PCIDSS": "Req 7.2.4"
+        "PCIDSS": "Req 7.2.4",
+        "EssentialEight": [
+          "RAP-ML1-1507"
+        ]
       },
       "LicenseRequirement": "Entra ID P2"
     },
@@ -1943,7 +1955,10 @@
         "HIPAA": "§164.308(a)(4)(ii)(C)",
         "SOC2": "CC6.3",
         "PCIDSS": "Req 7.2.5",
-        "ISO27001": "A.8.2"
+        "ISO27001": "A.8.2",
+        "EssentialEight": [
+          "RAP-ML3-JIT"
+        ]
       },
       "LicenseRequirement": "Entra ID P2"
     },
@@ -3326,7 +3341,10 @@
         "SOC2": "A1.2, CC2.1",
         "HIPAA": "§164.308(a)(7)(ii)(A)",
         "PCIDSS": "Req 10.5",
-        "ISO27001": "A.8.10, A.8.13"
+        "ISO27001": "A.8.10, A.8.13",
+        "EssentialEight": [
+          "RB-ML1-1511"
+        ]
       },
       "LicenseRequirement": "M365 Business Premium or E3+"
     },
@@ -3418,7 +3436,14 @@
         "HIPAA": "§164.308(a)(5)(ii)(B)",
         "SOC2": "CC6.8",
         "PCIDSS": "Req 5.4",
-        "ISO27001": "A.8.7"
+        "ISO27001": "A.8.7",
+        "EssentialEight": [
+          "MAC-ML2-1673",
+          "UAH-ML2-1667",
+          "UAH-ML2-1668",
+          "UAH-ML2-1669",
+          "UAH-ML2-1670"
+        ]
       },
       "LicenseRequirement": "Microsoft Defender for Endpoint Plan 1+"
     },
@@ -3511,7 +3536,10 @@
         "HIPAA": "§164.308(a)(1)(ii)(B), §164.308(a)(8)",
         "SOC2": "CC7.1, CC8.1",
         "PCIDSS": "Req 6.3.3",
-        "ISO27001": "A.8.8"
+        "ISO27001": "A.8.8",
+        "EssentialEight": [
+          "POS-ML1-1695"
+        ]
       },
       "LicenseRequirement": "M365 Business Premium or Intune Plan 1"
     },
@@ -3544,7 +3572,12 @@
         "HIPAA": "§164.308(a)(5)(ii)(B)",
         "SOC2": "CC6.8",
         "PCIDSS": "Req 2.2",
-        "ISO27001": "A.8.7, A.8.9"
+        "ISO27001": "A.8.7, A.8.9",
+        "EssentialEight": [
+          "MAC-ML1-1488",
+          "MAC-ML1-1489",
+          "MAC-ML3-1674"
+        ]
       },
       "LicenseRequirement": "Intune Plan 1 + Microsoft 365 Apps for enterprise (E3/E5)"
     },
@@ -3603,7 +3636,10 @@
         "ISO27001": "A.5.18, A.8.2",
         "SOC2": "CC6.3",
         "HIPAA": "§164.308(a)(4)",
-        "PCIDSS": "Req 7.2.4"
+        "PCIDSS": "Req 7.2.4",
+        "EssentialEight": [
+          "RAP-ML2-1647"
+        ]
       },
       "LicenseRequirement": "Entra ID P2"
     },
@@ -4786,7 +4822,10 @@
         "HIPAA": "§164.308(a)(3)(ii)(A)",
         "SOC2": "CC6.1",
         "PCIDSS": "Req 7.2.4",
-        "ISO27001": "A.8.2"
+        "ISO27001": "A.8.2",
+        "EssentialEight": [
+          "RAP-ML3-1898"
+        ]
       }
     },
     {
@@ -5334,7 +5373,10 @@
         "ISO27001": "A.5.17, A.8.2",
         "SOC2": "CC6.1",
         "HIPAA": "§164.308(a)(5)(ii)(D)",
-        "PCIDSS": "Req 2.2.2"
+        "PCIDSS": "Req 2.2.2",
+        "EssentialEight": [
+          "RAP-ML2-CRED"
+        ]
       }
     },
     {
@@ -6076,7 +6118,10 @@
           "T1078"
         ],
         "HIPAA": "§164.308(a)(4)(ii)(C)",
-        "PCIDSS": "Req 8.2.4"
+        "PCIDSS": "Req 8.2.4",
+        "EssentialEight": [
+          "RAP-ML2-1648"
+        ]
       }
     },
     {
@@ -6849,7 +6894,10 @@
         "ISO27001": "A.8.13",
         "SOC2": "A1.2",
         "HIPAA": "§164.308(a)(7)(ii)(A)",
-        "PCIDSS": "Req 10.5"
+        "PCIDSS": "Req 10.5",
+        "EssentialEight": [
+          "RB-ML1-1511"
+        ]
       },
       "LicenseRequirement": "Exchange Online Plan 2 or Exchange Online Archiving (M365 Business Premium, E3, E5)"
     },
@@ -7000,7 +7048,10 @@
         "ISO27001": "A.5.17, A.8.5",
         "SOC2": "CC6.1",
         "HIPAA": "§164.312(d)",
-        "PCIDSS": "Req 8.5"
+        "PCIDSS": "Req 8.5",
+        "EssentialEight": [
+          "MFA-ML1-1401"
+        ]
       },
       "LicenseRequirement": "Included (all plans)"
     },
@@ -7061,7 +7112,10 @@
         "ISO27001": "A.5.17",
         "SOC2": "CC6.1",
         "HIPAA": "§164.312(d)",
-        "PCIDSS": "Req 8.3"
+        "PCIDSS": "Req 8.3",
+        "EssentialEight": [
+          "MFA-ML1-1401"
+        ]
       },
       "LicenseRequirement": "Included (all plans)"
     },

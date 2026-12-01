@@ -742,4 +742,120 @@ exit 0
             (Invoke-Hook -Command 'git push origin feature && git branch -d scratch' -OpenBranch 'feature').ExitCode | Should -Be 0
         }
     }
+
+    # Blackvectra/TenantPosture#303: five ways the hook could still pass a push that git forces or
+    # sends somewhere else. Cases 1 and 3 were closed in #315; they are pinned here by number too.
+    Context 'Closes the bypasses listed in #303' {
+        It 'case 1: blocks a git alias for a forced push' {
+            & $script:Git -C $script:Repo config alias.fp 'push --force'
+            try {
+                $r = Invoke-Hook -Command 'git fp origin feature' -OpenBranch 'feature'
+            } finally {
+                & $script:Git -C $script:Repo config --unset alias.fp
+            }
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'open pull request'
+        }
+
+        It 'case 2: blocks an inline <Key>, whose file can configure a mirror or forced refspec' -ForEach @(
+            @{ Key = 'include.path'; Command = 'git -c include.path=/tmp/mirror.cfg push origin' }
+            @{ Key = 'include.path before a refspec'; Command = 'git -c include.path=/tmp/mirror.cfg push origin feature' }
+            @{ Key = 'includeIf'; Command = 'git -c includeIf.gitdir:/.path=/tmp/mirror.cfg push origin' }
+            @{ Key = 'INCLUDE.PATH'; Command = 'git -c INCLUDE.PATH=/tmp/mirror.cfg push origin' }
+            @{ Key = '--config-env=include.path'; Command = 'git --config-env=include.path=TEST_CFG push origin' }
+            @{ Key = 'include.path before a possible alias'; Command = 'git -c include.path=/tmp/alias.cfg fp origin feature' }
+        ) {
+            $r = Invoke-Hook -Command $Command -OpenBranch 'other'
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'include'
+            @($r.GhCalls | Where-Object { $_ -match 'search/issues' }).Count | Should -Be 0
+        }
+
+        It 'case 2: still allows an unforced push with an inline -c that is not an include' {
+            $r = Invoke-Hook -Command 'git -c core.quotepath=off push origin feature' -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 0
+            $r.GhCalls.Count | Should -Be 0
+        }
+
+        It 'case 3: blocks a nested push that inherits a configured <Kind>' -ForEach @(
+            @{ Kind = 'mirror'; Key = 'remote.origin.mirror'; Value = 'true' }
+            @{ Kind = '+ push refspec'; Key = 'remote.origin.push'; Value = '+refs/heads/feature:refs/heads/feature' }
+        ) {
+            & $script:Git -C $script:Repo config $Key $Value
+            try {
+                $r = Invoke-Hook -Command "bash -c 'git push origin'" -OpenBranch 'other'
+            } finally {
+                & $script:Git -C $script:Repo config --unset $Key
+            }
+            $r.ExitCode | Should -Be 2
+        }
+
+        It 'case 3: blocks a nested push that may run in another repository' {
+            (Invoke-Hook -Command "bash -c 'cd /elsewhere && git push origin'" -OpenBranch 'other').ExitCode | Should -Be 2
+        }
+
+        It 'case 3: allows <Shape> when no remote is configured to force' -ForEach @(
+            @{ Shape = 'a nested unforced push'; Command = "bash -c 'git push origin feature'" }
+            @{ Shape = 'a commit message that mentions git push'; Command = 'git commit -m "make git push quieter"' }
+        ) {
+            (Invoke-Hook -Command $Command -OpenBranch 'feature').ExitCode | Should -Be 0
+        }
+
+        It 'case 4: does not move to a directory named by a cd inside a heredoc body' {
+            # The body is text for cat; bash never runs the cd, so the push runs in the repository
+            # whose branch heads the open PR. The other repository's origin is another GitHub repo,
+            # where the fake gh's PR head does not match.
+            $clean = Join-Path $script:Tmp 'clean'
+            if (-not (Test-Path -LiteralPath $clean)) {
+                & $script:Git init -q -b feature $clean
+                & $script:Git -C $clean remote add origin 'https://github.com/acme/clean.git'
+            }
+            $r = Invoke-Hook -Command "cat <<EOF`ncd $clean`nEOF`ngit push --force origin feature" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'heredoc'
+        }
+
+        It 'case 4: blocks <Shape> beside a heredoc, since its verdict reads the repository' -ForEach @(
+            @{ Shape = 'a forced push to a branch with no open PR'; Command = "cat <<'EOF'`nnotes`nEOF`ngit push --force origin feature" }
+            @{ Shape = 'an unforced push with no refspec'; Command = "cat <<-EOF`n`tnotes`n`tEOF`ngit push origin" }
+            @{ Shape = 'an unforced push with no remote'; Command = "git commit -F - <<EOF`nmsg`nEOF`ngit push" }
+        ) {
+            $r = Invoke-Hook -Command $Command -OpenBranch 'other'
+            $r.ExitCode | Should -Be 2
+            $r.Stderr | Should -Match 'heredoc'
+        }
+
+        It 'case 4: allows <Shape>' -ForEach @(
+            @{ Shape = 'a commit-message heredoc, then a push naming its remote and branch'; Command = "git commit -F - <<'EOF'`nfix the push target`nEOF`ngit push origin feature" }
+            @{ Shape = 'a forced push with a here-string, which has no body'; Command = "git push --force origin feature <<< 'x'" }
+            @{ Shape = 'a heredoc with no push'; Command = "cat <<EOF`ncd /elsewhere`nEOF" }
+        ) {
+            (Invoke-Hook -Command $Command -OpenBranch 'other').ExitCode | Should -Be 0
+        }
+
+        It 'case 5: checks a remote branch literally named HEAD for <Spec>' -ForEach @(
+            @{ Spec = 'feature:HEAD' }
+            @{ Spec = '+feature:HEAD' }
+        ) {
+            # git pushes src:HEAD to refs/heads/HEAD on the remote, not to the current branch.
+            $r = Invoke-Hook -Command "git push --force origin $Spec" -OpenBranch 'HEAD'
+            $r.ExitCode | Should -Be 2
+            ($r.GhCalls -join "`n") | Should -Match 'head:HEAD '
+            ($r.GhCalls -join "`n") | Should -Not -Match 'head:feature '
+        }
+
+        It 'case 5: does not read feature:HEAD as the current branch' {
+            $r = Invoke-Hook -Command 'git push --force origin feature:HEAD' -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 0
+            ($r.GhCalls -join "`n") | Should -Match 'head:HEAD '
+        }
+
+        It 'case 5: still resolves a source-only <Spec> to the current branch' -ForEach @(
+            @{ Spec = 'HEAD' }, @{ Spec = '+HEAD' }, @{ Spec = '@' }
+        ) {
+            $r = Invoke-Hook -Command "git push --force origin $Spec" -OpenBranch 'feature'
+            $r.ExitCode | Should -Be 2
+            ($r.GhCalls -join "`n") | Should -Match 'head:feature '
+        }
+    }
 }
