@@ -430,6 +430,17 @@ param(
     # saved results file.
     [switch] $ProspectSnapshot,
 
+    # Group hygiene: Entra ID groups whose names do not match the client's
+    # naming convention (Config/group-naming/<tenant-domain>.json; none
+    # configured judges nothing), likely duplicate groups for review (same name
+    # once case and punctuation are ignored, names one or two edits apart,
+    # identical members) and Entra ID's own group naming policy as read. Also
+    # reads each group's members (one request or more per group), which a run
+    # without it or -AllFiles skips. Writes <base>-group-hygiene.html / .md;
+    # the view itself is always in the results JSON (GroupHygiene). Implied by
+    # -AllFiles. Suggests renames and merges; performs none.
+    [switch] $GroupHygiene,
+
     # Proof of fix: after this run, compare it with an earlier results file of the
     # SAME tenant and write a remediation certificate (<tenant>-proof-<time>.html
     # and .md) listing, for each control this run covered, the state before and
@@ -1367,7 +1378,7 @@ if (-not $skipCollection) {
     }
 
     if ($conn.Graph) {
-        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
+        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
         Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
         Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
         Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
@@ -1376,6 +1387,9 @@ if (-not $skipCollection) {
         Invoke-TPCollectorStep 'Guests, stale accounts, OAuth, licenses' 'Invoke-TPCollectAADInventory'
         Invoke-TPCollectorStep 'Application (app-only) permissions'     'Invoke-TPCollectAADAppPermissions'
         Invoke-TPCollectorStep 'Group creation and device settings'     'Invoke-TPCollectAADDirectorySettings'
+        # The group list for the group hygiene view; members (a request or more
+        # per group) only when its files are asked for.
+        Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
         if (-not $SkipSignInEvidence) {
             Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence'
         }
@@ -1736,6 +1750,27 @@ if (Get-Command Get-TPAccountLifecycle -ErrorAction SilentlyContinue) {
     }
 }
 
+# ── Group hygiene (naming convention, likely duplicates) ─────────────────────
+# A view over the AAD-Groups and Group.Unified reads. On every run (both paths)
+# into the results JSON; the files need -GroupHygiene or -AllFiles. No finding,
+# no score. The convention file is looked up by the CONNECTED domain. The model
+# variable is $groupHygieneView: $groupHygiene IS the -GroupHygiene switch.
+$groupHygieneView = $null
+if (Get-Command Get-TPGroupHygiene -ErrorAction SilentlyContinue) {
+    try {
+        $groupNaming = Get-TPGroupNamingConvention -TenantDomain ([string]$reportMetadata.TenantDomain)
+        if ($groupNaming.Error) { Write-Warning $groupNaming.Error }
+        $groupHygieneView = Get-TPGroupHygiene -NamingConvention $groupNaming
+        if ($groupHygieneView.Available) {
+            $ghc = $groupHygieneView.Counts
+            Write-Host "  [i] Group hygiene: $($groupHygieneView.Inventory.GroupCount) group(s) read; $($ghc.Named) section(s) name groups, $($ghc.NoneFound) found none in what was read, $($ghc.NotEstablished) not established, $($ghc.NotRead) not read, $($ghc.NotConfigured) not configured" -ForegroundColor DarkGray
+        }
+    } catch {
+        Write-Warning "Group hygiene view failed: $($_.Exception.Message)"
+        $reportMetadata['GroupHygieneError'] = $_.Exception.Message
+    }
+}
+
 # ── SCAP results (endpoint STIG / CIS scans), a separate view ────────────────
 $scapView = $null
 if ($ScapResults -and (Get-Command Get-TPScapView -ErrorAction SilentlyContinue)) {
@@ -1806,6 +1841,9 @@ $jsonPayload = @{
     IntuneChecklist     = $intuneChecklistView
     # Leavers and direct access, naming accounts by display name and UPN.
     AccountLifecycle    = $accountLifecycleView
+    # Group names against the client's convention and likely duplicate groups,
+    # by display name and object id (no member is named).
+    GroupHygiene        = $groupHygieneView
     # Imported SCAP (XCCDF) endpoint results: a separate view, never scored.
     ScapView            = $scapView
 } | ConvertTo-Json -Depth 12
@@ -2290,6 +2328,19 @@ if (-not $JsonOnly) {
                 Write-Host "  [i] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor DarkGray
             }
         } catch { Write-Warning "Prospect snapshot publish failed: $($_.Exception.Message)" }
+    }
+
+    # Group hygiene (naming convention, likely duplicates). Implied by -AllFiles.
+    if (($GroupHygiene -or $AllFiles) -and $null -ne $groupHygieneView -and (Get-Command Publish-TPGroupHygiene -ErrorAction SilentlyContinue)) {
+        try {
+            if ($groupHygieneView.Available) {
+                $ghFiles = Publish-TPGroupHygiene -Model $groupHygieneView -OutputPath (Join-Path $OutputPath "$baseName-group-hygiene.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                Write-TPReportFile 'Group hygiene (html)' $ghFiles.Html
+                Write-TPReportFile 'Group hygiene (md)' $ghFiles.Markdown
+            } else {
+                Write-Host "  [!] Group hygiene not written: $($groupHygieneView.Note)" -ForegroundColor Yellow
+            }
+        } catch { Write-Warning "Group hygiene publish failed: $($_.Exception.Message)" }
     }
 
     # SCAP results view, written whenever -ScapResults was given.

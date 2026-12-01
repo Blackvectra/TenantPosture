@@ -1,0 +1,12 @@
+{
+  "$schema": "../schema/group-naming.schema.json",
+  "Description": "Example convention. Copy to Config/group-naming/<tenant-domain>.json (the connected tenant's domain, lower case, with every character other than letters, digits, '.' and '-' removed). 'example' is never loaded for a real tenant, and per-client files are not tracked.",
+  "IgnoreCase": false,
+  "Patterns": {
+    "All": [ "^GRP-[A-Z]{2,6}-[A-Za-z0-9-]+$" ],
+    "Security": [ "^SG-[A-Z]{2,6}-[A-Za-z0-9-]+$" ],
+    "Microsoft365": [ "^M365-[A-Z]{2,6}-[A-Za-z0-9 -]+$", "^TEAM-[A-Za-z0-9 -]+$" ],
+    "MailEnabledSecurity": [ "^MESG-[A-Z]{2,6}-[A-Za-z0-9-]+$" ],
+    "Distribution": [ "^DL-[A-Za-z0-9 -]+$" ]
+  }
+}

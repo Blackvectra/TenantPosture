@@ -144,12 +144,17 @@ function Get-TPMaturityTier {
         return @($Obj.PSObject.Properties | ForEach-Object { $_.Name })
     }
     $incomplete = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    # A collection that feeds a view only (the group hygiene list) is read by
+    # no control, so its completeness says nothing about the tier.
+    $viewOnly = @(try { Get-TPViewOnlyRawDataKeys } catch { @() })
     foreach ($family in (& $keysOf $Coverage)) {
+        if ($family -in $viewOnly) { continue }
         $entry  = Get-TPObjectField -Item $Coverage -Key $family -Default $null
         $status = [string](Get-TPObjectField -Item $entry -Key 'Status' -Default '')
         if ($status -cin @('Failed', 'Partial')) { [void]$incomplete.Add("$family ($status)") }
     }
     foreach ($key in (& $keysOf $RawData)) {
+        if ($key -in $viewOnly) { continue }
         $envelope = Get-TPObjectField -Item $RawData -Key $key -Default $null
         $data     = Get-TPObjectField -Item $envelope -Key 'Data' -Default $null
         $sections = Get-TPObjectField -Item $data -Key 'SectionStatus' -Default $null

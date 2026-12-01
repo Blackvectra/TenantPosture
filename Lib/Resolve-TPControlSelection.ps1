@@ -63,6 +63,9 @@ function Get-TPCollectorCatalog {
         Service: Graph, Exchange, Purview, Teams, PowerPlatform (the Power
         Platform admin API, signed in with the same account), Public (DNS:
         public resolvers; the domain list comes from Exchange or Graph).
+        ViewOnly: the collector feeds a view only and no control reads its
+        keys (Get-TPViewOnlyRawDataKeys), so an incomplete read of it never
+        makes the maturity label provisional.
     #>
     [CmdletBinding()]
     param()
@@ -76,6 +79,7 @@ function Get-TPCollectorCatalog {
         [ordered]@{ Function = 'Invoke-TPCollectAADInventory';           Keys = @('AAD-Inventory');           Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectAADAppPermissions';      Keys = @('AAD-AppPermissions');      Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectAADDirectorySettings';   Keys = @('AAD-DirectorySettings');   Service = 'Graph' }
+        [ordered]@{ Function = 'Invoke-TPCollectAADGroups';              Keys = @('AAD-Groups');              Service = 'Graph'; ViewOnly = $true }
         [ordered]@{ Function = 'Invoke-TPCollectAADSignInEvidence';      Keys = @('AAD-SignInEvidence');      Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectAADCAWhatIf';            Keys = @('AAD-CAWhatIf');            Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectSharePoint';             Keys = @('SharePoint');              Service = 'Graph' }
@@ -93,6 +97,19 @@ function Get-TPCollectorCatalog {
         [ordered]@{ Function = 'Invoke-TPCollectPurview';                Keys = @('Purview');                 Service = 'Purview' }
         [ordered]@{ Function = 'Invoke-TPCollectM365Copilot';            Keys = @('M365Copilot');             Service = 'Graph' }
     )
+}
+
+function Get-TPViewOnlyRawDataKeys {
+    <#
+    .SYNOPSIS
+        The raw-data keys (and coverage families) of collectors that feed a
+        view only: no control reads them, so their completeness says nothing
+        about any verdict. Read from the catalog's ViewOnly flag.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    return [string[]]@(Get-TPCollectorCatalog | Where-Object { $_.Contains('ViewOnly') -and $_['ViewOnly'] -eq $true } | ForEach-Object { $_['Keys'] })
 }
 
 function Get-TPRunProvidedRawDataKeys {

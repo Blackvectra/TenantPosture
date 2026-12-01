@@ -116,3 +116,45 @@ function Get-TPGraphAllPages {
     }
     return $items.ToArray()
 }
+
+# Reads a Graph collection to its last page or to -MaxPages, whichever comes
+# first, and says which: Complete is $true only when no @odata.nextLink was left
+# unread. For a read whose consumer can use a partial list provided it is told
+# (the group hygiene view reports a capped list as "not established"), where
+# Get-TPGraphAllPages would throw at the cap. A response with no 'value'
+# collection still throws, so the caller's catch marks its section unread.
+function Get-TPGraphPagesBounded {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string] $Uri,
+
+        [Parameter()]
+        [ValidateRange(1, 1000)]
+        [int] $MaxPages = 100
+    )
+
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+
+    $items = [System.Collections.Generic.List[object]]::new()
+    $next  = $Uri
+    $pages = 0
+    while ($next -and $pages -lt $MaxPages) {
+        $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
+        # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
+        $raw = $null
+        if ($resp -is [System.Collections.IDictionary]) {
+            if ($resp.Contains('value')) { $raw = $resp['value'] }
+        } elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) {
+            $raw = $resp.PSObject.Properties['value'].Value
+        }
+        if ($null -eq $raw) { throw "Graph returned no 'value' collection for $next." }
+        foreach ($v in @($raw)) { if ($null -ne $v) { $items.Add($v) } }
+        $next = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '')
+        $pages++
+    }
+    return [ordered]@{ Items = $items.ToArray(); Complete = (-not $next); Pages = $pages }
+}
