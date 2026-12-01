@@ -140,6 +140,8 @@
         'Get-TPControlStatus',
         'Get-TPAsrRuleModes',
         'Get-TPScubaAlignment',
+        'Get-TPEssentialEightView',
+        'Get-TPEssentialEightDisclaimer',
         'Get-TPBenchmarkMapping',
         'Publish-TPReportSite',
         'Publish-TPActionPlan',

@@ -183,7 +183,11 @@ function Publish-TPAssessmentHTML {
     }
     # Displayed set, in canonical order, ignoring anything unrecognized.
     $fwShow = @(@('CIS','SCuBA','NIST','CMMC') | Where-Object { $_ -in $Frameworks })
-    if ($fwShow.Count -eq 0) { $fwShow = @('NIST') }
+    # The ASD Essential Eight is a mapping view, not a scored card: it has no
+    # percentage (Get-TPEssentialEightView). Selecting it alone shows the view
+    # without the scored cards.
+    $showE8 = 'EssentialEight' -in $Frameworks
+    if ($fwShow.Count -eq 0 -and -not $showE8) { $fwShow = @('NIST') }
 
     # ── License detection — suppress gaps the tenant already has licenses for ────
     # Detection is centralized in Lib/Get-TPTenantLicenseProfile.ps1 so the
@@ -460,6 +464,14 @@ function Publish-TPAssessmentHTML {
         $fsc = $fwScores[$fw]; $col = scoreColor $fsc
         $fwHtml += "<div class='fw-card'><div class='fw-hd' style='background:$($fwMeta[$fw].Bg)'>$(hx $fw)</div><div class='fw-body'><div class='fw-sc' style='color:$col'>$fsc<span class='fw-den'>%</span></div><div class='fw-name'>$(hx $fwMeta[$fw].Full)</div></div></div>"
     }
+    # The scored cards, unless the selection named only the Essential Eight view.
+    $fwSectionHtml = ''
+    if ($fwShow.Count -gt 0) {
+        $fwLabel = if ($fwShow.Count -eq 1) { "$(hx $fwMeta[$fwShow[0]].Full) Compliance" } else { 'Framework Compliance Matrix' }
+        $fwSub   = hx ("Controls mapped to " + (($fwShow | ForEach-Object { $fwMeta[$_].Full }) -join ', '))
+        $fwSectionHtml = "<div class=`"card mt`" id=`"fw-section`">`n  <div class=`"card-hd`"><div class=`"card-label`">$fwLabel</div><div class=`"card-sub`">$fwSub</div></div>`n  <div class=`"fw-grid`">$fwHtml</div>`n</div>"
+    }
+    $fwCols = [Math]::Max(1, $fwShow.Count)
 
     # ── NIST 800-53 control-family rollup ────────────────────────────────────
     # The single NIST percentage above answers "are we compliant"; it does not
@@ -547,6 +559,68 @@ function Publish-TPAssessmentHTML {
   <div class="nf-note">A control mapped to more than one family is counted in each &mdash; family rows do not sum to the assessment total. Met + Partial + Gap + Error + N/A sums to Assessed on every row. <strong>N/A</strong> is excluded from the coverage percentage &mdash; this tool could not assess the control (missing license, data not collected). <strong>Error</strong> means the evaluator threw before reaching a verdict; it is counted as a failure in the percentage until re-run. Neither is a control the tenant passed. A family showing &mdash; had no assessable control at all.</div>
 </div>
 "@
+    }
+
+    # ── ASD Essential Eight view ─────────────────────────────────────────────
+    # Shown only when -Frameworks names EssentialEight. Counts of mapped
+    # controls by state, per strategy, with every requirement and the recorded
+    # relation: never a percentage and never a maturity level, because every
+    # mapping is partial and most requirements are not read from a tenant.
+    $e8Html = ''
+    if ($showE8 -and (Get-Command Get-TPEssentialEightView -ErrorAction SilentlyContinue)) {
+        $e8 = $null
+        try { $e8 = Get-TPEssentialEightView -Findings $Findings } catch { $e8 = $null }
+        if ($e8 -and $e8.Available) {
+            $stLabel = @{ Satisfied = 'Satisfied'; Partial = 'Partial'; Gap = 'Gap'; Error = 'Error'; NotAssessed = 'Not assessed' }
+            $stClass = @{ Satisfied = 'nf-ok'; Partial = 'nf-pt'; Gap = 'nf-gp'; Error = 'nf-er'; NotAssessed = 'nf-na' }
+            $e8Rows = ''
+            foreach ($s in $e8.Strategies) {
+                $reqHtml = if (@($s.Requirements).Count -eq 0) {
+                    "<div class='nf-ctl'>No control is mapped to this strategy.</div>"
+                } else {
+                    (@($s.Requirements) | ForEach-Object {
+                        $r = $_
+                        $ism = if ($r.Ism) { " ($(hx $r.Ism))" } else { '' }
+                        $ctl = (@($r.Controls) | ForEach-Object {
+                            "<span class='nf-cid'>$(hx $_.ControlId)</span> <span class='$($stClass[$_.State])'>$(hx $stLabel[$_.State])</span> ($(hx ([string]$_.Relation).ToLowerInvariant()) mapping)"
+                        }) -join '; '
+                        "<div class='nf-ctl'><strong>ML$([int]$r.MaturityLevel)</strong>$ism $(hx $r.Requirement)<br>$ctl</div>"
+                    }) -join ''
+                }
+                $e8Rows += @"
+<tr>
+  <td class='nf-id'>$(hx $s.Code)</td>
+  <td class='nf-nm'>$(hx $s.Name) <span class='e8-cov'>$(hx $s.CoverageLevel) coverage</span><div class='nf-ctl'>$(hx $s.CoverageNote)</div>$reqHtml</td>
+  <td class='nf-n'>$([int]$s.MappedControls)</td>
+  <td class='nf-n nf-ok'>$([int]$s.Satisfied)</td>
+  <td class='nf-n nf-pt'>$([int]$s.Partial)</td>
+  <td class='nf-n nf-gp'>$([int]$s.Gap)</td>
+  <td class='nf-n nf-er'>$([int]$s.Error)</td>
+  <td class='nf-n nf-na'>$([int]$s.NotAssessed)</td>
+</tr>
+"@
+            }
+            $e8Ed = [string](Get-TPObjectField -Item $e8.Source -Key 'Edition' -Default '')
+            $e8Html = @"
+<div class="card mt" id="essential-eight">
+  <div class="card-hd">
+    <div><div class="card-label">ASD Essential Eight &mdash; Mapped Controls</div><div class="card-sub">Essential Eight Maturity Model$(if ($e8Ed) { " ($(hx $e8Ed))" }): $([int]$e8.Summary.MappedControls) controls partly evidence requirements in $(@($e8.Strategies | Where-Object { $_.MappedControls -gt 0 }).Count) of 8 strategies</div></div>
+  </div>
+  <div class="nf-note">$(hx $e8.Disclaimer)</div>
+  <div class="nf-wrap">
+    <table class="nf-tbl">
+      <thead><tr>
+        <th>Strategy</th><th>Coverage, requirements and mapped controls</th>
+        <th class='nf-n'>Mapped</th><th class='nf-n'>Satisfied</th><th class='nf-n'>Partial</th>
+        <th class='nf-n'>Gap</th><th class='nf-n'>Error</th><th class='nf-n'>Not assessed</th>
+      </tr></thead>
+      <tbody>$e8Rows</tbody>
+    </table>
+  </div>
+  <div class="nf-note">Each control is counted once per strategy by its worst finding. Satisfied + Partial + Gap + Error + Not assessed sums to Mapped on every row. A Satisfied control is evidence toward the requirement it is mapped to, never proof that the requirement is met: the relation (Partial) and its note in Config/essential-eight.json say which part the control checks. Not assessed means the control produced no verdict in this run.</div>
+</div>
+"@
+        }
     }
 
     # ── NIST physical / device controls HTML ─────────────────────────────────
@@ -1336,7 +1410,7 @@ a{color:var(--A);text-decoration:none}a:hover{text-decoration:underline}
 .wl-ok{font-size:.66rem;font-weight:700;color:var(--pass);margin-top:2px}.wl-na{color:#94a3b8;font-size:.65rem;font-weight:500;margin-top:2px}
 
 /* Framework matrix */
-.fw-grid{display:grid;grid-template-columns:repeat($($fwShow.Count),1fr);gap:0;background:var(--bdr)}
+.fw-grid{display:grid;grid-template-columns:repeat($fwCols,1fr);gap:0;background:var(--bdr)}
 .fw-card{background:var(--card)}
 .fw-hd{padding:9px 18px;font-size:.78rem;font-weight:900;color:#fff;letter-spacing:.05em}
 .fw-body{padding:16px 18px;display:flex;flex-direction:column;gap:4px}
@@ -1364,6 +1438,7 @@ th.nf-n{text-align:right}
 .nf-bar{display:inline-block;width:74px;height:7px;border-radius:4px;background:var(--bdr);overflow:hidden;vertical-align:middle;margin-right:8px}
 .nf-fill{height:100%;border-radius:4px;transition:width 1s ease .3s}
 .nf-note{padding:12px 18px;font-size:.7rem;color:var(--mut);line-height:1.6;border-top:1px solid var(--bdr);background:var(--bg)}
+.e8-cov{font-size:.62rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-left:6px}
 .pv-badge{font-size:.72rem;font-weight:800;background:#7c2d12;color:#fff;padding:4px 12px;border-radius:20px;white-space:nowrap}
 .pv-intro{padding:14px 18px;font-size:.76rem;color:var(--txt);line-height:1.65;border-bottom:1px solid var(--bdr);background:var(--bg)}
 .pv-grp{border-bottom:1px solid var(--bdr)}
@@ -1530,7 +1605,7 @@ th.nf-n{text-align:right}
   .cnt{padding:12px 28px 24px}.hdr-top{padding:20px 28px 14px}.ftr{padding:14px 28px;margin-top:16px}
   .card{box-shadow:none;break-inside:avoid;border:1px solid #dde3ec}
   .extr{display:table-row!important}.exp{cursor:default}
-  .fw-grid{grid-template-columns:repeat($($fwShow.Count),1fr)!important}
+  .fw-grid{grid-template-columns:repeat($fwCols,1fr)!important}
   .wl-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))!important}
   .exbody{grid-template-columns:1fr 1fr 1fr!important}
   .hdr-nav{display:none}
@@ -1562,7 +1637,8 @@ th.nf-n{text-align:right}
     <span class="nav-a" data-goto="exec">Overview</span>
     $(if($scopeHtml){'<span class="nav-a" data-goto="scope">Scope &amp; Limits</span>'})
     $(if($baselineHtml){'<span class="nav-a" data-goto="tp-baseline">NRG Baseline</span>'})
-    <span class="nav-a" data-goto="fw-section">Frameworks</span>
+    $(if($fwSectionHtml){'<span class="nav-a" data-goto="fw-section">Frameworks</span>'})
+    $(if($e8Html){'<span class="nav-a" data-goto="essential-eight">Essential Eight</span>'})
     $(if($nistHtml){'<span class="nav-a" data-goto="nist-families">NIST 800-53</span>'})
     $(if($physHtml){'<span class="nav-a" data-goto="nist-physical">Physical &amp; Device</span>'})
     $(if($licGroups.Count -gt 0){'<span class="nav-a" data-goto="licensing">License Gaps</span>'})
@@ -1633,10 +1709,10 @@ $caHtml
 $riskHtml
 
 <!-- FRAMEWORK COMPLIANCE -->
-<div class="card mt" id="fw-section">
-  <div class="card-hd"><div class="card-label">$(if ($fwShow.Count -eq 1) { "$(hx $fwMeta[$fwShow[0]].Full) Compliance" } else { 'Framework Compliance Matrix' })</div><div class="card-sub">$(hx ("Controls mapped to " + (($fwShow | ForEach-Object { $fwMeta[$_].Full }) -join ', ')))</div></div>
-  <div class="fw-grid">$fwHtml</div>
-</div>
+$fwSectionHtml
+
+<!-- ASD ESSENTIAL EIGHT (mapping view, unscored) -->
+$e8Html
 
 <!-- NIST 800-53 CONTROL FAMILY ROLLUP -->
 $nistHtml

@@ -245,8 +245,10 @@ param(
     # -Framework All for the multi-framework report, or name one explicitly.
     # No default here: the active profile's DefaultFramework decides (the NRG
     # profile says NIST, NLS and the neutral default say All). Resolved after
-    # the module loads.
-    [ValidateSet('NIST','CIS','SCuBA','CMMC','All')]
+    # the module loads. EssentialEight shows the ASD Essential Eight view
+    # (Get-TPEssentialEightView: mapped controls by strategy, no percentage,
+    # no maturity level); All keeps the four scored cards and does not add it.
+    [ValidateSet('NIST','CIS','SCuBA','CMMC','EssentialEight','All')]
     [string] $Framework,
 
     # The profile to run with: Config/profiles/<name>.psd1 (company, colors,
@@ -668,8 +670,8 @@ try {
     # sets none or an unknown value. Presentation only (see -Framework).
     if (-not $Framework) {
         $Framework = [string](Get-TPObjectField -Item $TPBrand -Key 'DefaultFramework' -Default 'All')
-        if ($Framework -notin @('NIST','CIS','SCuBA','CMMC','All')) {
-            Write-Warning "Profile DefaultFramework '$Framework' is not NIST, CIS, SCuBA, CMMC or All; using All."
+        if ($Framework -notin @('NIST','CIS','SCuBA','CMMC','EssentialEight','All')) {
+            Write-Warning "Profile DefaultFramework '$Framework' is not NIST, CIS, SCuBA, CMMC, EssentialEight or All; using All."
             $Framework = 'All'
         }
     }

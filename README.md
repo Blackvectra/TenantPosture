@@ -25,7 +25,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 
 > **New here, or back after a while?** [`docs/WHAT-CAN-I-RUN.md`](docs/WHAT-CAN-I-RUN.md) lists every entry point, what it needs, and what it produces — including what this tool deliberately does *not* cover. Known issues and what has not yet been run against a live tenant are in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
-Connects to a Microsoft 365 tenant via delegated auth (or GDAP for MSP batch runs), collects raw configuration data across all M365 services, evaluates **254 security controls with license-aware scoring**, and produces client-ready HTML and Markdown reports with citations into six frameworks (CIS M365, CISA SCuBA, NIST 800-53r5, CMMC 2.0, ISO 27001, MITRE ATT&CK) plus CIS Controls v8.1.
+Connects to a Microsoft 365 tenant via delegated auth (or GDAP for MSP batch runs), collects raw configuration data across all M365 services, evaluates **254 security controls with license-aware scoring**, and produces client-ready HTML and Markdown reports with citations into six frameworks (CIS M365, CISA SCuBA, NIST 800-53r5, CMMC 2.0, ISO 27001, MITRE ATT&CK) plus CIS Controls v8.1, and a mapping to the ASD Essential Eight that names the requirements a control partly evidences and never states a maturity level ([mapping](docs/TP-ESSENTIAL-EIGHT.md)).
 
 **Zero writes to tenant. Read-only by design.**
 
@@ -154,7 +154,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-OutputPath` | Output folder. Default `.\output`. Must be on a volume that can hold file permissions (NTFS or ReFS): the results JSON is written only where the signed-in user, SYSTEM and Administrators alone can read it, so a folder on an exFAT or FAT32 drive is refused before any sign-in, with the remedy. |
 | `-AllFiles` | Every deliverable as its own file (Markdown summary, playbooks, XLSX matrix, remediation script, NIST matrix, SSP, improvement plan). The default is the HTML report plus the results JSON. |
 | `-JsonOnly` | The results JSON only. |
-| `-Framework` | Framework cards the report shows: `NIST`, `CIS`, `SCuBA`, `CMMC` or `All`; the active profile's `DefaultFramework` when not given (NRG profile: NIST; NLS and neutral: All). Presentation only; every framework is still scored. |
+| `-Framework` | Framework cards the report shows: `NIST`, `CIS`, `SCuBA`, `CMMC`, `EssentialEight` or `All`; the active profile's `DefaultFramework` when not given (NRG profile: NIST; NLS and neutral: All). `EssentialEight` shows the ASD Essential Eight mapping view (controls by strategy and state, no percentage, no maturity level); `All` is the four scored cards. Presentation only; every framework is still scored. |
 | `-Profile` | The profile to run with: `Config/profiles/<name>.psd1` (company, colors, default framework, DMARC reporting address, declared EDR and awareness platforms, monitoring addresses). Without it, `Config/branding.psd1`. Same as `TP_PROFILE` in the environment, which every entry point reads. `nrg` and `nls` ship. Make your own with `New-TPProfile -Name acme -CompanyName 'Acme Managed IT' …` (validated, written as data); `Get-TPProfile` lists them. |
 | `-BaselineTier` | NRG Security Baseline tier the client is held to: `Minimum` (CIS M365 v7.0.0 E3 Level 1), `Standard` (default; adds E5 Level 1) or `Hardened` (adds Level 2). The baseline is the CIS benchmark itself (v2.0): a recommendation no control checks is listed as a manual row, never a pass. Read from the client's `BaselineTier` in `clients.json` with `-TenantDomain`. A view over the findings: it changes no verdict and no framework score. |
 | `-BaselineResults` + plan | Before connecting, the entry point prints the NRG baseline plan: how each required control is expected to resolve (automatic, manual, third-party handled, optional collector, skipped, license blocked, or licensing unknown until connection). With `-BaselineResults`, licensing comes from that prior run. After the run the results JSON carries `BaselinePlan` and `BaselinePlanComparison`. Standalone, connecting to nothing: `.\Get-TPBaselinePlan.ps1 -TenantDomain client.com -BaselineTier Standard [-ResultsPath prior.json]`. |
@@ -413,7 +413,7 @@ New-TPProspectSnapshot.ps1       ← Offline one-page prospect snapshot from one
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (530 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (532 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -472,13 +472,14 @@ Publishers/                       (32 files; the main deliverables below)
 
 Config/
   controls.json                   254 control definitions + framework citations
-  frameworks.json                 CIS, SCuBA, NIST, CMMC, MITRE metadata
+  frameworks.json                 CIS, SCuBA, NIST, CMMC, MITRE, Essential Eight metadata
+  essential-eight.json            ASD Essential Eight requirements, mappings (each Partial) and coverage by strategy
   distribution-list-baseline.json Distribution-list recommendations, each with its Microsoft Learn source
   clients.json                    MSP client registry (TenantId + GDAP config)
   schema/                         JSON Schemas for controls.json + clients.json (CI-enforced)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          172 Pester suites — the FULL suite gates every PR
+Testing/                          173 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -507,7 +508,7 @@ Testing/                          172 Pester suites — the FULL suite gates eve
 
 **Severity distribution:** 13 Critical · 106 High · 94 Medium · 41 Low
 
-**Framework citations per control:** CIS M365 Foundations v7.0.0 (119 controls, cited only where the check matches the recommendation's audit; [alignment](docs/TP-CIS-M365-ALIGNMENT.md)) · CISA SCuBA (ScubaGear v2.0.0 policy IDs) · NIST SP 800-53 Rev 5 · CMMC 2.0 · ISO/IEC 27001:2022 · MITRE ATT&CK — plus CIS Controls v8.1 safeguards, SOC 2, HIPAA, and PCI DSS references. Controls whose license requirement the tenant doesn't meet are routed to an Upgrade Unlocks section instead of dragging the score down.
+**Framework citations per control:** CIS M365 Foundations v7.0.0 (119 controls, cited only where the check matches the recommendation's audit; [alignment](docs/TP-CIS-M365-ALIGNMENT.md)) · CISA SCuBA (ScubaGear v2.0.0 policy IDs) · NIST SP 800-53 Rev 5 · CMMC 2.0 · ISO/IEC 27001:2022 · MITRE ATT&CK — plus CIS Controls v8.1 safeguards, SOC 2, HIPAA, and PCI DSS references, and ASD Essential Eight requirement ids on the controls that partly evidence one ([mapping and coverage by strategy](docs/TP-ESSENTIAL-EIGHT.md); application control and patch applications have no coverage). Controls whose license requirement the tenant doesn't meet are routed to an Upgrade Unlocks section instead of dragging the score down.
 
 ### NIST SP 800-53 Rev 5 — family rollup
 
@@ -525,7 +526,10 @@ The active profile's `DefaultFramework` decides which framework cards the HTML r
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Profile example   # the sample profile: NIST only
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Framework All    # all four
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Framework CIS    # one other
+.\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com -Framework EssentialEight   # the ASD Essential Eight mapping view only
 ```
+
+`-Framework EssentialEight` shows the Essential Eight view instead of the scored cards: for each of the eight strategies, how much of it the tool can see, the maturity-level requirements a control partly evidences, and each mapped control's state, counted as Satisfied, Partial, Gap, Error and not assessed. It has no percentage and never states a maturity level; `All` does not add it.
 
 **This narrows the report, never the assessment.** Every one of the 254 controls still carries its CIS, SCuBA, CMMC, ISO 27001, SOC 2, HIPAA, PCI DSS and MITRE citations; every framework is still scored; the results JSON and the XLSX matrix are byte-identical either way. `-Framework` decides what the HTML puts in front of the reader and nothing else — a test renders the report both ways and asserts no framework score moves.
 
@@ -851,7 +855,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **172 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **173 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -909,7 +913,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (172 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (173 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -945,4 +949,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 530 exported functions · full Pester suite (172 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 532 exported functions · full Pester suite (173 suites) gating CI*

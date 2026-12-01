@@ -87,6 +87,48 @@
       "Publisher": "MITRE Corporation",
       "URL": "https://attack.mitre.org",
       "Applicable": "Threat modeling; adversary technique mapping; red/blue team alignment"
+    },
+    {
+      "Id": "EssentialEight",
+      "FullName": "ASD Essential Eight Maturity Model (November 2023)",
+      "Version": "November 2023",
+      "Publisher": "Australian Signals Directorate (Australian Cyber Security Centre)",
+      "URL": "https://www.cyber.gov.au/resources-business-and-government/essential-cybersecurity/essential-eight/essential-eight-maturity-model",
+      "Applicable": "Australian organizations; the Protective Security Policy Framework requires Maturity Level Two of applicable Commonwealth entities. A mapping only: Config/essential-eight.json records which requirements each control partly evidences. It never states a maturity level.",
+      "Strategies": [
+        {
+          "Code": "AC",
+          "Name": "Application control"
+        },
+        {
+          "Code": "PA",
+          "Name": "Patch applications"
+        },
+        {
+          "Code": "MAC",
+          "Name": "Configure Microsoft Office macro settings"
+        },
+        {
+          "Code": "UAH",
+          "Name": "User application hardening"
+        },
+        {
+          "Code": "RAP",
+          "Name": "Restrict administrative privileges"
+        },
+        {
+          "Code": "POS",
+          "Name": "Patch operating systems"
+        },
+        {
+          "Code": "MFA",
+          "Name": "Multi-factor authentication"
+        },
+        {
+          "Code": "RB",
+          "Name": "Regular backups"
+        }
+      ]
     }
   ]
 }
