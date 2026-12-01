@@ -39,6 +39,7 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 | `Invoke-TPEmailAssessment.ps1` | Per-user mailbox incident-response deep-dive (Email-IR mode) |
 | `New-TPFleetDashboard.ps1` | **Offline, internal.** The fleet view for an MSP: every client's latest full run (score and maturity as recorded), trend, open Critical/High, baseline evidence coverage, what changed since the previous full run, and who is current, aging, overdue or never assessed. HTML, Markdown and a one-row-per-client CSV; `-Anonymize` labels clients Client A, B, .... See [MSP deliverables](#msp-deliverables-fleet-dashboard-proof-of-fix-onboarding-report) |
 | `New-TPRemediationProof.ps1` | **Offline, client-facing.** A proof-of-fix certificate from two results files of one tenant: each re-checked control's state before and after, with a verdict, both run times, tool versions and the files' SHA-256. Also `Invoke-TPAssessment.ps1 -ProofAgainst <before results>` |
+| `New-TPProspectSnapshot.ps1` | **Offline, client-facing.** The prospect snapshot from a saved full-run results file: one printable page for a prospective client with how complete the evidence is, the top five open findings with their business risk, what was not assessed, and the contact and offer from the profile. Names no account. Also `Invoke-TPAssessment.ps1 -ProspectSnapshot`. See [MSP deliverables](#msp-deliverables-fleet-dashboard-proof-of-fix-onboarding-report) |
 | `New-TPDriftReport.ps1` | **Offline, internal.** Drift for scheduled monitoring: the controls that got worse since the previous run of one tenant, then the controls that stopped being assessed (kept apart from regressions), then improvements. HTML and Markdown, a result object with `-PassThru`, and an exit code a scheduler can act on (5 regressions, 6 newly not assessed, 4 could not compare). See [Scheduled drift monitoring](#scheduled-drift-monitoring) |
 | `New-TPHipaaReport.ps1` | **Offline, client-facing.** The HIPAA Security Rule report as HTML and PDF from a saved full-run results file: what was verified in Microsoft 365, what needs attention, what could not be checked, and the documentation checklist. `-ClientName`, `-PreparedBy`, `-Profile`, `-NoPdf`. See [Client-facing HIPAA report](#client-facing-hipaa-report-pdf) |
 | `New-TPAiUseReview.ps1` | **Offline, client-facing.** The AI use readiness review as HTML (and PDF with `-Pdf`) from a saved full-run results file: what the assessment observed about Microsoft Copilot seats and Copilot Studio agents, which recorded settings support AI use of the tenant's data, which need attention, what the organization itself has to decide and record, and the next steps by what each needs. A Copilot deployment gate over the approved blocker controls (not ready / no blockers found in the controls checked / cannot be determined), and with `-User` what each named account still needs. No score. `-ClientName`, `-PreparedBy`, `-Profile`, `-HIPAA` (ePHI wording only), `-User`, `-Pdf`. See [AI use readiness review](#ai-use-readiness-review-client-facing), [`docs/TP-AI-USE-REVIEW.md`](docs/TP-AI-USE-REVIEW.md) and, for government-cloud clients, [`docs/TP-COPILOT-VENDOR-EVIDENCE.md`](docs/TP-COPILOT-VENDOR-EVIDENCE.md) |
@@ -177,6 +178,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-SecurityReview` | The client-facing security configuration review (`<base>-security-review.html`, and a PDF with `-Pdf`): the Conditional Access and Intune checklists as recommended next steps with what to change, policies ready to turn on, what is in place and what could not be checked, in plain language with no policy names; accounts are named only in its Account lifecycle section (display name and UPN, up to 25 per check with the total). Not written from a partial or quick run. `New-TPSecurityReview.ps1 -ResultsPath` builds it offline from a saved results file. |
 | `-AccountLifecycle` | Leavers and direct access (`<base>-account-lifecycle.html` / `.md`): disabled accounts that still hold a license, an admin role (permanent or eligible) or mailbox forwarding; enabled member accounts with no sign-in in 35 days (AAD-12.3's read; guests are out of scope); licenses and admin roles assigned directly to a person rather than through a group. Each check is named, none found (a complete read, covering only what was read), not established (an incomplete read that found nobody) or not read (with the reason); up to 25 accounts per check with the total. A view: no finding, no score. Always in the results JSON (`AccountLifecycle`) and in the client security review; implied by `-AllFiles`; works with `-FromResults`. |
 | `-OnboardingReport` | The new-client onboarding report (`<base>-onboarding.html` / `.md`): executive one-pager, what is working, what needs attention, a 30/60/90-day plan from the operational-impact effort classes and the license gate, the license decisions, and the coming Microsoft changes when `Config/microsoft-changes.json` exists. Covers the whole tenant: refused with `-ControlId` (exit 4 before sign-in); implied by `-AllFiles`, which skips it with a note on a partial or quick run. |
+| `-ProspectSnapshot` | The prospect snapshot (`<base>-prospect-snapshot.html` / `.md`): one printable page for a prospective client. The tenant and run date; how complete the evidence is (controls scored and not assessed, from the Assessment Scope buckets, and the maturity label, provisional when the evidence is incomplete); the top five open findings (worst state per control, Gap then Partial by severity) with their business risk and current value; one line per kind of control the run did not assess; and the contact and offer from the profile (`ProspectOffer`). Names no account: a current value is shown only when it holds no address and none of the run's account names. A view: no finding, no score. Refused with `-ControlId` (exit 4 before sign-in); implied by `-AllFiles`, which skips it with a note on a partial or quick run; works with `-FromResults`. From a saved file: `New-TPProspectSnapshot.ps1`. |
 | `-ProofAgainst` | Proof of fix: after this run, compare it with an earlier results file of the same tenant and write `<tenant>-proof-<time>.html` / `.md` (each control this run covered: state before and after, Resolved / Improved / Not resolved / Regressed / Not verifiable / No earlier verdict / Already met). The file is checked before anything signs in; another tenant's file or an older "after" run is refused. Pair it with a `-ControlId` re-check after fixing. |
 | `-DistributionListsOnly` | The distribution-list scan: signs in to Exchange Online only and writes `<tenant>-<time>-distribution-lists.txt` and `.csv` (members, settings, who can reach each list, the recommendation). Read-only; every other area is not assessed. See [Distribution-list scan](#distribution-list-scan--distributionlistsonly). Not part of `-AllFiles`. |
 | `-MaxMembersPerList`, `-MaxLists` | Bounds for the distribution-list scan: members read per list (default 500) and lists read per run (default 5000). A larger list or tenant is reported as truncated, never as complete. |
@@ -407,10 +409,11 @@ Compare-TPTenantBaseline.ps1     ← Offline two-tenant baseline comparison (con
 New-TPFleetDashboard.ps1         ← Offline fleet dashboard across every client's saved runs (connects to nothing)
 New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two runs of one tenant (connects to nothing)
 New-TPDriftReport.ps1            ← Offline drift report: what got worse since the previous run of one tenant (connects to nothing)
+New-TPProspectSnapshot.ps1       ← Offline one-page prospect snapshot from one full run (connects to nothing)
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (526 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (530 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -457,7 +460,7 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
 
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
-Publishers/                       (31 files; the main deliverables below)
+Publishers/                       (32 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
   Publish-TPComplianceMatrix.ps1 Framework compliance matrix (XLSX when openpyxl present)
@@ -475,7 +478,7 @@ Config/
   schema/                         JSON Schemas for controls.json + clients.json (CI-enforced)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          171 Pester suites — the FULL suite gates every PR
+Testing/                          172 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -581,7 +584,7 @@ Single framework on purpose: the document names NIST and nothing else. A plan th
 
 ### MSP deliverables: fleet dashboard, proof of fix, onboarding report
 
-Three deliverables share one modern, self-contained look (`Lib/Get-TPReportTheme.ps1`: system fonts, cards, light and dark, a print stylesheet that prints light on white with a page break per section, inline SVG charts, the profile's brand color as an accent checked for WCAG AA contrast, status shown with an icon and a word, never color alone). None loads anything from the network, and none says "compliant".
+These deliverables and the prospect snapshot share one modern, self-contained look (`Lib/Get-TPReportTheme.ps1`: system fonts, cards, light and dark, a print stylesheet that prints light on white with a page break per section, inline SVG charts, the profile's brand color as an accent checked for WCAG AA contrast, status shown with an icon and a word, never color alone). None loads anything from the network, and none says "compliant".
 
 **Fleet dashboard (internal).** `.\New-TPFleetDashboard.ps1 [-OutputRoot .\output] [-ClientsFile Config\clients.json] [-OutPath folder] [-Anonymize]` reads every saved results file (both output layouts; incident-response outputs are never read), groups them by tenant, and writes `fleet-dashboard-<time>.html`, `.md` and `.csv`. Per client: the latest FULL run's recorded score and maturity label (a `-ControlId` re-check or `-Quick` scan is shown beside it and never replaces it), a sparkline over full runs, open Critical and High, baseline tier and evidence coverage, regressed and resolved controls since the previous full run (from `Get-TPBaselineRegressions`, with a note when the tool version or the control catalog changed), and the age judged by the baseline's own freshness classes: Current within the Weekly window (8 days), Aging within the Monthly window (35 days), Overdue beyond it. Active clients with no run are listed as never assessed. Fleet KPIs and the ten most common open gaps sit on top. Exit 0, 2 when no run exists, 4 on error.
 
@@ -589,6 +592,7 @@ Three deliverables share one modern, self-contained look (`Lib/Get-TPReportTheme
 
 **Onboarding report (client-facing).** `-OnboardingReport` (implied by `-AllFiles`, works with `-FromResults`) writes "Where you stand": the recorded score and maturity, top risks in plain language from each control's business risk, what is working, what needs attention, and a 30/60/90-day plan. Days 1-30 holds Critical and High items on the improvement plan's own "Do now" track (a documented low-friction archetype); Days 31-60 the remaining Critical and High items and policy changes or staged rollouts; Days 61-90 the rest. Items with no documented operational impact are "Plan after review", never Days 1-30, and items the tenant is not licensed for go to "Needs a license decision" with the license that unlocks them. A window says when work starts; effort is a class, never a time estimate, and the report quotes no price. When `Config/microsoft-changes.json` exists, a "Coming Microsoft changes" section lists the entries dated today or later with the related controls' state.
 
+**Prospect snapshot (client-facing).** `-ProspectSnapshot` (implied by `-AllFiles`, works with `-FromResults`), or `.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-<time>-results.json [-OutputPath folder]` from a saved full run, writes one printable page to hand a prospective client after a first run: the tenant and run date, how many controls were scored and how many were not assessed and why (the Assessment Scope buckets), the maturity label (provisional when the evidence is incomplete), the top five open findings with one business-risk line each, one line per kind of control the run did not assess, and the contact and offer text from the profile (`Email`, `Phone`, `Website`, `ProspectOffer`; "Contact details are not configured" when none is set). It names no account: counts only, and a finding's current value is shown only when it holds no address and none of the account names in the run's raw data (when those names were not read, the value is not shown). It never says compliant, secure, safe or "no issues found". A view: no finding, no score. A partial or quick run and an incident-response file are refused.
 **Drift report (internal).** `.\New-TPDriftReport.ps1 [-Path .\output] [-Tenant <label>]` or `-BeforeResults earlier.json -AfterResults later.json` compares two runs of one tenant and writes `<tenant>-drift-<time>.html` / `.md` (same theme) beside the later run. See [Scheduled drift monitoring](#scheduled-drift-monitoring).
 
 ### Scheduled drift monitoring
@@ -847,7 +851,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **171 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **172 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -905,7 +909,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (171 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (172 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -941,4 +945,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 526 exported functions · full Pester suite (171 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 530 exported functions · full Pester suite (172 suites) gating CI*
