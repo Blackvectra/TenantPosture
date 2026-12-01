@@ -15,8 +15,6 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![CISA BOD 20-01](https://img.shields.io/badge/Vulnerability_Disclosure-CISA_BOD_20--01-orange)](docs/VULNERABILITY-DISCLOSURE-POLICY.md)
 [![Security Policy](https://img.shields.io/badge/security-policy-red)](SECURITY.md)
 
-<sub>Workflow badges render for signed-in users with repository access (this repo is private).</sub>
-
 > **Security:** Report vulnerabilities privately via the [GitHub Security tab](https://github.com/Blackvectra/TenantPosture/security/advisories/new). We follow a 7-day Critical / 30-day High fix SLA; see [`SECURITY.md`](SECURITY.md) for the full policy.
 
 ---

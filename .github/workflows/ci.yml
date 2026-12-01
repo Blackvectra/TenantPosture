@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
   # No push trigger: main only moves through pull requests, and each one has
   # already run this whole workflow on its head. Running it again on the merge
-  # commit doubled the minutes (the Pester job is about 15 of them) on a
-  # private repository with a capped allowance. The weekly run keeps a
+  # commit doubled the minutes (the Pester job is about 15 of them) for no new
+  # result. The weekly run keeps a
   # complete result on main for drift no pull request introduced.
   pull_request:
     branches: [main]
@@ -72,6 +72,8 @@ jobs:
           name: pester-results
           path: pester-results.xml
           if-no-files-found: warn
+          # Short retention keeps storage inside the plan's free allowance.
+          retention-days: 7
 
   # The local web GUI's real-server tests on Windows. The Pester job above runs
   # on Ubuntu without Pode, so it skips that context; this job installs Pode and
@@ -114,6 +116,8 @@ jobs:
           name: pester-web-windows
           path: pester-web-windows.xml
           if-no-files-found: warn
+          # Short retention keeps storage inside the plan's free allowance.
+          retention-days: 7
 
   psscriptanalyzer:
     name: PSScriptAnalyzer

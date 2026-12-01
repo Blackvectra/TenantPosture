@@ -149,7 +149,7 @@ Describe 'Workflow security' {
             $script:Osv | Should -Match '"\$\{rc\}" -eq 1 \]; then[\s\S]*?exit 1'
             $script:Osv | Should -Match '"\$\{rc\}" -ne 0 \]; then[\s\S]*?exit 1' -Because 'exit 128 (no package found) proves nothing and must not pass'
             $script:Osv | Should -Not -Match '--exit-code 0'
-            # Only the upload may be non-blocking (code scanning is off while the repo is private); the scan step never.
+            # Only the upload may be non-blocking (a refused upload must not decide the job); the scan step never.
             ($script:Osv -replace 'continue-on-error: true\s+uses: github/codeql-action/upload-sarif@', '') | Should -Not -Match 'continue-on-error'
             $script:Osv | Should -Match "if: always\(\) && steps\.scan\.outputs\.sarif == 'true'"
             $script:Osv | Should -Match 'category: osv-scanner\b'
