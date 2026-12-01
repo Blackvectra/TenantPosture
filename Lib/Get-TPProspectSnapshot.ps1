@@ -21,7 +21,8 @@
 #     evidence is incomplete); neither is recomputed here.
 #   - No account is named. A CurrentValue is shown only when it holds no
 #     address (no '@') and none of the account names the run's raw data holds
-#     (a name shorter than three characters is matched as a whole word);
+#     (a two-character name is matched as a whole word, a one-character name
+#     only as the whole value);
 #     when those names could not be read the value is not shown, because
 #     "not checked" is not "holds no names".
 #
@@ -95,9 +96,10 @@ function Get-TPProspectAccountNames {
     $stack = [System.Collections.Generic.Stack[object]]::new()
     $stack.Push($RawData)
     # Every name is kept, however short: ConvertTo-TPProspectValue screens a
-    # name of three or more characters as a substring and a shorter one ("Al",
-    # "JD") as a whole word, so a short name is caught without masking every
-    # value that merely contains its letters.
+    # name of three or more characters as a substring, a two-character one
+    # ("Al", "JD") as a whole word, and a one-character one only as the whole
+    # value, so a short name is caught without masking every value that merely
+    # contains its letters.
     $add = { param($v) $s = ([string]$v).Trim(); if ($s.Length -ge 1) { [void]$names.Add($s) } }
     while ($stack.Count -gt 0) {
         if (--$budget -le 0) { $complete = $false; break }
@@ -148,6 +150,11 @@ function ConvertTo-TPProspectValue {
         if (-not $name) { continue }
         if ($name.Length -ge 3) {
             if ($v.IndexOf($name, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return [ordered]@{ Value = ''; Note = $hidden } }
+        } elseif ($name.Length -eq 1) {
+            # A one-character display name ("A") as a whole word would hide
+            # "Grant a role"; one letter names nobody, so only a value that is
+            # nothing but that name is hidden.
+            if ($v -ieq $name) { return [ordered]@{ Value = ''; Note = $hidden } }
         } elseif ([regex]::IsMatch($v, '(?<![\p{L}\p{N}])' + [regex]::Escape($name) + '(?![\p{L}\p{N}])', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
             # A short name as a whole word: "Al" hides "Owner: Al", not "Total".
             return [ordered]@{ Value = ''; Note = $hidden }

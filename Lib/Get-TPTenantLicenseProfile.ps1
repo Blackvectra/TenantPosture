@@ -243,9 +243,13 @@ function Get-TPTenantLicenseProfile {
 }
 
 # The license profile of a saved run, from the SubscribedSkus its own results
-# file holds (RawData.AAD-Inventory). An offline view that scopes controls (the
-# prospect snapshot) must pass the same profile the live run passed, or its
-# scope buckets differ from the report's. Returns $null (licensing unknown)
+# file holds (RawData.AAD-Inventory): the one definition every reader of a saved
+# results file uses (New-TPProspectSnapshot.ps1, the tenant comparison's
+# Get-TPComparisonLicense, the -BaselineResults plan in Invoke-TPAssessment.ps1).
+# An offline view that scopes controls must pass the same profile the live run
+# passed, or its scope buckets differ from the report's. A Success that is
+# absent or not a boolean is not "succeeded": every collector writes it, so its
+# absence means the entry is not a collector's result. Returns $null (licensing unknown)
 # unless the inventory collector recorded Success = $true and returned at
 # least one SKU: an empty profile would read as "holds no license", and a
 # failed or absent read is unknown, never "unlicensed" (principle 2).

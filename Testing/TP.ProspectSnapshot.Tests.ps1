@@ -222,6 +222,14 @@ Describe 'Prospect snapshot: no account is named' {
         (& $shown 'Owner (AL), permanent').Value | Should -BeNullOrEmpty
         (& $shown 'Total: 12 policies, all enabled').Value | Should -Be 'Total: 12 policies, all enabled' -Because '"al" inside a word is not the name'
     }
+    It 'a one-character account name hides only a value that is nothing but that name' {
+        $raw = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Users = 'Collected' }
+            Users = @(@{ Id = '1'; DisplayName = 'A'; UserPrincipalName = 'a@contoso.example'; AccountEnabled = $true }) } } }
+        $names = Get-TPProspectAccountNames -RawData $raw
+        $shown = { param([string] $v) & $script:Mod { param($v, $n) ConvertTo-TPProspectValue -Value $v -AccountNames $n } $v $names }
+        (& $shown 'Grant a role to every guest').Value | Should -Be 'Grant a role to every guest' -Because 'one letter names nobody'
+        (& $shown ' a ').Value | Should -BeNullOrEmpty
+    }
     It 'when the account names were not read, a value is not shown' {
         $m = & $script:Build -Raw @{}
         foreach ($t in $m.TopFindings) { $t.CurrentValue | Should -BeNullOrEmpty }
@@ -372,6 +380,22 @@ Describe 'Prospect snapshot: New-TPProspectSnapshot.ps1 (offline)' {
         $read.TierLabel | Should -Be 'Microsoft 365 Business Basic'
         $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'New-TPProspectSnapshot.ps1') -Raw
         $src | Should -Match 'Get-TPAssessmentScope[^\n]*`\s*\n\s*-LicenseProfile \(Get-TPLicenseProfileFromRawData -RawData \$run\.RawData\)'
+    }
+    It 'every reader of a saved results file takes its licensing from Get-TPLicenseProfileFromRawData, with one rule for Success' {
+        # One definition (CLAUDE.md principle 10): the prospect snapshot, the
+        # tenant comparison and the -BaselineResults plan read a saved run's
+        # licensing the same way, so one file cannot be unknown in one and
+        # licensed in another.
+        foreach ($f in 'New-TPProspectSnapshot.ps1', 'Lib/Get-TPBaselineTenantComparison.ps1', 'Invoke-TPAssessment.ps1') {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
+            $src | Should -Match 'Get-TPLicenseProfileFromRawData' -Because $f
+            $src | Should -Not -Match "AAD-Inventory\.Data\.SubscribedSkus'|Path 'Data\.SubscribedSkus'" -Because "$f must not read the SKUs itself"
+        }
+        $skus = @(@{ SkuPartNumber = 'SPB'; ServicePlans = @('AAD_PREMIUM', 'INTUNE_A') })
+        $cmp = { param($inv) & $script:Mod { param($r) Get-TPComparisonLicense -Results $r } @{ RawData = @{ 'AAD-Inventory' = $inv } } }
+        (& $cmp @{ Success = $true; Data = @{ SubscribedSkus = $skus } }).Read | Should -BeTrue
+        (& $cmp @{ Success = $false; Data = @{ SubscribedSkus = $skus } }).Read | Should -BeFalse
+        (& $cmp @{ Data = @{ SubscribedSkus = $skus } }).Read | Should -BeFalse -Because 'an entry without Success is not a collector result: unknown, never licensed'
     }
     It 'renders a results file from before the fields existed (no time, coverage, raw data, maturity or current value)' {
         $old = @($script:Findings | ForEach-Object { [ordered]@{ ControlId = $_.ControlId; State = $_.State; Severity = $_.Severity; Title = $_.Title; Detail = $_.Detail } })

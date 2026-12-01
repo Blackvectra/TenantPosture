@@ -151,21 +151,21 @@ function Get-TPGraphPagesBounded {
     $pages = 0
     $requests = 0
     try {
-    while ($next -and $pages -lt $MaxPages) {
-        $requests++
-        $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
-        # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
-        $raw = $null
-        if ($resp -is [System.Collections.IDictionary]) {
-            if ($resp.Contains('value')) { $raw = $resp['value'] }
-        } elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) {
-            $raw = $resp.PSObject.Properties['value'].Value
+        while ($next -and $pages -lt $MaxPages) {
+            $requests++
+            $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
+            # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
+            $raw = $null
+            if ($resp -is [System.Collections.IDictionary]) {
+                if ($resp.Contains('value')) { $raw = $resp['value'] }
+            } elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) {
+                $raw = $resp.PSObject.Properties['value'].Value
+            }
+            if ($null -eq $raw) { throw "Graph returned no 'value' collection for $next." }
+            foreach ($v in @($raw)) { if ($null -ne $v) { $items.Add($v) } }
+            $next = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '')
+            $pages++
         }
-        if ($null -eq $raw) { throw "Graph returned no 'value' collection for $next." }
-        foreach ($v in @($raw)) { if ($null -ne $v) { $items.Add($v) } }
-        $next = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '')
-        $pages++
-    }
     } finally {
         if ($null -ne $RequestCount) { $RequestCount.Value = $requests }
     }

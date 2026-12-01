@@ -2,6 +2,7 @@
 #
 # Invoke-TPCollectAADGroups.ps1
 # Dependencies: Get-TPGraphPagesBounded, Get-TPObjectField, ConvertTo-TPTriStateBool,
+#               Get-TPGroupMembersEndpoint (Lib/Get-TPGroupHygiene.ps1),
 #               Set-TPRawData, Register-TPException, Register-TPCoverage
 #
 # Purpose:  Lists the tenant's Entra ID groups for the group hygiene view
@@ -75,7 +76,7 @@ function Invoke-TPCollectAADGroups {
             # Where membership was read: 'beta' lists service principals.
             # Absent in an older results file (read from v1.0): the view then
             # treats no member set as complete.
-            MembersEndpoint  = $(if ($ReadMembers) { 'beta' } else { '' })
+            MembersEndpoint  = $(if ($ReadMembers) { Get-TPGroupMembersEndpoint } else { '' })
             MembersNotReachedByBudget = 0
             Caps            = [ordered]@{
                 GroupPages          = $MaxGroupPages
@@ -167,11 +168,9 @@ function Invoke-TPCollectAADGroups {
                 $pages = [math]::Min($MaxMemberPagesPerGroup, $budget)
                 $sent = 0
                 try {
-                    # beta, not v1.0: v1.0 /members leaves service principals
-                    # out (Microsoft Graph known issue; beta is Microsoft's
-                    # documented workaround), so a v1.0 member set is never
-                    # known to be complete.
-                    $mUri = 'https://graph.microsoft.com/beta/groups/' + $gid.ToString('D') + '/members?$select=id&$top=999'
+                    # Get-TPGroupMembersEndpoint (beta): v1.0 /members leaves
+                    # service principals out.
+                    $mUri = 'https://graph.microsoft.com/' + (Get-TPGroupMembersEndpoint) + '/groups/' + $gid.ToString('D') + '/members?$select=id&$top=999'
                     $m = Get-TPGraphPagesBounded -Uri $mUri -MaxPages $pages -RequestCount ([ref]$sent)
                     $ids = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
                     foreach ($o in @($m.Items)) {

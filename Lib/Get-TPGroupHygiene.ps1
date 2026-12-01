@@ -19,7 +19,7 @@
 #     NearName           display names (8 or more letters and digits) at most
 #                        two edits apart (optimal string alignment, the
 #                        restricted Damerau-Levenshtein distance): typos;
-#                        not compared above 3,000 names or 1,000,000
+#                        not compared above 3,000 names or 3,000,000
 #                        deletion variants (the index grows with length^2)
 #     SameMembers        identical non-empty member sets, only where both
 #                        memberships were read completely from the beta
@@ -48,6 +48,18 @@
 #          Get-TPGroupNamingConvention; none means not configured), caps.
 # Consumes raw data keys: AAD-Groups, AAD-DirectorySettings (read, not required).
 # Graph scopes / cmdlets used: none. No network.
+
+# The Graph version group membership is read from, recorded by the collector
+# as Data.MembersEndpoint and required by the SameMembers rule. beta because
+# GET /v1.0/groups/{id}/members does not return service principals (Microsoft
+# Graph known issue; beta is the documented workaround), so a v1.0 member set
+# is never known to be complete.
+function Get-TPGroupMembersEndpoint {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    return 'beta'
+}
 
 function Get-TPGroupHygieneStatusNames {
     [CmdletBinding()]
@@ -234,8 +246,11 @@ function Get-TPGroupHygiene {
         # of L letters and digits has up to 1 + L + L(L-1)/2 of them, so the
         # index grows with name length squared: 3,000 names of 200 characters
         # would need about 60 million strings. Above the bound the rule is not
-        # compared and says so.
-        [ValidateRange(1, 100000000)] [long] $MaxNearNameVariants = 1000000
+        # compared and says so. The default was measured (2026-12-01, pwsh 7.4,
+        # Linux): about 210 bytes and 10 microseconds per variant, so 3,000,000
+        # is about 650 MB and 30 seconds at most and still compares 3,000 names
+        # averaging 44 letters and digits.
+        [ValidateRange(1, 100000000)] [long] $MaxNearNameVariants = 3000000
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -483,7 +498,10 @@ function Get-TPGroupHygiene {
     # The index's upper bound, counted before anything is built: a name of L
     # letters and digits has at most 1 + L + L(L-1)/2 deletion variants.
     $variantBound = [long]0
-    foreach ($ln in $longNames) { $len = [long]$ln.Key.Length; $variantBound += [long](1 + $len + ($len * ($len - 1)) / 2) }
+    foreach ($candidate in $longNames) {
+        $keyLength = [long]$candidate.Key.Length
+        $variantBound += [long](1 + $keyLength + ($keyLength * ($keyLength - 1)) / 2)
+    }
     $nearScope = 'Names of 8 or more letters and digits only, compared after removing case, spaces and punctuation. Names that differ only in their numbers ("Floor 1", "Floor 2") are a numbered series and are not listed.'
     if (-not $groupsRead) {
         $ruleOut.Add((& $finish 'NearName' $found 'NotRead' @($listNotRead)))
@@ -539,7 +557,7 @@ function Get-TPGroupHygiene {
         $ruleOut.Add((& $finish 'SameMembers' $found 'NotRead' @($listNotRead)))
     } elseif (-not $membersRequested) {
         $ruleOut.Add((& $finish 'SameMembers' $found 'NotRead' @('Group membership was not read in this run (it is read with -GroupHygiene or -AllFiles).')))
-    } elseif ([string](Get-TPObjectField -Item $data -Key 'MembersEndpoint' -Default '') -ne 'beta') {
+    } elseif ([string](Get-TPObjectField -Item $data -Key 'MembersEndpoint' -Default '') -cne (Get-TPGroupMembersEndpoint)) {
         # A results file from before the beta read: Graph v1.0 /members does
         # not return service principals (a documented known issue), so none of
         # its member sets is known to be complete and none is compared.

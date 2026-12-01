@@ -230,16 +230,17 @@ function Test-TPCATemplateMatch {
         'block-legacy-auth' {
             if (-not $allApps) { return 'NoMatch' }
             # 'other' is the client-app type that carries IMAP, POP and SMTP
-            # AUTH — the same field the scored AAD-1.1 evaluator keys on
-            # (Test-TPControlAADLegacyAuth), so the two never disagree about
-            # which policies are even eligible.
+            # AUTH. Microsoft's template names it; the scored AAD-1.1 also
+            # counts a policy on 'all' client app types, which reaches legacy
+            # clients too, so this match is the narrower of the two.
             $types = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.ClientAppTypes' -Default @() | ForEach-Object { [string]$_ })
             if ($types -notcontains 'other') { return 'NoMatch' }
-            # Grant must actually BLOCK. Requiring MFA on legacy-protocol
-            # traffic is not a partial implementation of this template —
-            # legacy clients cannot complete an MFA challenge either way, so
-            # a policy that only requires MFA here is not evidence of
-            # anything and is left NoMatch rather than shown as Similar.
+            # Microsoft's template uses Block access, and this view matches the
+            # template as written: a policy that requires MFA on legacy clients
+            # is left NoMatch, not shown as Similar. That is a template match,
+            # not a verdict: Microsoft documents that legacy clients cannot
+            # satisfy MFA, so such a policy does block them, and the scored
+            # AAD-1.1 counts it (Test-TPCABlocksLegacyAuth).
             if (-not (Test-TPCAGrantRequires -Policy $Policy -Any @('block'))) { return 'NoMatch' }
             if ($isOn -and (Test-TPCAAllUsers -Policy $Policy)) { return 'Enforced' }
             return 'Similar'

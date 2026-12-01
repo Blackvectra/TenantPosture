@@ -360,15 +360,15 @@ Describe 'Group hygiene: likely duplicates' {
         # per name); the bound is checked before anything is built.
         $rng = [System.Random]::new(7)
         $letters = 'abcdefghijklmnopqrstuvwxyz'
-        $long = @(foreach ($n in 1..200) { (-join (1..120 | ForEach-Object { $letters[$rng.Next(26)] })) })
+        $long = @(foreach ($n in 1..300) { (-join (1..150 | ForEach-Object { $letters[$rng.Next(26)] })) })
         $groups = @(for ($i = 0; $i -lt $long.Count; $i++) {
             [ordered]@{ Id = (& $script:Gid ($i + 1)); DisplayName = $long[$i]; GroupTypes = @(); SecurityEnabled = $true; MailEnabled = $false; MembersRead = 'NotRequested' } })
         $raw = @{ 'AAD-Groups' = @{ Success = $true; Data = @{ Groups = $groups; GroupCount = $groups.Count; MembersRequested = $false; SectionStatus = @{ Groups = 'Collected'; Members = 'NotRun' } } } }
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $r = & $script:Rule (Get-TPGroupHygiene -RawData $raw) 'NearName'
         $watch.Stop()
-        $r.Status | Should -Be 'NotEstablished' -Because '200 names of 120 letters need about 1.45 million variants, over the default bound'
-        $r.Note | Should -Match 'comparison keys, more than the 1000000'
+        $r.Status | Should -Be 'NotEstablished' -Because '300 names of 150 letters need about 3.4 million variants, over the default bound'
+        $r.Note | Should -Match 'comparison keys, more than the 3000000'
         @($r.Candidates).Count | Should -Be 0
         $watch.Elapsed.TotalSeconds | Should -BeLessThan 20
         # A small explicit bound refuses the normal fixture too, and a large one compares it.
