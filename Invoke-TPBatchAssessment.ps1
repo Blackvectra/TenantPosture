@@ -48,6 +48,14 @@
 .PARAMETER ExcludeControlId
     Leave these controls out of every client's run (Invoke-TPAssessment.ps1 -ExcludeControlId).
 
+.PARAMETER DriftReport
+    After each client's run writes a new results file, compare it with that client's previous run
+    made with the same control selection (New-TPDriftReport.ps1 -Path output\<tenantdomain>, in a
+    child process) and write <tenant>-drift-<time>.html / .md beside it. The batch summary gains a
+    Drift column from the script's exit code: regressions, newly not assessed, no regressions, or
+    not compared (for example a client's first run). Read-only and offline; the assessment's own
+    status is unchanged.
+
 .PARAMETER WhatIf
     Show which clients would be assessed without running.
 
@@ -103,6 +111,9 @@ param(
 
     [ValidatePattern('\A[A-Za-z0-9.*?-]{1,40}\z', Options = 'None')]
     [string[]] $ExcludeControlId,
+
+    # Compare each client's new run with its previous one (New-TPDriftReport.ps1). Offline.
+    [switch] $DriftReport,
 
     [switch] $WhatIf
 )
@@ -324,6 +335,8 @@ foreach ($client in $clients) {
 
     $status = 'Success'
     $errMsg = ''
+    $driftStatus = ''
+    $newRunWritten = $false
 
     try {
         # Clear-TPState (not Clear-TPFindings) to prevent raw-data bleed between tenants — CLAUDE.md mandates this.
@@ -439,6 +452,7 @@ foreach ($client in $clients) {
                     Where-Object { $_.LastWriteTime -gt $clientStart } |
                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
                 if ($latestJson) {
+                    $newRunWritten = $true
                     $collected = Get-Content -LiteralPath $latestJson.FullName -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
                     $collectedTid = ''
                     if ($collected.Connections -and $collected.Connections.TenantId) { $collectedTid = [string]$collected.Connections.TenantId }
@@ -455,6 +469,23 @@ foreach ($client in $clients) {
                 }
             } catch {
                 Write-Warning "Post-run tenant verification failed to read results for $($client.ClientName): $($_.Exception.Message)"
+            }
+
+            # ── Drift (-DriftReport): this run against the client's previous run ──
+            # Only when this run wrote a results file that was not flagged as another
+            # tenant's. A child process, so the standalone script's exit-code contract
+            # (New-TPDriftReport.ps1 .NOTES) is exactly what is read here, and its
+            # module import cannot disturb this session's.
+            if ($DriftReport -and $newRunWritten -and $status -ne 'TenantVerifyFailed') {
+                & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $scriptDir 'New-TPDriftReport.ps1') -Path $clientOut
+                $driftStatus = switch ($LASTEXITCODE) {
+                    0 { 'No regressions' }
+                    5 { 'Regressions' }
+                    6 { 'Newly not assessed' }
+                    default { 'Not compared' }
+                }
+            } elseif ($DriftReport) {
+                $driftStatus = 'Not compared'
             }
         }
 
@@ -478,6 +509,7 @@ foreach ($client in $clients) {
         Error        = $errMsg
         OutputPath   = $clientOut
         ElapsedMin   = $elapsed
+        Drift        = $(if ($driftStatus) { $driftStatus } else { 'Not compared' })
     })
 }
 
@@ -510,11 +542,17 @@ $null = $sb.AppendLine()
 $null = $sb.AppendLine("**Run:** $(Get-Date -Format 'MMMM dd, yyyy HH:mm')")
 $null = $sb.AppendLine("**Clients:** $($batchResults.Count) assessed")
 $null = $sb.AppendLine()
-$null = $sb.AppendLine("| Client | Tenant | Status | Time | Report |")
-$null = $sb.AppendLine("|--------|--------|--------|------|--------|")
+if ($DriftReport) {
+    $null = $sb.AppendLine("| Client | Tenant | Status | Time | Drift | Report |")
+    $null = $sb.AppendLine("|--------|--------|--------|------|-------|--------|")
+} else {
+    $null = $sb.AppendLine("| Client | Tenant | Status | Time | Report |")
+    $null = $sb.AppendLine("|--------|--------|--------|------|--------|")
+}
 foreach ($r in $batchResults) {
     $icon = if ($r.Status -eq 'Success') { '✅' } else { '❌' }
-    $null = $sb.AppendLine("| $(EscMd $r.ClientName) | $(EscMd $r.TenantDomain) | $icon $(EscMd $r.Status) | $($r.ElapsedMin)m | $(EscMd $r.OutputPath) |")
+    $driftCell = if ($DriftReport) { " $(EscMd $r.Drift) |" } else { '' }
+    $null = $sb.AppendLine("| $(EscMd $r.ClientName) | $(EscMd $r.TenantDomain) | $icon $(EscMd $r.Status) | $($r.ElapsedMin)m |$driftCell $(EscMd $r.OutputPath) |")
 }
 
 $failed = @($batchResults | Where-Object { $_.Status -ne 'Success' })

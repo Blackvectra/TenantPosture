@@ -85,26 +85,18 @@ function Get-TPRemediationProof {
     $result = [ordered]@{ Available = $false; Refused = $false; Note = '' }
     $refuse = { param($why) $result.Refused = $true; $result.Note = $why; return $result }
 
-    foreach ($rec in @($Before, $After)) {
-        if ([bool](Get-TPObjectField -Item $rec -Key 'IsIncidentResponse' -Default $false)) { return (& $refuse 'An incident-response output is not an assessment run; a proof of fix compares two assessment results files.') }
-    }
     $patterns = @($ControlId | Where-Object { $_ })
     $rule = Get-TPControlIdPatternRule
     foreach ($p in $patterns) {
         if ($p -cnotmatch $rule) { return (& $refuse "'$p' is not a control pattern (letters, digits, dot, hyphen, * and ? only).") }
     }
 
-    $mb = Get-TPObjectField -Item $Before -Key 'Metadata' -Default $null
-    $ma = Get-TPObjectField -Item $After -Key 'Metadata' -Default $null
-    $tb = ([string](Get-TPObjectField -Item $mb -Key 'TenantId' -Default '')).Trim()
-    $ta = ([string](Get-TPObjectField -Item $ma -Key 'TenantId' -Default '')).Trim()
-    if (-not $tb -or -not $ta) { return (& $refuse 'Refusing: one of the results files carries no TenantId, so it cannot be shown to be the same tenant.') }
-    if (-not $tb.Equals($ta, [System.StringComparison]::OrdinalIgnoreCase)) { return (& $refuse 'Refusing: the two results files are from different tenants (their TenantIds differ). A proof of fix compares one tenant with itself.') }
+    # Same tenant, readable times, after newer, no IR output: the guard the
+    # drift report shares (Lib/Read-TPRunRecord.ps1).
+    $why = Get-TPRunPairRefusal -Before $Before -After $After -Deliverable 'A proof of fix'
+    if ($why) { return (& $refuse $why) }
 
-    $timeB = Get-TPRunRecordTime -Record $Before
-    $timeA = Get-TPRunRecordTime -Record $After
-    if ($null -eq $timeB -or $null -eq $timeA) { return (& $refuse 'Refusing: a results file records no readable assessment time, so which run came first cannot be established.') }
-    if ($timeA -le $timeB) { return (& $refuse "Refusing: the after run ($($timeA.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC) is not newer than the before run ($($timeB.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC).") }
+    $ma = Get-TPObjectField -Item $After -Key 'Metadata' -Default $null
 
     $worstB = Get-TPControlWorstFindings -Findings @(Get-TPObjectField -Item $Before -Key 'Findings' -Default @())
     $worstA = Get-TPControlWorstFindings -Findings @(Get-TPObjectField -Item $After -Key 'Findings' -Default @())
@@ -164,25 +156,12 @@ function Get-TPRemediationProof {
 
     $domain = ([string](Get-TPObjectField -Item $ma -Key 'TenantDomain' -Default '')).ToLowerInvariant()
     if (-not (Test-TPDomainName -Value $domain)) { $domain = '' }
-    $describe = {
-        param($rec, $meta, $time)
-        $sel = Get-TPObjectField -Item $meta -Key 'ControlSelection' -Default $null
-        $scope = Get-TPRunScope -Metadata $meta
-        return [ordered]@{
-            RunTime      = $time.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture) + ' UTC'
-            ToolVersion  = [string](Get-TPObjectField -Item $meta -Key 'ToolVersion' -Default '')
-            Sha256       = [string](Get-TPObjectField -Item $rec -Key 'Sha256' -Default '')
-            FileName     = [string](Get-TPObjectField -Item $rec -Key 'FileName' -Default '')
-            Scope        = $scope
-            Include      = @(@(Get-TPObjectField -Item $sel -Key 'Include' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
-            Exclude      = @(@(Get-TPObjectField -Item $sel -Key 'Exclude' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
-        }
-    }
-    $beforeInfo = & $describe $Before $mb $timeB
-    $afterInfo = & $describe $After $ma $timeA
+    $beforeInfo = Get-TPRunEvidence -Record $Before
+    $afterInfo = Get-TPRunEvidence -Record $After
 
     $notes = [System.Collections.Generic.List[string]]::new()
-    if ($beforeInfo.ToolVersion -ne $afterInfo.ToolVersion) { $notes.Add("The two runs were made by different tool versions ($(if ($beforeInfo.ToolVersion) { $beforeInfo.ToolVersion } else { 'not recorded' }) and $(if ($afterInfo.ToolVersion) { $afterInfo.ToolVersion } else { 'not recorded' })); a check tightened between versions can change a verdict without the tenant changing.") }
+    $versionNote = Get-TPRunVersionNote -Before $beforeInfo -After $afterInfo
+    if ($versionNote) { $notes.Add($versionNote) }
     if ($notInBefore.Count -gt 0) { $notes.Add("$($notInBefore.Count) control(s) the after run covers were not assessed in the before run and are not compared: $(@($notInBefore) -join ', ').") }
     if (-not $beforeInfo.Sha256 -or -not $afterInfo.Sha256) { $notes.Add('A file hash was not computed for one of the runs.') }
 
