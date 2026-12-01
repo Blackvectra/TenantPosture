@@ -33,6 +33,18 @@ COMMANDS = {"push", "status", "log", "diff", "show", "add", "commit", "fetch", "
             "update-ref", "for-each-ref", "show-ref", "reflog", "apply", "am", "format-patch", "clean",
             "gc", "revert", "bisect", "notes", "shortlog", "archive", "help", "version"}
 _listed = None
+# An inline -c include.path=<file> or includeIf.<cond>.path=<file> reads another configuration file,
+# which can set remote.<r>.mirror, a + push refspec or an alias the hook's own lookups never see.
+INCLUDE = re.compile(r"includeif\.|include\.", re.I)
+# A heredoc (<<WORD, <<-WORD, but not the <<< here-string, whose word is on the same line). The hook
+# reads every line as shell, so a cd in a heredoc body would move the directory it checks, though
+# bash only passes the body to the command as text.
+HEREDOC = re.compile(r"(?<!<)<<(?!<)")
+# A git push in the raw text, counted against the pushes the parser reached to find nested ones.
+RAW_PUSH = re.compile(r"\bgit\b[^;&|\n()]*?\bpush\b")
+# Raw-text signs that a push the parser did not reach may run in another repository, or with
+# configuration the hook's lookups do not read.
+ELSEWHERE = re.compile(r"\b(cd|pushd|popd|chroot)\b|\s-C\b|--chdir|--git-dir|--work-tree|\bGIT_\w*|\bgit\b[^;&|\n]*\s(-c|--config-env)\b")
 
 
 def lookup_timeout():
@@ -107,8 +119,9 @@ def expand_alias(sub, inline, config_moved, cwd):
     """The words git runs in place of `git <sub>` when <sub> is an alias, else None."""
     # An alias defined inline, by an earlier git config in the command, or in a repository the hook
     # cannot resolve is not what `git config` reads here, so its expansion is unknown.
-    if any(c.lower().startswith("alias.") for c in inline) or config_moved or cwd is UNKNOWN:
-        block(f"Force-push check blocked: 'git {sub}' may be an alias, and an inline -c, an earlier git config or an unresolved repository means its definition could not be read. Run it yourself if it is intended.")
+    # An inline include.path / includeIf.* reads another file, which may define the alias.
+    if any(INCLUDE.match(c) or c.lower().startswith("alias.") for c in inline) or config_moved or cwd is UNKNOWN:
+        block(f"Force-push check blocked: 'git {sub}' may be an alias, and an inline -c (an alias or an include of another config file), an earlier git config or an unresolved repository means its definition could not be read. Run it yourself if it is intended.")
     r = run(["git", "config", "--get", f"alias.{sub}"], cwd)
     if r.returncode == 1:
         # Not an alias. With help.autocorrect on, git may run the command it guesses was meant (psuh is push).
@@ -189,7 +202,9 @@ def branches_of(refspecs, remote, cwd):
         if ":" not in spec and git_config(f"remote.{remote}.push", cwd):
             block(f"Force-push blocked: remote '{remote}' has configured push refspecs that can map '{spec}' to another branch, so the destination could not be resolved. Write the refspec as src:dst, or run it yourself.")
         dst = spec.lstrip("+").split(":")[-1]
-        if dst in ("HEAD", "@"):
+        # Only a source-only refspec (HEAD, +@) goes to the current branch. In src:HEAD the
+        # destination is a remote branch literally named HEAD (refs/heads/HEAD), so it is checked as written.
+        if ":" not in spec and dst in ("HEAD", "@"):
             dst = current_branch(cwd)
         dst = re.sub(r"^refs/heads/", "", dst)
         # heads/x is branch x when that exists (git tries refs/<name> first), else a branch named
@@ -204,6 +219,34 @@ def branches_of(refspecs, remote, cwd):
             block("Force-push blocked: the refspec ':' pushes every matching branch, and each one's pull requests are not checked. Name the branches, or run it yourself.")
         out.append(dst)
     return out
+
+
+def configured_forcing(cwd):
+    """A description of any remote configured to force a plain push (a mirror or a + push refspec), else None."""
+    m = run(["git", "config", "--type=bool", "--get-regexp", r"^remote\..*\.mirror$"], cwd)
+    p = run(["git", "config", "--get-regexp", r"^remote\..*\.push$"], cwd)
+    if m.returncode not in (0, 1) or p.returncode not in (0, 1):
+        return "the git configuration could not be read"
+    for line in m.stdout.splitlines():
+        key, _, val = line.partition(" ")
+        if val.strip() == "true":
+            return f"{key} is set"
+    for line in p.stdout.splitlines():
+        key, _, val = line.partition(" ")
+        if val.strip().startswith("+"):
+            return f"{key} is a forced refspec"
+    return None
+
+
+def check_unparsed(cmd, dirs, moved):
+    """Block a git push the parser did not reach (inside bash -c, eval or a quoted string) that may
+    be forced by configuration rather than a flag, which the raw-text backstop cannot see."""
+    if moved or ELSEWHERE.search(cmd):
+        reason = "the command may change the repository or configuration it uses (a cd, -C, -c, GIT_* or an earlier git config)"
+    else:
+        reason = next((r for r in (configured_forcing(d) for d in dirs) if r), None)
+    if reason:
+        block(f"Force-push check blocked: the command holds a git push the hook could not parse (inside bash -c, eval or a quoted string), and {reason}, so it may force-push without a force flag. Run the push as its own command, or run it yourself.")
 
 
 def main():
@@ -227,6 +270,9 @@ def main():
         # Unbalanced quotes are common in heredocs; block only when a forced git push could be in it.
         if BACKSTOP.search(cmd):
             block("Force-push check blocked: the command could not be parsed (unbalanced quotes?), so a forced or deleting git push in it could not be ruled out. Run it yourself if it is intended.")
+        # An unflagged push can still be forced by a configured mirror or + refspec.
+        if RAW_PUSH.search(cmd):
+            check_unparsed(cmd, [None], False)
         sys.exit(0)
     # Each part keeps the subshell depth it runs at: a cd inside ( ... ) ends with the subshell.
     # A part next to | or a single & runs in its own subprocess, so a cd there does not carry over,
@@ -257,7 +303,8 @@ def main():
     head_moved = False
     config_moved = False
     env_moved = False
-    analyzed, pushes = False, 0
+    analyzed, pushes, literal = False, 0, 0
+    heredoc = bool(HEREDOC.search(cmd))
     for argv, d, sub in parts:
         while d > prev:
             saved.append(shell_dir)
@@ -338,6 +385,9 @@ def main():
         if config_moved:
             block("Force-push blocked: an earlier git remote or git config in the command may change where or how this push goes, so it could not be checked. Run them separately, or run it yourself.")
         pushes += 1
+        # A push reached through an alias has no `git … push` in the raw text, so it is not counted
+        # against the raw pushes: it must not hide a nested one beside it.
+        literal += hops == 0
         # Bash brace expansion ({a,b} or {1..3}) turns one word into several refspecs or remotes, which
         # the hook would read as one literal name. git's own @{...} has no comma or .., so it stays allowed.
         if any(re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", a) for a in args):
@@ -360,6 +410,10 @@ def main():
         # can force it with no force flag, but the hook's own git lookups read the stored configuration.
         if any(re.match(r"(remote|branch|push|url)\.", c, re.I) for c in inline):
             block("Force-push blocked: an inline -c option changes remote, branch or push configuration, so the destination could not be resolved. Run it yourself if it is intended.")
+        # include.path / includeIf.*.path reads a file the hook does not, which can set a mirror or a
+        # + refspec that forces this push with no force flag. Checked before the unforced shortcut.
+        if any(INCLUDE.match(c) for c in inline):
+            block("Force-push blocked: an inline -c include.path or includeIf option reads another configuration file, which can make this push forced (a mirror or a + refspec) without a force flag. Run it yourself if it is intended.")
         # The hook does not expand shell variables or substitutions: `$branch` is not a branch name.
         # Checked before the unforced shortcut, since "$remote" may name a mirror remote whose
         # configured forcing the lookup below would miss under its literal name.
@@ -379,6 +433,12 @@ def main():
             # positional count unreliable, so configured forcing is still checked below.
             if len(rest) > 1 and not any(unknown_option(a) for a in args):
                 continue
+        # Every check from here reads the repository the push runs in. The hook reads each heredoc
+        # body line as a command, so a cd in a body would move that repository though bash never
+        # runs it. A push that names its remote and branch and is unforced passed above, unaffected.
+        if heredoc:
+            block("Force-push check blocked: the command holds a heredoc (<<), whose body the hook cannot tell from commands, and this push's check depends on the directory it runs in. Run the push as its own command, or run it yourself.")
+        if not forced:
             repo = [a for a in args if a.startswith("--repo")]
             if repo and not all(a.startswith("--repo=") for a in repo):
                 block("Force-push blocked: --repo with a separate value names the destination outside the arguments the hook reads, so a configured mirror or forced refspec could not be checked. Use --repo=<remote>, or run it yourself.")
@@ -470,9 +530,13 @@ def main():
     # Backstop: a forced push the parser did not reach (behind a redirection, inside bash -c or
     # eval) still shows its marker in the raw text, so it blocks rather than passing unread.
     # The raw count also catches a nested push beside one the parser did analyze.
-    raw = len(re.findall(r"\bgit\b[^;&|\n()]*?\bpush\b", cmd))
-    if (not analyzed or raw > pushes) and BACKSTOP.search(cmd):
+    raw = len(RAW_PUSH.findall(cmd))
+    if (not analyzed or raw > literal) and BACKSTOP.search(cmd):
         block("Force-push check blocked: the command looks like a forced or deleting git push the hook could not parse reliably (a redirection, bash -c or eval?). Run it yourself if it is intended.")
+    # A nested push with no force mark (bash -c 'git push origin') is still forced by a configured
+    # mirror or + refspec, so the repositories it may run in are checked for one.
+    if raw > literal:
+        check_unparsed(cmd, [None] + ([shell_dir] if shell_dir not in (None, UNKNOWN) else []), config_moved or env_moved or shell_dir is UNKNOWN)
     sys.exit(0)
 
 

@@ -54,8 +54,13 @@ function Get-TPModuleHealth {
     # conflict.
     $exoMin = [version]'3.7.2'
     if (Get-Command Get-TPExoModuleFloor -ErrorAction SilentlyContinue) { $exoMin = [version](Get-TPExoModuleFloor).Min }
+    # Graph's floor is the manifest's (Get-TPRequiredModuleRange), the version the module loader enforces.
+    $graphMin = [version]'2.20.0'
+    if (Get-Command Get-TPRequiredModuleRange -ErrorAction SilentlyContinue) {
+        try { $graphMin = [version](Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication').Min } catch { $graphMin = [version]'2.20.0' }
+    }
     $specs = @(
-        @{ Name = 'Microsoft.Graph.Authentication'; Min = [version]'2.0.0'; Pin = $null; MsalCarrier = $true  }
+        @{ Name = 'Microsoft.Graph.Authentication'; Min = $graphMin;        Pin = $null; MsalCarrier = $true  }
         @{ Name = 'ExchangeOnlineManagement';       Min = $exoMin;          Pin = $null; MsalCarrier = $true  }
         @{ Name = 'MicrosoftTeams';                 Min = [version]'5.0.0'; Pin = $null; MsalCarrier = $false }
     )

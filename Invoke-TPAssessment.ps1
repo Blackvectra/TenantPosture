@@ -962,8 +962,11 @@ if ($psSupport.Level -eq 'Warning') { Write-Host "  [!] $($psSupport.Text)" -For
 $exoFloor = Get-TPExoModuleFloor
 # Floor and Store-build notes only (no installed version): the module range is checked per module below.
 foreach ($n in @(Get-TPExoPreflightNotes -Floor $exoFloor -InstalledVersion $null)) { Write-Host "  [!] $($n.Text)" -ForegroundColor $(if ($n.Level -eq 'Error') { 'Red' } else { 'Yellow' }) }
+# Graph's floor is the one the module manifest requires (Get-TPRequiredModuleRange); its
+# ceiling is enforced by the manifest import above, which already succeeded.
+$graphRange = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
 $moduleSpecs = @(
-    @{ Name='Microsoft.Graph.Authentication'; MinVersion='2.0.0';       PinVersion=$null; MaxVersion=$null }
+    @{ Name='Microsoft.Graph.Authentication'; MinVersion=$graphRange.Min; PinVersion=$null; MaxVersion=$null }
     @{ Name='ExchangeOnlineManagement';       MinVersion=$exoFloor.Min; PinVersion=$null; MaxVersion=$exoFloor.Max }
     @{ Name='MicrosoftTeams';                 MinVersion='5.0.0';       PinVersion=$null; MaxVersion=$null }
 )

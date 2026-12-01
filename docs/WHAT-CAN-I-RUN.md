@@ -23,6 +23,7 @@ coming back to this after six months, start here.
 | Print device guidance (no scan) | `New-TPDeviceGuide.ps1` |
 | Compare two tenants (a prospect against a client) | `Compare-TPTenantBaseline.ps1 -ResultsA a.json -ResultsB b.json -OutputPath .\out` |
 | See every client at once (who is due, what regressed) | `New-TPFleetDashboard.ps1` |
+| See what got worse since the last run (scheduled monitoring) | `New-TPDriftReport.ps1 -Path .\output -Tenant <tenant>` |
 | Prove a fix to a client | `Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\<before>-results.json` |
 | Hand a new client "where you stand" + a 30/60/90 plan | Add `-OnboardingReport` |
 | Hand a prospective client a one-page snapshot | Add `-ProspectSnapshot`, or `New-TPProspectSnapshot.ps1 -ResultsPath <json>` |
@@ -339,6 +340,18 @@ label (provisional when the evidence is incomplete), the top five open findings
 with their business risk, what was not assessed, and the contact and offer from
 the profile (`ProspectOffer`). It names no account. A partial or quick run and an
 incident-response file are refused (exit 4).
+### `New-TPDriftReport.ps1` — connects to nothing
+
+What got worse since the previous run of one tenant, for a scheduled assessment
+(see "Scheduled drift monitoring" in the README for unattended app-only runs):
+
+.\New-TPDriftReport.ps1 -Path .\output -Tenant contoso      # newest run vs the one before it
+.\New-TPDriftReport.ps1 -BeforeResults earlier-results.json -AfterResults later-results.json
+
+**Gives you:** `<tenant>-drift-<time>.html` and `.md`: regressions first, then
+controls newly not assessed (never counted as regressions), then improvements.
+Exit 5 when something regressed, 6 when only coverage was lost, 0 otherwise, and
+4 when it could not compare (fewer than two runs, two tenants, two selections).
 
 ---
 
@@ -348,7 +361,8 @@ incident-response file are refused (exit 4).
 
 Run once on a fresh machine. Installs or updates the modules, choosing the
 ExchangeOnlineManagement version your PowerShell supports, sets execution
-policy, unblocks files, optionally installs Python + openpyxl for XLSX output.
+policy, unblocks files, and installs openpyxl for XLSX output when it finds a Python 3
+interpreter (the Microsoft Store `python` alias does not count; it does not install Python).
 
 Run it **elevated** if your PowerShell module path is inside OneDrive — it will
 tell you if it is.

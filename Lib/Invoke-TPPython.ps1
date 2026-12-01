@@ -16,7 +16,8 @@
 #   sitecustomize on such a path would run before the prologue); `-E` does not
 #   imply `-s`, so the user site stays. UTF-8 mode is forced so a box-drawing
 #   character in a script survives a Windows code page.
-# Data keys: none. Graph / cmdlets: none (one child process).
+# Data keys: none. Graph / cmdlets: none (one child process; Find-TPPython runs each
+#   candidate interpreter once with --version).
 
 $script:TPPythonPrologue = "import sys; sys.path[:] = [p for p in sys.path if p not in ('', '.')]`n"
 
@@ -36,6 +37,64 @@ function Test-TPPythonModule {
         $null = & $Python -E -X utf8=1 -c ($script:TPPythonPrologue + "import $Module") 2>&1
         return ($LASTEXITCODE -eq 0)
     } catch { return $false }
+}
+
+function Get-TPPythonVersionText {
+    <#
+    .SYNOPSIS
+        What an interpreter prints for --version, as one string ('' when it
+        cannot be run). Python 2 prints to stderr, so stderr is merged.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Path)
+    try {
+        $lines = @(& $Path --version 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { [string]$_.Exception.Message } else { [string]$_ }
+        })
+        return ($lines -join "`n")
+    } catch { return '' }
+}
+
+function Find-TPPython {
+    <#
+    .SYNOPSIS
+        The first Python 3 interpreter on PATH that reports its version, by
+        full path, and the candidates passed over with the reason.
+    .DESCRIPTION
+        On Windows, python.exe and python3.exe under ...\Microsoft\WindowsApps
+        can be App Execution Alias stubs that open the Microsoft Store instead
+        of running Python. A name that resolves is therefore not a Python: a
+        candidate counts only when its --version output reads "Python 3.x". A
+        Python installed from the Store also lives under WindowsApps and does
+        report a version, so it is accepted; the path is used only to name
+        why a candidate was passed over. Every match for each name is tried
+        (Get-Command -All), so a stub earlier on PATH does not hide a real
+        interpreter later on it, and the caller runs the returned path, not
+        the bare name that resolves to the stub again.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([string[]] $Name = @('python', 'python3', 'py'))
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $skipped = [System.Collections.Generic.List[object]]::new()
+    foreach ($n in $Name) {
+        foreach ($c in @(Get-Command -Name $n -CommandType Application -All -ErrorAction SilentlyContinue)) {
+            $path = [string]$c.Source
+            if ([string]::IsNullOrWhiteSpace($path) -or -not $seen.Add($path)) { continue }
+            $text = [string](Get-TPPythonVersionText -Path $path)
+            if ($text -match '(?m)^\s*Python (?<v>3\.\d+(?:\.\d+)?)') {
+                return [ordered]@{ Path = $path; Version = $Matches['v']; Skipped = @($skipped) }
+            }
+            $reason = if ($path -match '[\\/]WindowsApps[\\/]') {
+                'a Microsoft Store app execution alias (WindowsApps) that reports no Python 3 version; install Python from python.org or winget install Python.Python.3.12, or turn the alias off in Windows Settings (App execution aliases)'
+            } else {
+                'reports no Python 3 version'
+            }
+            $skipped.Add([ordered]@{ Path = $path; Reason = $reason })
+        }
+    }
+    return [ordered]@{ Path = $null; Version = $null; Skipped = @($skipped) }
 }
 
 function Invoke-TPPython {
