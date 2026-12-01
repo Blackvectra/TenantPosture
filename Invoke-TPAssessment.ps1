@@ -418,6 +418,18 @@ param(
     # always in the results JSON (AccountLifecycle). Implied by -AllFiles.
     [switch] $AccountLifecycle,
 
+    # The prospect snapshot: one printable page for a prospective client
+    # (<base>-prospect-snapshot.html / .md): the tenant and run date, how
+    # complete the evidence is (controls scored and not assessed, and why; the
+    # maturity label, provisional when the evidence is incomplete), the top five
+    # open findings with their business risk, what the run did not assess, and
+    # the contact and offer from the profile. Names no account. A view: no
+    # finding, no score. Covers the whole tenant, so it is refused on a partial
+    # (-ControlId) run. Implied by -AllFiles (and then skipped, with a note, on a
+    # partial or quick run). See New-TPProspectSnapshot.ps1 to build one from a
+    # saved results file.
+    [switch] $ProspectSnapshot,
+
     # Proof of fix: after this run, compare it with an earlier results file of the
     # SAME tenant and write a remediation certificate (<tenant>-proof-<time>.html
     # and .md) listing, for each control this run covered, the state before and
@@ -684,6 +696,7 @@ if ($ControlId -or $ExcludeControlId) {
         @{ On = [bool]$SSPQuestionnaire;      Text = '-SSPQuestionnaire would ask the client about requirements this partial run did not evidence only because their controls were not selected.' }
         @{ On = [bool]$MonthlyReport;         Text = '-MonthlyReport is a whole-tenant client deliverable; a partial run cannot feed it.' }
         @{ On = [bool]$OnboardingReport;      Text = '-OnboardingReport is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
+        @{ On = [bool]$ProspectSnapshot;      Text = '-ProspectSnapshot is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
     )
     $selRefused = @($selConflicts | Where-Object { $_.On })
     if ($selRefused.Count -gt 0) {
@@ -951,8 +964,11 @@ if ($psSupport.Level -eq 'Warning') { Write-Host "  [!] $($psSupport.Text)" -For
 $exoFloor = Get-TPExoModuleFloor
 # Floor and Store-build notes only (no installed version): the module range is checked per module below.
 foreach ($n in @(Get-TPExoPreflightNotes -Floor $exoFloor -InstalledVersion $null)) { Write-Host "  [!] $($n.Text)" -ForegroundColor $(if ($n.Level -eq 'Error') { 'Red' } else { 'Yellow' }) }
+# Graph's floor is the one the module manifest requires (Get-TPRequiredModuleRange); its
+# ceiling is enforced by the manifest import above, which already succeeded.
+$graphRange = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
 $moduleSpecs = @(
-    @{ Name='Microsoft.Graph.Authentication'; MinVersion='2.0.0';       PinVersion=$null; MaxVersion=$null }
+    @{ Name='Microsoft.Graph.Authentication'; MinVersion=$graphRange.Min; PinVersion=$null; MaxVersion=$null }
     @{ Name='ExchangeOnlineManagement';       MinVersion=$exoFloor.Min; PinVersion=$null; MaxVersion=$exoFloor.Max }
     @{ Name='MicrosoftTeams';                 MinVersion='5.0.0';       PinVersion=$null; MaxVersion=$null }
 )
@@ -2247,6 +2263,33 @@ if (-not $JsonOnly) {
                 Write-Host "  [!] Account lifecycle not written: $($accountLifecycleView.Note)" -ForegroundColor Yellow
             }
         } catch { Write-Warning "Account lifecycle publish failed: $($_.Exception.Message)" }
+    }
+
+    # Prospect snapshot: one page for a prospective client. Its own switch,
+    # implied by -AllFiles; it covers the whole tenant, so a partial or quick run
+    # is skipped with a note (an explicit -ProspectSnapshot with -ControlId
+    # already stopped the run). A view: no finding, no score.
+    if (($ProspectSnapshot -or $AllFiles) -and (Get-Command Publish-TPProspectSnapshot -ErrorAction SilentlyContinue)) {
+        try {
+            $psScope = Get-Variable -Name totalsScope -ValueOnly -ErrorAction SilentlyContinue
+            $psScope = if ($null -ne $psScope -and $psScope.Available) { $psScope } else {
+                Get-TPAssessmentScope -Findings $findings -LicenseProfile $(try { Get-TPTenantLicenseProfile } catch { $null }) `
+                    -QuickScan:([bool](Get-TPObjectField -Item $reportMetadata -Key 'QuickScan' -Default $false)) `
+                    -SelectedControls (Get-TPSelectedControlIds -Metadata $reportMetadata)
+            }
+            $psModel = Get-TPProspectSnapshot -Findings $findings -Metadata $reportMetadata -Scope $psScope `
+                -Maturity (Get-TPObjectField -Item $reportMetadata -Key 'Maturity' -Default $null) `
+                -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData))
+            if ($psModel.Available) {
+                $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $OutputPath "$baseName-prospect-snapshot.html")
+                Write-TPReportFile 'Prospect snapshot (html)' $psFiles.Html
+                Write-TPReportFile 'Prospect snapshot (md)' $psFiles.Markdown
+            } elseif ($ProspectSnapshot) {
+                Write-Host "  [!] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor Yellow
+            } else {
+                Write-Host "  [i] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor DarkGray
+            }
+        } catch { Write-Warning "Prospect snapshot publish failed: $($_.Exception.Message)" }
     }
 
     # SCAP results view, written whenever -ScapResults was given.

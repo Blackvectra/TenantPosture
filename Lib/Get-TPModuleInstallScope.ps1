@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 #
 # Get-TPModuleInstallScope.ps1
-# Dependencies: None (reads $env:PSModulePath + the current Windows identity;
-#               no tenant calls, no installs)
+# Dependencies: None (reads $env:PSModulePath, the current Windows identity and
+#               TenantPosture.psd1's RequiredModules; no tenant calls, no installs)
 #
 # Purpose: Decide WHERE a fresh module install should land so it doesn't
 #   recreate the MSAL assembly-conflict condition Get-TPModuleHealth exists
@@ -111,6 +111,35 @@ function Get-TPExoModuleFloor {
     }
     return [ordered]@{ Min = '3.7.2'; Max = '3.4.99'; Supported = $false; StoreBuild = $store
                        Reason = "PowerShell $PSVersion cannot run ExchangeOnlineManagement 3.7.2 or later (the tool's floor, which added -DisableWAM); upgrade PowerShell to 7.4 or later (winget install --id Microsoft.PowerShell)." }
+}
+
+# The version range of a module the tool requires, read from the module manifest's
+# RequiredModules, which is the range Import-Module enforces. The installer, the entry
+# point's preflight and Get-TPModuleHealth each had their own Microsoft.Graph.Authentication
+# floor of 2.0.0 while the manifest required 2.20.0: a workstation holding only 2.9.1 passed
+# the installer, and the module then refused to load. One reading of the manifest, so the
+# checks cannot accept a version the loader refuses. A name the manifest does not require
+# throws: a silent default would accept any version.
+function Get-TPRequiredModuleRange {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Name,
+        [string] $ManifestPath
+    )
+    if (-not $ManifestPath) { $ManifestPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'TenantPosture.psd1' }
+    $data = Import-PowerShellDataFile -LiteralPath $ManifestPath -ErrorAction Stop
+    $entry = $null
+    foreach ($m in @($data['RequiredModules'])) {
+        if ($m -is [System.Collections.IDictionary] -and [string]$m['ModuleName'] -eq $Name) { $entry = $m; break }
+    }
+    if ($null -eq $entry) { throw "The module manifest $ManifestPath does not require '$Name'." }
+    $min = [string]$entry['ModuleVersion']
+    $max = if ($entry.Contains('MaximumVersion')) { [string]$entry['MaximumVersion'] } else { $null }
+    $parsed = $null
+    if (-not [version]::TryParse($min, [ref]$parsed)) { throw "The module manifest gives '$Name' no readable ModuleVersion ('$min')." }
+    if ($max -and -not [version]::TryParse($max, [ref]$parsed)) { throw "The module manifest gives '$Name' an unreadable MaximumVersion ('$max')." }
+    return [ordered]@{ Name = $Name; Min = $min; Max = $max }
 }
 
 # What to tell the operator before an Exchange Online sign-in, in one place so the full assessment and the

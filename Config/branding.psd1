@@ -54,4 +54,10 @@
     AssessmentFee  = 0
     RegulatedFee   = 0
     GovernanceFee  = 0
+
+    # Optional: the offer text that closes the prospect snapshot
+    # (-ProspectSnapshot / New-TPProspectSnapshot.ps1), printed beside the
+    # contact details above. Empty prints no offer. Write what was checked and
+    # what you offer; never call a tenant compliant, secure or safe.
+    ProspectOffer  = ''
 }

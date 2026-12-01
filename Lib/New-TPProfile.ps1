@@ -23,7 +23,8 @@ $script:TPProfileKeys = @(
     'CompanyName', 'Phone', 'Website', 'Email', 'Address', 'CityStateZip',
     'PrimaryColor', 'SecondaryColor', 'AccentColor', 'LogoUrl',
     'DefaultFramework', 'DmarcReportingAddresses', 'EdrStack', 'AwarenessStack',
-    'MonitoringAddresses', 'HourlyRate', 'AssessmentFee', 'RegulatedFee', 'GovernanceFee'
+    'MonitoringAddresses', 'HourlyRate', 'AssessmentFee', 'RegulatedFee', 'GovernanceFee',
+    'ProspectOffer'
 )
 
 function Get-TPProfileDirectory {
@@ -104,7 +105,7 @@ function New-TPProfile {
         Only -Name and -CompanyName are required. Everything else defaults to
         the neutral value: no contact, All framework cards, no DMARC reporting
         address, no declared EDR or awareness platform, no monitoring address,
-        no rates. A profile holds data for the reports and never changes what
+        no rates, no prospect-snapshot offer. A profile holds data for the reports and never changes what
         is assessed or how it is scored.
     .EXAMPLE
         New-TPProfile -Name acme -CompanyName 'Acme Managed IT' -Email 'security@acme.example' -DefaultFramework CIS -DmarcReportingAddress 'dmarc@acme.example'
@@ -154,6 +155,9 @@ function New-TPProfile {
         [ValidateRange(0, 10000000)] [int] $RegulatedFee  = 0,
         [ValidateRange(0, 10000000)] [int] $GovernanceFee = 0,
 
+        # The offer text closing the prospect snapshot (-ProspectSnapshot); empty prints none.
+        [ValidateLength(0, 600)] [string] $ProspectOffer = '',
+
         # Write somewhere other than Config/profiles (tests, a staging copy).
         [AllowEmptyString()] [string] $Path = '',
 
@@ -185,6 +189,7 @@ function New-TPProfile {
         AssessmentFee           = $AssessmentFee
         RegulatedFee            = $RegulatedFee
         GovernanceFee           = $GovernanceFee
+        ProspectOffer           = $ProspectOffer
     }
     if ($PSCmdlet.ShouldProcess($file, "Create profile '$Name' ($CompanyName)")) {
         Write-TPProfileFile -Path $file -Data $spec
