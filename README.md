@@ -487,7 +487,7 @@ Testing/                          174 Pester suites — the FULL suite gates eve
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
   ...                             coverage-score, license, maturity-tier, report, helper suites
 
-.github/workflows/                11 workflows: ci, secret-scan, codeql, dependency-review, claude-security, scorecard, zizmor, oss-scanner-image, osv-scanner, dast, release
+.github/workflows/                10 workflows: ci, secret-scan, codeql, dependency-review, scorecard, zizmor, oss-scanner-image, osv-scanner, dast, release
 ```
 
 ---
@@ -911,7 +911,7 @@ GDAP relationships must be active in Partner Center before the batch runner can 
 
 ## CI/CD
 
-Eleven GitHub Actions workflows cover the repository. All but Claude Security run automatically on push and pull request to `main` (the OSS Scanner image, OSV-Scanner and the DAST scan only when their inputs change) (plus the scheduled sweeps noted below), and each also accepts a manual `workflow_dispatch`. Claude Security runs on pull requests only and has no manual run, as its upstream guide requires. Every job carries a `timeout-minutes` bound so a hung job cannot run to the six-hour default and burn a month of Actions minutes:
+Ten GitHub Actions workflows cover the repository. All run automatically on push and pull request to `main` (the OSS Scanner image, OSV-Scanner and the DAST scan only when their inputs change) (plus the scheduled sweeps noted below), and each also accepts a manual `workflow_dispatch`. Every job carries a `timeout-minutes` bound so a hung job cannot run to the six-hour default and burn a month of Actions minutes:
 
 | Workflow | What it does |
 |---|---|
@@ -919,7 +919,6 @@ Eleven GitHub Actions workflows cover the repository. All but Claude Security ru
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
-| **Claude Security** | AI review of each PR's changes by the Claude Security plugin's action (pinned release commit): agents scan the diff, an independent verifier panel challenges each finding, one comment review with suggested fixes; report only (`fail_on: never`), not a required check; model key held in the `claude-security` environment |
 | **Scorecard** | OpenSSF Scorecard supply-chain posture, weekly |
 | **zizmor** | Static security analysis of the workflows themselves at the strictest persona; any finding fails; hash-locked install; weekly sweep |
 | **OSS Scanner image** | Builds `.oss-scanner/Dockerfile` (pinned base image plus Ubuntu security updates, pinned packages, module import, full suite through the test gate inside the image), fails on any test failure recorded in the image, starts it with no network, then scans the built image with Trivy (HIGH/CRITICAL vulnerabilities, SARIF to Code Scanning) and checks the Dockerfile against Trivy's rules at every severity; any finding fails unless reviewed into `.trivyignore.yaml` with a statement; on changes to its inputs and weekly, when it also checks every pinned PowerShell module against the gallery |
