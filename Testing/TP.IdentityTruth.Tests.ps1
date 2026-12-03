@@ -1161,7 +1161,8 @@ Describe 'Security Defaults: Conditional Access controls account for it' {
             $f.Detail   | Should -Match '^Security Defaults is enabled\. 2 Global Administrator assignment\(s\) were read \(2 on accounts marked as synchronized'
             $f.Detail   | Should -Match 'no emergency access account of the recommended kind exists'
             $f.Detail   | Should -Not -Match 'requires manual verification|If CA policies break'
-            $f.Remediation | Should -Match 'register an MFA method'
+            # Security Defaults requires MFA of every Global Administrator: the method must satisfy it.
+            $f.Remediation | Should -Match 'register a passwordless method.*satisfies the MFA Security Defaults requires'
             (@($f.FrameworkIds) -join ' ') | Should -Match 'NIST:'
         }
 
