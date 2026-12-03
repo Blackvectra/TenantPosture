@@ -59,3 +59,7 @@ Config/group-naming/*.json
 
 # Python bytecode (the force-push hook is compiled when checked)
 __pycache__/
+
+# Claude Security scan reports: they describe real vulnerabilities and must
+# never reach this public repository.
+CLAUDE-SECURITY-*/

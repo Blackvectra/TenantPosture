@@ -325,3 +325,41 @@ Describe 'Fleet dashboard: the entry point' {
         @($params.Keys | Where-Object { $_ -match 'Tenant(Domain|Id)$|Credential|Certificate|AppId|UserPrincipalName' }) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Fleet dashboard: the batch runner' {
+    BeforeAll {
+        $script:BatchPath = Join-Path $script:RepoRoot 'Invoke-TPBatchAssessment.ps1'
+        $script:BatchText = Get-Content -LiteralPath $script:BatchPath -Raw
+    }
+
+    It 'Invoke-TPBatchAssessment.ps1 has a -FleetDashboard switch' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:BatchPath, [ref]$null, [ref]$null)
+        $p = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'FleetDashboard' })
+        $p.Count | Should -Be 1
+        $p[0].StaticType | Should -Be ([System.Management.Automation.SwitchParameter])
+    }
+
+    It 'runs the standalone script once, in a child process, over the batch output and clients file' {
+        $calls = [regex]::Matches($script:BatchText, "New-TPFleetDashboard\.ps1'\)")
+        $calls.Count | Should -Be 1
+        $script:BatchText | Should -Match "-File \(Join-Path \`$scriptDir 'New-TPFleetDashboard\.ps1'\) -OutputRoot \`$resolvedOutput -ClientsFile \`$resolvedCfg"
+    }
+
+    It 'runs after the last client, not inside the per-client loop' {
+        $loopEnd = $script:BatchText.IndexOf('# ── Disconnect Graph')
+        $call    = $script:BatchText.IndexOf("New-TPFleetDashboard.ps1')")
+        $loopEnd | Should -BeGreaterThan 0
+        $call | Should -BeGreaterThan $loopEnd
+    }
+
+    It 'reads the script''s exit codes (0 built, 2 no runs) and names any other code as a failure' {
+        $script:BatchText | Should -Match "0 \{ 'Built' \}"
+        $script:BatchText | Should -Match "2 \{ 'Not built: no assessment runs found' \}"
+        $script:BatchText | Should -Match 'default \{ "Not built: the dashboard script failed \(exit \$LASTEXITCODE\)" \}'
+    }
+
+    It 'never changes the batch''s own result: no exit follows the dashboard call' {
+        $call = $script:BatchText.IndexOf("New-TPFleetDashboard.ps1')")
+        $script:BatchText.Substring($call) | Should -Not -Match '(?m)^\s*exit\b'
+    }
+}

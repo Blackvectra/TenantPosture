@@ -203,6 +203,8 @@
         'Read-TPRunRecord',
         'Get-TPRunRecordTime',
         'Get-TPFleetModel',
+        'Get-TPClientRegistryPlan',
+        'Get-TPOrganizationDomainSet',
         'Publish-TPFleetDashboard',
         'Get-TPRemediationProof',
         'Publish-TPRemediationProof',

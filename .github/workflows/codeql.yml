@@ -3,9 +3,10 @@
 # Scope: this is a PowerShell repo. CodeQL does NOT natively support
 # PowerShell (the supported set is c-cpp, csharp, go, java-kotlin,
 # javascript-typescript, python, ruby, rust, swift, actions). We therefore
-# scan only `actions` here, which analyzes the GitHub-Actions workflow
-# YAML for supply-chain weaknesses (untrusted command injection in
-# `run:` blocks, untrusted action versions, etc.).
+# scan `actions`, which analyzes the GitHub-Actions workflow YAML for
+# supply-chain weaknesses (untrusted command injection in `run:` blocks,
+# untrusted action versions, etc.), plus the repository's JavaScript (the
+# web viewer) and Python. Code scanning is free on a public repository.
 #
 # PowerShell source code is scanned in the regular CI workflow via
 # PSScriptAnalyzer with SARIF upload to the same Code Scanning UI — see
@@ -60,6 +61,12 @@ jobs:
       matrix:
         include:
           - language: actions
+            build-mode: none
+          # The web viewer's script (Web/static/app.js) and the repository's
+          # Python helpers. Both are interpreted, so no build is needed.
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
             build-mode: none
 
     steps:
