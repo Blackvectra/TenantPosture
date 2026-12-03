@@ -23,7 +23,7 @@ function Test-TPHubAppCredential {
         for the expected managed identity, and its instance lock covers every property.
     .PARAMETER Application
         The application object as Graph returns it (hashtable or object).
-    .PARAMETER FederatedCredentials
+    .PARAMETER FederatedIdentities
         The federatedIdentityCredential objects as Graph returns them (every page).
     .PARAMETER ManagedIdentityObjectId
         The managed identity's object (principal) ID: the only subject allowed.
@@ -33,7 +33,7 @@ function Test-TPHubAppCredential {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [AllowNull()] [object] $Application,
-        [Parameter(Mandatory)] [AllowNull()] [AllowEmptyCollection()] [object[]] $FederatedCredentials,
+        [Parameter(Mandatory)] [AllowNull()] [AllowEmptyCollection()] [object[]] $FederatedIdentities,
         [Parameter(Mandatory)]
         [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')]
         [string] $ManagedIdentityObjectId,
@@ -74,10 +74,10 @@ function Test-TPHubAppCredential {
     }
 
     # Federated credentials: exactly one, for this identity, issuer and audience.
-    if ($null -eq $FederatedCredentials) {
+    if ($null -eq $FederatedIdentities) {
         $problems.Add('The federated credentials could not be read, so who can sign in as the hub is unknown.')
     } else {
-        $fics = @($FederatedCredentials | Where-Object { $null -ne $_ })
+        $fics = @($FederatedIdentities | Where-Object { $null -ne $_ })
         if ($fics.Count -eq 0) { $problems.Add('The app has no federated credential, so the hub cannot sign in.') }
         if ($fics.Count -gt 1) { $problems.Add("The app has $($fics.Count) federated credentials; the hub must have exactly one. Each extra one lets another identity sign in as the hub.") }
         foreach ($f in $fics) {

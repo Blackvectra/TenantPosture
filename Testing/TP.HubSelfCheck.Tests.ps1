@@ -26,7 +26,7 @@ BeforeAll {
         @{ id = [guid]::NewGuid().ToString(); name = $Name; subject = $Subject; issuer = $Issuer; audiences = $Aud }
     }
     function Invoke-Check($App, $Fics) {
-        Test-TPHubAppCredential -Application $App -FederatedCredentials $Fics -ManagedIdentityObjectId $script:Mi -Issuer $script:Issuer
+        Test-TPHubAppCredential -Application $App -FederatedIdentities $Fics -ManagedIdentityObjectId $script:Mi -Issuer $script:Issuer
     }
 }
 
@@ -74,7 +74,7 @@ Describe 'Hub self-check (T1, T6): the app registration' {
 
     It 'fails with no federated credential, or when they could not be read' {
         (Invoke-Check (New-App) @()).Passed | Should -BeFalse
-        (Test-TPHubAppCredential -Application (New-App) -FederatedCredentials $null -ManagedIdentityObjectId $script:Mi -Issuer $script:Issuer).Passed | Should -BeFalse
+        (Test-TPHubAppCredential -Application (New-App) -FederatedIdentities $null -ManagedIdentityObjectId $script:Mi -Issuer $script:Issuer).Passed | Should -BeFalse
     }
 
     It 'fails when instance lock is off, absent, or leaves a property unlocked' {
