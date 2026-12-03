@@ -122,7 +122,7 @@ Describe 'Every Essential Eight citation points to a defined strategy and requir
     }
     It 'every strategy states its coverage, and None means no control is mapped to it' {
         foreach ($code in $script:Codes) {
-            $cov = $script:E8.Coverage.$code
+            $cov = $script:E8.Coverage.PSObject.Properties[$code].Value
             $cov | Should -Not -BeNullOrEmpty -Because "$code needs a coverage statement"
             [string]$cov.Level | Should -BeIn @('None', 'Little', 'Partial')
             [string]$cov.Note | Should -Not -BeNullOrEmpty
@@ -151,7 +151,7 @@ Describe 'Every Essential Eight citation points to a defined strategy and requir
             $doc | Should -Match ("\| $([regex]::Escape($m.Control)) [^|]+\|[^|]+\|[^|]+\| ``$([regex]::Escape($m.Requirement))``") -Because "the mapping table must list $($m.Control) -> $($m.Requirement)"
         }
         foreach ($s in @($script:Fw.Strategies)) {
-            $doc | Should -Match ("\| $([regex]::Escape($s.Code)) $([regex]::Escape($s.Name)) \| $($script:E8.Coverage.($s.Code).Level) \|")
+            $doc | Should -Match ("\| $([regex]::Escape($s.Code)) $([regex]::Escape($s.Name)) \| $($script:E8.Coverage.PSObject.Properties[$s.Code].Value.Level) \|")
         }
         $rows = @([regex]::Matches($doc, '(?m)^\| [A-Z]{2,4}-\d+\.\d+ .*\| (Partial|Equivalent) \|')).Count
         $rows | Should -Be @($script:E8.Mappings).Count

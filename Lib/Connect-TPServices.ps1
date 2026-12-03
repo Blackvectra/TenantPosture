@@ -12,7 +12,9 @@
 #      DeviceManagementApps.Read.All, UserAuthenticationMethod.Read.All,
 #      IdentityRiskyServicePrincipal.Read.All, AttackSimulation.Read.All,
 #      AccessReview.Read.All.
-#      EXO: Exchange.ManageAsApp + Global Reader role. See docs/AUTH-APP-ONLY.md.
+#      EXO: Exchange.ManageAsApp + Global Reader role. See README, "Unattended runs
+#      need app-only sign-in" (Onboard/Register-TPTenantApp.ps1 requests
+#      Exchange.ManageAsApp; the Global Reader role is assigned by hand).
 #      Use CA-issued cert. Self-signed is discouraged per Microsoft Learn.
 #
 #   2. Interactive browser — ATTENDED, default.
@@ -383,6 +385,14 @@ function Connect-TPServices {
         if ($ctx -and $ExpectedTenantId -and "$($ctx.TenantId)" -ne $ExpectedTenantId) {
             throw "Graph session is for tenant $($ctx.TenantId), not the requested tenant $ExpectedTenantId."
         }
+        # The operator named the account. Connect-MgGraph takes no login hint,
+        # so the broker can hand back a different cached account (another
+        # tenant's) and every Entra collector would then read that tenant
+        # while Exchange, which does honor -UserPrincipalName, reads this one.
+        if (-not $isAppOnly -and $UserPrincipalName -and $ctx -and $ctx.Account -and
+            -not [string]::Equals([string]$ctx.Account, $UserPrincipalName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Graph signed in as $($ctx.Account), not $UserPrincipalName. Run Disconnect-MgGraph, then run again and choose $UserPrincipalName at the sign-in prompt."
+        }
         if ($ctx) {
             if ($isAppOnly) {
                 $accountDomain = if ($OrganizationDomain) { $OrganizationDomain } else { $TenantId }
@@ -502,6 +512,12 @@ function Connect-TPServices {
             # interactive branch has NO -DelegatedOrganization, so reconnecting here
             # would open a session against the OPERATOR's own tenant and collect the
             # wrong mailboxes. So if a Connected EXO session already exists, reuse it.
+            # The tenant this Exchange session must belong to: the one the caller
+            # named, or else the one Graph connected to. Purview and Teams already
+            # refuse a session for a tenant other than Graph's; without this,
+            # Exchange alone could read a different tenant and the report would
+            # mix two tenants' results under one name.
+            $exoExpectedTenantId = if ($ExpectedTenantId) { [string]$ExpectedTenantId } elseif ($result['TenantId']) { [string]$result['TenantId'] } else { '' }
             $reuseExoSession = $false
             if (-not $isAppOnly -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                 try {
@@ -510,8 +526,8 @@ function Connect-TPServices {
                     # narrows reuse to a session actually connected to that
                     # tenant — a leftover session for a different tenant must
                     # not be silently treated as this run's mailbox data.
-                    if ($ExpectedTenantId) {
-                        $exoConn = @($exoConn | Where-Object { "$($_.TenantId)" -eq $ExpectedTenantId })
+                    if ($exoExpectedTenantId) {
+                        $exoConn = @($exoConn | Where-Object { "$($_.TenantId)" -eq $exoExpectedTenantId })
                     }
                     if ($exoConn.Count -gt 0) { $reuseExoSession = $true }
                 } catch { $reuseExoSession = $false }
@@ -546,13 +562,14 @@ function Connect-TPServices {
                 # signed-in operator's OWN organization, not the client's.
                 if ($DelegatedOrganization) { $exoParams['DelegatedOrganization'] = $DelegatedOrganization }
                 Connect-ExchangeOnline @exoParams | Out-Null
-                if ($ExpectedTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
+                if ($exoExpectedTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                     $exoNow = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
                         Where-Object { $_.State -eq 'Connected' -and -not (Test-TPEopConnection -Connection $_) }) |
                         Select-Object -Last 1
                     $exoTid = [string](Get-TPObjectField -Item $exoNow -Key 'TenantID' -Default '')
-                    if ($exoTid -and $exoTid -ne $ExpectedTenantId) {
-                        throw "Exchange Online session is for tenant $exoTid, not the requested tenant $ExpectedTenantId."
+                    if ($exoTid -and $exoTid -ne $exoExpectedTenantId) {
+                        $exoWhich = if ($ExpectedTenantId) { 'the requested tenant' } else { 'the Graph tenant' }
+                        throw "Exchange Online session is for tenant $exoTid, not $exoWhich $exoExpectedTenantId."
                     }
                 }
                 $result['EXO'] = $true

@@ -107,18 +107,32 @@ function Test-TPControlAADPrivAccess {
             -Category 'Identity' -Title 'Global Administrator Count 2-4, Cloud-Only' `
             -Severity 'High' `
             -Detail 'Fewer than 2 Global Administrators creates recovery risk. MFA device loss, account lockout, or Entra outage can produce complete loss of admin access.' `
-            -CurrentValue "Permanent Global Administrator count: $gaCount" `
+            -CurrentValue "Global Administrator count (permanent and eligible): $gaCount" `
             -RequiredValue 'Minimum 2 Global Administrator accounts for redundancy' `
             -Remediation 'Add a second GA account as dedicated break-glass: cloud-only, unlicensed, credentials sealed offline.' `
             -FrameworkIds (Get-TPFrameworkCitations -ControlId 'AAD-3.1')
     }
     else {
-        $gaList = ($globalAdmins | Select-Object -ExpandProperty PrincipalUPN) -join ', '
+        # Name every holder. A service principal or managed identity has no
+        # UPN, so listing UPNs alone printed an empty entry for it: the one
+        # Global Administrator that signs in with no MFA was the one left
+        # unnamed. Fall back to the display name and say what kind it is.
+        $gaList = @($globalAdmins | ForEach-Object {
+            $upn  = [string](Get-TPObjectField -Item $_ -Key 'PrincipalUPN' -Default '')
+            $name = [string](Get-TPObjectField -Item $_ -Key 'PrincipalDisplayName' -Default '')
+            $type = [string](Get-TPObjectField -Item $_ -Key 'PrincipalType' -Default '')
+            if (-not [string]::IsNullOrWhiteSpace($upn)) { $upn }
+            elseif ($type -match 'servicePrincipal') {
+                if ([string]::IsNullOrWhiteSpace($name)) { '(unnamed app)' } else { "$name (app)" }
+            }
+            elseif (-not [string]::IsNullOrWhiteSpace($name)) { $name }
+            else { "(unnamed: $([string](Get-TPObjectField -Item $_ -Key 'PrincipalId' -Default 'no id')))" }
+        }) -join ', '
         Add-TPFinding -ControlId 'AAD-3.1' -State 'Gap' `
             -Category 'Identity' -Title 'Global Administrator Count 2-4, Cloud-Only' `
             -Severity 'High' `
             -Detail "More than $maxGa Global Administrators (permanent and eligible) expands the attack surface. Each additional GA is another account that can be compromised for full tenant takeover." `
-            -CurrentValue "Permanent Global Administrator count: $gaCount. Accounts: $gaList" `
+            -CurrentValue "Global Administrator count (permanent and eligible): $gaCount. Holders: $gaList" `
             -RequiredValue 'At most 4 Global Administrators, permanent and eligible together' `
             -Remediation 'Reduce to 4 or fewer, the break-glass pair included. Reassign excess to scoped roles (Exchange Admin, User Admin, Security Admin, etc.). Migrate remaining to PIM eligible where Entra ID P2 is licensed.' `
             -FrameworkIds (Get-TPFrameworkCitations -ControlId 'AAD-3.1')
