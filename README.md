@@ -134,6 +134,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-TenantDomain` | Tenant to assess. Pins the sign-in to it and reads the client's app ID, certificate and `ThirdPartyEDR` from `Config/clients.json`. Also the target of `-RegisterApp`. |
 | `-ClientsFile` | The clients file this run reads the client's record from (declared EDR and awareness product, monitoring addresses, baseline tier, collectors, routing domain). Default `Config/clients.json`. The batch runner passes the file it was given, so one file kept outside the repository serves a whole batch. Read together with `-TenantDomain`; a named file that is missing or not valid JSON stops the run (exit 4) before anything connects. |
 | `-AppId`, `-TenantId`, `-CertificateThumbprint`, `-OrganizationDomain` | App-only certificate sign-in for unattended runs. `-OrganizationDomain` is the tenant domain Exchange Online needs; with `-TenantDomain` it is filled in from `clients.json`. |
+| `-ManagedIdentity` | Sign in as the Azure managed identity the script runs under (an Azure Automation account), with `-OrganizationDomain <tenant>.onmicrosoft.com`. No certificate or secret. Refused with any other sign-in parameter, `-TenantDomain`, `-RegisterApp`, `-Web`, `-FromResults` or `-DistributionListsOnly` (exit 4). Teams, Purview, the SharePoint shell and Power Platform are not assessed. See [Cloud runs with a managed identity](#cloud-runs-with-a-managed-identity-prototype). |
 | `-RegisterApp` | One-time onboarding: registers a read-only enterprise app and certificate in the tenant so later runs can sign in app-only. Needs an account that can create app registrations. |
 | `-GrantConsent` | With `-RegisterApp`, grants admin consent immediately (Global Administrator). Without it you get a consent URL to hand to one. |
 | `-Environment` | Cloud: `commercial` (default), `gcc`, `gcchigh` or `dod`. |
@@ -418,7 +419,7 @@ TenantPosture.psd1               ← Module manifest (536 exports, dependency de
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
-  Connect-TPServices.ps1         Auth (interactive browser MFA / app-only cert; process-scoped MSAL)
+  Connect-TPServices.ps1         Auth (interactive browser MFA / app-only cert / managed identity; process-scoped MSAL)
   ConvertTo-TPHtmlSafe.ps1       XSS prevention (all tenant data escapes through here)
   Get-TPControlDefinitions.ps1   controls.json loader + content validation
   Invoke-TPDistributionListScan.ps1  The -DistributionListsOnly run: Exchange Online only, read-only
@@ -461,6 +462,8 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
 
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
+Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
+
 Publishers/                       (33 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
@@ -481,7 +484,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          175 Pester suites — the FULL suite gates every PR
+Testing/                          176 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -653,6 +656,38 @@ cron, for the offline comparison on a host that receives the results files (week
 ```
 
 `Invoke-TPBatchAssessment.ps1 -DriftReport` runs the same comparison after each client's run in an attended batch. The batch summary gets a Drift column: regressions, newly not assessed, no regressions, or not compared (for example a client's first run).
+
+### Cloud runs with a managed identity (prototype)
+
+**Status: prototype.** Not yet run against a live tenant. Its open question is whether a full assessment fits Azure Automation's cloud sandbox, which allows 400 MB of memory, 1 GB of disk and three hours per job. The runbook prints the run's peak memory and minutes to answer it.
+
+The assessment can run inside each client's own Azure subscription, on no operator machine, signed in as that subscription's Azure Automation managed identity. No certificate or secret exists to steal or rotate: Azure issues the identity's tokens, and only to code running in that Automation account. Each tenant holds its own results in its own storage account. One identity per tenant, so no credential reaches more than one tenant.
+
+What runs where:
+
+- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.4 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
+- `Onboard/Grant-TPManagedIdentityAccess.ps1` is run once per tenant by an administrator. It grants the identity the Microsoft Graph application permissions in `Lib/Get-TPAppPermissionList.ps1` (the same list `-RegisterApp` requests, all read-only), `Exchange.ManageAsApp`, and the Global Reader role. It grants only to a service principal of type ManagedIdentity, grants only what is missing, and supports `-WhatIf`. It writes role assignments and nothing else.
+
+Like the certificate app, a managed-identity run is app-only, so Purview, the SharePoint Online Management Shell and Power Platform are not assessed. Teams is not assessed either: this tool does not yet sign in to Teams as a managed identity. Those controls are listed as not assessed, never passed. The XLSX matrix and PDF need Python, which the sandbox does not have, so a run writes the results JSON, HTML and Markdown.
+
+Setup for one tenant, all in that tenant's own Azure subscription:
+
+1. Create a resource group and an Automation account. Under **Identity**, turn on the system-assigned identity and copy its Object (principal) ID.
+2. Create a PowerShell 7.4 runtime environment. Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.7.2 or later) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
+3. Grant the identity its read access, signed in as an administrator who can assign app roles and directory roles (for example Privileged Role Administrator):
+
+   ```powershell
+   Connect-MgGraph -Scopes 'AppRoleAssignment.ReadWrite.All','Application.Read.All','RoleManagement.ReadWrite.Directory'
+   .\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <object-id> -WhatIf
+   .\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <object-id>
+   ```
+
+4. Optional, to keep the results: create a storage account with public blob access off and shared-key access off, and a private container (default name `tenantposture`). Give the identity **Storage Blob Data Contributor** on that container alone.
+5. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.4 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
+6. Start it once and read the job output: `ExitCode`, `Minutes`, `PeakMemoryMB`. A job near 400 MB, or one Azure stops for memory, means the sandbox is too small for that tenant.
+7. Link a monthly schedule, and set a budget alert on the subscription. Azure Automation includes 500 job minutes per subscription per month at no charge; check current Azure pricing for storage.
+
+To bring every tenant's results into one place, read them from each storage account (for example through Azure Lighthouse) into a folder per tenant, then run `New-TPFleetDashboard.ps1` or `New-TPDriftReport.ps1` offline over it.
 
 ### Client-facing HIPAA report (PDF)
 
@@ -857,7 +892,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **175 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **176 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -915,7 +950,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (175 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (176 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -951,4 +986,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 536 exported functions · full Pester suite (175 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 536 exported functions · full Pester suite (176 suites) gating CI*

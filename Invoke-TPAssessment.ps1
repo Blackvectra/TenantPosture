@@ -13,6 +13,7 @@
 # Usage:
 #   .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
 #   .\Invoke-TPAssessment.ps1 -AppId <guid> -TenantId <guid> -CertificateThumbprint <40hex> -OrganizationDomain contoso.onmicrosoft.com
+#   .\Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain contoso.onmicrosoft.com -JsonOnly   (Azure Automation runbook)
 #
 
 [CmdletBinding()]
@@ -37,6 +38,14 @@ param(
 
     [ValidatePattern('^$|^(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$')]
     [string] $OrganizationDomain,
+
+    # Sign in as the managed identity of the Azure resource running this (an
+    # Azure Automation account): no certificate or secret exists to store or
+    # leak, and the identity reaches only its own tenant. Needs
+    # -OrganizationDomain <tenant>.onmicrosoft.com for Exchange Online. Runs as
+    # app-only: Purview, Teams, the SharePoint shell and Power Platform are not
+    # assessed.
+    [switch] $ManagedIdentity,
 
     # One-time tenant onboarding: register a read-only enterprise app + cert in
     # the customer tenant so future scans run app-only (no device codes, no
@@ -691,6 +700,28 @@ try {
     exit 1
 }
 
+# ── Managed identity (-ManagedIdentity) ─────────────────────────────────────
+# One sign-in method per run. A managed identity takes no app ID, certificate,
+# account or clients.json lookup, and Exchange needs the routing domain.
+if ($ManagedIdentity) {
+    $miConflicts = @(
+        @{ On = [bool]($AppId -or $TenantId -or $CertificateThumbprint); Text = '-AppId, -TenantId and -CertificateThumbprint are certificate sign-in; a managed identity uses none of them.' }
+        @{ On = [bool]$UserPrincipalName; Text = '-UserPrincipalName is interactive sign-in; a managed identity has no account.' }
+        @{ On = [bool]$TenantDomain;      Text = '-TenantDomain looks up a certificate record in clients.json; a managed identity reaches only the tenant it lives in, so name that tenant with -OrganizationDomain.' }
+        @{ On = [bool]$RegisterApp;       Text = '-RegisterApp creates a certificate app; a managed identity needs none.' }
+        @{ On = [bool]$Web;               Text = '-Web starts the report viewer, which signs in to nothing.' }
+        @{ On = [bool]$FromResults;       Text = '-FromResults republishes an earlier run and signs in to nothing.' }
+        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly signs in on its own path, which has no managed-identity sign-in yet.' }
+        @{ On = (-not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')); Text = '-OrganizationDomain <tenant>.onmicrosoft.com is required: Exchange Online needs the routing domain to sign a managed identity in.' }
+    )
+    $miRefused = @($miConflicts | Where-Object { $_.On })
+    if ($miRefused.Count -gt 0) {
+        foreach ($c in $miRefused) { Write-Host "  [!] -ManagedIdentity: $($c.Text)" -ForegroundColor Red }
+        Write-Host "      Nothing was run." -ForegroundColor Red
+        exit 4
+    }
+}
+
 # ── Control selection (-ControlId / -ExcludeControlId) ───────────────────────
 # Resolved here, after the module loads and before anything signs in: a pattern
 # that matches nothing, an empty selection or a combination that would hide
@@ -1200,7 +1231,10 @@ if (-not $skipCollection) {
     Write-Host "[-] Connecting to M365 services..." -ForegroundColor Cyan
 
     $connectParams = @{}
-    if ($AppId -and $TenantId -and $CertificateThumbprint) {
+    if ($ManagedIdentity) {
+        $connectParams['ManagedIdentity']    = $true
+        $connectParams['OrganizationDomain'] = $OrganizationDomain
+    } elseif ($AppId -and $TenantId -and $CertificateThumbprint) {
         $connectParams['AppId']                  = $AppId
         $connectParams['TenantId']               = $TenantId
         $connectParams['CertificateThumbprint']  = $CertificateThumbprint
@@ -1418,7 +1452,7 @@ if (-not $skipCollection) {
         }
         if (-not $SkipPowerPlatform -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectPowerPlatform', 'Invoke-TPCollectCopilotStudio')) {
             Write-TPCollectorGroup 'Power Platform'
-            if (-not ($AppId -and $TenantId -and $CertificateThumbprint)) {
+            if (-not $ManagedIdentity -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
                 Write-Host "      A browser sign-in may open (same account). Use -SkipPowerPlatform to skip." -ForegroundColor DarkGray
             }
             Invoke-TPCollectorStep 'Environments, tenant isolation, DLP'    'Invoke-TPCollectPowerPlatform'

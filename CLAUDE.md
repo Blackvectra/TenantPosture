@@ -28,7 +28,7 @@ The directories are the source of truth for file names; list them rather than tr
 - `Publishers/`: one publisher per deliverable (HTML report, Markdown summary, XLSX matrix, delta, playbook, views).
 - `Config/`: `controls.json` (validated by `schema/controls.schema.json`), `frameworks.json`, `clients.json` (tracked sample), `branding.psd1` and `profiles/`, and the catalogs the views and judgments read.
 - `Email-IR/`: the incident-response mode (`Lib/`, `Collectors/`, `Evaluators/`, `Publishers/`, `Testing/`).
-- `Device/`: the endpoint compliance script (Windows PowerShell 5.1). `Mcp/`, `Web/`, `Onboard/`, `Apply/`: the MCP server, the web viewer's assets, tenant app registration and the write-mode baseline scripts, each outside the read-only module load.
+- `Device/`: the endpoint compliance script (Windows PowerShell 5.1). `Mcp/`, `Web/`, `Onboard/`, `Apply/`, `Cloud/`: the MCP server, the web viewer's assets, tenant onboarding (app registration and managed-identity grants), the write-mode baseline scripts and the Azure Automation runbook, each outside the read-only module load.
 - `Testing/`: Pester suites. `tools/`: CI gates and helpers. `docs/agent/`: the topic rules for agents.
 
 ## Data Flow
