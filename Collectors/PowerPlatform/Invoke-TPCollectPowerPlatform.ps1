@@ -92,7 +92,11 @@ function Invoke-TPCollectPowerPlatform {
         if ($ctx) {
             $tenantId = [string](Get-TPObjectField -Item $ctx -Key 'TenantId' -Default '')
             $account  = [string](Get-TPObjectField -Item $ctx -Key 'Account' -Default '')
-            $appOnly  = ([string](Get-TPObjectField -Item $ctx -Key 'AuthType' -Default '')) -eq 'AppOnly'
+            # A managed identity is app-only too (the SDK reports it through
+            # AuthType or TokenCredentialType depending on version); either
+            # way there is no person to sign in to Power Platform.
+            $appOnly  = (([string](Get-TPObjectField -Item $ctx -Key 'AuthType' -Default '')) -in @('AppOnly', 'ManagedIdentity')) -or
+                        (([string](Get-TPObjectField -Item $ctx -Key 'TokenCredentialType' -Default '')) -eq 'ManagedIdentity')
         }
     } catch { $tenantId = $null }
 
@@ -100,7 +104,7 @@ function Invoke-TPCollectPowerPlatform {
     if (-not $tenantId) {
         & $note 'PowerPlatform-Collector' 'Power Platform not collected: no Graph tenant context to pin the Power Platform sign-in to.'
     } elseif ($appOnly) {
-        & $note 'PowerPlatform-Collector' 'Power Platform not collected: app-only (certificate) runs do not sign in to Power Platform. Run interactively to assess PPL controls.'
+        & $note 'PowerPlatform-Collector' 'Power Platform not collected: app-only (certificate or managed identity) runs do not sign in to Power Platform. Run interactively to assess PPL controls.'
     } else {
         try {
             $token = Get-TPPowerPlatformToken -TenantId $tenantId -LoginHint $account

@@ -204,27 +204,10 @@ function Register-TPTenantApp {
     # application member type. Any name with no application-permission
     # equivalent is reported and skipped (it simply won't be granted app-only;
     # the affected workload degrades to NotApplicable in app-only mode).
-    $wantedAppPerms = @(
-        'User.Read.All','Group.Read.All','Directory.Read.All',
-        'Policy.Read.All','AuditLog.Read.All','Application.Read.All',
-        'RoleManagement.Read.Directory','SecurityEvents.Read.All',
-        'IdentityRiskyUser.Read.All','Reports.Read.All',
-        'Organization.Read.All','Sites.Read.All',
-        'DeviceManagementConfiguration.Read.All',
-        'DeviceManagementApps.Read.All',
-        'DeviceManagementManagedDevices.Read.All',
-        'DeviceManagementServiceConfig.Read.All',
-        'UserAuthenticationMethod.Read.All',
-        'SharePointTenantSettings.Read.All',
-        'PrivilegedAccess.Read.AzureAD',
-        'TeamSettings.Read.All',
-        'Policy.Read.PermissionGrant',
-        # Without these three, AAD-11.3 / DEF-4.6 / AAD-8.2 never assess in
-        # app-only mode.
-        'IdentityRiskyServicePrincipal.Read.All',
-        'AttackSimulation.Read.All',
-        'AccessReview.Read.All'
-    )
+    # One list, shared with Onboard/Grant-TPManagedIdentityAccess.ps1. This
+    # file runs outside the module, so it loads the list's file directly.
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Get-TPAppPermissionList.ps1')
+    $wantedAppPerms = @(Get-TPAppPermissionList)
 
     $resolved   = @()
     $unresolved = @()
