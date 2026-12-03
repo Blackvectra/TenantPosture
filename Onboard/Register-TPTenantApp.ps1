@@ -19,7 +19,10 @@
 #      from the target tenant's own Microsoft Graph service principal — no GUID
 #      is ever hardcoded, so the permission set can never be silently wrong.
 #   3. Creates an app registration (TenantPosture-Scanner by default) with
-#      the cert as its credential and those application permissions requested.
+#      the cert as its credential and those application permissions requested,
+#      plus Exchange.ManageAsApp on Office 365 Exchange Online (resolved the
+#      same way) for app-only Exchange. The Global Reader role is still a
+#      manual step; the closing note says so.
 #   4. Creates the service principal for the app.
 #   5. Either grants admin consent programmatically (-GrantConsent, requires the
 #      operator to be Global Administrator or Privileged Role Administrator) OR
@@ -243,6 +246,31 @@ function Register-TPTenantApp {
         throw 'No application permissions could be resolved — aborting before any write.'
     }
 
+    # ── Resolve Exchange.ManageAsApp on the Office 365 Exchange Online SP ────
+    # App-only Connect-ExchangeOnline needs this application permission AND a
+    # directory role (Global Reader). Requesting only the Graph permissions
+    # left every app-only Exchange connection failing with the role assigned.
+    # Resolved live like the Graph roles; a tenant where it cannot be found
+    # still gets the Graph app, and the closing note says what to add by hand.
+    $exoAppId = '00000002-0000-0ff1-ce00-000000000000'
+    $exoSp    = $null
+    $exoRole  = $null
+    try {
+        $exoSp = Get-MgServicePrincipal -Filter "appId eq '$exoAppId'" -ErrorAction Stop | Select-Object -First 1
+        if ($exoSp) {
+            $exoRole = $exoSp.AppRoles | Where-Object {
+                $_.Value -eq 'Exchange.ManageAsApp' -and $_.AllowedMemberTypes -contains 'Application'
+            } | Select-Object -First 1
+        }
+    } catch {
+        Write-Warning "Could not read the Office 365 Exchange Online service principal: $($_.Exception.Message)"
+    }
+    if ($exoRole) {
+        Write-Host '  [+] Resolved Exchange.ManageAsApp (Office 365 Exchange Online).' -ForegroundColor Green
+    } else {
+        Write-Warning 'Exchange.ManageAsApp could not be resolved in this tenant. The app is created without it; add it by hand (API permissions > Office 365 Exchange Online > Application > Exchange.ManageAsApp) or app-only Exchange collection will not connect.'
+    }
+
     # ── Idempotency guard: refuse if an app of this name already exists ──────
     # OData filter escape: a single apostrophe in the value (e.g. "O'Brien
     # Consulting") breaks the filter syntax. The convention is to double it.
@@ -293,6 +321,12 @@ function Register-TPTenantApp {
             ResourceAccess = $resourceAccess
         }
     )
+    if ($exoRole) {
+        $requiredResourceAccess += @{
+            ResourceAppId  = $exoAppId
+            ResourceAccess = @(@{ Id = $exoRole.Id; Type = 'Role' })
+        }
+    }
 
     $keyCredential = @(
         @{
@@ -334,8 +368,22 @@ function Register-TPTenantApp {
                 Write-Warning "  Could not grant '$($r.Name)': $($_.Exception.Message)"
             }
         }
-        Write-Host ("  [+] Granted {0} of {1} permissions." -f $granted, $resolved.Count) -ForegroundColor Green
-        if ($granted -lt $resolved.Count) {
+        $wantedGrants = $resolved.Count
+        if ($exoRole) {
+            $wantedGrants++
+            try {
+                New-MgServicePrincipalAppRoleAssignment `
+                    -ServicePrincipalId $sp.Id `
+                    -PrincipalId $sp.Id `
+                    -ResourceId $exoSp.Id `
+                    -AppRoleId $exoRole.Id -ErrorAction Stop | Out-Null
+                $granted++
+            } catch {
+                Write-Warning "  Could not grant 'Exchange.ManageAsApp': $($_.Exception.Message)"
+            }
+        }
+        Write-Host ("  [+] Granted {0} of {1} permissions." -f $granted, $wantedGrants) -ForegroundColor Green
+        if ($granted -lt $wantedGrants) {
             Write-Host "  [!] Some grants failed — complete consent manually at:" -ForegroundColor Yellow
             Write-Host "      $consentUrl" -ForegroundColor Yellow
         }
@@ -367,11 +415,24 @@ function Register-TPTenantApp {
         -ClientId $app.AppId -TenantId $tenantId -CertThumbprint $cert.Thumbprint -DelegatedOrg $initialDomain
 
     # ── EXO note: app-only EXO needs one more manual step ────────────────────
-    Write-Host '  [i] Exchange Online app-only access needs one manual step in the' -ForegroundColor DarkGray
-    Write-Host '      customer tenant: assign the new app the "Global Reader" directory' -ForegroundColor DarkGray
-    Write-Host '      role (Entra > Roles > Global Reader > Add assignment > the app).' -ForegroundColor DarkGray
-    Write-Host '      Graph-based collectors work as soon as consent is granted; EXO' -ForegroundColor DarkGray
-    Write-Host '      collectors work once the role is assigned.' -ForegroundColor DarkGray
+    # App-only Exchange needs both the Exchange.ManageAsApp permission
+    # (requested above when it resolved) and a directory role. This script
+    # does not assign the role: that needs a role-management write scope the
+    # onboarding connection does not request.
+    Write-Host '  [i] Exchange Online app-only access needs, in the customer tenant:' -ForegroundColor DarkGray
+    if ($exoRole) {
+        $exoConsentNote = if ($GrantConsent) { 'requested and included in the consent granted above.' } else { 'requested; granted when a Global Administrator opens the consent URL above.' }
+        Write-Host "      1. Exchange.ManageAsApp: $exoConsentNote" -ForegroundColor DarkGray
+    } else {
+        Write-Host '      1. Exchange.ManageAsApp: NOT requested (it could not be resolved). Add it:' -ForegroundColor Yellow
+        Write-Host '         App registrations > the app > API permissions > Add > APIs my organization' -ForegroundColor Yellow
+        Write-Host '         uses > Office 365 Exchange Online > Application > Exchange.ManageAsApp,' -ForegroundColor Yellow
+        Write-Host '         then Grant admin consent.' -ForegroundColor Yellow
+    }
+    Write-Host '      2. The "Global Reader" directory role, assigned by hand:' -ForegroundColor DarkGray
+    Write-Host '         Entra > Roles and administrators > Global Reader > Add assignments > the app.' -ForegroundColor DarkGray
+    Write-Host '      Graph-based collectors work as soon as consent is granted; Exchange' -ForegroundColor DarkGray
+    Write-Host '      collectors work once both are in place.' -ForegroundColor DarkGray
 
     Write-Host ''
     Write-Host '  [+] Onboarding complete. Run an unattended scan with:' -ForegroundColor Green
@@ -385,7 +446,8 @@ function Register-TPTenantApp {
         TenantId       = $tenantId
         TenantDomain   = $TenantDomain
         CertThumbprint = $cert.Thumbprint
-        PermissionsRequested = $resolved.Count
+        PermissionsRequested = $resolved.Count + $(if ($exoRole) { 1 } else { 0 })
+        ExchangeManageAsApp  = [bool]$exoRole
         ConsentUrl     = $consentUrl
         ConsentGranted = [bool]$GrantConsent
     }

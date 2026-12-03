@@ -47,6 +47,16 @@ Describe 'Evaluators tightened to CIS Microsoft 365 Foundations v7.0.0' {
         It 'four passes'      { (Ga 4).State | Should -Be 'Satisfied' }
         It 'five is a Gap'    { (Ga 5).State | Should -Be 'Gap' }
         It 'eight is a Gap, though CISA SCuBA allows it' { (Ga 8).State | Should -Be 'Gap' }
+        It 'names an app holding Global Administrator instead of leaving it blank' {
+            Clear-TPState
+            $ga = @(1..4 | ForEach-Object { @{ RoleDefinitionId = '62e90394-69f5-4237-9190-012177145e10'; PrincipalId = "id$_"; PrincipalUPN = "admin$_@corp.example"; PrincipalType = '#microsoft.graph.user'; OnPremisesSyncEnabled = $false } })
+            $ga += @{ RoleDefinitionId = '62e90394-69f5-4237-9190-012177145e10'; PrincipalId = 'sp1'; PrincipalUPN = ''; PrincipalDisplayName = 'portal-automation'; PrincipalType = '#microsoft.graph.servicePrincipal'; OnPremisesSyncEnabled = $null }
+            Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleAssignments = $ga; SectionStatus = @{ RoleAssignments = 'Collected' } })
+            $f = Verdict 'Test-TPControlAADPrivAccess' 'AAD-3.1'
+            $f.State | Should -Be 'Gap'
+            $f.CurrentValue | Should -Match 'portal-automation \(app\)'
+            $f.CurrentValue | Should -Not -Match ',\s*,'
+        }
         It 'the baseline row says two to four' {
             $b = Get-Content (Join-Path $script:RepoRoot 'Config/tp-baseline.json') -Raw | ConvertFrom-Json
             $row = @($b.controls | Where-Object ControlId -eq 'AAD-3.1')[0]

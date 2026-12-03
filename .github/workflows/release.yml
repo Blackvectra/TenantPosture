@@ -70,6 +70,8 @@ jobs:
           name: sbom-cyclonedx
           path: sbom/tp-assessment.cdx.json
           if-no-files-found: error
+          # Read again by this run's later jobs; 30 days leaves time to inspect it.
+          retention-days: 30
 
   package:
     name: Package + checksums
