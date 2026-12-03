@@ -56,6 +56,14 @@
     not compared (for example a client's first run). Read-only and offline; the assessment's own
     status is unchanged.
 
+.PARAMETER FleetDashboard
+    After every client has run, build the fleet dashboard over the whole output folder
+    (New-TPFleetDashboard.ps1 -OutputRoot <OutputRoot> -ClientsFile <ClientsFile>, in a child
+    process) and write it to <OutputRoot>\fleet\. The batch summary names the outcome from the
+    script's exit code: built, no runs found, or failed. Read-only and offline; it runs even when
+    a client failed, so the dashboard shows the latest run that exists for each client, and it
+    never changes the batch's own result.
+
 .PARAMETER WhatIf
     Show which clients would be assessed without running.
 
@@ -114,6 +122,9 @@ param(
 
     # Compare each client's new run with its previous one (New-TPDriftReport.ps1). Offline.
     [switch] $DriftReport,
+
+    # Build the fleet dashboard (New-TPFleetDashboard.ps1) after the last client. Offline.
+    [switch] $FleetDashboard,
 
     [switch] $WhatIf
 )
@@ -244,6 +255,7 @@ foreach ($c in $clients) {
 Write-Host ''
 
 if ($WhatIf) {
+    if ($FleetDashboard) { Write-Host "  Then: fleet dashboard to $(Join-Path ([System.IO.Path]::GetFullPath($OutputRoot)) 'fleet')" -ForegroundColor DarkGray }
     Write-Host "WhatIf — no assessments run." -ForegroundColor Yellow
     exit 0
 }
@@ -523,6 +535,22 @@ if (-not (Test-Path -LiteralPath $resolvedOutput)) {
 
 $summaryPath = Join-Path $resolvedOutput "batch-summary-$timestamp.md"
 
+# ── Fleet dashboard (-FleetDashboard): every client's latest run on one page ──
+# A child process, as with -DriftReport, so New-TPFleetDashboard.ps1's exit-code
+# contract (0 built, 2 no runs found, 4 fatal) is exactly what is read here. It
+# runs after a failed client too: the dashboard shows the latest run each client
+# has and names the ones never assessed. Its outcome never changes the batch's.
+$fleetStatus = ''
+$fleetPath   = Join-Path $resolvedOutput 'fleet'
+if ($FleetDashboard) {
+    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $scriptDir 'New-TPFleetDashboard.ps1') -OutputRoot $resolvedOutput -ClientsFile $resolvedCfg
+    $fleetStatus = switch ($LASTEXITCODE) {
+        0 { 'Built' }
+        2 { 'Not built: no assessment runs found' }
+        default { "Not built: the dashboard script failed (exit $LASTEXITCODE)" }
+    }
+}
+
 # Audit fix (v4.6.x MED #7): every tenant-sourced value gets escaped before
 # Markdown interpolation. clients.json is operator-controlled today, but
 # discipline + parity with Publish-TPAssessmentSummary keeps the threat
@@ -541,6 +569,10 @@ $null = $sb.AppendLine("# TenantPosture Batch Summary")
 $null = $sb.AppendLine()
 $null = $sb.AppendLine("**Run:** $(Get-Date -Format 'MMMM dd, yyyy HH:mm')")
 $null = $sb.AppendLine("**Clients:** $($batchResults.Count) assessed")
+if ($FleetDashboard) {
+    $fleetLine = if ($fleetStatus -eq 'Built') { "Built in $fleetPath" } else { $fleetStatus }
+    $null = $sb.AppendLine("**Fleet dashboard:** $(EscMd $fleetLine)")
+}
 $null = $sb.AppendLine()
 if ($DriftReport) {
     $null = $sb.AppendLine("| Client | Tenant | Status | Time | Drift | Report |")
@@ -581,4 +613,7 @@ Write-Host ''
 Write-Host '================================================================' -ForegroundColor Cyan
 Write-Host " Done: $success/$($batchResults.Count) succeeded" -ForegroundColor $(if ($success -eq $batchResults.Count) { 'Green' } else { 'Yellow' })
 Write-Host " Summary: $summaryPath" -ForegroundColor White
+if ($FleetDashboard) {
+    Write-Host " Fleet dashboard: $(if ($fleetStatus -eq 'Built') { $fleetPath } else { $fleetStatus })" -ForegroundColor $(if ($fleetStatus -eq 'Built') { 'White' } else { 'Yellow' })
+}
 Write-Host ''

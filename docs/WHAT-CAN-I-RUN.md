@@ -109,6 +109,7 @@ Loops `Config\clients.json` using GDAP. One browser sign-in covers all tenants.
 .\Invoke-TPBatchAssessment.ps1 -OnlyClient example.com
 .\Invoke-TPBatchAssessment.ps1 -WhatIf      # preview, connects to nothing
 .\Invoke-TPBatchAssessment.ps1 -ClientsFile ~/tp-clients.json   # a file kept outside the repo
+.\Invoke-TPBatchAssessment.ps1 -DriftReport -FleetDashboard     # monthly: every client, drift, then the fleet dashboard
 ```
 
 `-WhatIf` lists each client with the `Profile`, `ThirdPartyEDR` and `ThirdPartyAwareness` its record sets (`-` means the
