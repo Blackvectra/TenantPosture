@@ -187,8 +187,17 @@ function Connect-TPServices {
         [string] $CertificateThumbprint,
 
         [Parameter(ParameterSetName = 'AppOnly')]
+        [Parameter(Mandatory, ParameterSetName = 'ManagedIdentity')]
         [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')]
         [string] $OrganizationDomain,
+
+        # Sign in as the Azure managed identity of the resource this runs on
+        # (an Azure Automation account). Azure holds the credential, so there
+        # is no certificate or secret to store, rotate or leak, and the
+        # identity can only reach the tenant it lives in. Behaves as app-only
+        # everywhere else: Purview, Teams and the SharePoint shell are skipped.
+        [Parameter(Mandatory, ParameterSetName = 'ManagedIdentity')]
+        [switch] $ManagedIdentity,
 
         # GDAP batch runner passes $client.DelegatedOrg so the interactive
         # Purview/IPPS session lands on the CLIENT tenant instead of the
@@ -219,7 +228,10 @@ function Connect-TPServices {
         [System.Net.SecurityProtocolType]::Tls12 -bor
         [System.Net.SecurityProtocolType]::Tls13
 
-    $isAppOnly = ($PSCmdlet.ParameterSetName -eq 'AppOnly')
+    # A managed identity is an app-only sign-in: every app-only rule (no
+    # delegated scopes, no Purview / SharePoint shell) applies to it too.
+    $isManagedIdentity = ($PSCmdlet.ParameterSetName -eq 'ManagedIdentity')
+    $isAppOnly = ($PSCmdlet.ParameterSetName -eq 'AppOnly') -or $isManagedIdentity
 
     $result = [hashtable]@{
         Graph        = $false
@@ -361,7 +373,9 @@ function Connect-TPServices {
                 }
             }
 
-            if ($isAppOnly) {
+            if ($isManagedIdentity) {
+                Connect-MgGraph -Identity -ContextScope Process -NoWelcome -ErrorAction Stop
+            } elseif ($isAppOnly) {
                 Connect-MgGraph -TenantId $TenantId -ClientId $AppId `
                                 -CertificateThumbprint $CertificateThumbprint `
                                 -ContextScope Process -NoWelcome -ErrorAction Stop
@@ -395,7 +409,7 @@ function Connect-TPServices {
         }
         if ($ctx) {
             if ($isAppOnly) {
-                $accountDomain = if ($OrganizationDomain) { $OrganizationDomain } else { $TenantId }
+                $accountDomain = if ($OrganizationDomain) { $OrganizationDomain } else { "$($ctx.TenantId)" }
             } else {
                 # UPN parsing (v4.6.3 P2 fix): `($ctx.Account -split '@')[-1]` returns
                 # the WHOLE string when there's no `@`, which then fails downstream
@@ -444,7 +458,7 @@ function Connect-TPServices {
                     if ($blocked.Count -gt 0) {
                         $consentNotice.Add(@("      Not assessed until consented: $($blocked -join ', ')", 'Yellow'))
                     }
-                    $fixHint = if ($isAppOnly) { 'Entra admin center > App registrations > the NRG assessment app > API permissions: add these Microsoft Graph application permissions, then Grant admin consent' } else { '.\Grant-TPGraphConsent.ps1 -TenantDomain <tenant> (Global Administrator, once)' }
+                    $fixHint = if ($isManagedIdentity) { '.\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <identity object ID> (grants only what is missing)' } elseif ($isAppOnly) { 'Entra admin center > App registrations > the NRG assessment app > API permissions: add these Microsoft Graph application permissions, then Grant admin consent' } else { '.\Grant-TPGraphConsent.ps1 -TenantDomain <tenant> (Global Administrator, once)' }
                     $consentNotice.Add(@("      Fix: $fixHint", 'DarkGray'))
                 }
             } catch {
@@ -481,7 +495,7 @@ function Connect-TPServices {
             }
             $result['TenantDomain'] = $tenantDomain
 
-            $who = if ($isAppOnly) { "App $($AppId.Substring(0,8))... in tenant $($TenantId.Substring(0,8))..." } else { $ctx.Account }
+            $who = if ($isManagedIdentity) { "Managed identity in tenant $("$($ctx.TenantId)".Substring(0,8))..." } elseif ($isAppOnly) { "App $($AppId.Substring(0,8))... in tenant $($TenantId.Substring(0,8))..." } else { $ctx.Account }
             Write-Host "  [+] Graph - $who" -ForegroundColor Green
             foreach ($n in $consentNotice) { Write-Host $n[0] -ForegroundColor $n[1] }
         }
@@ -545,7 +559,11 @@ function Connect-TPServices {
                 } else {
                     throw "App-only EXO requires the .onmicrosoft.com routing domain via -OrganizationDomain."
                 }
-                $exoAppParams = @{ AppId = $AppId; CertificateThumbprint = $CertificateThumbprint; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
+                $exoAppParams = if ($isManagedIdentity) {
+                    @{ ManagedIdentity = $true; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
+                } else {
+                    @{ AppId = $AppId; CertificateThumbprint = $CertificateThumbprint; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
+                }
                 if ($exoDisableWam) { $exoAppParams['DisableWAM'] = $true }
                 Connect-ExchangeOnline @exoAppParams | Out-Null
                 $result['EXO'] = $true
@@ -651,7 +669,12 @@ function Connect-TPServices {
     # unable to connect on every live run (2026-09-29); Exchange first lets
     # Teams bind to the newer copy. Graph is unaffected either way: it
     # resolves MSAL inside its own assembly load context.
-    if (-not $SkipTeams) {
+    if ($isManagedIdentity -and -not $SkipTeams) {
+        # Not yet wired for a managed identity; the Teams controls stay not
+        # assessed (Teams = $false), never a pass.
+        Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
+        Write-Host "      Note: Teams sign-in with a managed identity is not supported by this tool yet. Skipping." -ForegroundColor DarkYellow
+    } elseif (-not $SkipTeams) {
         Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
         try {
             # Check both installed and in-session (handles just-installed modules)

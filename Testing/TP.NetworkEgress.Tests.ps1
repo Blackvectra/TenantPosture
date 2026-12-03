@@ -32,6 +32,7 @@ Describe 'Network egress surface' {
             'outlook.office365.com'        # Exchange Online
             'api.bap.microsoft.com'        # Power Platform admin API
             'service.powerapps.com'        # Power Platform token audience
+            'storage.azure.com'            # Blob Storage token audience (Cloud/ runbook, managed identity); the upload itself goes to <account>.blob.core.windows.net, built from a parameter
             'www.powershellgallery.com'    # module install (setup only)
             'pypi.org'                     # openpyxl install through pip (setup only); also the SBOM's distribution reference
             'rdap.org'                     # IP geolocation / ASN (sign-in triage)

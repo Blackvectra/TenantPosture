@@ -101,11 +101,22 @@ Describe 'Graph consent is named, never guessed' {
         $connect | Should -Match '\$missingScopes = @\(Set-TPGraphConsentState'
     }
 
-    It 'app-only onboarding requests the three consent permissions' {
-        $reg = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Onboard/Register-TPTenantApp.ps1') -Raw
+    It 'app-only onboarding (certificate app and managed identity) requests the three consent permissions' {
+        # One list, Lib/Get-TPAppPermissionList.ps1, feeds both onboarding scripts.
+        $perms = @(& $script:Mod { Get-TPAppPermissionList })
         foreach ($s in 'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All') {
-            $reg | Should -Match ([regex]::Escape("'$s'"))
+            $perms | Should -Contain $s
         }
+        foreach ($file in 'Onboard/Register-TPTenantApp.ps1', 'Onboard/Grant-TPManagedIdentityAccess.ps1') {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $file) -Raw
+            $src | Should -Match 'Get-TPAppPermissionList' -Because "$file must request the shared list, not a copy"
+        }
+    }
+
+    It 'the application permission list asks only to read' {
+        $perms = @(& $script:Mod { Get-TPAppPermissionList })
+        $perms.Count | Should -BeGreaterThan 0
+        $perms | Where-Object { $_ -notmatch '\.Read(\.|$)' } | Should -BeNullOrEmpty
     }
 
     It 'Grant-TPGraphConsent.ps1 only signs in and reads — no Graph write cmdlets' {

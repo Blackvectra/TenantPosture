@@ -521,7 +521,9 @@ function Invoke-TPCollectCopilotStudio {
         if ($ctx) {
             $tenantId = [string](Get-TPObjectField -Item $ctx -Key 'TenantId' -Default '')
             $account  = [string](Get-TPObjectField -Item $ctx -Key 'Account' -Default '')
-            $appOnly  = ([string](Get-TPObjectField -Item $ctx -Key 'AuthType' -Default '')) -eq 'AppOnly'
+            # A managed identity is app-only too (see Invoke-TPCollectPowerPlatform).
+            $appOnly  = (([string](Get-TPObjectField -Item $ctx -Key 'AuthType' -Default '')) -in @('AppOnly', 'ManagedIdentity')) -or
+                        (([string](Get-TPObjectField -Item $ctx -Key 'TokenCredentialType' -Default '')) -eq 'ManagedIdentity')
         }
     } catch { $tenantId = $null }
 
