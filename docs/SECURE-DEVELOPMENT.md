@@ -56,7 +56,7 @@ This matches the structure CISA expects in the [Secure Software Development Atte
 
 | Task | Evidence |
 |---|---|
-| PS.1.1 — Store all forms of code in repositories with access controls | GitHub-hosted private repo; branch protection on `main`; force-push to `main` denied |
+| PS.1.1 — Store all forms of code in repositories with access controls | Public GitHub repository: anyone can read it, only accounts granted write access can change it. Changes reach `main` through pull requests by practice, and an agent-session hook (`.claude/hooks/block-force-push-open-pr.py`) refuses a force-push to a branch that heads an open pull request. **Gap:** server-side protection of `main` is not enforced: the `main-1` ruleset is disabled and classic branch protection is off, so GitHub itself does not yet refuse a direct or forced push to `main`. Turning `main-1` on (require a pull request and the CI checks, block force-push and deletion) closes it; this row then changes to say so. |
 
 ### PS.2 — Provide a Mechanism for Verifying Software Release Integrity
 

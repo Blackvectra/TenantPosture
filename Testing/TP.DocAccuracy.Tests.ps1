@@ -447,6 +447,20 @@ Describe 'Documentation stays in sync with the source of truth' {
         }
     }
 
+    Context 'Repository visibility' {
+        # The repository is public. The security self-assessments described it as a
+        # private, protected repository after it went public; these hold them to what is true.
+        It '<_> does not describe this repository as private' -ForEach @('docs/OPENSSF-BEST-PRACTICES.md', 'docs/SECURE-DEVELOPMENT.md') {
+            $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot $_) -Raw -Encoding utf8
+            $text | Should -Not -Match '(?i)private (GitHub )?repo(sitory)?\b|private repo;'
+        }
+
+        It 'the OpenSSF self-assessment marks repo_public as met' {
+            $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'docs/OPENSSF-BEST-PRACTICES.md') -Raw -Encoding utf8
+            $text | Should -Match '(?m)^\| `repo_public` \|[^|]*\| ✓ \|'
+        }
+    }
+
     Context 'Test suite advertising' {
 
         It 'every "N Pester suites" claim equals the live suite (file) count' {
