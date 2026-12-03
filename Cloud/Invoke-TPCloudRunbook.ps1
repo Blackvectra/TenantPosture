@@ -98,7 +98,7 @@ if (-not (Test-Path -LiteralPath $entry)) { throw "Invoke-TPAssessment.ps1 is mi
 
 $runStamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 $outDir = Join-Path ([System.IO.Path]::GetTempPath()) "tp-$runStamp"
-New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+[System.IO.Directory]::CreateDirectory($outDir) | Out-Null   # no wildcard expansion (New-Item has no -LiteralPath)
 
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $exitCode = $null
