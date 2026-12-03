@@ -10,7 +10,7 @@ Operator tenant                                   Each client tenant
 │ Resource group (hub only)               │       │ Enterprise app (the hub app)     │
 │  ├ Automation account                   │       │  ├ read-only Graph app perms     │
 │  │   └ system-assigned managed identity │       │  ├ Exchange.ManageAsApp          │
-│  │       │ (no secret exists)           │       │  └ Exchange View-Only role group │
+│  │       │ (no secret exists)           │       │  └ Global Reader                 │
 │  └ Storage account (reports)            │       │                                  │
 │ App registration (multitenant)          │ token │                                  │
 │  └ federated credential: trusts ONLY ───┼──────►│ Graph + Exchange reads           │
@@ -58,8 +58,11 @@ Each control says how it is checked: **[test]** a Pester test in this repository
 
 **T3 — The hub holds more access in client tenants than it uses.**
 - Graph application permissions come only from `Get-TPAppPermissionList`, and every one must be a `.Read` permission. The existing test `TP.GraphConsent.Tests.ps1` enforces this. [test]
-- **Drop `Sites.Read.All` from the hub.** The module uses it only to read `/sites/root` to find the SharePoint address, but as an application permission it grants read access to every file in every SharePoint site and OneDrive of every client. The hub does not assess SharePoint, so it has no need for it. (Decision D2.)
-- **Use the Exchange "View-Only Organization Management" role group instead of Global Reader.** Exchange app-only sign-in needs a role, and Microsoft documents adding the app's service principal to an Exchange role group as the least-privilege option ([App-only authentication, Exchange Online PowerShell, option 2](https://learn.microsoft.com/powershell/exchange/app-only-auth-powershell-v2#assign-custom-role-groups-to-the-application-using-service-principals)). Global Reader would extend the hub's reach to every admin portal. Whether every Exchange and Defender for Office 365 cmdlet the module calls works under View-Only Organization Management is **not yet verified**. `Test-TPHubSignIn` must run the full Exchange collector under it before this is settled. (Decision D3.)
+- **The hub keeps the full permission set (decided: nothing is dropped).** It holds the same Graph application permissions as every other app-only route, taken from the one list, plus **Global Reader** for Exchange Online. One list means one definition of what the tool may read (Honesty Principle 10); a hub-only subset would be a second definition.
+- Two grants give the hub more access than it strictly needs. They are accepted as residual risk R4 rather than narrowed:
+  - `Sites.Read.All`: the module only reads `/sites/root` (to find the SharePoint address), but as an application permission it lets the app read every SharePoint site and OneDrive file in every consented client.
+  - Global Reader: Exchange app-only sign-in needs a role. Global Reader works, but it also grants read access across every admin portal. A narrower option exists, the Exchange View-Only Organization Management role group ([option 2](https://learn.microsoft.com/powershell/exchange/app-only-auth-powershell-v2#assign-custom-role-groups-to-the-application-using-service-principals)), and can be revisited if a client asks for it.
+- What keeps these grants safe is that only the hub runbook can use them. Controls T1, T2, T6 and T11 carry this risk.
 - Sensitive reads remain and are named here so nobody is surprised: `AuditLog.Read.All` (sign-in logs) and `UserAuthenticationMethod.Read.All` (registered methods, including phone numbers). The assessment masks or omits these per SECURITY.md, "Data the Tool Writes".
 
 **T4 — One client's data ends up in another client's report.**
@@ -108,29 +111,30 @@ Each control says how it is checked: **[test]** a Pester test in this repository
 Onboarding is a write in the client tenant, so it lives outside the read-only module, like `Onboard/Grant-TPManagedIdentityAccess.ps1`: `SupportsShouldProcess`, `ConfirmImpact = 'High'`, and only the calls listed here. Per client:
 
 1. Admin consent to the hub app (creates its service principal and grants the read permissions).
-2. `New-ServicePrincipal` in Exchange Online for that service principal, then `Add-RoleGroupMember` to View-Only Organization Management.
+2. Assigning the Global Reader directory role to that service principal.
 
-Through GDAP, the operator can do both only if NRG's GDAP roles include **Cloud Application Administrator** or **Application Administrator** (step 1) and **Exchange Administrator** (step 2). Otherwise the client's admin does them once. Every step is reversible by deleting the enterprise app.
+Through GDAP, the operator can do both only if NRG's GDAP roles include **Cloud Application Administrator** or **Application Administrator** (step 1) and **Privileged Role Administrator** (step 2). Otherwise the client's admin does them once. Every step is reversible by deleting the enterprise app.
 
 ## 5. Accepted residual risks
 
 - **R1.** A full compromise of an operator-tenant admin account (T11) reaches every client. GDAP has the same risk today.
 - **R2.** The storage account accepts connections from the internet, protected by Entra ID only (no private endpoint), to keep cost at zero.
 - **R3.** Detection relies on human review of free logs (T10), not real-time alerts.
+- **R4.** The hub keeps `Sites.Read.All` and Global Reader (T3). A compromise of the hub could therefore read every client's files and every admin portal, not only the settings the assessment uses. Decided: every route keeps the same permission set.
 
 ## 6. Open decisions
 
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Does the operator tenant have an Azure subscription for the hub, and who owns it? | A dedicated subscription or resource group owned by named security staff |
-| D2 | Drop `Sites.Read.All` for the hub | Yes |
-| D3 | Exchange View-Only Organization Management instead of Global Reader | Yes, if `Test-TPHubSignIn` passes the full Exchange collector under it |
-| D4 | Do NRG's GDAP relationships include Cloud Application Administrator and Exchange Administrator, so NRG can onboard without the client? | Check in Partner Center. If not, the client onboards with one consent click and one role step |
+| D2 | Drop `Sites.Read.All` for the hub | **Decided: no.** Kept; risk R4 |
+| D3 | Exchange View-Only Organization Management instead of Global Reader | **Decided: no.** Global Reader kept; risk R4 |
+| D4 | Do NRG's GDAP relationships include Cloud Application Administrator and Privileged Role Administrator, so NRG can onboard without the client? | Check in Partner Center. If not, the client onboards with one consent click and one role step |
 | D5 | Audit-log retention for the T10 review: P1/P2, or accept a 7-day window? | Use P1/P2 if the operator tenant has it |
 | D6 | Who receives failed-job and review duties? | A named owner and a deputy |
 
 ## 7. Gates before building
 
-1. `Test-TPHubSignIn` passes in a test tenant for Graph and Exchange, with Exchange authorized only by View-Only Organization Management (D3).
-2. D1–D6 are answered.
-3. The tests named in T3, T8 and T2 are written before the runbook changes (test first).
+1. `Test-TPHubSignIn` passes in a test tenant for Graph and Exchange.
+2. D1 and D4–D6 are answered.
+3. The tests named in T2, T3 and T8 are written before the runbook changes (test first).
