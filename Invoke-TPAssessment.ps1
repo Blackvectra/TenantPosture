@@ -1179,9 +1179,10 @@ if (-not $skipCollection) {
             if ($BaselineResults -and (Test-Path -LiteralPath $BaselineResults)) {
                 try {
                     $planPrior = Get-Content -LiteralPath $BaselineResults -Raw -Encoding utf8 | ConvertFrom-Json -Depth 20
-                    $planSkus  = @(Get-TPNestedProperty -Object $planPrior -Path 'RawData.AAD-Inventory.Data.SubscribedSkus' -Default @())
-                    if ($planSkus.Count -gt 0) {
-                        $planLic    = Get-TPTenantLicenseProfile -SubscribedSkus $planSkus
+                    # The one reading of a results file's licensing: $null
+                    # (unknown) unless that run's inventory read succeeded.
+                    $planLic   = Get-TPLicenseProfileFromRawData -RawData (Get-TPObjectField -Item $planPrior -Key 'RawData' -Default $null)
+                    if ($null -ne $planLic) {
                         $planAt     = Get-TPNestedProperty -Object $planPrior -Path 'Metadata.AssessmentTime' -Default '?'
                         $planLicSrc = "prior run $(if ($planAt -is [datetime]) { $planAt.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) } else { [string]$planAt })"
                     }

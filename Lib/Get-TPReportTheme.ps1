@@ -242,6 +242,35 @@ a{color:var(--tp-text);text-decoration:none}
 .tp-noprint{display:none}
 details>*{display:block}
 @page{margin:14mm}
+.tp-print-compact{page:tp-compact;font-size:8pt;line-height:1.18}
+.tp-print-compact .tp-masthead{padding:6px 10px;margin-bottom:6px;gap:2px 12px;border-left-width:4px}
+.tp-print-compact h1{font-size:13pt}
+.tp-print-compact h2{font-size:10pt}
+.tp-print-compact .tp-brand{margin-bottom:2px}
+.tp-print-compact .tp-subtitle{margin-top:2px;max-width:none}
+.tp-print-compact .tp-chip{padding:1px 6px}
+.tp-print-compact .tp-section{margin:0 0 5px}
+.tp-print-compact .tp-section-head{margin-bottom:4px;padding-bottom:2px}
+.tp-print-compact .tp-kpis{grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
+.tp-print-compact .tp-kpi{padding:4px 8px;gap:1px}
+.tp-print-compact .tp-kpi-value{font-size:10pt}
+.tp-print-compact .tp-banner{padding:3px 8px;margin-bottom:3px;font-size:.92em}
+.tp-print-compact .tp-grid{grid-template-columns:1fr;gap:3px}
+.tp-print-compact .tp-card{padding:3px 8px;border-radius:6px}
+.tp-print-compact .tp-card>.tp-card-head{display:inline-flex;align-items:baseline;margin:0 6px 0 0;gap:6px}
+.tp-print-compact .tp-card-title{font-size:inherit}
+.tp-print-compact .tp-pill{font-size:7.5pt;padding:0 6px}
+.tp-print-compact p{margin:.1em 0}
+.tp-print-compact .tp-note{max-width:none}
+.tp-print-compact .tp-list{margin:.1em 0;columns:2;column-gap:16px;font-size:.92em}
+.tp-print-compact .tp-list li{margin:0;break-inside:avoid}
+.tp-print-compact .tp-kv{display:flex;flex-wrap:wrap;margin-top:2px;gap:0 6px}
+.tp-print-compact .tp-kv dd{margin-right:10px}
+.tp-print-compact .tp-card>p.tp-small{display:inline;margin-right:4px}
+.tp-print-compact .tp-card>.tp-row{display:inline-flex;gap:6px}
+.tp-print-compact .tp-footer{margin-top:6px;padding-top:4px}
+.tp-print-compact .tp-small,.tp-print-compact .tp-note,.tp-print-compact .tp-kicker,.tp-print-compact .tp-kpi-label,.tp-print-compact .tp-kpi-note,.tp-print-compact .tp-kv,.tp-print-compact .tp-chip,.tp-print-compact .tp-brand,.tp-print-compact .tp-footer{font-size:.92em}
+@page tp-compact{margin:9mm}
 }
 '@
     $css = $css.Replace('{{LIGHT}}', $lightVars).Replace('{{DARK}}', $darkVars)
@@ -392,9 +421,14 @@ function New-TPThemeDocument {
     param(
         [Parameter(Mandatory)] [string] $Title,
         [Parameter(Mandatory)] [object] $Theme,
-        [Parameter(Mandatory)] [AllowEmptyString()] [string] $BodyHtml
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $BodyHtml,
+        # A one-page deliverable (the prospect snapshot): the print stylesheet
+        # shrinks type, spacing and margins so the page fits one printed sheet.
+        # Screen rendering is unchanged.
+        [switch] $CompactPrint
     )
     $css = [string](Get-TPObjectField -Item $Theme -Key 'Css' -Default '')
+    $pageClass = if ($CompactPrint) { 'tp-page tp-print-compact' } else { 'tp-page' }
     return @"
 <!DOCTYPE html>
 <html lang="en">
@@ -408,7 +442,7 @@ function New-TPThemeDocument {
 <style>$css</style>
 </head>
 <body>
-<main class="tp-page">
+<main class="$pageClass">
 $BodyHtml
 </main>
 </body>

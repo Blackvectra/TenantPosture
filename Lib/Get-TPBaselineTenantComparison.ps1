@@ -297,20 +297,11 @@ function Get-TPComparisonLicense {
     param([AllowNull()] [object] $Results)
     Set-StrictMode -Version Latest
     $unread = [ordered]@{ Read = $false; TierLabel = 'Not read'; Flags = [ordered]@{} }
-    $inventory = Get-TPNestedProperty -Object $Results -Path 'RawData.AAD-Inventory' -Default $null
-    if ($null -eq $inventory) { return $unread }
-    $ok = Get-TPObjectField -Item $inventory -Key 'Success' -Default $null
-    if ($null -ne $ok -and $ok -isnot [bool]) { return $unread }
-    if ($ok -is [bool] -and -not $ok) { return $unread }
-    $skus = @(Get-TPNestedProperty -Object $inventory -Path 'Data.SubscribedSkus' -Default @())
-    if ($skus.Count -eq 0) { return $unread }
-    try {
-        $licProfile = Get-TPTenantLicenseProfile -SubscribedSkus $skus
-    } catch {
-        Write-Verbose "Licensing could not be profiled for the comparison: $($_.Exception.Message)"
-        return $unread
-    }
-    if ($null -eq $licProfile -or (Get-TPObjectField -Item $licProfile -Key 'HasLicenseData' -Default $false) -ne $true) { return $unread }
+    # One definition of "the license profile a results file holds"
+    # (Lib/Get-TPTenantLicenseProfile.ps1): $null unless AAD-Inventory recorded
+    # Success = $true and returned a SKU.
+    $licProfile = Get-TPLicenseProfileFromRawData -RawData (Get-TPObjectField -Item $Results -Key 'RawData' -Default $null)
+    if ($null -eq $licProfile) { return $unread }
     $flags = [ordered]@{}
     foreach ($def in @(
         @('HasEntraP1', 'Entra ID P1 or higher'),

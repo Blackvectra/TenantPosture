@@ -79,7 +79,12 @@
           },
           {
             "File": "TP.CoverageTruth.Tests.ps1",
-            "Test": "AAD-1.1: no policy at all is still a Gap",
+            "Test": "AAD-1.1: no policy that reaches legacy clients is still a Gap",
+            "Result": "Passed"
+          },
+          {
+            "File": "TP.CoverageTruth.Tests.ps1",
+            "Test": "AAD-1.1: an enabled policy requiring an MFA authentication strength on legacy clients, for all users and apps, is Satisfied",
             "Result": "Passed"
           },
           {

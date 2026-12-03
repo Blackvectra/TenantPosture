@@ -9,7 +9,11 @@
 #   - the real collectors run against raw Graph response shapes (a stand-in
 #     for Invoke-TPGraphRequest serving pages with @odata.nextLink): the group
 #     list and each membership are read to the last page; a page cap is
-#     Truncated; a failed or unread membership is never compared
+#     Truncated; a failed or unread membership is never compared; membership
+#     is read from beta (v1.0 omits service principals) and a v1.0 read in an
+#     older results file is never compared; a read that fails part-way is
+#     charged to the run's page budget
+#   - NearName is bounded by the size of its deletion-variant index
 #   - the naming convention comes from a validated file; none configured is
 #     "not assessed" and judges nothing
 #   - each duplicate rule (same name once normalized, one or two edits apart
@@ -96,6 +100,7 @@ BeforeAll {
                 if ($Uri -match '/groups/([0-9a-f-]{36})/members') {
                     $id = $Matches[1]
                     if ($fx.Fail.ContainsKey($id)) { throw 'Request throttled' }
+                    if ($fx.ContainsKey('FailAtPage') -and $fx.FailAtPage.ContainsKey($id) -and $page -ge $fx.FailAtPage[$id]) { throw 'Request throttled' }
                     $pages = @($fx.Members[$id])
                     $resp = @{ value = @($pages[$page]) }
                     if ($page + 1 -lt $pages.Count) { $resp['@odata.nextLink'] = "https://graph.microsoft.com/v1.0/groups/$id/members?`$select=id&`$skiptoken=$($page + 1)" }
@@ -193,6 +198,33 @@ Describe 'Group hygiene: collection from raw Graph shapes' {
         $by['SG-IT-AdminsSync'].MembersRead | Should -Be 'NotRead'
         $d.SectionStatus.Members | Should -Be 'Failed'
         @($script:Exceptions | Where-Object { $_.Source -eq 'AAD-Groups-Members' }).Count | Should -BeGreaterThan 0
+    }
+    It 'reads membership from the beta endpoint, which lists service principals (v1.0 does not), and records it' {
+        # Microsoft Graph known issue: GET /v1.0/groups/{id}/members does not
+        # return service principals; the beta endpoint is the documented
+        # workaround. A v1.0 set could look complete while missing members.
+        $memberCalls = @($script:Calls | Where-Object { $_ -match '/members' })
+        $memberCalls.Count | Should -BeGreaterThan 0
+        foreach ($c in $memberCalls | Select-Object -First 1) { $c | Should -Match '^GET https://graph\.microsoft\.com/beta/groups/[0-9a-f-]{36}/members\?\$select=id&\$top=999' }
+        @($memberCalls | Where-Object { $_ -match '/v1\.0/groups/[0-9a-f-]{36}/members\?\$select=id&\$top=999' }).Count | Should -Be 0
+        $script:Raw['AAD-Groups'].Data.MembersEndpoint | Should -Be 'beta'
+        $sp = & $script:NewFixture
+        $sp.Members[(& $script:Gid 1)] = @(, @(@{ '@odata.type' = '#microsoft.graph.servicePrincipal'; id = (& $script:Uid 90) }))
+        $raw = & $script:Collect $sp
+        @($raw['AAD-Groups'].Data.Groups | Where-Object { $_.DisplayName -eq 'SG-FIN-Payroll' })[0].MemberCount | Should -Be 1
+    }
+    It 'charges the run''s page budget for every request a membership read sent, including one that failed part-way' {
+        # g3's members span two pages; the second request fails. Budget 4:
+        # g1 (1) + g2 (1) + g3 (2 sent) spends it, so g4 onward is not reached.
+        $fx = & $script:NewFixture
+        $fx.FailAtPage = @{ (& $script:Gid 3) = 1 }
+        $raw = & $script:Collect $fx @{ ReadMembers = $true; MaxTotalMemberPages = 4 }
+        $d = $raw['AAD-Groups'].Data
+        $by = @{}; foreach ($g in $d.Groups) { $by[$g.DisplayName] = $g }
+        $by['Sales Members'].MembersRead | Should -Be 'Failed'
+        $by['Sales Memebers'].MembersRead | Should -Be 'NotRead' -Because 'the failed read''s two requests were charged'
+        @($script:Calls | Where-Object { $_ -match '/members' }).Count | Should -Be 4
+        $d.MembersNotReachedByBudget | Should -Be 7
     }
     It 'without -ReadMembers no membership is requested' {
         $raw = & $script:Collect (& $script:NewFixture) @{}
@@ -312,6 +344,36 @@ Describe 'Group hygiene: likely duplicates' {
         @($r.Candidates | Where-Object { (& $script:Names $_) -contains 'SG-IT-Admins' }).Count | Should -Be 0
         $r.Status | Should -Be 'NotEstablished'
         $r.Note | Should -Match 'never matched'
+    }
+    It 'a results file whose membership was read from v1.0 (before the beta read) compares no member set' {
+        # Replayed as -FromResults restores it: JSON, without MembersEndpoint.
+        $old = $script:Raw | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable
+        $old['AAD-Groups']['Data'].Remove('MembersEndpoint')
+        $r = & $script:Rule (Get-TPGroupHygiene -RawData $old) 'SameMembers'
+        $r.Status | Should -Be 'NotEstablished'
+        @($r.Candidates).Count | Should -Be 0
+        $r.Note | Should -Match 'service principals'
+        (& $script:Rule (Get-TPGroupHygiene -RawData $script:Raw) 'SameMembers').Status | Should -Be 'Named' -Because 'a beta read is compared'
+    }
+    It 'NearName: bounds the deletion-variant index by its size and says not established when the bound is hit' {
+        # The index grows with name length squared (1 + L + L(L-1)/2 variants
+        # per name); the bound is checked before anything is built.
+        $rng = [System.Random]::new(7)
+        $letters = 'abcdefghijklmnopqrstuvwxyz'
+        $long = @(foreach ($n in 1..300) { (-join (1..150 | ForEach-Object { $letters[$rng.Next(26)] })) })
+        $groups = @(for ($i = 0; $i -lt $long.Count; $i++) {
+            [ordered]@{ Id = (& $script:Gid ($i + 1)); DisplayName = $long[$i]; GroupTypes = @(); SecurityEnabled = $true; MailEnabled = $false; MembersRead = 'NotRequested' } })
+        $raw = @{ 'AAD-Groups' = @{ Success = $true; Data = @{ Groups = $groups; GroupCount = $groups.Count; MembersRequested = $false; SectionStatus = @{ Groups = 'Collected'; Members = 'NotRun' } } } }
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $r = & $script:Rule (Get-TPGroupHygiene -RawData $raw) 'NearName'
+        $watch.Stop()
+        $r.Status | Should -Be 'NotEstablished' -Because '300 names of 150 letters need about 3.4 million variants, over the default bound'
+        $r.Note | Should -Match 'comparison keys, more than the 3000000'
+        @($r.Candidates).Count | Should -Be 0
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 20
+        # A small explicit bound refuses the normal fixture too, and a large one compares it.
+        (& $script:Rule (Get-TPGroupHygiene -RawData $script:Raw -MaxNearNameVariants 10) 'NearName').Status | Should -Be 'NotEstablished'
+        (& $script:Rule (Get-TPGroupHygiene -RawData $script:Raw -MaxNearNameVariants 100000) 'NearName').Status | Should -Be 'Named'
     }
     It 'membership not read in the run is NotRead for SameMembers, with the reason' {
         $raw = & $script:Collect (& $script:NewFixture) @{}
