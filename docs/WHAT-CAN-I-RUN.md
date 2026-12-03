@@ -112,6 +112,11 @@ Loops `Config\clients.json` using GDAP. One browser sign-in covers all tenants.
 .\Invoke-TPBatchAssessment.ps1 -DriftReport -FleetDashboard     # monthly: every client, drift, then the fleet dashboard
 ```
 
+New clients: `.\Sync-TPClientRegistry.ps1 -WhatIf`, then without `-WhatIf`, adds every customer with an active GDAP
+relationship that `clients.json` lacks, switched off, with its tenant ID and domains read from the tenant. Review each
+new entry, set its Skip flags, then set `Active` to `true`. It never edits or removes an entry; it reports entries with
+no active relationship. It needs `DelegatedAdminRelationship.Read.All`, consented once in the operator tenant.
+
 `-WhatIf` lists each client with the `Profile`, `ThirdPartyEDR` and `ThirdPartyAwareness` its record sets (`-` means the
 record sets nothing; a profile's own declaration still applies). Each assessment reads the same file the batch was given.
 
