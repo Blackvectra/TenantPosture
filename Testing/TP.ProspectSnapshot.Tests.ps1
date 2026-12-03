@@ -10,8 +10,13 @@
 #     with Gap before Partial, at most five, the rest counted
 #   - a tenant with unassessed controls lists them by scope bucket and shows
 #     the maturity label as provisional
-#   - no UPN or account display name reaches the page; a value whose account
-#     names were not read is not shown
+#   - no UPN or account display name reaches the page, a short one included
+#     (matched as a whole word); a value whose account names were not read is
+#     not shown
+#   - the offline script scopes controls with the license profile from the
+#     file's own SubscribedSkus, unknown when that read did not succeed
+#   - the page prints on one sheet (compact print stylesheet; a real print in
+#     headless Chromium when one is present)
 #   - the page's own words never say compliant, secure, safe or "no issues found"
 #   - a results file from before a field existed still renders
 #   - the closing section comes from the profile, or says contact is not configured
@@ -95,6 +100,15 @@ BeforeAll {
         $text = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String) -replace "\e\[[0-9;]*m", ''
         [pscustomobject]@{ Code = $LASTEXITCODE; Text = $text }
     }
+}
+
+# Which headless browser can print here, decided at discovery so -Skip can
+# read it (as TP.HipaaClientReport.Tests.ps1 does).
+BeforeDiscovery {
+    $script:Headless = @(
+        $env:TP_PDF_BROWSER,
+        '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell'
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 }
 
 AfterAll {
@@ -197,6 +211,25 @@ Describe 'Prospect snapshot: no account is named' {
         $addresses = @([regex]::Matches($script:Html + $script:Md, '[\w.+-]+@[\w-]+(\.[\w-]+)+') | ForEach-Object { $_.Value } | Sort-Object -Unique)
         $addresses | Should -Be @('hello@msp.example')
     }
+    It 'a short account name (under three characters) is screened as a whole word, without masking every value' {
+        $raw = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Users = 'Collected' }
+            Users = @(@{ Id = '1'; DisplayName = 'Al'; UserPrincipalName = 'al@contoso.example'; AccountEnabled = $true }) } } }
+        $names = Get-TPProspectAccountNames -RawData $raw
+        $names.Names | Should -Contain 'Al'
+        $shown = { param([string] $v) & $script:Mod { param($v, $n) ConvertTo-TPProspectValue -Value $v -AccountNames $n } $v $names }
+        (& $shown 'Break-glass owner: Al').Value | Should -BeNullOrEmpty
+        (& $shown 'Break-glass owner: Al').Note | Should -Match 'names accounts'
+        (& $shown 'Owner (AL), permanent').Value | Should -BeNullOrEmpty
+        (& $shown 'Total: 12 policies, all enabled').Value | Should -Be 'Total: 12 policies, all enabled' -Because '"al" inside a word is not the name'
+    }
+    It 'a one-character account name hides only a value that is nothing but that name' {
+        $raw = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Users = 'Collected' }
+            Users = @(@{ Id = '1'; DisplayName = 'A'; UserPrincipalName = 'a@contoso.example'; AccountEnabled = $true }) } } }
+        $names = Get-TPProspectAccountNames -RawData $raw
+        $shown = { param([string] $v) & $script:Mod { param($v, $n) ConvertTo-TPProspectValue -Value $v -AccountNames $n } $v $names }
+        (& $shown 'Grant a role to every guest').Value | Should -Be 'Grant a role to every guest' -Because 'one letter names nobody'
+        (& $shown ' a ').Value | Should -BeNullOrEmpty
+    }
     It 'when the account names were not read, a value is not shown' {
         $m = & $script:Build -Raw @{}
         foreach ($t in $m.TopFindings) { $t.CurrentValue | Should -BeNullOrEmpty }
@@ -243,6 +276,38 @@ Describe 'Prospect snapshot: what the page says' {
         $script:Html | Should -Not -Match '(?i)<script|<link'
         ([regex]::Matches($script:Html, '<section class="tp-section tp-section--first"')).Count | Should -Be 4
     }
+    It 'opts into the theme''s compact print stylesheet, which fits the page on one sheet' {
+        $script:Html | Should -Match '<main class="tp-page tp-print-compact">'
+        $script:Html | Should -Match '@page tp-compact\{margin:9mm\}'
+        $script:Html | Should -Match '\.tp-print-compact\{page:tp-compact;font-size:8pt'
+        # The other deliverables on the theme keep their print layout.
+        $theme = Get-TPReportTheme -Brand @{ CompanyName = 'X' }
+        & $script:Mod { param($t) New-TPThemeDocument -Title 'x' -Theme $t -BodyHtml '' } $theme | Should -Match '<main class="tp-page">'
+    }
+    It 'prints on one page with five long findings and every scope bucket (headless Chromium)' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
+        # The worst case the page can hold: the five longest business-risk
+        # statements in controls.json, a long current value, every bucket
+        # line, errors, incomplete collections, a provisional label and a
+        # full contact block.
+        $defs = @(Get-TPControlDefinitions | Where-Object { $_.BusinessRisk } | Sort-Object { $_.BusinessRisk.Length } -Descending | Select-Object -First 5)
+        $findings = @($defs | ForEach-Object { [pscustomobject]@{ ControlId = $_.ControlId; State = 'Gap'; Severity = 'Critical'; Title = $_.Title; Category = 'x'; Detail = 'd'; CurrentValue = '' } })
+        $m = Get-TPProspectSnapshot -Findings $findings -Metadata @{ TenantDomain = 'contoso-longtenantname.example'; AssessmentTime = $script:Now.ToString('o'); ToolVersion = '4.14.3' } -Scope $null -Maturity $null -AccountNames @{ Read = $true; Names = @() }
+        $lines = & $script:Mod { Get-TPProspectSnapshotBucketLines }
+        $na = @(foreach ($k in $lines.Keys) { [ordered]@{ Bucket = $k; Count = 12; Text = "12 control(s) $($lines[$k])" } })
+        $na += [ordered]@{ Bucket = 'Errors'; Count = 3; Text = '3 control(s) raised an error during evaluation; their true state is unknown.' }
+        $na += [ordered]@{ Bucket = 'CoverageIssues'; Count = 4; Text = '4 data collection(s) did not complete. A control that reads them may have judged incomplete data.' }
+        $m.ScopeRead = $true; $m.TotalControls = 254; $m.ScoredControls = 120; $m.UnscoredControls = 134; $m.NotAssessed = $na
+        $m.MaturityRecorded = $true; $m.MaturityLabel = 'Managed (provisional: evidence incomplete)'; $m.Provisional = $true; $m.Score = 61
+        $m.Qualification = '3 finding(s) produced no verdict (Error); incomplete collection: EXO-MailboxConfig (Partial), Purview (Failed), SharePoint (Partial), Intune SectionStatus Truncated.'
+        $m.OpenTotal = 25; $m.MoreOpen = 20
+        foreach ($t in $m.TopFindings) { $t.CurrentValue = 'Security defaults off; 3 of 7 Conditional Access policies in report-only mode; legacy authentication not blocked for 12 service accounts' }
+        $brand = @{ CompanyName = 'Example Managed IT Services, LLC'; Email = 'hello@msp.example'; Phone = '555 0100'; Website = 'www.msp.example'; ProspectOffer = 'A free 30-minute walkthrough of these results with a senior engineer, and a fixed-price quote for the top three items.'; PrimaryColor = '#2563eb' }
+        $files = Publish-TPProspectSnapshot -Model $m -OutputPath (Join-Path $script:Tmp 'print-worst.html') -Brand $brand -GeneratedAt $script:Now
+        $r = ConvertTo-TPPdf -HtmlPath $files.Html -PdfPath (Join-Path $script:Tmp 'print-worst.pdf') -Browser $Browser -TimeoutSeconds 60
+        $r.Written | Should -BeTrue -Because $r.Reason
+        $pdf = [System.IO.File]::ReadAllText($r.Path, [System.Text.Encoding]::Latin1)
+        ([regex]::Matches($pdf, '/Type\s*/Page(?![s\w])')).Count | Should -Be 1
+    }
     It 'escapes hostile text' {
         $m = & $script:Build
         @($m.TopFindings)[0].BusinessRisk = '<script>alert(1)</script>[x](javascript:y)'
@@ -281,6 +346,56 @@ Describe 'Prospect snapshot: New-TPProspectSnapshot.ps1 (offline)' {
         $html | Should -Not -Match ([regex]::Escape($script:Upn))
         $html | Should -Not -Match ([regex]::Escape($script:DisplayName))
         Test-Path -LiteralPath (Join-Path $out 'contoso-20300615-110000-prospect-snapshot.md') | Should -BeTrue
+    }
+    It 'scopes the controls with the license profile from the file''s own SubscribedSkus, as the live path does' {
+        # A Business Basic tenant: an Entra ID P2 control that produced no
+        # verdict is license-blocked in the main report, so it must be here too.
+        $p2def = @(Get-TPControlDefinitions | Where-Object { $_.LicenseRequirement -eq 'Entra ID P2' -and $_.ControlId -notin @($script:Id.Values) })[0]
+        $p2 = $p2def.ControlId
+        $findings = @($script:Findings) + @([pscustomobject]@{ ControlId = $p2; State = 'NotApplicable'; Severity = 'High'; Title = "t $p2"; Category = 'Test'; Detail = 'No data was returned for this check.'; CurrentValue = ''; Remediation = ''; FrameworkIds = @() })
+        $skus = @(@{ SkuPartNumber = 'O365_BUSINESS_ESSENTIALS'; ServicePlans = @('EXCHANGE_S_STANDARD', 'TEAMS1') })
+        $raw = @{} + $script:Raw
+        $raw['AAD-Inventory'] = @{ Success = $true; Data = @{ SubscribedSkus = $skus } }
+        # Its data collected, so the only reason it has no verdict is licensing.
+        foreach ($dep in @(([string]$p2def.CollectorDependency) -split '\s*,\s*' | Where-Object { $_ -and $_ -ne 'AAD-Inventory' })) { $raw[$dep] = @{ Success = $true; Data = @{} } }
+        $lic = Get-TPTenantLicenseProfile -SubscribedSkus $skus
+        $live = Get-TPAssessmentScope -Findings $findings -Coverage $script:Coverage -RawData $raw -LicenseProfile $lic -SelectedControls $null
+        @($live.LicenceBlocked).Count | Should -Be 1 -Because 'the fixture must exercise license gating'
+        $f = & $script:WriteResults 'licensed-results.json' ([ordered]@{ Metadata = $script:Meta; Findings = $findings; RawData = $raw; Coverage = $script:Coverage })
+        $out = Join-Path $script:Tmp 'offline-licensed'
+        $r = & $script:RunScript $f $out
+        $r.Code | Should -Be 0 -Because $r.Text
+        $html = Get-Content -LiteralPath (Join-Path $out 'licensed-prospect-snapshot.html') -Raw
+        $html | Should -Match '1 control\(s\) need a license this tenant does not hold'
+    }
+    It 'treats licensing as unknown, never as unlicensed, when the inventory read did not succeed' {
+        $skus = @(@{ SkuPartNumber = 'O365_BUSINESS_ESSENTIALS'; ServicePlans = @('EXCHANGE_S_STANDARD') })
+        Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $false; Data = @{ SubscribedSkus = $skus } } } | Should -BeNullOrEmpty
+        Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $true; Data = @{ SubscribedSkus = @() } } } | Should -BeNullOrEmpty
+        Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = 'true'; Data = @{ SubscribedSkus = $skus } } } | Should -BeNullOrEmpty
+        Get-TPLicenseProfileFromRawData -RawData @{} | Should -BeNullOrEmpty
+        Get-TPLicenseProfileFromRawData -RawData $null | Should -BeNullOrEmpty
+        $read = Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $true; Data = @{ SubscribedSkus = $skus } } }
+        $read.HasLicenseData | Should -BeTrue
+        $read.TierLabel | Should -Be 'Microsoft 365 Business Basic'
+        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'New-TPProspectSnapshot.ps1') -Raw
+        $src | Should -Match 'Get-TPAssessmentScope[^\n]*`\s*\n\s*-LicenseProfile \(Get-TPLicenseProfileFromRawData -RawData \$run\.RawData\)'
+    }
+    It 'every reader of a saved results file takes its licensing from Get-TPLicenseProfileFromRawData, with one rule for Success' {
+        # One definition (CLAUDE.md principle 10): the prospect snapshot, the
+        # tenant comparison and the -BaselineResults plan read a saved run's
+        # licensing the same way, so one file cannot be unknown in one and
+        # licensed in another.
+        foreach ($f in 'New-TPProspectSnapshot.ps1', 'Lib/Get-TPBaselineTenantComparison.ps1', 'Invoke-TPAssessment.ps1') {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
+            $src | Should -Match 'Get-TPLicenseProfileFromRawData' -Because $f
+            $src | Should -Not -Match "AAD-Inventory\.Data\.SubscribedSkus'|Path 'Data\.SubscribedSkus'" -Because "$f must not read the SKUs itself"
+        }
+        $skus = @(@{ SkuPartNumber = 'SPB'; ServicePlans = @('AAD_PREMIUM', 'INTUNE_A') })
+        $cmp = { param($inv) & $script:Mod { param($r) Get-TPComparisonLicense -Results $r } @{ RawData = @{ 'AAD-Inventory' = $inv } } }
+        (& $cmp @{ Success = $true; Data = @{ SubscribedSkus = $skus } }).Read | Should -BeTrue
+        (& $cmp @{ Success = $false; Data = @{ SubscribedSkus = $skus } }).Read | Should -BeFalse
+        (& $cmp @{ Data = @{ SubscribedSkus = $skus } }).Read | Should -BeFalse -Because 'an entry without Success is not a collector result: unknown, never licensed'
     }
     It 'renders a results file from before the fields existed (no time, coverage, raw data, maturity or current value)' {
         $old = @($script:Findings | ForEach-Object { [ordered]@{ ControlId = $_.ControlId; State = $_.State; Severity = $_.Severity; Title = $_.Title; Detail = $_.Detail } })

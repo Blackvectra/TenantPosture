@@ -59,7 +59,7 @@ function Test-TPControlAADCA {
     # 'other' client type; MFA (or an authentication strength) for all users
     # and all apps; MFA for admins, which an all-users policy also provides.
     $blockLegacy = @($enabled | Where-Object {
-        @($_.Conditions.ClientAppTypes) -contains 'other' -and (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) -and (Test-TPCAGrantRequires -Policy $_ -Any @('block'))
+        (Test-TPCABlocksLegacyAuth -Policy $_) -and (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_)
     }).Count -gt 0
 
     $mfaAllUsers = @($enabled | Where-Object {

@@ -1114,7 +1114,13 @@ Describe 'Security Defaults: Conditional Access controls account for it' {
         It 'the same evaluators keep the Conditional Access verdict when a CA policy is On, since Security Defaults cannot be on' {
             foreach ($p in $script:SdPairs) {
                 Clear-TPState; Set-CA @(New-Pol -Name 'Pilot device' -Users @('u1') -Grant @('compliantDevice')); Set-SD $null
-                (V $p[0] $p[1]).State | Should -Be 'Gap' -Because $p[1]
+                # A compliant-device grant on all client app types is a legacy-auth
+                # block legacy clients cannot satisfy (Test-TPCABlocksLegacyAuth),
+                # here for one pilot user only: AAD-1.1 is Partial, not Gap. The
+                # point of this case is unchanged: the CA verdict is kept, never
+                # the Security-Defaults-not-read NotApplicable.
+                $expected = if ($p[1] -eq 'AAD-1.1') { 'Partial' } else { 'Gap' }
+                (V $p[0] $p[1]).State | Should -Be $expected -Because $p[1]
             }
         }
 

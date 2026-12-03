@@ -58,7 +58,11 @@ Describe 'Workflow security' {
         It 'installs zizmor by exact version and SHA-256, wheel only, with no dependencies' {
             $script:Zizmor | Should -Match '--require-hashes --only-binary=:all: -r \.github/zizmor-requirements\.txt'
             $script:Zizmor | Should -Match '--no-deps'
-            $script:Requirements | Should -Match '(?m)^zizmor==\d+\.\d+\.\d+ \\\s*\r?\n\s+--hash=sha256:[0-9a-f]{64}\s*$'
+            # One or more --hash lines: Dependabot writes one per published wheel, and pip
+            # still installs only a wheel whose hash is listed (--require-hashes).
+            $script:Requirements | Should -Match '(?m)^zizmor==\d+\.\d+\.\d+ \\\s*\r?\n(\s+--hash=sha256:[0-9a-f]{64} \\\s*\r?\n)*\s+--hash=sha256:[0-9a-f]{64}\s*$'
+            # Only zizmor is pinned: any other requirement line would be an extra package.
+            @($script:Requirements -split '\r?\n' | Where-Object { $_ -match '^\S' -and $_ -notmatch '^#' }) | Should -Be @($script:Requirements -split '\r?\n' | Where-Object { $_ -match '^zizmor==' })
         }
 
         It 'is kept current by Dependabot with a cooldown' {

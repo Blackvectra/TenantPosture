@@ -1,4 +1,4 @@
-# TenantPosture v4.5.5 — Deployment Guide
+# TenantPosture — Deployment Guide
 
 ## Prerequisites
 
@@ -11,39 +11,40 @@
 
 
 ### PowerShell Version
-PowerShell 7.4+ required. All files enforce `#Requires -Version 7.0`.
+PowerShell 7.0 or later loads the module (every file has `#Requires -Version 7.0`); Exchange Online and Purview sessions need **7.4 or later**, because the ExchangeOnlineManagement versions the tool supports do (`Get-TPExoModuleFloor` in `Lib/Get-TPModuleInstallScope.ps1`).
 
 ```powershell
-$PSVersionTable.PSVersion   # Must be 7.x
+$PSVersionTable.PSVersion   # 7.4 or later for a full assessment
 ```
 
 ### Required Modules
 
-Install with exact versions (supply chain pinned):
+Run the installer once on a fresh machine. It reads the supported ranges from the code, installs what is missing and reports what is out of range:
 
 ```powershell
-Install-PSResource -Name Microsoft.Graph.Authentication -Version 2.20.0 -TrustRepository
-Install-PSResource -Name ExchangeOnlineManagement       -Version 3.4.0  -TrustRepository
-Install-PSResource -Name MicrosoftTeams                -Version 6.4.0  -TrustRepository
-Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Version 16.0.24720.12000 -TrustRepository
-Install-PSResource -Name Pester                        -Version 5.6.1  -TrustRepository
+.\Install-TPPrerequisites.ps1
 ```
 
-> **Why `Install-PSResource`?** It supports exact version pinning with `-Version`. Neither it nor `Install-Module` verifies a package hash against an independent record; integrity of a PSGallery package rests on the gallery's TLS and the publisher's Authenticode signature on the module, which `Get-AuthenticodeSignature` can check after install.
+The ranges it enforces (source of truth: `TenantPosture.psd1` `RequiredModules`, `Get-TPExoModuleFloor` and `Install-TPPrerequisites.ps1`):
+
+| Module | Supported versions | Notes |
+|---|---|---|
+| Microsoft.Graph.Authentication | 2.20.0 to 2.99.99 | Required by the module manifest. |
+| ExchangeOnlineManagement | 3.7.2 to 3.9.x on PowerShell 7.4 and 7.5; 3.10.0 or later on PowerShell 7.6 or later | 3.7.2 is the floor (it added `-DisableWAM`). The manifest requires 3.7.2 to 3.99.99; the ceiling follows the PowerShell in use. |
+| MicrosoftTeams | 5.0.0 or later | Optional: the Teams collector skips when it is missing. |
+| Microsoft.Online.SharePoint.PowerShell | any | Optional, only for `-IncludeSharePointShell`; SharePoint is otherwise read through Graph. |
+
+Power Platform needs no module (the assessment signs in to its admin API in-process). To install one module by hand, give the range, for example:
+
+```powershell
+Install-PSResource -Name ExchangeOnlineManagement -Version '[3.7.2,3.9.99]' -TrustRepository
+```
+
+> **Integrity.** Neither `Install-PSResource` nor `Install-Module` verifies a package hash against an independent record; integrity of a PSGallery package rests on the gallery's TLS and the publisher's Authenticode signature on the module, which `Get-AuthenticodeSignature` can check after install. CI installs its tools only through `tools/Install-TPPinnedModule.ps1`, which checks a SHA-256 from `tools/pinned-modules.psd1`.
 
 ### Required Permissions
 
-**Microsoft Graph (delegated):**
-- Policy.Read.All
-- Directory.Read.All
-- Reports.Read.All
-- RoleManagement.Read.All
-- User.Read.All
-- UserAuthenticationMethod.Read.All
-- DeviceManagementConfiguration.Read.All
-- DeviceManagementApps.Read.All
-- DeviceManagementManagedDevices.Read.All
-- Application.Read.All
+**Microsoft Graph (delegated):** the read scopes in [the Graph scope list](docs/agent/collection-and-evaluation.md#graph-scopes). `Get-TPGraphScopeList` in `Lib/Connect-TPServices.ps1` is the source of truth; every scope is read-only. A new scope needs admin re-consent in each client tenant (`Grant-TPGraphConsent.ps1`). For app-only runs, see [docs/AUTH-APP-ONLY.md](docs/AUTH-APP-ONLY.md).
 
 **Exchange Online:**  
 Global Reader or Exchange Administrator (read-only cmdlets only)
@@ -80,14 +81,14 @@ cd TenantPosture
     -OutputPath 'C:\Reports\example'
 ```
 
-**Output files:**
+**Output files** (flat in `.\output\`, no per-tenant folder; `<tenant>` is the first label of the connected tenant domain):
 ```
-output\<TenantDomain>\
-  <timestamp>-assessment.html    Full interactive report
-  <timestamp>-assessment.md      Markdown summary
-  <timestamp>-findings.json      Raw findings (machine-readable)
-  <timestamp>-assessment.log     Run log
+output\
+  <tenant>-<yyyyMMdd-HHmmss>-results.json   Findings, metadata and raw data (machine-readable)
+  <tenant>-<yyyyMMdd-HHmmss>-*.html / .md   The report and the other deliverables
 ```
+
+There is no separate log file: diagnostics are console output plus the `Exceptions` array in the results JSON.
 
 ---
 
@@ -135,24 +136,22 @@ output\<TenantDomain>\
 **Output:**
 ```
 output\
-  example.com\                   Per-client reports
-  example2.com\
-  batch-summary-<ts>.md        Cross-client status table
+  <tenant-domain>\                Per-client folder: that client's results JSON and reports
+  batch-summary-<timestamp>.md    Cross-client status table
 ```
 
 ---
 
 ## Security Test Suite
 
-Run before any production deployment:
+Run the gate before any production deployment. It fails on anything that means "not verified", including a test file that never parsed, which Pester's own failed count does not catch:
 
 ```powershell
-Invoke-Pester ./Testing/TP.Security.Tests.ps1 -Output Detailed
+./tools/Install-TPPinnedModule.ps1 -Name Pester   # once: the pinned Pester, SHA-256 checked
+./tools/Invoke-TPTestGate.ps1
 ```
 
-**Expected:** 77 tests pass. 1 expected skip (Pester test file self-reference false positive).
-
-Runtime tests (marked `[Runtime]`) require the module to be loaded with M365 modules installed. Static tests run without any tenant connection.
+The tests need no tenant connection.
 
 ---
 
@@ -191,4 +190,3 @@ Expected for tenants without Entra ID P2 licensing. The PIM collector probes for
 
 ---
 
-*TenantPosture v4.5.5*

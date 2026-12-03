@@ -17,6 +17,9 @@
                  recipient scope, exclusions and fallback are judged.
                - DLP coverage, detection and enforcement are separate; a policy in test
                  mode counts for none of them.
+               - Legacy authentication is blocked by any grant legacy clients cannot
+                 satisfy (Block, MFA, an MFA authentication strength, a device
+                 requirement), as Microsoft documents, not only by Block.
              Observed configuration, baseline judgment and independent comparison are
              different things: nothing here asserts that any independent scan must agree.
     Data keys consumed: none. Graph scopes / cmdlets: none.
@@ -110,9 +113,71 @@ Describe 'Coverage is judged on who is protected, not on which policies exist' {
             $v.State | Should -Be 'NotApplicable'
             $v.Detail | Should -Match 'membership was not resolved'
         }
-        It 'AAD-1.1: no policy at all is still a Gap' {
-            Ca @(Pol -ClientApps @('all') -Grant @('mfa'))
+        It 'AAD-1.1: no policy that reaches legacy clients is still a Gap' {
+            # An MFA policy on ALL client app types now blocks legacy clients
+            # (Microsoft: they cannot satisfy MFA); see the legacy-authentication
+            # context below. One limited to modern clients does not reach them.
+            Ca @()
             (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
+            Ca @(Pol -ClientApps @('browser', 'mobileAppsAndDesktopClients') -Grant @('mfa'))
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
+        }
+    }
+
+    Context 'Legacy authentication: a grant legacy clients cannot satisfy blocks them' {
+        # Microsoft Learn (Conditional Access: Conditions, Client apps): "Sign-ins
+        # from legacy authentication clients don't support multifactor
+        # authentication (MFA) and don't pass device state information, so they're
+        # blocked by Conditional Access grant controls, like requiring MFA or
+        # compliant devices." A real tenant's enabled "Disable IMAP and POP" policy
+        # required the Passwordless MFA strength on exchangeActiveSync/other for all
+        # users and apps, and AAD-1.1 reported "No blocking CA policy" (Critical).
+        BeforeAll {
+            function script:Strength([object] $P, [string] $Satisfied = 'mfa') {
+                $P.GrantControls['AuthStrengthId'] = 'STRENGTH-1'; $P.GrantControls['AuthStrengthName'] = 'Passwordless MFA'
+                if ($null -ne $Satisfied) { $P.GrantControls['AuthStrengthRequirementsSatisfied'] = $Satisfied }
+                $P
+            }
+        }
+        It 'AAD-1.1: an enabled policy requiring an MFA authentication strength on legacy clients, for all users and apps, is Satisfied' {
+            Ca @(Strength (Pol -Name 'Disable IMAP and POP' -ClientApps @('exchangeActiveSync', 'other')))
+            $v = V 'Test-TPControlAADLegacyAuth' 'AAD-1.1'
+            $v.State | Should -Be 'Satisfied'
+            $v.CurrentValue | Should -Not -Be 'No blocking CA policy'
+            $v.Detail | Should -Match 'cannot satisfy'
+            $v.Detail | Should -Match 'Block access'
+        }
+        It 'AAD-1.1: built-in MFA or a compliant device on legacy clients counts; so does a policy on all client app types' {
+            Ca @(Pol -ClientApps @('other') -Grant @('mfa'))
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Satisfied'
+            Ca @(Pol -ClientApps @('other') -Grant @('compliantDevice', 'domainJoinedDevice') -Op 'OR')
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Satisfied'
+            Ca @(Pol -Name 'Enforce MFA for all users' -ClientApps @('all') -Grant @('mfa'))
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Satisfied'
+        }
+        It 'AAD-1.1: an alternative a legacy client might satisfy, or a strength whose MFA requirement was not read, is not a block' {
+            Ca @(Pol -ClientApps @('other') -Grant @('mfa', 'approvedApplication') -Op 'OR')
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
+            Ca @(Strength (Pol -ClientApps @('other')) -Satisfied $null)
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
+            Ca @(Strength (Pol -ClientApps @('other')) -Satisfied 'none')
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
+            Ca @(Pol -ClientApps @('browser', 'mobileAppsAndDesktopClients') -Grant @('block'))
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap' -Because 'a policy that leaves out legacy clients does not reach them'
+        }
+        It 'the same reading feeds EXO-1.6 (Get-TPLegacyAuthBlockState) and the AAD-2.1 legacy track' {
+            Ca @(Strength (Pol -Name 'Disable IMAP and POP' -ClientApps @('exchangeActiveSync', 'other')))
+            (& (Get-Module TenantPosture) { Get-TPLegacyAuthBlockState }).Kind | Should -Be 'Blocked'
+            $v = V 'Test-TPControlAADCA' 'AAD-2.1'
+            $v.CurrentValue | Should -Match 'block-legacy-auth'
+        }
+        It 'Test-TPCABlocksLegacyAuth is the one definition the scored paths use' {
+            $root = $script:Root
+            foreach ($f in 'Evaluators/Test-TPControl-AAD.ps1', 'Evaluators/Test-TPControlAADCA.ps1') {
+                $src = Get-Content -LiteralPath (Join-Path $root $f) -Raw
+                $src | Should -Not -Match "-contains 'other' -and[^\n]*-Any @\('block'\)" -Because "$f must call Test-TPCABlocksLegacyAuth"
+                $src | Should -Match 'Test-TPCABlocksLegacyAuth'
+            }
         }
     }
 
