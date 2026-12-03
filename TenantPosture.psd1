@@ -204,6 +204,8 @@
         'Get-TPRunRecordTime',
         'Get-TPFleetModel',
         'Test-TPHubAppCredential',
+        'Get-TPClientRegistryPlan',
+        'Get-TPOrganizationDomainSet',
         'Publish-TPFleetDashboard',
         'Get-TPRemediationProof',
         'Publish-TPRemediationProof',

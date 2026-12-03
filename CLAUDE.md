@@ -21,7 +21,7 @@ Controls span 9 workloads: Azure AD / Entra ID (AAD), Exchange Online (EXO), Def
 
 The directories are the source of truth for file names; list them rather than trusting a written inventory.
 
-- Repository root: the entry points (`Invoke-TPAssessment.ps1`, `Invoke-TPBatchAssessment.ps1`, `Invoke-TPBatchSignInTriage.ps1`, `Invoke-TPSignInTriage.ps1`, `Invoke-TPEmailAssessment.ps1`, the offline `New-TP*.ps1` / `Compare-TPTenantBaseline.ps1` scripts), `TenantPosture.psm1` (loader that dot-sources the subdirectories in its `$loadOrder`) and `TenantPosture.psd1` (manifest; its `FunctionsToExport` is the module's only export list).
+- Repository root: the entry points (`Invoke-TPAssessment.ps1`, `Invoke-TPBatchAssessment.ps1`, `Invoke-TPBatchSignInTriage.ps1`, `Invoke-TPSignInTriage.ps1`, `Invoke-TPEmailAssessment.ps1`, the offline `New-TP*.ps1` / `Compare-TPTenantBaseline.ps1` scripts, and `Sync-TPClientRegistry.ps1`, which fills `clients.json` from GDAP), `TenantPosture.psm1` (loader that dot-sources the subdirectories in its `$loadOrder`) and `TenantPosture.psd1` (manifest; its `FunctionsToExport` is the module's only export list).
 - `Lib/`: shared helpers: module state (`Add-TPFinding.ps1`: findings, raw data, coverage, `Clear-TPState`), connections, licensing, scoring, views and their models, escaping and safe file writing.
 - `Collectors/`: one folder per workload (`AAD/`, `EXO/`, `DNS/`, `Teams/`, `SharePoint/`, `Intune/`, `Purview/`, `PowerPlatform/`, `Device/`); each collector sets one or more raw-data keys. The Defender collector reads Exchange cmdlets and lives in `EXO/`.
 - `Evaluators/`: one function per `EvaluatorFunction` in `Config/controls.json`, grouped by workload or topic file; count functions from the code, not from prose.

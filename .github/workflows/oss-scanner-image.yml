@@ -113,6 +113,8 @@ jobs:
           name: oss-scanner-test-results
           path: oss-test/
           if-no-files-found: warn
+          # Short retention keeps storage inside the plan's free allowance.
+          retention-days: 7
 
       - name: Run offline
         run: |

@@ -15,8 +15,6 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![CISA BOD 20-01](https://img.shields.io/badge/Vulnerability_Disclosure-CISA_BOD_20--01-orange)](docs/VULNERABILITY-DISCLOSURE-POLICY.md)
 [![Security Policy](https://img.shields.io/badge/security-policy-red)](SECURITY.md)
 
-<sub>Workflow badges render for signed-in users with repository access (this repo is private).</sub>
-
 > **Security:** Report vulnerabilities privately via the [GitHub Security tab](https://github.com/Blackvectra/TenantPosture/security/advisories/new). We follow a 7-day Critical / 30-day High fix SLA; see [`SECURITY.md`](SECURITY.md) for the full policy.
 
 ---
@@ -35,6 +33,7 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 |---|---|
 | `Invoke-TPAssessment.ps1` | Single-tenant interactive assessment |
 | `Invoke-TPBatchAssessment.ps1` | All clients in `Config/clients.json` via GDAP, one login |
+| `Sync-TPClientRegistry.ps1` | **Setup helper, not an assessment.** Reads the operator's active GDAP relationships and adds any customer missing from `Config/clients.json`, switched off for review, with its tenant ID and domains read from the customer tenant. Never edits or removes an entry; reports entries with no active relationship and access ending soon. `-WhatIf` previews; writes only the local file. |
 | `Invoke-TPSignInTriage.ps1` (+ batch variant) | Admin-scope sign-in IoC triage — ranks likely-compromised users |
 | `Invoke-TPEmailAssessment.ps1` | Per-user mailbox incident-response deep-dive (Email-IR mode) |
 | `New-TPFleetDashboard.ps1` | **Offline, internal.** The fleet view for an MSP: every client's latest full run (score and maturity as recorded), trend, open Critical/High, baseline evidence coverage, what changed since the previous full run, and who is current, aging, overdue or never assessed. HTML, Markdown and a one-row-per-client CSV; `-Anonymize` labels clients Client A, B, .... See [MSP deliverables](#msp-deliverables-fleet-dashboard-proof-of-fix-onboarding-report) |
@@ -218,6 +217,9 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 
 # After each client's run, a drift report against that client's previous run (Drift column in the summary)
 .\Invoke-TPBatchAssessment.ps1 -DriftReport
+
+# The monthly run in one command: every client, drift, then the fleet dashboard (output\fleet\)
+.\Invoke-TPBatchAssessment.ps1 -DriftReport -FleetDashboard
 ```
 
 A client record may set `Profile` (a name in `Config/profiles/`), `ThirdPartyEDR` and `ThirdPartyAwareness`, so clients of
@@ -407,6 +409,7 @@ configuration, the limits of the redaction and the prompt-injection caution.
 ```
 Invoke-TPAssessment.ps1          ← Entry point (validated params, try/finally)
 Invoke-TPBatchAssessment.ps1     ← GDAP batch runner (one auth, all tenants)
+Sync-TPClientRegistry.ps1        ← Adds GDAP customers missing from clients.json (switched off; reads Graph, writes only that file)
 Compare-TPTenantBaseline.ps1     ← Offline two-tenant baseline comparison (connects to nothing)
 New-TPFleetDashboard.ps1         ← Offline fleet dashboard across every client's saved runs (connects to nothing)
 New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two runs of one tenant (connects to nothing)
@@ -415,7 +418,7 @@ New-TPProspectSnapshot.ps1       ← Offline one-page prospect snapshot from one
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (537 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (539 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -484,7 +487,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          177 Pester suites — the FULL suite gates every PR
+Testing/                          178 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -595,7 +598,7 @@ Single framework on purpose: the document names NIST and nothing else. A plan th
 
 These deliverables and the prospect snapshot share one modern, self-contained look (`Lib/Get-TPReportTheme.ps1`: system fonts, cards, light and dark, a print stylesheet that prints light on white with a page break per section, inline SVG charts, the profile's brand color as an accent checked for WCAG AA contrast, status shown with an icon and a word, never color alone). None loads anything from the network, and none says "compliant".
 
-**Fleet dashboard (internal).** `.\New-TPFleetDashboard.ps1 [-OutputRoot .\output] [-ClientsFile Config\clients.json] [-OutPath folder] [-Anonymize]` reads every saved results file (both output layouts; incident-response outputs are never read), groups them by tenant, and writes `fleet-dashboard-<time>.html`, `.md` and `.csv`. Per client: the latest FULL run's recorded score and maturity label (a `-ControlId` re-check or `-Quick` scan is shown beside it and never replaces it), a sparkline over full runs, open Critical and High, baseline tier and evidence coverage, regressed and resolved controls since the previous full run (from `Get-TPBaselineRegressions`, with a note when the tool version or the control catalog changed), and the age judged by the baseline's own freshness classes: Current within the Weekly window (8 days), Aging within the Monthly window (35 days), Overdue beyond it. Active clients with no run are listed as never assessed. Fleet KPIs and the ten most common open gaps sit on top. Exit 0, 2 when no run exists, 4 on error.
+**Fleet dashboard (internal).** `.\New-TPFleetDashboard.ps1 [-OutputRoot .\output] [-ClientsFile Config\clients.json] [-OutPath folder] [-Anonymize]` reads every saved results file (both output layouts; incident-response outputs are never read), groups them by tenant, and writes `fleet-dashboard-<time>.html`, `.md` and `.csv`. `Invoke-TPBatchAssessment.ps1 -FleetDashboard` runs it after the last client (even when a client failed) and names the outcome in the batch summary. Per client: the latest FULL run's recorded score and maturity label (a `-ControlId` re-check or `-Quick` scan is shown beside it and never replaces it), a sparkline over full runs, open Critical and High, baseline tier and evidence coverage, regressed and resolved controls since the previous full run (from `Get-TPBaselineRegressions`, with a note when the tool version or the control catalog changed), and the age judged by the baseline's own freshness classes: Current within the Weekly window (8 days), Aging within the Monthly window (35 days), Overdue beyond it. Active clients with no run are listed as never assessed. Fleet KPIs and the ten most common open gaps sit on top. Exit 0, 2 when no run exists, 4 on error.
 
 **Proof of fix (client-facing).** After fixing, re-check with `-ControlId` and pass the earlier run: `.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\contoso-<time>-results.json`, or from two saved files, `.\New-TPRemediationProof.ps1 -BeforeResults before.json -AfterResults after.json [-ControlId patterns]`. The certificate (`<tenant>-proof-<time>.html` / `.md`, printable to PDF) lists each control's state and current value before and after with a verdict; a control the after run could not judge is Not verifiable, never resolved. Evidence: both run times (UTC), tool versions, the SHA-256 of both files and the selection patterns; never the operator or the tenant ID. Different tenants or an "after" run that is not newer are refused.
 
@@ -892,7 +895,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **177 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **178 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -950,7 +953,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (177 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (178 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -986,4 +989,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 537 exported functions · full Pester suite (177 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 539 exported functions · full Pester suite (178 suites) gating CI*

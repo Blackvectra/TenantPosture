@@ -163,6 +163,8 @@ jobs:
           name: zap-reports
           path: zap-wrk/zap-report.*
           if-no-files-found: warn
+          # Short retention keeps storage inside the plan's free allowance.
+          retention-days: 7
 
       - name: Stop the web GUI
         if: always()
@@ -261,6 +263,8 @@ jobs:
           name: zap-active-reports
           path: zap-active/zap-active-report.*
           if-no-files-found: warn
+          # Short retention keeps storage inside the plan's free allowance.
+          retention-days: 7
 
       - name: Stop the web GUI
         if: always()
