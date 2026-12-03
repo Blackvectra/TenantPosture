@@ -475,7 +475,7 @@ function Publish-TPAssessmentSummary {
     # never assessed and must not read as compliant.
     $physCov = $null
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
-        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '') }
+        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName ([string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '')) }
         catch { $physCov = $null }
     }
     if ($physCov -and $physCov.Available -and @($physCov.Groups).Count -gt 0) {

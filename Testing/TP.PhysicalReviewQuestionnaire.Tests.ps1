@@ -262,7 +262,7 @@ Describe 'Invoke-TPAssessment.ps1 -PhysicalReviewQuestionnaire' {
             Set-Content -LiteralPath (Join-Path $dir "$($m.N).psd1") -Encoding utf8 -Value "@{ RootModule = '$($m.N).psm1'; ModuleVersion = '$($m.V)'; GUID = '$($m.G)'; FunctionsToExport = '*'; CmdletsToExport = @(); AliasesToExport = @() }"
             Set-Content -LiteralPath (Join-Path $dir "$($m.N).psm1") -Encoding utf8 -Value '# stand-in: -FromResults signs in to nothing'
         }
-        $domain = 'tp-pester-phys-invoke.onmicrosoft.com'
+        $domain = 'tp-pester-phys-invoke.example'
         $answers = Join-Path $script:PrDir "$(ConvertTo-TPSSPClientSlug -ClientName $domain).psd1"
         Set-Content -LiteralPath $answers -Encoding utf8 -Value "@{ Controls = @{ 'PE-3' = @{ Status = 'Fully implemented'; Owner = 'Pester Owner' } } }"
         $results = Join-Path $tmp 'saved-results.json'
@@ -282,5 +282,25 @@ Describe 'Invoke-TPAssessment.ps1 -PhysicalReviewQuestionnaire' {
         $md.Count | Should -Be 1 -Because $text
         $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($md[0].FullName, '.html')) -Raw
         $html | Should -Match 'Pester Owner'
+    }
+}
+
+Describe 'The HTML report shows an attested answer' {
+
+    It 'renders "Attested, not verified" from the tenant''s answers file, and the physical section still renders' {
+        # Pins the publisher wiring: a failed posture call is swallowed by the
+        # report, so without this the section could vanish silently.
+        $domain  = 'tp-pester-phys-html.example'
+        $answers = Join-Path $script:PrDir "$(ConvertTo-TPSSPClientSlug -ClientName $domain).psd1"
+        Set-Content -LiteralPath $answers -Encoding utf8 -Value "@{ Controls = @{ 'PE-3' = @{ Status = 'Fully implemented'; Owner = 'Pester Html Owner'; AttestedDate = '2026-11-02' } } }"
+        Clear-TPState
+        Add-TPFinding -ControlId 'AAD-1.1' -State 'Gap' -Severity 'High' -Category 'Identity' -Title 't' -Detail 'd'
+        $out = Join-Path $script:OutDir 'report.html'
+        Publish-TPAssessmentHTML -Metadata @{ TenantDomain = $domain; AssessmentDate = 'December 03, 2026'; ToolVersion = '4.14.3'; Operator = 'assessor@msp.example' } `
+            -Findings @(Get-TPFindings) -Connections @{ Graph = $true } -OutputPath $out -ClientName 'Test' -ErrorAction Stop
+        $html = Get-Content -LiteralPath $out -Raw
+        $html | Should -BeLike '*id="nist-physical"*'
+        $html | Should -Match 'Attested, not verified'
+        $html | Should -Match 'Pester Html Owner'
     }
 }

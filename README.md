@@ -471,7 +471,7 @@ Mcp/                              Local MCP server (stdio JSON-RPC, tools, reade
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
 
-Publishers/                       (33 files; the main deliverables below)
+Publishers/                       (34 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
   Publish-TPComplianceMatrix.ps1 Framework compliance matrix (XLSX when openpyxl present)

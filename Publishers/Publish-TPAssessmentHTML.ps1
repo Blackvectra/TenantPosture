@@ -639,7 +639,7 @@ function Publish-TPAssessmentHTML {
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
         # -ClientName loads Config/physical-review/<slug>.psd1: shown as
         # "Attested, not verified", never scored (view-not-verdict).
-        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '') }
+        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName ([string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '')) }
         catch { $physCov = $null }
     }
     if ($physCov -and $physCov.Available -and @($physCov.Groups).Count -gt 0) {

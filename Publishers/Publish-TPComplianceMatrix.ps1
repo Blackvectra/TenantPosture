@@ -172,7 +172,7 @@ function Publish-TPComplianceMatrix {
     $payload.NistPhysical = @()
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
         try {
-            $phys = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '')
+            $phys = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName ([string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default ''))
             if ($phys -and $phys.Available) {
                 $payload.NistPhysical = @(foreach ($grp in $phys.Groups) {
                     foreach ($it in $grp.Items) {
