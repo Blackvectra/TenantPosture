@@ -369,6 +369,14 @@ param(
     [ValidateNotNullOrEmpty()]
     [string] $ManualReviewWorkload,
 
+    # The physical and off-tenant review questionnaire: the Attested and Hybrid
+    # controls of Config/nist-physical.json asked as questions, pre-filled from
+    # Config/physical-review/<tenant>.psd1. Needs nothing from the scan, so it is
+    # the same file New-TPPhysicalReviewQuestionnaire.ps1 writes offline. Never
+    # scored. Not implied by -AllFiles, like the two questionnaires above. See
+    # Import-TPPhysicalReviewQuestionnaire.ps1 for the return half.
+    [switch] $PhysicalReviewQuestionnaire,
+
     # The NIST 800-53 Rev 5 improvement plan — what to do next, in what order,
     # and what it will cost. Ordered steps with the exact projected coverage
     # after each, the families each one moves, and what the change will break.
@@ -2240,6 +2248,23 @@ if (-not $JsonOnly) {
                 }
             }
         } catch { Write-Warning "Manual review questionnaire publish failed: $($_.Exception.Message)" }
+    }
+
+    # Physical and off-tenant review questionnaire. Opt-in like the two above.
+    if ($PhysicalReviewQuestionnaire -and (Get-Command Publish-TPPhysicalReviewQuestionnaire -ErrorAction SilentlyContinue)) {
+        $prqPath = Join-Path $OutputPath "$baseName-physical-review.md"
+        try {
+            $prqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
+            $prqAnswers = Get-TPManualReviewAnswers -ClientName $prqClient -Folder 'physical-review'
+            Publish-TPPhysicalReviewQuestionnaire -Answers $prqAnswers -OutputPath $prqPath -ClientName $prqClient
+            foreach ($ext in @('.md', '.html', '.pdf', '.manifest.json')) {
+                $side = [System.IO.Path]::ChangeExtension($prqPath, $ext)
+                if (Test-Path -LiteralPath $side) {
+                    Write-TPReportFile "Physical review questionnaire ($($ext.TrimStart('.')))" $side
+                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                }
+            }
+        } catch { Write-Warning "Physical review questionnaire publish failed: $($_.Exception.Message)" }
     }
 
     # NIST 800-53 improvement plan. Same shape as the two above: its own switch

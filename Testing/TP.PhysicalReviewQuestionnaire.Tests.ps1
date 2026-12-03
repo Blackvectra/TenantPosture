@@ -246,3 +246,41 @@ Describe 'Get-TPNISTPhysicalPosture shows attested answers (view, not verdict)' 
         (Get-TPCoverageScore -Findings @(Get-TPFindings) | ConvertTo-Json -Depth 10) | Should -Be $scoreBefore
     }
 }
+
+Describe 'Invoke-TPAssessment.ps1 -PhysicalReviewQuestionnaire' {
+
+    It 'writes the questionnaire from a saved results file, pre-filled from the tenant''s answers file' {
+        $tmp  = Join-Path $script:OutDir 'invoke'
+        $mods = Join-Path $tmp 'mods'
+        $exoVersion = [string](& (Get-Module TenantPosture) { Get-TPExoModuleFloor }).Min
+        foreach ($m in @(
+                @{ N = 'Microsoft.Graph.Authentication'; V = '2.40.0'; G = 'b0b0b0b0-1111-4222-8333-444444444444' },
+                @{ N = 'ExchangeOnlineManagement'; V = $exoVersion; G = 'c0c0c0c0-1111-4222-8333-555555555555' },
+                @{ N = 'MicrosoftTeams'; V = '5.9.0'; G = 'd0d0d0d0-1111-4222-8333-666666666666' })) {
+            $dir = Join-Path $mods $m.N $m.V
+            $null = New-Item -ItemType Directory -Path $dir -Force
+            Set-Content -LiteralPath (Join-Path $dir "$($m.N).psd1") -Encoding utf8 -Value "@{ RootModule = '$($m.N).psm1'; ModuleVersion = '$($m.V)'; GUID = '$($m.G)'; FunctionsToExport = '*'; CmdletsToExport = @(); AliasesToExport = @() }"
+            Set-Content -LiteralPath (Join-Path $dir "$($m.N).psm1") -Encoding utf8 -Value '# stand-in: -FromResults signs in to nothing'
+        }
+        $domain = 'tp-pester-phys-invoke.onmicrosoft.com'
+        $answers = Join-Path $script:PrDir "$(ConvertTo-TPSSPClientSlug -ClientName $domain).psd1"
+        Set-Content -LiteralPath $answers -Encoding utf8 -Value "@{ Controls = @{ 'PE-3' = @{ Status = 'Fully implemented'; Owner = 'Pester Owner' } } }"
+        $results = Join-Path $tmp 'saved-results.json'
+        [ordered]@{
+            Metadata = [ordered]@{ TenantDomain = $domain; AssessmentDate = '2026-12-03'; ToolVersion = '4.14.3' }
+            Findings = @([ordered]@{ ControlId = 'AAD-1.1'; State = 'Satisfied'; Severity = 'High'; Category = 'Identity'; Title = 'Legacy Authentication Blocked'; Detail = 'blocked'; FrameworkIds = '' })
+        } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $results -Encoding utf8
+        $out = Join-Path $tmp 'out'
+        $old = $env:PSModulePath
+        try {
+            $env:PSModulePath = $mods + [IO.Path]::PathSeparator + $env:PSModulePath
+            $cmd = "& '$(Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')' -FromResults '$results' -NonInteractive -PhysicalReviewQuestionnaire -SkipReportSite -OutputPath '$out'; exit `$LASTEXITCODE"
+            $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
+        } finally { $env:PSModulePath = $old }
+        $text | Should -Not -Match 'Physical review questionnaire publish failed' -Because $text
+        $md = @(Get-ChildItem -LiteralPath $out -Filter '*-physical-review.md' -ErrorAction SilentlyContinue)
+        $md.Count | Should -Be 1 -Because $text
+        $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($md[0].FullName, '.html')) -Raw
+        $html | Should -Match 'Pester Owner'
+    }
+}
