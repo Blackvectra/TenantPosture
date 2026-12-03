@@ -17,7 +17,18 @@
 
 BeforeDiscovery {
     # -Skip is evaluated at discovery, before BeforeAll runs.
-    $script:HasPdfTools = & { foreach ($py in 'python3', 'python') { try { $null = & $py -c 'import reportlab, pypdf' 2>&1; if ($LASTEXITCODE -eq 0) { return $true } } catch { } }; return $false }
+    # Probed through the module's one Python check (Test-TPPythonModule) rather
+    # than an inline invocation loop.
+    $discoveryRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+    Import-Module (Join-Path $discoveryRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+    $script:HasPdfTools = $false
+    foreach ($candidate in @('python3', 'python')) {
+        if ((Test-TPPythonModule -Python $candidate -Module 'reportlab') -and
+            (Test-TPPythonModule -Python $candidate -Module 'pypdf')) {
+            $script:HasPdfTools = $true
+            break
+        }
+    }
 }
 
 BeforeAll {
