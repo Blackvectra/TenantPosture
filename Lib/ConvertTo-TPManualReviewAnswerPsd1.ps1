@@ -6,8 +6,8 @@
 # Purpose: Serializes ONE control's manual-review answer into PowerShell Data
 #          Language text, mirroring ConvertTo-TPSSPAnswerPsd1.ps1 but for
 #          the controls.json manual-review answer shape (Status, Evidence,
-#          Owner, NotApplicableReason, CompensatingControl, RiskAcceptance,
-#          Poam) instead of the NIST 800-171 SSP one. Reuses
+#          Owner, AttestedDate, NotApplicableReason, CompensatingControl,
+#          RiskAcceptance, Poam) instead of the NIST 800-171 SSP one. Reuses
 #          ConvertTo-TPSSPPsd1String for scalar quoting/escaping rather than
 #          duplicating it — that function is generic PowerShell Data
 #          Language string quoting, nothing SSP-specific about it.
@@ -19,7 +19,7 @@
 #
 # Inputs:  -ControlId  the control id ('SPO-2.2'), used as the hashtable key.
 #          -Answer     [ordered] hashtable: Status, Evidence, Owner,
-#                       NotApplicableReason, CompensatingControl,
+#                       AttestedDate (physical review only), NotApplicableReason, CompensatingControl,
 #                       RiskAcceptance, Poam (nested ordered hashtable:
 #                       Weakness/Remedy/Owner/DueDate). A key with an empty
 #                       value is OMITTED — a blank answer must render as
@@ -55,7 +55,7 @@ function ConvertTo-TPManualReviewAnswerPsd1 {
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("$pad0" + (ConvertTo-TPSSPPsd1String -Value $ControlId) + ' = @{')
 
-    foreach ($field in @('Status', 'Evidence', 'Owner', 'NotApplicableReason', 'CompensatingControl', 'RiskAcceptance')) {
+    foreach ($field in @('Status', 'Evidence', 'Owner', 'AttestedDate', 'NotApplicableReason', 'CompensatingControl', 'RiskAcceptance')) {
         if (-not $Answer.Contains($field)) { continue }
         $v = [string]$Answer[$field]
         if ([string]::IsNullOrWhiteSpace($v)) { continue }

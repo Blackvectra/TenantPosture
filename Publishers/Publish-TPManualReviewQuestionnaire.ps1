@@ -205,7 +205,17 @@ function Publish-TPManualReviewQuestionnairePdf {
         [Parameter(Mandatory)] [object[]] $Items,
         [Parameter(Mandatory)] [string] $Title,
         [Parameter(Mandatory)] [string] $GeneratedAt,
-        [Parameter(Mandatory)] [string] $OutputPath
+        [Parameter(Mandatory)] [string] $OutputPath,
+
+        # Which questionnaire this is, written into the manifest so each importer
+        # refuses the other's form: 'ManualReview' (controls.json ids) or
+        # 'PhysicalReview' (Config/nist-physical.json NIST control ids).
+        [Parameter(Mandatory = $false)]
+        [ValidateSet('ManualReview', 'PhysicalReview')]
+        [string] $Form = 'ManualReview',
+
+        # Adds a 'Date attested (yyyy-mm-dd)' field per item (q<n>_attesteddate).
+        [switch] $IncludeAttestedDate
     )
 
     Set-StrictMode -Version Latest
@@ -253,12 +263,15 @@ function Publish-TPManualReviewQuestionnairePdf {
             CurrentPoamRemedy = [string]$it['CurrentPoamRemedy']
             CurrentPoamOwner = [string]$it['CurrentPoamOwner']
             CurrentPoamDueDate = [string]$it['CurrentPoamDueDate']
+            AskDate = [bool]$IncludeAttestedDate
+            CurrentAttestedDate = [string]$it['CurrentAttestedDate']
         })
     }
 
     $manifest = [ordered]@{
         GeneratedAt = $GeneratedAt
         Title       = $Title
+        Form        = $Form
         ToolVersion = '4.12.1'
         Items       = $manifestItems.ToArray()
     }
@@ -354,7 +367,7 @@ def field_row(label, fname, value, h=14, multiline=False, choice=None):
 
 for it in items:
     idx = it['Index']
-    need(190)
+    need(210 if it.get('AskDate') else 190)
     c.setFont('Helvetica-Bold', 11)
     c.drawString(MARGIN, y, f"Q{idx}. {it['ControlId']} — {it.get('Title','')}")
     y -= 15
@@ -386,6 +399,8 @@ for it in items:
     field_row('Evidence (what/who/where it lives):', f'q{idx}_evidence',
               it.get('CurrentEvidence', ''), h=36, multiline=True)
     field_row('Owner:', f'q{idx}_owner', it.get('CurrentOwner', ''), h=14)
+    if it.get('AskDate'):
+        field_row('Date attested (yyyy-mm-dd):', f'q{idx}_attesteddate', it.get('CurrentAttestedDate', ''), h=14)
     field_row('If Not applicable, why:', f'q{idx}_nareason', it.get('CurrentNaReason', ''), h=14)
     field_row('If Compensating control, describe it:', f'q{idx}_compensating', it.get('CurrentCompensating', ''), h=14)
     field_row('If Risk accepted, by whom/until when:', f'q{idx}_riskaccept', it.get('CurrentRiskAcceptance', ''), h=14)

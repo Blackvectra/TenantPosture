@@ -106,7 +106,7 @@ function Publish-TPNISTMatrix {
     # ── Physical / device posture ────────────────────────────────────────────
     $phys = $null
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
-        try { $phys = Get-TPNISTPhysicalPosture -Findings $Findings } catch { $phys = $null }
+        try { $phys = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName $tenant } catch { $phys = $null }
     }
 
     # ── Not assessed: cited controls where nothing was assessable ────────────
@@ -229,6 +229,8 @@ function Publish-TPNISTMatrix {
                     $null = $sb.AppendLine("- Evidence from this assessment: $(EscMd $ev)")
                 }
                 if ($it.OffTenantEvidence) { $null = $sb.AppendLine("- Evidence the assessor must collect: $(EscMd $it.OffTenantEvidence)") }
+                if ($it.AttestationSummary) { $null = $sb.AppendLine("- Client attestation (not verified by this tool): $(EscMd $it.AttestationSummary)") }
+                elseif ($it.AttestationNote) { $null = $sb.AppendLine("- Client attestation: $(EscMd $it.AttestationNote)") }
                 foreach ($opt in @($it.Options)) { $null = $sb.AppendLine("- Option: $(EscMd $opt)") }
                 $null = $sb.AppendLine()
             }
@@ -295,7 +297,7 @@ function Publish-TPNISTMatrix {
             foreach ($it in $grp.Items) {
                 $pc = if ($scopeCls.ContainsKey([string]$it.Scope)) { $scopeCls[[string]$it.Scope] } else { 'p-a' }
                 $physRowsHtml += "<tr><td class='fid'>$(Esc $it.NistControl)</td><td>$(Esc $it.NistTitle)</td>" +
-                                 "<td><span class='st $pc'>$(Esc $it.Scope)</span></td><td class='cv'>$(Esc $it.Status)</td></tr>"
+                                 "<td><span class='st $pc'>$(Esc $it.Scope)</span></td><td class='cv'>$(Esc $it.Status)$(if ($it.AttestationSummary) { "<br><small>$(Esc $it.AttestationSummary)</small>" })</td></tr>"
             }
         }
         $physHtmlSec = @"
@@ -480,7 +482,7 @@ function Publish-TPNISTMatrixXlsx {
                     Status      = [string]$it.Status
                     Aspect      = [string]$it.DeviceAspect
                     Evidence    = [string](@($it.Evidence | ForEach-Object { "$($_.ControlId) ($($_.State))" }) -join ', ')
-                    Collect     = [string]$it.OffTenantEvidence
+                    Collect     = [string]$it.OffTenantEvidence + $(if ($it.AttestationSummary) { "`nClient attestation (not verified): $($it.AttestationSummary)" } else { '' })
                     Options     = [string](@($it.Options) -join "`n")
                 }
             }

@@ -104,6 +104,27 @@ Describe 'NIST physical / media / device section' {
             } | ForEach-Object { $_.Item.NistControl })
             $bad -join ', ' | Should -BeNullOrEmpty
         }
+
+        It 'gives every Attested and Hybrid item at least two questions' {
+            # The physical review questionnaire asks these. An off-tenant item
+            # with no question is one nobody is ever asked, so its row would
+            # read "Attestation required" for good.
+            $bad = @($script:Items | Where-Object {
+                $_.Item.Scope -ne 'Tenant' -and (
+                    -not $_.Item.PSObject.Properties['Questions'] -or
+                    @($_.Item.Questions | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -lt 2)
+            } | ForEach-Object { $_.Item.NistControl })
+            $bad -join ', ' | Should -BeNullOrEmpty
+        }
+
+        It 'gives no Tenant item a question' {
+            # A Tenant item is judged from the scan; asking it as well would
+            # invite an attested answer to stand beside a measured one.
+            $bad = @($script:Items | Where-Object {
+                $_.Item.Scope -eq 'Tenant' -and $_.Item.PSObject.Properties['Questions']
+            } | ForEach-Object { $_.Item.NistControl })
+            $bad -join ', ' | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Scope contracts' {

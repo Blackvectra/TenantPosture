@@ -413,6 +413,7 @@ docs/            this file, and the policy docs
 | `nist-800-171-r2.json` | The 110 CMMC L2 requirements and their 800-171A objectives |
 | `operational-impact.json` | What enabling each control does to the business |
 | `ssp/<client>.psd1` | Your answers for the 69 requirements no scan reaches |
+| `physical-review/<client>.psd1` | Your client's answers to the physical / off-tenant questionnaire (`New-TPPhysicalReviewQuestionnaire.ps1`, `Import-TPPhysicalReviewQuestionnaire.ps1`); shown as attested, not verified, never scored |
 | `branding.psd1` | Company name, colors, rates |
 
 ---

@@ -172,7 +172,7 @@ function Publish-TPComplianceMatrix {
     $payload.NistPhysical = @()
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
         try {
-            $phys = Get-TPNISTPhysicalPosture -Findings $Findings
+            $phys = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '')
             if ($phys -and $phys.Available) {
                 $payload.NistPhysical = @(foreach ($grp in $phys.Groups) {
                     foreach ($it in $grp.Items) {
@@ -184,7 +184,7 @@ function Publish-TPComplianceMatrix {
                             Status            = [string]$it.Status
                             DeviceAspect      = [string]$it.DeviceAspect
                             Evidence          = [string](@($it.Evidence | ForEach-Object { "$($_.ControlId) ($($_.State))" }) -join ', ')
-                            OffTenantEvidence = [string]$it.OffTenantEvidence
+                            OffTenantEvidence = [string]$it.OffTenantEvidence + $(if ($it.AttestationSummary) { "`nClient attestation (not verified): $($it.AttestationSummary)" } else { '' })
                             Options           = [string](@($it.Options) -join "`n")
                         }
                     }

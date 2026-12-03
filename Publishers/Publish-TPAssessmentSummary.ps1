@@ -475,7 +475,7 @@ function Publish-TPAssessmentSummary {
     # never assessed and must not read as compliant.
     $physCov = $null
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
-        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings }
+        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName [string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '') }
         catch { $physCov = $null }
     }
     if ($physCov -and $physCov.Available -and @($physCov.Groups).Count -gt 0) {
@@ -483,7 +483,7 @@ function Publish-TPAssessmentSummary {
         $null = $sb.AppendLine()
         $null = $sb.AppendLine("A Microsoft 365 assessment can evidence endpoint posture — encryption, patch level, screen lock, endpoint protection, device identity — and it cannot see a locked server room, a certificate of destruction, or a returned badge. Those are still 800-53 controls, so they are listed here with implementation options and the evidence an assessor must collect directly.")
         $null = $sb.AppendLine()
-        $null = $sb.AppendLine("**Nothing in this section is scored.** Rows marked _Attestation required_ were never assessed by this tool and are not claimed as compliant. $($physCov.TenantItems) items are evidenced from the tenant, $($physCov.HybridItems) partly, and $($physCov.AttestedItems) are not visible from Microsoft 365 at all.")
+        $null = $sb.AppendLine("**Nothing in this section is scored.** Rows marked _Attestation required_ were never assessed by this tool and are not claimed as compliant; rows marked _Attested, not verified_ show the client's own answer, which this tool did not check. $($physCov.TenantItems) items are evidenced from the tenant, $($physCov.HybridItems) partly, and $($physCov.AttestedItems) are not visible from Microsoft 365 at all.")
         $null = $sb.AppendLine()
 
         foreach ($grp in $physCov.Groups) {
@@ -503,6 +503,8 @@ function Publish-TPAssessmentSummary {
                 if ($it.DeviceAspect)      { $null = $sb.AppendLine("$(EscMd $it.DeviceAspect)"); $null = $sb.AppendLine() }
                 if ($evTxt)                { $null = $sb.AppendLine("- Evidence from this assessment: $(EscMd $evTxt)") }
                 if ($it.OffTenantEvidence) { $null = $sb.AppendLine("- Evidence the assessor must collect: $(EscMd $it.OffTenantEvidence)") }
+                if ($it.AttestationSummary) { $null = $sb.AppendLine("- Client attestation (not verified by this tool): $(EscMd $it.AttestationSummary)") }
+                elseif ($it.AttestationNote) { $null = $sb.AppendLine("- Client attestation: $(EscMd $it.AttestationNote)") }
                 foreach ($opt in @($it.Options)) {
                     $null = $sb.AppendLine("- Option: $(EscMd $opt)")
                 }

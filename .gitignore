@@ -63,3 +63,8 @@ __pycache__/
 # Claude Security scan reports: they describe real vulnerabilities and must
 # never reach this public repository.
 CLAUDE-SECURITY-*/
+
+# Physical review answers are client data: only the example is tracked.
+Config/physical-review/*.psd1
+!Config/physical-review/example.psd1
+Config/physical-review/*.psd1.txt
