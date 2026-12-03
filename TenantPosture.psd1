@@ -203,6 +203,7 @@
         'Read-TPRunRecord',
         'Get-TPRunRecordTime',
         'Get-TPFleetModel',
+        'Test-TPHubAppCredential',
         'Publish-TPFleetDashboard',
         'Get-TPRemediationProof',
         'Publish-TPRemediationProof',

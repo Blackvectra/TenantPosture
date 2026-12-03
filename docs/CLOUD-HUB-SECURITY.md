@@ -46,7 +46,7 @@ Each control says how it is checked: **[test]** a Pester test in this repository
 
 **T1 — A secret or certificate is added to the hub app.** A credential would let anyone, anywhere, sign in as the hub.
 - The app has no password or key credentials, ever. Its only credential is the one federated credential for the managed identity. [setup]
-- Each run, before touching any client, the runbook reads its own app registration (in the operator tenant) and **refuses to run** if it finds any password credential, any key credential, or any federated credential other than the expected one. The operator sees a failed job. [runbook]
+- Each run, before touching any client, the runbook reads its own app registration (in the operator tenant) and **refuses to run** if it finds any password credential, any key credential, or any federated credential other than the expected one. The operator sees a failed job. [runbook] The judgment is built and tested: `Test-TPHubAppCredential` (`Lib/Test-TPHubAppCredential.ps1`, `TP.HubSelfCheck.Tests.ps1`). A list that was not read fails the check, as does a second federated credential of any kind. Reading its own app needs one more permission for the managed identity, **`Application.Read.All` in the operator tenant only** (not in any client tenant).
 - The app has no owners; changes go through an admin role (T11). [setup]
 
 **T2 — Someone runs their own code as the managed identity.**
@@ -86,7 +86,7 @@ Each control says how it is checked: **[test]** a Pester test in this repository
 
 **T8 — Tokens leak through logs or output.**
 - Tokens live only in memory. Job output is the summary object, nothing else. Verbose and debug output stay off in scheduled runs. [runbook]
-- A test fails if a runbook writes a variable that holds a token to any output stream. [test]
+- A test fails if a runbook writes a variable that holds a token to any output stream, puts it in any string other than an `Authorization: Bearer` header value, or passes it positionally to a command. Built: `TP.HubSelfCheck.Tests.ps1` (T8), run against every `Cloud/*.ps1`. [test]
 - The sandbox copy of each run's reports is deleted in a `finally` block. The current prototype already does this. [test]
 
 **T9 — Supply chain: a tampered module runs with the hub's reach.**
@@ -137,4 +137,4 @@ Through GDAP, the operator can do both only if NRG's GDAP roles include **Cloud 
 
 1. `Test-TPHubSignIn` passes in a test tenant for Graph and Exchange.
 2. D1 and D4–D6 are answered.
-3. The tests named in T2, T3 and T8 are written before the runbook changes (test first).
+3. The tests named in T2 and T3 are written before the runbook changes (test first). T1's judgment and T8's test exist already.
