@@ -1,6 +1,7 @@
 # zizmor, the GitHub Actions static analyzer run by .github/workflows/zizmor.yml.
-# Installed with --require-hashes --only-binary=:all:, so pip accepts only this
-# exact wheel (Linux x86_64, the ubuntu-latest runner) and runs no build step.
+# Installed with --require-hashes --only-binary=:all:, so pip accepts only a
+# published wheel of this exact version whose hash is listed here (on the
+# ubuntu-latest runner, the Linux x86_64 one) and runs no build step.
 # Dependabot (pip ecosystem, .github/dependabot.yml) proposes upgrades with the
 # new hash after the cooldown.
 zizmor==1.30.1 \

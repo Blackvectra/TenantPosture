@@ -56,7 +56,7 @@ This matches the structure CISA expects in the [Secure Software Development Atte
 
 | Task | Evidence |
 |---|---|
-| PS.1.1 — Store all forms of code in repositories with access controls | GitHub-hosted private repo; branch protection on `main`; force-push to `main` denied |
+| PS.1.1 — Store all forms of code in repositories with access controls | Public GitHub repository: anyone can read it, only accounts granted write access can change it. The `main` repository ruleset, targeting the default branch, has GitHub refuse a change to `main` that does not come through a pull request whose required CI checks passed (Pester Tests, PowerShell Security Analysis, PSScriptAnalyzer, Module Manifest + controls.json, Export List Sync, YAML + Markdown Lint, Gitleaks, TruffleHog, Workflow security (zizmor), Dependency Review), and refuses a force-push to `main` or its deletion. No approving review is required, because the project has one maintainer; the repository admin role may bypass the ruleset only through a pull request, never by a direct push. An agent-session hook (`.claude/hooks/block-force-push-open-pr.py`) also refuses a force-push to a branch that heads an open pull request. |
 
 ### PS.2 — Provide a Mechanism for Verifying Software Release Integrity
 
