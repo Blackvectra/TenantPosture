@@ -3,6 +3,8 @@
 # Copy to Config/ssp/<client-domain>.psd1 and fill in. The file name is the
 # client name slugged: example.com -> example.com.psd1, "Acme Widgets" ->
 # acme-widgets.psd1. Publish-TPSSP finds it automatically from -ClientName.
+# Client answer files in this folder are ignored by git; only this example
+# is tracked, so a client's answers are never committed by accident.
 #
 # This file holds the part of a System Security Plan that no scan can produce.
 # The assessment evidences 41 of the 110 NIST SP 800-171 Rev 2 requirements

@@ -64,7 +64,14 @@ __pycache__/
 # never reach this public repository.
 CLAUDE-SECURITY-*/
 
-# Physical review answers are client data: only the example is tracked.
+# Questionnaire answers are client data: only each folder's example is tracked.
+# The .psd1.txt files are the importers' paste-in snippets.
+Config/manual-review/*.psd1
+!Config/manual-review/example.psd1
+Config/manual-review/*.psd1.txt
+Config/ssp/*.psd1
+!Config/ssp/example.psd1
+Config/ssp/*.psd1.txt
 Config/physical-review/*.psd1
 !Config/physical-review/example.psd1
 Config/physical-review/*.psd1.txt
