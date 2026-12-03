@@ -128,6 +128,12 @@ param(
     # feed the baseline's effectiveness evidence, never a verdict; skipping is
     # recorded, so those rows read "skipped by the operator".
     [switch] $SkipSignInEvidence,
+    # Minutes the sign-in evidence collector may spend before it stops and
+    # marks the reads it did not make as incomplete. Not given: the
+    # collector's own default (10 minutes). A busy tenant's 27 filtered reads
+    # can need longer; a request already sent is not interrupted.
+    [ValidateRange(1, 120)]
+    [int] $SignInEvidenceBudgetMinutes,
 
     # Run modes
     [switch] $NonInteractive,
@@ -1391,8 +1397,12 @@ if (-not $skipCollection) {
         # The group list for the group hygiene view; members (a request or more
         # per group) only when its files are asked for.
         Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
+        # Only a budget the operator gave is passed; otherwise the collector's
+        # own default stands (one definition, in the collector).
+        $signInParams = @{}
+        if ($SignInEvidenceBudgetMinutes -gt 0) { $signInParams['TimeBudgetSeconds'] = $SignInEvidenceBudgetMinutes * 60 }
         if (-not $SkipSignInEvidence) {
-            Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence'
+            Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence' -Params $signInParams
         }
         if (-not $SkipCAWhatIf) {
             # Microsoft's What If evaluation for a sample of users and the approved
