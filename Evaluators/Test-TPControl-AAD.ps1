@@ -204,6 +204,37 @@ function Get-SafeProp {
 #
 
 # ── AAD-1.1 Legacy Authentication Block ──────────────────────────────────────
+# The one definition of "this Conditional Access policy blocks legacy
+# authentication", used by AAD-1.1, Get-TPLegacyAuthBlockState (EXO-1.6) and the
+# AAD-2.1 coverage track. The policy must reach legacy clients (client app types
+# 'other', or 'all') and its grant must be one a legacy client cannot satisfy.
+# Microsoft Learn, Conditional Access: Conditions (Client apps): "Sign-ins from
+# legacy authentication clients don't support multifactor authentication (MFA)
+# and don't pass device state information, so they're blocked by Conditional
+# Access grant controls, like requiring MFA or compliant devices"; for Exchange
+# ActiveSync, required MFA, terms of use or custom controls block the user.
+# So Block access, MFA, a device requirement, terms of use and a custom control
+# all block, and an authentication strength does when its
+# requirementsSatisfied is 'mfa' (not read: not counted). Approved client app,
+# app protection and password change are left out: they are not documented
+# here as blocking. With operator OR every alternative must be one of these;
+# with AND one suffices (Test-TPCAGrantRequires). Enabled state, users,
+# applications and narrowing are judged by the callers' coverage helpers. The
+# CA view's Microsoft template match and the Maester checklist (MT.1009) keep
+# their own external definitions (Block access).
+function Test-TPCABlocksLegacyAuth {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Policy)
+    $types = @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.ClientAppTypes')
+    if ($types -notcontains 'other' -and $types -notcontains 'all') { return $false }
+    $unsatisfiable = @('block', 'mfa', 'compliantDevice', 'domainJoinedDevice', 'termsOfUse', 'customControl')
+    if ([string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.AuthStrengthRequirementsSatisfied' -Default '') -eq 'mfa') {
+        $unsatisfiable += 'authStrength'
+    }
+    return (Test-TPCAGrantRequires -Policy $Policy -Any $unsatisfiable)
+}
+
 function Get-TPLegacyAuthBlockState {
     <#
     .SYNOPSIS
@@ -212,7 +243,7 @@ function Get-TPLegacyAuthBlockState {
         AAD-1.1 judges it. Returns an [ordered] Kind and Detail:
           Blocked         Security Defaults is on, or an enabled CA policy blocks
                           the 'other' client-app type (IMAP, POP, SMTP AUTH and the
-                          rest) for all users
+                          rest) for all users (Test-TPCABlocksLegacyAuth)
           PartlyBlocked   a block exists only for some users or only in report-only
           NotBlocked      the CA read succeeded and nothing blocks legacy clients
           Unknown         CA data absent, or the Security Defaults state unresolved
@@ -230,9 +261,7 @@ function Get-TPLegacyAuthBlockState {
     if (Test-TPSecurityDefaultsUnresolved) {
         return [ordered]@{ Kind = 'Unknown'; Detail = 'the Security Defaults state was not read and no Conditional Access policy is On' }
     }
-    $legacy = @($ca.Data['Policies'] | Where-Object {
-        @($_.Conditions.ClientAppTypes) -contains 'other' -and (Test-TPCAGrantRequires -Policy $_ -Any @('block'))
-    })
+    $legacy = @($ca.Data['Policies'] | Where-Object { Test-TPCABlocksLegacyAuth -Policy $_ })
     $cov = Get-TPCAEffectiveCoverage -Policies @($legacy | Where-Object { $_.State -eq 'enabled' })
     if ($cov.Kind -eq 'Full') {
         return [ordered]@{ Kind = 'Blocked'; Detail = "Conditional Access blocks legacy authentication (Other clients) for all users on all applications: $($cov.FullNames -join ', ')" }
@@ -289,10 +318,10 @@ function Test-TPControlAADLegacyAuth {
     # 'other' is the client-app type that carries IMAP, POP, SMTP AUTH and the
     # other legacy protocols. A policy blocking only exchangeActiveSync leaves
     # them open, and one scoped to a pilot group leaves everyone else open —
-    # both were reported "Legacy auth blocked".
-    $legacy = @($caData.Data['Policies'] | Where-Object {
-        @($_.Conditions.ClientAppTypes) -contains 'other' -and (Test-TPCAGrantRequires -Policy $_ -Any @('block'))
-    })
+    # both were reported "Legacy auth blocked". Test-TPCABlocksLegacyAuth also
+    # counts a grant legacy clients cannot satisfy (MFA, an MFA strength, a
+    # device requirement), which Microsoft documents blocks them.
+    $legacy = @($caData.Data['Policies'] | Where-Object { Test-TPCABlocksLegacyAuth -Policy $_ })
     # Combined coverage (Get-TPCAEffectiveCoverage): a policy must cover all users on all
     # applications with no extra condition to count; user exclusions are judged across
     # every qualifying policy, so one policy excluding a break-glass account is not a gap
@@ -304,8 +333,15 @@ function Test-TPControlAADLegacyAuth {
 
     if ($cov.Kind -ne 'None') {
         $cv = Get-TPCACoverageVerdict -Coverage $cov -What 'Legacy authentication (Other clients) is blocked'
+        # Name a block that rests on a grant rather than on Block access: it is
+        # effective, but it is not the form CIS 5.2.2.3 audits.
+        $byGrant = @(@($legacy | Where-Object { $_.State -eq 'enabled' -and -not (Test-TPCAGrantRequires -Policy $_ -Any @('block')) }) | ForEach-Object { $_.DisplayName })
+        $verified = @($cv.Verified)
+        if ($byGrant.Count -gt 0 -and @($verified).Count -gt 0) {
+            $verified += "$($byGrant -join ', ') does not use Block access: it requires a grant control legacy clients cannot satisfy (MFA, an MFA authentication strength or a device requirement), which Microsoft documents blocks their sign-ins. CIS 5.2.2.3 audits a policy with Block access; a dedicated Block access policy states the intent and survives a later change to the grant."
+        }
         Add-TPExpectedStateFinding -ControlId $controlId -Control $control -FrameworkIds $citations `
-            -Verified $cv.Verified -Shortfalls $cv.Shortfalls -NotEstablished $cv.NotEstablished -AffectedObjects $cv.AffectedObjects `
+            -Verified $verified -Shortfalls $cv.Shortfalls -NotEstablished $cv.NotEstablished -AffectedObjects $cv.AffectedObjects `
             -CurrentValue "Legacy block: $($cov.Kind) coverage by $($cov.Names -join ', ')" `
             -RequiredValue 'CA policy blocking Other clients for all users on all applications, or Security Defaults'
     } elseif ($scoped.Count -gt 0 -or $audit.Count -gt 0) {

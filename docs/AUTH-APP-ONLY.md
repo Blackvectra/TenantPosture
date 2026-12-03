@@ -1,93 +1,82 @@
 # App-Only Authentication — TenantPosture
 
-> **Current status:** The tool currently uses interactive/delegated auth (browser prompt).  
-> App-only certificate authentication is the next feature to add for unattended/scheduled runs.  
-> This document describes how to set it up when implemented.
+App-only (certificate) sign-in is implemented. It is how a run is scheduled: interactive browser sign-in and the GDAP batch runner both need a person at the keyboard. The run signs in as an app registration in the client tenant with a certificate, and reads with application permissions.
 
----
-
-## When You Need App-Only Auth
-
-- Scheduled assessments (Task Scheduler, Windows Service)
-- CI/CD pipeline assessments
-- Headless server environments with no interactive desktop
-- Automated monthly compliance reports
-
----
-
-## Setup (Once per Tenant)
-
-### 1. Register an App in Entra ID
+The source of truth for what follows is the code: `Invoke-TPAssessment.ps1` (parameters), `Lib/Connect-TPServices.ps1` (what each service does in app-only mode) and `Onboard/Register-TPTenantApp.ps1` (what `-RegisterApp` creates). Check the parameter names with:
 
 ```powershell
-# In the target tenant
-# Entra ID > App registrations > New registration
-# Name: TenantPosture
-# Supported account types: This org directory only
-# Redirect URI: none
-```
-
-### 2. Grant API Permissions (Application, not Delegated)
-
-Required **application** permissions:
-```
-Microsoft Graph:
-  Policy.Read.All
-  Directory.Read.All
-  Reports.Read.All
-  RoleManagement.Read.All
-  User.Read.All
-  UserAuthenticationMethod.Read.All (requires admin consent)
-  DeviceManagementConfiguration.Read.All
-  DeviceManagementApps.Read.All
-  DeviceManagementManagedDevices.Read.All
-  Application.Read.All
-```
-
-**Grant admin consent** after adding all permissions.
-
-> **Note:** Exchange Online and SharePoint do not support app-only auth for all cmdlets the tool uses. Some collectors will need to fall back to delegated auth or use the REST API directly.
-
-### 3. Create a Certificate
-
-```powershell
-# Self-signed for testing (use CA-issued cert in production)
-$cert = New-SelfSignedCertificate `
-    -Subject "CN=TenantPosture" `
-    -CertStoreLocation "Cert:\CurrentUser\My" `
-    -KeyExportPolicy Exportable `
-    -KeySpec Signature `
-    -NotAfter (Get-Date).AddYears(2)
-
-# Export public key for upload to Entra
-Export-Certificate -Cert $cert -FilePath "TenantPosture.cer"
-```
-
-Upload `TenantPosture.cer` to: App registration > Certificates & secrets > Certificates > Upload certificate
-
-### 4. Run with App-Only Auth
-
-```powershell
-# Not yet implemented — placeholder for future Connect-TPServices update
-.\Invoke-TPAssessment.ps1 `
-    -AppOnly `
-    -ClientId   "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" `
-    -TenantId   "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" `
-    -Thumbprint "ABCDEF1234567890..."
+(Get-Command ./Invoke-TPAssessment.ps1).Parameters.Keys
 ```
 
 ---
 
-## Current Workaround
+## The parameters
 
-Until app-only is implemented, use **device code flow** for headless environments:
+| Parameter | Meaning |
+|---|---|
+| `-AppId` | The app registration's application (client) ID, a GUID. |
+| `-TenantId` | The client tenant's ID, a GUID. |
+| `-CertificateThumbprint` | The certificate's 40-character SHA-1 thumbprint. The certificate and its private key must be in the certificate store of the account the run uses. |
+| `-OrganizationDomain` | The tenant's `.onmicrosoft.com` routing domain. Exchange Online app-only sign-in needs it; without it, the run uses the connected tenant domain only when that is an `.onmicrosoft.com` name, and otherwise Exchange Online is not connected. |
+| `-TenantDomain` | Reads `ClientId`, `TenantId`, `CertThumbprint` and `TenantDomain` from the tenant's record in `Config/clients.json` (written by `-RegisterApp`), so none of the above is typed. A tenant with no `ClientId` falls back to interactive sign-in and says so. |
 
-```powershell
-# Device code prompts in console — open URL on another device to authenticate
-.\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
-# When prompted: open https://microsoft.com/devicelogin and enter the code shown
-```
+App-only mode is used when `-AppId`, `-TenantId` and `-CertificateThumbprint` are all set, directly or through `-TenantDomain`.
 
 ---
 
-*Feature status: Planned for v4.6.0*
+## Setup, once per tenant: `-RegisterApp`
+
+```powershell
+.\Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain contoso.com
+```
+
+Run it on Windows (it uses `New-SelfSignedCertificate` and the `Cert:\` provider; `-WhatIf` previews it anywhere) with an account that can create app registrations. You sign in interactively with write scopes for this one operation. It then:
+
+1. creates a self-signed client-authentication certificate in `Cert:\CurrentUser\My` with a non-exportable private key;
+2. resolves the read-only Microsoft Graph application permissions it requests from the tenant's own Graph service principal (the list is `$wantedAppPerms` in `Onboard/Register-TPTenantApp.ps1`; it mirrors the delegated list in [the Graph scope list](agent/collection-and-evaluation.md#graph-scopes), with `RoleManagement.Read.Directory` as the application equivalent of `RoleManagement.Read.All`);
+3. creates the app registration and its service principal with that certificate;
+4. grants admin consent when you add `-GrantConsent` (Global Administrator or Privileged Role Administrator), or prints the admin-consent URL to hand to one;
+5. records `ClientId`, `TenantId`, `CertThumbprint` and the `.onmicrosoft.com` domain (`DelegatedOrg`) in `Config/clients.json`.
+
+### Manual steps for Exchange Online
+
+`-RegisterApp` requests Microsoft Graph permissions only. For Exchange Online app-only sign-in, Microsoft requires, in the client tenant ([Microsoft Learn: App-only authentication for unattended scripts](https://learn.microsoft.com/powershell/exchange/app-only-auth-powershell-v2)):
+
+- the application permission **Office 365 Exchange Online > Exchange.ManageAsApp** on the app, with admin consent;
+- a directory role on the app's service principal. **Global Reader** is the read-only role this tool uses (Entra admin center > Roles and administrators > Global Reader > Add assignments > the app). `-RegisterApp` prints this reminder when it finishes.
+
+Graph-based collectors work as soon as consent is granted; Exchange collectors work once both steps are done.
+
+### Registering the app by hand instead
+
+If you do not use `-RegisterApp`, create an app registration with the same Graph application permissions (from `Onboard/Register-TPTenantApp.ps1`), grant admin consent, add Exchange.ManageAsApp and Global Reader as above, and upload the public part of a certificate whose private key is in the store of the account that runs the scan. Microsoft recommends a certificate from a trusted authority for production.
+
+---
+
+## Running app-only
+
+```powershell
+# After -RegisterApp: everything is read from clients.json
+.\Invoke-TPAssessment.ps1 -TenantDomain contoso.com
+```
+
+```powershell
+# Explicit parameters
+.\Invoke-TPAssessment.ps1 -AppId <app-guid> -TenantId <tenant-guid> -CertificateThumbprint <40-hex-thumbprint> -OrganizationDomain contoso.onmicrosoft.com
+```
+
+The README's "Scheduled drift monitoring" section shows a Task Scheduler command and a cron line.
+
+---
+
+## What app-only sign-in does not cover
+
+These are skipped in app-only mode, so their controls are reported as not assessed in those runs (not as passed):
+
+- **Purview / Security & Compliance PowerShell** (`Connect-IPPSSession`): the run does not attempt app-only sign-in there and prints a note.
+- **SharePoint Online Management Shell** (`-IncludeSharePointShell`): skipped with a note; SharePoint is read through Graph only.
+- **Power Platform**: its admin API sign-in is interactive.
+
+Microsoft Teams signs in app-only with the same certificate. Exchange Online reads a thumbprint only on Windows (Microsoft Learn: "The CertificateThumbprint parameter is supported only in Microsoft Windows"). Keep every scheduled run of a tenant app-only: an app-only run compared with an earlier interactive run lists the skipped controls as newly not assessed.
+
+There is no device-code sign-in: interactive runs use browser sign-in (`-UserPrincipalName`), because device-code flow is the flow AAD-11.1 tells clients to block.

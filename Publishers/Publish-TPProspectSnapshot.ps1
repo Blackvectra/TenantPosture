@@ -142,7 +142,7 @@ function Publish-TPProspectSnapshot {
     $null = $sb.Append((New-TPThemeSection -Id 'next-steps' -Title 'Next steps' -Kicker $theme.CompanyName -BodyHtml $cHtml -First))
 
     $null = $sb.Append((New-TPThemeFooter -GeneratedAt $GeneratedAt -ToolVersion $ToolVersion -CompanyName $theme.CompanyName -Note 'What the review observed at the time shown'))
-    $html = New-TPThemeDocument -Title "Microsoft 365 snapshot: $tenantText" -Theme $theme -BodyHtml $sb.ToString()
+    $html = New-TPThemeDocument -Title "Microsoft 365 snapshot: $tenantText" -Theme $theme -BodyHtml $sb.ToString() -CompactPrint
 
     # ── Markdown ──
     $md = [System.Text.StringBuilder]::new()
