@@ -73,7 +73,7 @@
     "IA-3": "Device Identification and Authentication",
     "IA-5": "Authenticator Management",
     "IA-5(1)": "Authenticator Management | Password-Based Authentication",
-    "IA-5(7)": "Authenticator Management | No Embedded Unprotected Authenticators",
+    "IA-5(7)": "Authenticator Management | No Embedded Unencrypted Static Authenticators",
     "IR-4": "Incident Handling",
     "IR-6": "Incident Reporting",
     "MA-2": "Controlled Maintenance",

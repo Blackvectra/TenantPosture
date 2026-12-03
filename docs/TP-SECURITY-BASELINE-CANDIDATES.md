@@ -182,7 +182,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | SPO-2.5 | Third-Party Cloud Storage Connectors Disabled | Medium | Included (M365 Business Standard+) | 8.1.1 | **Hardened** |
 | SPO-2.6 | Email Attestation Required for Sharing | Medium | Included (M365 Business Standard+) | 7.2.10 | **Minimum** |
 | SPO-2.7 | Reauthentication Required for Sharing Links | Low | Included (M365 Business Standard+) | 7.2.10 | **Minimum** |
-| SPO-2.8 | OneDrive Sync Restricted by Tenant Domain GUID | High | Included (M365 Business Standard+) | — | **Assessment-only** |
+| SPO-2.8 | OneDrive Sync Restricted to Allowed AD Domain Computers | High | Included (M365 Business Standard+) | — | **Assessment-only** |
 | TMS-2.1 | Skype Consumer Contact Disabled | Medium | Included (M365 Business Standard+) | — | **Assessment-only** |
 | TMS-2.2 | Unverified App Publisher Blocked | Medium | Included (M365 Business Standard+) | 8.4.1 | **Minimum** |
 | TMS-2.3 | Third-Party Cloud Storage Disabled in Teams | High | Included (M365 Business Standard+) | 8.1.1 | **Hardened** |

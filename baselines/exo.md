@@ -94,7 +94,7 @@ Outbound spam policy blocks automatic forwarding to external recipients. Remote 
 Compromised accounts set forwarding rules to exfiltrate all email to attacker addresses. Without this control, BEC exfiltration runs indefinitely.
 
 **Remediation:**
-Set-HostedOutboundSpamFilterPolicy -Identity Default -AutoForwardingMode Off. Set-RemoteDomain -Identity Default -AutoForwardEnabled $false
+Set AutoForwardingMode Off in every outbound spam policy in force: Default and each custom policy the finding names (Set-HostedOutboundSpamFilterPolicy -Identity <name> -AutoForwardingMode Off). Decide approved forwarding exceptions first, then run Set-RemoteDomain -Identity Default -AutoForwardEnabled $false: when one setting allows external forwarding and another blocks it, the block typically wins, so the remote-domain block also stops forwarding an exception policy allows.
 
 **Framework mappings:**
 

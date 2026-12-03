@@ -869,7 +869,7 @@ At least two cloud-only accounts permanently assigned Global Administrator are k
 Without break-glass accounts, a CA policy misconfiguration can lock all admins out of the tenant permanently.
 
 **Remediation:**
-Create two cloud-only GA accounts with strong random passwords, exclude from all CA policies, store credentials in secure offline location. Monitor for sign-in activity.
+Keep two or more cloud-only (*.onmicrosoft.com) accounts permanently assigned Global Administrator. Register a passwordless method for each, which satisfies mandatory MFA: a passkey (FIDO2), recommended, or certificate-based authentication; keep the keys in separate secure locations. Exclude the accounts from every Conditional Access policy that would otherwise reach them, and monitor their sign-ins.
 
 **Framework mappings:**
 
