@@ -19,7 +19,9 @@
                   "MFA OR custom control" read as MFA mandatory.
                4. DEF-4.5 passed on any policy listing the Devices location, whatever its
                   Mode and whether it had an enabled rule: a disabled or test-mode
-                  Endpoint DLP policy was reported as active protection.
+                  Endpoint DLP policy was reported as active protection. Its detail also
+                  read the endpoint action from BlockAccess (not the endpoint action); it
+                  now reads EndpointDlpRestrictions (Get-TPEndpointDlpAction).
     Data keys consumed: none. Graph scopes / cmdlets: none.
 #>
 
@@ -201,12 +203,38 @@ Describe 'False-pass paths from the 2026-10-11 review' {
             }
             $script:Ep = { param($Mode, $Name = 'Endpoint') @{ Name = $Name; Enabled = ($Mode -eq 'Enable'); Mode = $Mode; Workloads = @('Exchange', 'EndpointDevices') } }
             $script:Rule = { param($Policy, $Disabled = $false, $Block = $true, $Name = 'r') @{ Name = $Name; ParentPolicyName = $Policy; Disabled = $Disabled; BlockAccess = $Block; SensitiveInfoTypes = @('Credit Card Number') } }
+            # A rule as the collector stores it with EndpointDlpRestrictions read: [ordered]@{ Setting; Value } entries.
+            $script:EpRule = { param($Name, [string[]] $Pairs, $Block = $true)
+                $r = & $script:Rule 'Endpoint' $false $Block $Name
+                $r['EndpointDlpRestrictions'] = @($Pairs | ForEach-Object { $s, $v = $_ -split '=', 2; [ordered]@{ Setting = $s; Value = $v } })
+                $r }
         }
-        It 'an enforcing policy (Mode Enable) with an enabled rule is Satisfied, with the rule and its action named' {
+        It 'an enforcing policy (Mode Enable) with an enabled rule is Satisfied, with the rule named and its endpoint action not read' {
+            # No EndpointDlpRestrictions (a results file from before the field): BlockAccess $true says nothing about the endpoint.
             Pvw @(& $script:Ep 'Enable') @(& $script:Rule 'Endpoint')
             $v = V 'Test-TPControlDefenderEndpointDLP' 'DEF-4.5'
             $v.State | Should -Be 'Satisfied'
-            $v.Detail | Should -Match 'Verified: 1 Endpoint DLP policy in enforcing mode \(Mode Enable\) with 1 enabled rule\(s\).*r \[Endpoint\] \(1 blocks access\)'
+            $v.Detail | Should -Match 'Verified: 1 Endpoint DLP policy in enforcing mode \(Mode Enable\) with 1 enabled rule\(s\).*r \[Endpoint\] \(1 with endpoint restrictions not read\)'
+            $v.Detail | Should -Not -Match 'blocks? access|activity blocked'
+        }
+        It 'the endpoint action comes from EndpointDlpRestrictions, never BlockAccess (an audit-only rule with BlockAccess True was "blocks access")' {
+            Pvw @(& $script:Ep 'Enable') @(& $script:EpRule 'aud' @('Print=Audit', 'RemovableMedia=Audit') $true)
+            $v = V 'Test-TPControlDefenderEndpointDLP' 'DEF-4.5'
+            $v.State | Should -Be 'Satisfied'
+            $v.Detail | Should -Match 'aud \[Endpoint\] \(1 audit only\)'
+            $v.Detail | Should -Not -Match 'blocks? access|activity blocked'
+        }
+        It 'counts the strongest action of each rule: Block, Warn, Audit, none returned, not recognized; the verdict is unchanged' {
+            Pvw @(& $script:Ep 'Enable') @(
+                (& $script:EpRule 'b' @('Print=Audit', 'RemovableMedia=Block') $false),
+                (& $script:EpRule 'w' @('CopyPaste=Warn', 'Print=Audit')),
+                (& $script:EpRule 'a' @('Print=Audit', 'UnallowedApps=notepad')),
+                (& $script:EpRule 'n' @()),
+                (& $script:EpRule 'i' @('Print=Ignore')),
+                (& $script:EpRule 'u' @('Print=Audit', 'ScreenCapture=')))
+            $v = V 'Test-TPControlDefenderEndpointDLP' 'DEF-4.5'
+            $v.State | Should -Be 'Satisfied'
+            $v.Detail | Should -Match '\(1 at least one endpoint activity blocked; 1 warn with user override at most; 1 audit only; 2 no endpoint restriction returned; 1 an endpoint restriction not recognized\)'
         }
         It 'test mode (TestWithNotifications / TestWithoutNotifications) and Disable are a Gap, reported and never credited' {
             foreach ($m in 'TestWithNotifications', 'TestWithoutNotifications', 'Disable', 'PendingDeletion') {

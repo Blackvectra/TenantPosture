@@ -1187,13 +1187,20 @@ function Test-TPControlDefenderEndpointDLP {
             if ($live.Count -eq 0 -and $ruleUnk.Count -gt 0) {
                 $unknown += "whether the enforcing Endpoint DLP polic$plural ($enfNames) has an enabled rule, because $($ruleUnk.Count) rule(s) did not return their enabled state (Disabled): $(($ruleUnk | ForEach-Object { "$($_.Rule) [$($_.Policy)]" }) -join ', ')."
             } elseif ($live.Count -gt 0) {
-                $blocks = @($live | Where-Object { $_.Blocks -eq $true }).Count
-                $notify = @($live | Where-Object { $_.Blocks -eq $false }).Count
-                $unread = @($live | Where-Object { $null -eq $_.Blocks }).Count
+                # An endpoint rule's actions are its EndpointDlpRestrictions (Get-TPEndpointDlpAction),
+                # not BlockAccess, which is the Exchange / SharePoint / Teams block action and said
+                # nothing about USB, print or upload. Detail only: the verdict needs an enabled rule.
+                $phrases = [ordered]@{
+                    Block = 'at least one endpoint activity blocked'; Warn = 'warn with user override at most'; Audit = 'audit only'
+                    None = 'no endpoint restriction returned'; Unrecognized = 'an endpoint restriction not recognized'
+                }
                 $how = @()
-                if ($blocks) { $how += "$blocks block$(if ($blocks -ne 1) { '' } else { 's' }) access" }
-                if ($notify) { $how += "$notify audit or notify only" }
-                if ($unread) { $how += "$unread with the block action not read" }
+                foreach ($a in $phrases.Keys) {
+                    $n = @($live | Where-Object { $_.EndpointAction -eq $a }).Count
+                    if ($n -gt 0) { $how += "$n $($phrases[$a])" }
+                }
+                $n = @($live | Where-Object { $null -eq $_.EndpointAction }).Count
+                if ($n -gt 0) { $how += "$n with endpoint restrictions not read" }
                 $verified += "$($enforcing.Count) Endpoint DLP polic$plural in enforcing mode (Mode Enable) with $($live.Count) enabled rule(s) applying to the Devices location: $(($live | ForEach-Object { "$($_.Rule) [$($_.Policy)]" }) -join ', ') ($($how -join '; ')). Sensitive data actions on endpoints (copy to USB, print, upload) are monitored or blocked by those rules."
             } else {
                 $short += "The Endpoint DLP polic$plural $enfNames $(if ($enforcing.Count -eq 1) { 'is' } else { 'are' }) in enforcing mode (Mode Enable) but $(if ($enforcing.Count -eq 1) { 'has' } else { 'have' }) no enabled rule ($($off.Count) disabled), so no sensitive data action on endpoints is monitored or blocked."

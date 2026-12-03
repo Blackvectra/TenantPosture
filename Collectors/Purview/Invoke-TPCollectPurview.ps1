@@ -153,6 +153,15 @@ function Invoke-TPCollectPurview {
                     # rule shape varies by workload and StrictMode is active.
                     # Flat entries AND grouped conditions (template rules such as HIPAA nest the types).
                     $sitNames = @(Get-TPDlpSensitiveTypeNames -Conditions (Get-TPObjectField -Item $r -Key 'ContentContainsSensitiveInformation' -Default @()))
+                    # Endpoint DLP actions (Print, RemovableMedia, CopyPaste ... set to Audit, Block,
+                    # Warn or Ignore) are in EndpointDlpRestrictions, not BlockAccess (DEF-4.5).
+                    # $null when the property was not returned at all (not read); a property
+                    # returned empty or null is an empty list (no endpoint restriction returned).
+                    # (Assigned in statements: an if-expression would unroll a one- or zero-entry list.)
+                    $edr = $null
+                    if (Test-TPFieldPresent -Item $r -Key 'EndpointDlpRestrictions') {
+                        $edr = @(ConvertTo-TPEndpointDlpRestrictions -Restrictions (Get-TPObjectField -Item $r -Key 'EndpointDlpRestrictions' -Default $null))
+                    }
                     @{
                         Name             = [string](Get-TPObjectField -Item $r -Key 'Name'             -Default '')
                         ParentPolicyName = [string](Get-TPObjectField -Item $r -Key 'ParentPolicyName' -Default '')
@@ -161,6 +170,7 @@ function Invoke-TPCollectPurview {
                         # Enforcement: $null when the property is not returned (never assumed to block).
                         BlockAccess      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $null)
                         SensitiveInfoTypes = @($sitNames)
+                        EndpointDlpRestrictions = $edr
                     }
                 })
                 $result.Data.SectionStatus.DLPRules = 'Collected'

@@ -83,6 +83,7 @@ or two standards judging the same configuration differently. "Defect" means none
 the raw collector output and add a failing test before changing code.
 
 What the fresh run must also show, because fixtures cannot: the collectors returned the evidence the
-new checks need (preset exclusion identities, DLP rule `BlockAccess`, antivirus settings, malware
+new checks need (preset exclusion identities, DLP rule `BlockAccess` and `EndpointDlpRestrictions`, whose
+returned shape Microsoft does not document, antivirus settings, malware
 `ZapEnabled`), and each report says what was and was not read. If a field is absent, the finding
 should say "not read"; an absent field that reads as a pass is a defect.

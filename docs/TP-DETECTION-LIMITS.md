@@ -89,7 +89,9 @@ Remaining limits inside these checks:
   cover everyone. Exclusion identities are stored by the current collector; older results keep
   only a flag and say so.
 - **DLP.** Workload coverage, detection and enforcement are separate claims. Only enforcing
-  policies count; rule actions (`BlockAccess`) are reported only when read.
+  policies count; rule actions (`BlockAccess`) are reported only when read. An Endpoint DLP
+  rule's action is read from `EndpointDlpRestrictions` (Audit, Warn, Block per activity), never
+  from `BlockAccess`; DEF-4.5 names the strongest one per rule and says when it was not read.
 - **Authentication policies and Conditional Access conditions** beyond applications, platforms,
   locations, device filter and risk levels (for example session controls) are not modeled.
 
