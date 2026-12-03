@@ -100,6 +100,13 @@ try {
     exit 4
 }
 
+# Get-TPGraphAllPages is module-internal (not in FunctionsToExport), so it is called in
+# the module's scope, as Start-TPMcpServer.ps1 does; it is GET-only and throws at its cap.
+$tpModule = Get-Module TenantPosture
+function Read-TPSyncGraphCollection([string] $Uri) {
+    & $tpModule { param($u) Get-TPGraphAllPages -Uri $u } $Uri
+}
+
 # ── The current file (missing is allowed: it is created) ─────────────────────
 $registry = [pscustomobject]@{ clients = @() }
 $fileExisted = Test-Path -LiteralPath $resolvedCfg -PathType Leaf
@@ -126,7 +133,7 @@ $relationships = @()
 try {
     # Read to the last page; a cap or an error stops the run rather than under-report.
     $uri = "https://graph.microsoft.com/v1.0/tenantRelationships/delegatedAdminRelationships?`$filter=status eq 'active'&`$select=id,displayName,status,customer,endDateTime"
-    $relationships = @(Get-TPGraphAllPages -Uri $uri)
+    $relationships = @(Read-TPSyncGraphCollection -Uri $uri)
 } catch {
     Write-TPSyncLine "[!] The GDAP relationships could not be read completely: $($_.Exception.Message)" Red
     Write-TPSyncLine '    The account needs a role that can read GDAP relationships, and DelegatedAdminRelationship.Read.All needs admin consent in the operator tenant. Nothing was changed.' Yellow
@@ -144,7 +151,7 @@ if (-not $NoResolve -and @($plan.New).Count -gt 0) {
         $tid = [string]$n.TenantId
         try {
             Connect-MgGraph -TenantId $tid -Scopes 'Organization.Read.All' -ContextScope Process -NoWelcome -ErrorAction Stop
-            $org = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,displayName,verifiedDomains')
+            $org = @(Read-TPSyncGraphCollection -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,displayName,verifiedDomains')
             if ($org.Count -ne 1) { throw "GET /organization returned $($org.Count) items, expected 1." }
             $readId = [string](Get-TPNestedProperty -Object $org[0] -Path 'id')
             if ($readId.ToLowerInvariant() -ne $tid) { throw "the sign-in reached tenant $readId, not $tid." }

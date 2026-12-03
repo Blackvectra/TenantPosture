@@ -100,6 +100,26 @@ Describe 'Client registry plan: what is added' {
         $n.Notes | Should -Match 'not looked up'
     }
 
+    It 'writes DnsDomains as a JSON array for <Label> (clients.schema.json requires an array)' -ForEach @(
+        @{ Label = 'no custom domain'; Domains = @() }
+        @{ Label = 'one custom domain'; Domains = @('fabrikam.com') }
+        @{ Label = 'two custom domains'; Domains = @('fabrikam.com', 'fabrikam.net') }
+        @{ Label = 'unresolved domains'; Domains = $null }
+    ) {
+        # Judged through ConvertTo-Json, the shape the script writes: an @() around the read
+        # would hide a value unrolled to a string or $null.
+        $res = @{}
+        if ($null -ne $Domains) {
+            $res[$script:B] = [pscustomobject]@{ Status = 'Resolved'; Reason = ''
+                Domains = [ordered]@{ DefaultDomain = 'fabrikam.com'; InitialDomain = 'fabrikam.onmicrosoft.com'; DnsDomains = $Domains } }
+        }
+        $p = Get-TPClientRegistryPlan -Relationships @(New-Rel $script:B 'Fabrikam') -Registry (New-Registry @()) -Resolved $res -Now $script:Now
+        $json = [pscustomobject]$p.New[0] | ConvertTo-Json -Depth 5 -Compress
+        $list = @($Domains | Where-Object { $_ })
+        $expected = '"DnsDomains":[' + (($list | ForEach-Object { '"' + $_ + '"' }) -join ',') + ']'
+        $json | Should -Match ([regex]::Escape($expected))
+    }
+
     It 'says why domains could not be read' {
         $res = @{ $script:B = [pscustomobject]@{ Status = 'Failed'; Domains = $null; Reason = 'the sign-in reached tenant X, not Y.' } }
         $p = Get-TPClientRegistryPlan -Relationships @(New-Rel $script:B 'Fabrikam') -Registry (New-Registry @()) -Resolved $res -Now $script:Now
@@ -175,6 +195,25 @@ Describe 'Sync-TPClientRegistry.ps1: reads Graph, writes only the clients file' 
         @($errs).Count | Should -Be 0
     }
 
+    It 'calls only TP commands a fresh import exports, or reaches internals in the module scope' {
+        # A script runs outside the module, so a module-internal helper called directly fails
+        # with CommandNotFound at run time. Commands inside a script block invoked in the
+        # module's scope (& $tpModule { ... }) and functions the script defines are exempt.
+        $defined = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        $direct = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | Where-Object {
+            $name = $_.GetCommandName()
+            if (-not $name -or $name -notmatch '^\w+-TP') { return $false }
+            for ($p = $_.Parent; $p; $p = $p.Parent) {
+                if ($p -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -and
+                    $p.Parent -is [System.Management.Automation.Language.CommandAst] -and
+                    $p.Parent.InvocationOperator -eq 'Ampersand' -and $p.Parent.CommandElements[0].Extent.Text -eq '$tpModule') { return $false }
+            }
+            $true
+        } | ForEach-Object { $_.GetCommandName() } | Sort-Object -Unique)
+        $exported = @((Get-Module TenantPosture).ExportedFunctions.Keys)
+        @($direct | Where-Object { $_ -notin $exported -and $_ -notin $defined }) | Should -BeNullOrEmpty
+    }
+
     It 'supports -WhatIf and -Confirm' {
         $script:Text | Should -Match 'CmdletBinding\(SupportsShouldProcess'
     }
@@ -202,7 +241,7 @@ Describe 'Sync-TPClientRegistry.ps1: reads Graph, writes only the clients file' 
     }
 
     It 'stops (exit 4) when the relationships could not be read completely, instead of reporting entries as gone' {
-        $script:Text | Should -Match '(?s)Get-TPGraphAllPages -Uri \$uri\)\s*\} catch \{.*?exit 4'
+        $script:Text | Should -Match '(?s)Read-TPSyncGraphCollection -Uri \$uri\)\s*\} catch \{.*?exit 4'
     }
 
     It 'the assessment never requests DelegatedAdminRelationship.Read.All' {

@@ -144,7 +144,9 @@ function Get-TPClientRegistryPlan {
             TenantDomain      = $tenantDomain
             TenantId          = $tid
             DelegatedOrg      = $(if ($d) { $d.InitialDomain } else { '' })
-            DnsDomains        = $(if ($d) { @($d.DnsDomains) } else { @() })
+            # @(...) around the whole conditional: $(...) would unroll one domain to a string
+            # and none to $null, and clients.schema.json requires an array.
+            DnsDomains        = @(if ($d) { $d.DnsDomains })
             SkipPurview       = $false
             SkipTeams         = $false
             SkipSharePoint    = $false
