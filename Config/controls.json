@@ -3084,14 +3084,14 @@
       "Automated": true,
       "CollectorDependency": "Teams",
       "EvaluatorFunction": "Test-TPControlTeamsRecordingExternal",
-      "Remediation": "Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls $false for externally-scoped policies",
+      "Remediation": "None required: there is no tenant setting for this, because Teams does not let guests or external participants start a meeting recording (third-party compliance recording aside). To limit who in your organization can record meetings, set Set-CsTeamsMeetingPolicy -AllowCloudRecording $false on the policies of users who must not record.",
       "References": {
         "CISControls": [
           "4.1"
         ],
         "CIS": "",
         "SCuBA": "",
-        "NIST": "AU-9",
+        "NIST": "AC-3",
         "CMMC": "AU.L2-3.3.8",
         "MITRE": [
           "T1113"
