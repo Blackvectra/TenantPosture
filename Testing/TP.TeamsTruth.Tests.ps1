@@ -359,3 +359,32 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         }
     }
 }
+
+Describe 'TMS-2.5 names the setting and control it is about' {
+    # TMS-2.5 is enforced by the platform: guests and external participants
+    # cannot start a meeting recording (Learn, "Manage Teams recording
+    # policies"). Its remediation named AllowCloudRecordingForCalls, which is
+    # the calling policy's 1:1 call switch (Set-CsTeamsCallingPolicy), not a
+    # meeting setting, and it cited AU-9 (protection of audit information),
+    # which says nothing about who may record a meeting.
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        $script:Ctl = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw | ConvertFrom-Json).controls |
+            Where-Object { $_.ControlId -eq 'TMS-2.5' })[0]
+        $script:Doc = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'baselines/teams.md') -Raw
+        $script:Section = [regex]::Match($script:Doc, '(?s)### TMS-2\.5 .*?(?=\n### |\z)').Value
+    }
+    It 'cites NIST AC-3 (access enforcement), not AU-9 (was: AU-9)' {
+        $script:Ctl.References.NIST | Should -Be 'AC-3'
+        $script:Section | Should -Match '\| NIST SP 800-53 Rev 5 \| AC-3 \|'
+    }
+    It 'remediation never names the calling policy''s AllowCloudRecordingForCalls (was: Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls)' {
+        $script:Ctl.Remediation | Should -Not -Match 'AllowCloudRecordingForCalls'
+        $script:Section        | Should -Not -Match 'AllowCloudRecordingForCalls'
+    }
+    It 'remediation says there is no tenant setting and names the meeting policy''s AllowCloudRecording' {
+        $script:Ctl.Remediation | Should -Match 'no tenant setting'
+        $script:Ctl.Remediation | Should -Match 'Set-CsTeamsMeetingPolicy -AllowCloudRecording\b'
+        $script:Section        | Should -Match 'Set-CsTeamsMeetingPolicy -AllowCloudRecording\b'
+    }
+}
