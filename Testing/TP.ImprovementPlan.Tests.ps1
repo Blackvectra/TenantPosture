@@ -345,3 +345,120 @@ Describe 'NIST 800-53 improvement plan' {
         }
     }
 }
+
+Describe 'NIST improvement plan: no other framework reaches the page through catalog or evaluator text' {
+    # The plan prints each step's remediation and current value word for word.
+    # Both are written for the multi-framework report, so five remediations and
+    # several evaluator current values name CIS, HIPAA or MITRE. The suite above
+    # only caught it when its synthetic mix happened to make one of them a Gap;
+    # these tests make every control a Gap so no mix can hide it.
+
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+
+        # Internal helper, not exported: read it from the module's scope.
+        $script:Convert = & (Get-Module TenantPosture) { ${function:ConvertTo-TPSingleFrameworkText} }
+
+        $script:Others = 'CIS', 'SCuBA', 'CMMC', 'ISO 27001', 'SOC 2', 'HIPAA', 'PCI DSS', 'MITRE'
+        $script:Controls = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw -Encoding utf8 | ConvertFrom-Json).controls)
+
+        # Current values in the shapes the evaluators write them
+        # (Evaluators/Test-TPControl-AAD.ps1), attached round-robin.
+        $script:EvaluatorValues = @(
+            'signInRiskLevels = high, medium; all-user coverage: high Block; one policy meeting CIS 5.2.2.7: no'
+            'userRiskLevels = high; all-user coverage for high: MFA; one policy meeting CIS 5.2.2.6: not read'
+            'it does not cover 3 of the 14 administrator roles CIS 5.2.2.5 lists (Global Administrator, Exchange Administrator, Security Administrator)'
+            'CA policy with a phishing-resistant authentication strength naming every CIS 5.2.2.5 administrator role and every privileged role in the tenant catalog'
+            'the password-change grant CIS 5.2.2.6 audits'
+            'One policy selects high user risk and requires a password change AND MFA every time (CIS 5.2.2.6)'
+            'as CIS Microsoft 365 Foundations v7.0.0 7.2.9 requires'
+            '5 mailbox(es) auto-forward to external addresses (MITRE T1114.003)'
+        )
+
+        $script:Findings = @()
+        $i = 0
+        foreach ($c in $script:Controls) {
+            $script:Findings += @{
+                ControlId    = $c.ControlId
+                State        = 'Gap'
+                Title        = $c.Title
+                Severity     = $c.Severity
+                Remediation  = $c.Remediation
+                CurrentValue = $script:EvaluatorValues[$i % $script:EvaluatorValues.Count]
+                FrameworkIds = @(Get-TPFrameworkCitations -ControlId $c.ControlId)
+            }
+            $i++
+        }
+
+        # An E5 tenant: the controls whose text names another framework are
+        # licensed, so they land in a track that prints remediation and
+        # current value. $null would send gated ones to "Buy first", which
+        # prints neither and so could not leak.
+        $e5 = Get-TPTenantLicenseProfile -SubscribedSkus @(@{ SkuPartNumber = 'SPE_E5'; ServicePlans = @() })
+        $script:Plan = Get-TPNISTImprovementPlan -Findings $script:Findings -LicenseProfile $e5
+        $script:Steps = @($script:Plan['Tracks'] | ForEach-Object { @($_['Steps']) })
+
+        $script:Tmp = Join-Path ([IO.Path]::GetTempPath()) ("tp-plan1fw-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = [System.IO.Directory]::CreateDirectory($script:Tmp)
+        $script:MdPath = Join-Path $script:Tmp 'plan.md'
+        Publish-TPImprovementPlan -Plan $script:Plan -OutputPath $script:MdPath `
+            -Metadata @{ TenantDomain = 'example.com'; AssessmentDate = '2026-12-04'; ToolVersion = 'test' } -ErrorAction Stop
+        $script:Md   = Get-Content -LiteralPath $script:MdPath -Raw
+        $script:Html = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($script:MdPath, '.html')) -Raw
+    }
+
+    AfterAll {
+        if ($script:Tmp -and (Test-Path -LiteralPath $script:Tmp)) { Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'renders steps that carry a remediation naming CIS and a current value naming CIS (the test can fail)' {
+        # Without this the test below would pass on a plan that rendered nothing.
+        foreach ($cid in 'AAD-1.3', 'INT-1.5', 'INT-2.2', 'PVW-4.4', 'DEF-6.3') {
+            @($script:Steps | Where-Object { [string]$_['ControlId'] -eq $cid }).Count | Should -Be 1 -Because "$cid must be a rendered step"
+        }
+        $script:Md | Should -Match '\*\*Currently\.\*\*'
+    }
+
+    It 'names no framework other than NIST when every control is open' {
+        foreach ($fw in $script:Others) {
+            $script:Md   | Should -Not -Match ('\b' + [regex]::Escape($fw)) -Because "the Markdown plan leaked $fw"
+            $script:Html | Should -Not -Match ('\b' + [regex]::Escape($fw)) -Because "the HTML plan leaked $fw"
+        }
+    }
+
+    It 'has a rule for every catalog remediation that names another framework' {
+        foreach ($c in $script:Controls) {
+            $t = & $script:Convert ([string]$c.Remediation)
+            foreach ($fw in $script:Others) {
+                $t | Should -Not -Match ('\b' + [regex]::Escape($fw)) -Because "$($c.ControlId)'s remediation still names $fw after the rewrite"
+            }
+        }
+    }
+
+    It 'keeps the sentence readable for the <Cid> remediation' -TestCases @(
+        @{ Cid = 'AAD-1.3'; Want = 'every administrator role the benchmark lists and every other privileged role' }
+        @{ Cid = 'INT-1.5'; Want = 'set each setting the benchmark for Microsoft Intune for Microsoft Defender Antivirus v1.0.0, Level 1 - Workstation, lists' }
+        @{ Cid = 'INT-2.2'; Want = 'Set the 17 rules of the benchmark for Microsoft Intune for Microsoft Defender Antivirus v1.0.0, Level 1' }
+        @{ Cid = 'PVW-4.4'; Want = 'Required for healthcare, government and financial organizations' }
+        @{ Cid = 'DEF-6.3'; Want = 'EnableFileFilter $true and the 186 file types in FileTypes' }
+    ) {
+        param($Cid, $Want)
+        $c = @($script:Controls | Where-Object { $_.ControlId -eq $Cid })[0]
+        (& $script:Convert ([string]$c.Remediation)).Contains($Want) | Should -BeTrue -Because "got: $(& $script:Convert ([string]$c.Remediation))"
+    }
+
+    It 'rewrites evaluator current values into a readable sentence' {
+        & $script:Convert 'one policy meeting CIS 5.2.2.7: no' | Should -Be 'one policy meeting the benchmark item: no'
+        & $script:Convert 'naming every CIS 5.2.2.5 administrator role' | Should -Be 'naming every listed administrator role'
+        & $script:Convert 'as CIS Microsoft 365 Foundations v7.0.0 7.2.9 requires' | Should -Be 'as the benchmark requires'
+        & $script:Convert 'auto-forward to external addresses (MITRE T1114.003).' | Should -Be 'auto-forward to external addresses.'
+    }
+
+    It 'leaves NIST text and empty input alone' {
+        & $script:Convert 'AC-3 Access Enforcement; SC-7 (5) Deny by Default' | Should -Be 'AC-3 Access Enforcement; SC-7 (5) Deny by Default'
+        & $script:Convert 'DECISION precisely CISCO' | Should -Be 'DECISION precisely CISCO'
+        & $script:Convert $null | Should -Be ''
+        & $script:Convert '' | Should -Be ''
+    }
+}
