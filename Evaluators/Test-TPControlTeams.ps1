@@ -335,6 +335,13 @@ function Test-TPControlTeamsRecordingExternal {
 }
 
 # ── TMS-2.6 Broad Channel Meeting Invite Disabled ────────────────────────────
+# Advisory. AllowChannelMeetingScheduling only decides whether a user can
+# schedule a channel meeting (Learn, "Manage who can start instant meetings and
+# schedule meetings"); whether a channel meeting reaches guests depends on which
+# teams have guest members, which this assessment does not read. The setting
+# alone is therefore never a Gap and never a pass: the finding names the value
+# in every meeting policy in force and asks for a review of team guest
+# membership. Judging that membership is tracked in Config/coverage-exceptions.psd1.
 function Test-TPControlTeamsBroadChannel {
     [CmdletBinding()] param()
     $cid = 'TMS-2.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
@@ -343,10 +350,17 @@ function Test-TPControlTeamsBroadChannel {
         param($m)
         $broad = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AllowChannelMeetingScheduling' -Default $null)
         if ($null -eq $broad) { return @{ State = 'Unread'; Value = 'AllowChannelMeetingScheduling not returned' } }
-        if ($broad -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowChannelMeetingScheduling = False'; Detail = 'Channel meeting scheduling is off.' } }
-        return @{ State = 'Gap'; Value = 'AllowChannelMeetingScheduling = True'; Detail = 'Channel meeting scheduling is on — a channel meeting invites every channel member, including guests. Review channel membership before relying on it.' }
+        return @{ State = 'Satisfied'; Value = "AllowChannelMeetingScheduling = $broad" }
     }
-    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowChannelMeetingScheduling = False'
+    $judged = @($v.Judged | Where-Object { $_.InForce -ne $false })
+    if ($judged.Count -eq 0) {
+        $reason = if ($v.Reason) { $v.Reason } else { 'No meeting policy in force was read; not assessed.' }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $reason
+        return
+    }
+    $values = @($judged | ForEach-Object { "$($_.Name) ($($_.Scope)): $($_.Value)" }) -join '; '
+    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Remediation $ctrl.Remediation `
+        -Detail "Manual review required: AllowChannelMeetingScheduling only decides whether a user can schedule a channel meeting, and a channel meeting is visible to every member of the team, guests included. Team guest membership is not read by this assessment, so the setting is not scored. Meeting policies in force: $values."
 }
 
 # ── TMS-2.7 Chat with External Users Restricted ──────────────────────────────
