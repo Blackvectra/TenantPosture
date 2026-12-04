@@ -8,4 +8,4 @@
 #
 # The tag names the release; the digest is what runs. A tag can be re-pointed,
 # a digest cannot. Bump both together.
-FROM docker.io/aquasec/trivy:0.76.0@sha256:2416d1f74045b57274df1a340eee6b510cacd73c66a6ccb8da092b117eb7d222
+FROM docker.io/aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
