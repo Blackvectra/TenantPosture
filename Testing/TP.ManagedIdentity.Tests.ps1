@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.ManagedIdentity.Tests.ps1
 # TenantPosture
@@ -89,14 +89,23 @@ Describe 'Managed-identity runs' {
         }
         It 'refuses <Name> alongside -ManagedIdentity' -TestCases @(
             @{ Name = 'AppId' }, @{ Name = 'TenantId' }, @{ Name = 'CertificateThumbprint' },
-            @{ Name = 'UserPrincipalName' }, @{ Name = 'TenantDomain' }, @{ Name = 'RegisterApp' },
-            @{ Name = 'Web' }, @{ Name = 'FromResults' }, @{ Name = 'DistributionListsOnly' }
+            @{ Name = 'UserPrincipalName' }, @{ Name = 'TenantDomain' }, @{ Name = 'FromResults' }
         ) {
             # The conflict block names each parameter it refuses.
-            $block = [regex]::Match($script:Entry, '(?s)if \(\$ManagedIdentity\) \{.*?exit 4').Value
+            $block = [regex]::Match($script:Entry, '(?s)\$miConflicts = @\(.*?exit 4').Value
             $block | Should -Not -BeNullOrEmpty
             $block | Should -Match ([regex]::Escape("`$$Name"))
         }
+        It 'refuses -<Name> alongside -ManagedIdentity where it forwards, before anything loads' -TestCases @(
+            @{ Name = 'Web' }, @{ Name = 'RegisterApp' }, @{ Name = 'DistributionListsOnly' }
+        ) {
+            $block = [regex]::Match($script:Entry, '(?s)\$forwardTo = \$null.*?exit \$LASTEXITCODE').Value
+            $block | Should -Not -BeNullOrEmpty
+            $block | Should -Match ([regex]::Escape("`$$Name"))
+            $block | Should -Match ([regex]::Escape('if ($ManagedIdentity) { "-ManagedIdentity: $($forwardTo.MI)" }'))
+            $block | Should -Match 'exit 4'
+        }
+        # Running each forwarded switch with -ManagedIdentity (exit 4, nothing loaded): TP.EntryPointForwarding.Tests.ps1.
         It 'accepts only a .onmicrosoft.com routing domain' {
             $script:Entry | Should -Match ([regex]::Escape("'^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$'"))
         }

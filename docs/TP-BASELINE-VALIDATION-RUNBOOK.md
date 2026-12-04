@@ -8,7 +8,7 @@ Pick an ugly tenant on purpose: missing licensing, a third-party EDR, old polici
 
 ## 1. Run
 
-From the workstation, ExchangeOnlineManagement 3.7.2 or later on PowerShell 7.4 or later:
+From the workstation, ExchangeOnlineManagement 3.10.0 or later on PowerShell 7.6 or later:
 
 ```powershell
 .\Invoke-TPAssessment.ps1 -TenantDomain <client-domain> -BaselineTier Standard -AllFiles

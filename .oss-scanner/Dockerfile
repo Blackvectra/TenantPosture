@@ -11,9 +11,14 @@
 #               docker run --rm --network none tenantposture \
 #                 pwsh -NoProfile -File ./tools/Invoke-TPTestGate.ps1
 
-# The base image by digest (7.5-ubuntu-24.04 as of 2026-10-19): a tag can be
-# re-pointed at a different image; a digest cannot.
-FROM mcr.microsoft.com/powershell:7.5-ubuntu-24.04@sha256:042240d57ec9e47e511033b92625a8d95875ee5860af3015992c248b58a8be81
+# The base image by digest (dotnet/sdk 10.0-noble as of 2026-12-04): a tag can
+# be re-pointed at a different image; a digest cannot. The tool requires
+# PowerShell 7.6 (TenantPosture.psd1 PowerShellVersion). Microsoft publishes no
+# 7.6 tag in mcr.microsoft.com/powershell; its support-lifecycle page points to
+# the .NET SDK images, which carry the current PowerShell (7.6 on .NET 10). The
+# build below imports the module, whose files all say #Requires -Version 7.6,
+# so an image with an older PowerShell fails the build rather than the scan.
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
 
 ENV DEBIAN_FRONTEND=noninteractive \
     POWERSHELL_TELEMETRY_OPTOUT=1 \
@@ -50,7 +55,7 @@ RUN pwsh -NoProfile -File ./tools/Sync-ExportedFunctions.ps1 -Validate \
  && pwsh -NoProfile -Command ' \
       $ErrorActionPreference = "Stop"; \
       Import-Module ./TenantPosture.psm1 -Force; \
-      "TenantPosture {0}: {1} functions exported" -f $TPAssessmentVersion, (Get-Command -Module TenantPosture).Count'
+      "TenantPosture {0} on pwsh {1}: {2} functions exported" -f $TPAssessmentVersion, $PSVersionTable.PSVersion, (Get-Command -Module TenantPosture).Count'
 
 # Tests, through the same gate CI uses (tools/Invoke-TPTestGate.ps1: every
 # test file must parse, tests must run, nothing may fail). The real web server

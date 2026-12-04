@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPSectionCollected.ps1
 # Dependencies: Get-TPNestedProperty

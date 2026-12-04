@@ -48,7 +48,7 @@ was learned from a real defect.
 
 ## Setting up
 
-You need PowerShell 7.4 or later. You do not need a Microsoft 365 tenant to run
+You need PowerShell 7.6 or later. You do not need a Microsoft 365 tenant to run
 the tests: they use stubs and synthetic results files.
 
 ```powershell
@@ -145,7 +145,7 @@ cited item audits and why every passing state of the control satisfies it.
 
 ## Code style
 
-- `#Requires -Version 7.0` and the project header on every script: file name,
+- `#Requires -Version 7.6` (the manifest's floor) and the project header on every script: file name,
   purpose, the data keys set or consumed, and the scopes or cmdlets required.
 - `[CmdletBinding()]` on every function; `[ordered]` hashtables for anything
   serialized.

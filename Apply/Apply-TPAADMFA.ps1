@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Apply-TPAADMFA.ps1  (v4.6.3)
 # Remediates AAD-2.1: MFA required for all users via Conditional Access policy.

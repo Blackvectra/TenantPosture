@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPGraphRequest.ps1  (v4.12.2)
 #

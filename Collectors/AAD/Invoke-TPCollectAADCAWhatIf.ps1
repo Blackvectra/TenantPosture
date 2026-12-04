@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADCAWhatIf.ps1
 # Dependencies: Invoke-TPCAWhatIfEvaluation, Get-TPRawData, Get-TPObjectField,

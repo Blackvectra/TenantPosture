@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Authenticode-signs all .ps1/.psm1/.psd1 files in the repo and produces a signed .cat catalog.

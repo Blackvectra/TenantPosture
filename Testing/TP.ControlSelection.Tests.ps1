@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -207,12 +207,12 @@ Describe 'Control selection (-ControlId / -ExcludeControlId)' {
             @($fromCatalog.Keys | Where-Object { -not $fromCode.ContainsKey($_) }) | Should -BeNullOrEmpty -Because 'a catalog entry no code sets is stale'
         }
         It 'every catalog collector is one the entry point runs' {
-            $entry = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
+            $entry = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
             foreach ($c in (& $script:Mod { Get-TPCollectorCatalog })) { $entry | Should -Match ([regex]::Escape("'$($c.Function)'")) }
         }
         It 'Connect-TPServices can leave Exchange out, and the entry point asks it to when nothing selected reads Exchange' {
             (Get-Command Connect-TPServices).Parameters.ContainsKey('SkipExchange') | Should -BeTrue
-            $entry = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
+            $entry = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
             $entry | Should -Match "if \(-not \`$controlSelection\.Services\.Exchange\) \{ \`$connectParams\['SkipExchange'\] = \`$true \}"
         }
     }

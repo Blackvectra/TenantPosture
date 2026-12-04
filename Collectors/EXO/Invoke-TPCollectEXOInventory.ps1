@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectEXOInventory.ps1  (v4.5.6)
 # Per-mailbox inventory for named findings the EXO/Inventory evaluators consume.

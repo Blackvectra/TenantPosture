@@ -8,7 +8,7 @@
     Description       = 'Read-only Microsoft 365 security assessment framework for MSPs. Multi-framework, multi-tenant, client-ready reporting.'
 
     # Runtime requirements
-    PowerShellVersion = '7.0'
+    PowerShellVersion = '7.6'
     CompatiblePSEditions = @('Core')
 
     # Root module
@@ -121,6 +121,19 @@
         'Invoke-TPEvaluatorSafe',
         'Resolve-TPDns',
         'Resolve-TPTenantId',
+        'Initialize-TPEntryProcess',
+        'Resolve-TPEntryOutputPath',
+        'Test-TPEntryProfile',
+        'Import-TPEntryModule',
+        'Resolve-TPClientSignIn',
+        'Get-TPPhaseArgument',
+        'Test-TPAssessmentPrerequisite',
+        'Import-TPReplayedRun',
+        'Invoke-TPConnectPhase',
+        'Invoke-TPCollectPhase',
+        'Invoke-TPEvaluatePhase',
+        'Invoke-TPPublishPhase',
+        'Get-TPExchangeReadCommand',
         'Set-TPThirdPartyEdr',
         'Set-TPThirdPartyAwareness',
         'Set-TPEmergencyAccessApproval',

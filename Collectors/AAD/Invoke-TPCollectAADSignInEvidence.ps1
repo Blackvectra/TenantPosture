@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADSignInEvidence.ps1
 # Dependencies: Invoke-TPGraphRequest, Get-TPNestedProperty, Get-TPObjectField,

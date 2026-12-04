@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectM365Copilot.ps1  (v4.6.1)
 # TenantPosture

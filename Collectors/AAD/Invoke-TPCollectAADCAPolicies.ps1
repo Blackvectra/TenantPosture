@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADCAPolicies.ps1  (v4.5.5)
 # Collects Conditional Access policies and named locations.

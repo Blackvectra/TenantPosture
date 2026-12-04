@@ -6,11 +6,13 @@ This tool is **read-only by design.** No cmdlets that write, modify, or delete t
 
 Enforced by: CI static analysis (`Read-Only Posture` test in `TP.Security.Tests.ps1`) verifies no tenant write cmdlets appear outside of `-Remediation` strings in any production file.
 
+The Exchange Online session an assessment, the batch runner or the distribution-list scan opens is also limited at sign-in: `Connect-ExchangeOnline -CommandName` imports only the `Get-*` cmdlets in `Lib/Get-TPExchangeReadCommand.ps1`, so `Set-*`, `New-*` and `Remove-*` cmdlets are not in the session at all. `TP.ExchangeCommandName.Tests.ps1` derives the list from the collectors and fails when it is incomplete, stale or holds anything but a `Get-*` cmdlet. Not limited this way: the Security & Compliance (Purview) session, an Exchange session the caller opened before the run reused it, and the write paths below, which need the full session.
+
 One request is a POST without being a write: the Conditional Access checklist asks Microsoft's What If evaluation (`POST /identity/conditionalAccess/evaluate`, the call the Entra admin center's What If tool makes) which policies would apply to a simulated sign-in for a sample of users and the approved break-glass accounts. Microsoft documents it as an evaluation of the existing policies under `Policy.Read.All`; it changes nothing. It lives in one function, `Invoke-TPCAWhatIfEvaluation`, with a constant URI and a body built only from validated ids, and `TP.CAChecklist.Tests.ps1` fails any other non-GET Graph call in the module. `-SkipCAWhatIf` turns it off. The checklist also writes report-only Conditional Access policy files for an administrator to review and import; the tool never creates a policy.
 
 Three sanctioned write paths ship in this repository. None executes during an assessment run:
 
-1. `Register-TPTenantApp` — optional onboarding helper that creates a read-only enterprise app in a customer tenant. Gated behind `-RegisterApp` + `SupportsShouldProcess` (`-WhatIf` / `-Confirm`). `Onboard/Grant-TPManagedIdentityAccess.ps1` is its managed-identity counterpart: it assigns read-only Graph application permissions, `Exchange.ManageAsApp` and Global Reader to an Azure managed identity (only to a service principal of type ManagedIdentity), with `SupportsShouldProcess` and `ConfirmImpact = 'High'`.
+1. `Register-TPTenantApp` — optional onboarding helper that creates a read-only enterprise app in a customer tenant. Run only by `Register-TPAssessmentApp.ps1` (or `Invoke-TPAssessment.ps1 -RegisterApp`, which forwards to it) + `SupportsShouldProcess` (`-WhatIf` / `-Confirm`). `Onboard/Grant-TPManagedIdentityAccess.ps1` is its managed-identity counterpart: it assigns read-only Graph application permissions, `Exchange.ManageAsApp` and Global Reader to an Azure managed identity (only to a service principal of type ManagedIdentity), with `SupportsShouldProcess` and `ConfirmImpact = 'High'`.
 2. `Apply-TPBaseline.ps1` and the scripts it dot-sources from `Apply/` — the explicit write-mode remediation tool, which modifies tenant configuration by design. It is a separate entry point, never invoked by `Invoke-TPAssessment.ps1`, and carries mandatory `-WhatIf` support with `-Confirm` on auth-policy and admin-role changes.
 
 ---
@@ -140,7 +142,7 @@ Researchers who comply with this policy will be acknowledged in the advisory (wi
 
 ### CVE-2025-54100
 
-`#Requires -Version 7.0` on every production file blocks the PS 5.1 MSHTML injection vulnerability.
+`#Requires -Version 7.6` on every production file (the manifest's `PowerShellVersion`) blocks the PS 5.1 MSHTML injection vulnerability and every PowerShell release Microsoft no longer supports.
 
 ---
 

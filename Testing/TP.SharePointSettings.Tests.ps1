@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.SharePointSettings.Tests.ps1
 # TenantPosture
@@ -127,7 +127,7 @@ Describe 'SharePoint settings are read for the control that names them' {
             # Microsoft: in PowerShell 7 the module "must" be imported with
             # -UseWindowsPowerShell, which starts powershell.exe. MSP machines
             # can block that with an ASR rule, so it is opt-in.
-            $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+            $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
             $entry | Should -Match '\[switch\] \$IncludeSharePointShell'
             $entry | Should -Match "if \(-not \`$IncludeSharePointShell -or \`$SkipSharePoint\) \{ \`$connectParams\['SkipSharePoint'\] = \`$true \}"
             $connect = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Connect-TPServices.ps1') -Raw

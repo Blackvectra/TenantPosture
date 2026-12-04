@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -295,7 +295,7 @@ Describe 'NRG baseline plan — catalog and entry point integrity' {
         # Microsoft 365 v7.0.0 collaboration evaluator (SPO-5.x); both are scanned.
         $script:SpoSrc = (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Evaluators/Test-TPControlSharePoint.ps1') -Raw) + "`n" +
                          (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Evaluators/Test-TPControlCollabCis.ps1') -Raw)
-        $script:Entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $script:Entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $script:Wrapper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1') -Raw
         $script:Lib = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Get-TPBaselinePlan.ps1') -Raw
     }
@@ -408,7 +408,7 @@ Describe 'Per-client collector flags (clients.json Collectors block)' {
     }
 
     It 'the entry point, the batch runner and the standalone plan all read the Collectors block' {
-        (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw) | Should -Match 'Get-TPClientCollectorFlags -ClientRecord \$clientRec'
+        ((& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)) | Should -Match 'Get-TPClientCollectorFlags -ClientRecord \$clientRec'
         (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPBatchAssessment.ps1') -Raw) | Should -Match "Collectors\.SharePointShell\) \{ \`$params\['IncludeSharePointShell'\] = \`$true \}"
         (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1') -Raw) | Should -Match 'Get-TPClientCollectorFlags -ClientRecord \$clientRec'
     }

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Connect-TPServices.ps1  (v4.5.5)
 # Authentication to Microsoft 365 services for read-only assessment.
@@ -49,7 +49,7 @@
 #   when pwsh is elevated. Disabling forces MSAL to use interactive browser modern-auth.
 #
 # CVE-2025-54100 (Dec 2025, CVSS 7.8): MSHTML-based Invoke-WebRequest parser injection
-# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.0+ which is
+# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.6 or later, which is
 # not vulnerable.
 #
 
@@ -220,7 +220,12 @@ function Connect-TPServices {
         [switch] $SkipSharePoint,
         # A partial run (-ControlId) whose selected controls read nothing from
         # Exchange Online does not sign in to it. EXO stays $false in the result.
-        [switch] $SkipExchange
+        [switch] $SkipExchange,
+        # The assessment's sign-in: the Exchange Online session imports only the
+        # Get-* cmdlets in Get-TPExchangeReadCommand. Off by default, because
+        # Apply-TPBaseline.ps1 and the generated remediation scripts sign in
+        # through this function too and need the write cmdlets.
+        [switch] $ReadOnlyExchange
     )
 
     # Defense in depth — Microsoft endpoints already require TLS 1.2+
@@ -267,6 +272,10 @@ function Connect-TPServices {
     $exoParamsMap  = if ($exoCmd)  { Get-TPObjectField -Item $exoCmd  -Key 'Parameters' -Default $null } else { $null }
     $ippsParamsMap = if ($ippsCmd) { Get-TPObjectField -Item $ippsCmd -Key 'Parameters' -Default $null } else { $null }
     if ($null -ne $exoParamsMap)  { $exoDisableWam  = [bool]$exoParamsMap.ContainsKey('DisableWAM') }
+    # -CommandName limits the cmdlets Connect-ExchangeOnline imports. Every
+    # supported module version has it; the check keeps a command without it (a
+    # test stub) connecting as before, with the full session.
+    $exoReadOnly = [bool]($ReadOnlyExchange -and $null -ne $exoParamsMap -and $exoParamsMap.ContainsKey('CommandName'))
     if ($null -ne $ippsParamsMap) { $ippsDisableWam = [bool]$ippsParamsMap.ContainsKey('DisableWAM') }
 
     # ── MSAL assembly-conflict preflight ──────────────────────────────────────
@@ -565,9 +574,11 @@ function Connect-TPServices {
                     @{ AppId = $AppId; CertificateThumbprint = $CertificateThumbprint; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
                 }
                 if ($exoDisableWam) { $exoAppParams['DisableWAM'] = $true }
+                if ($exoReadOnly)   { $exoAppParams['CommandName'] = Get-TPExchangeReadCommand }
                 Connect-ExchangeOnline @exoAppParams | Out-Null
                 $result['EXO'] = $true
-                Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
+                Write-Host "  [+] Exchange Online connected$(if ($exoReadOnly) { ' (read cmdlets only)' })" -ForegroundColor Green
+                if ($exoReadOnly) { Write-TPExchangeReadGap }
             } else {
                 # Interactive browser MFA (matches ScubaGear). The WAM broker is disabled
                 # at the top of this function, so modern-auth sign-in uses the system
@@ -579,6 +590,7 @@ function Connect-TPServices {
                 # GDAP: without -DelegatedOrganization Exchange connects to the
                 # signed-in operator's OWN organization, not the client's.
                 if ($DelegatedOrganization) { $exoParams['DelegatedOrganization'] = $DelegatedOrganization }
+                if ($exoReadOnly) { $exoParams['CommandName'] = Get-TPExchangeReadCommand }
                 Connect-ExchangeOnline @exoParams | Out-Null
                 if ($exoExpectedTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                     $exoNow = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
@@ -591,7 +603,8 @@ function Connect-TPServices {
                     }
                 }
                 $result['EXO'] = $true
-                Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
+                Write-Host "  [+] Exchange Online connected$(if ($exoReadOnly) { ' (read cmdlets only)' })" -ForegroundColor Green
+                if ($exoReadOnly) { Write-TPExchangeReadGap }
             }
         } catch {
             Write-Host "  [!] EXO: $($_.Exception.Message)" -ForegroundColor Yellow

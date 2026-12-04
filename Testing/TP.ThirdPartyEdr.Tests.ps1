@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.ThirdPartyEdr.Tests.ps1
 # TenantPosture
@@ -115,7 +115,7 @@ Describe 'Third-party EDR declaration' {
     }
 
     It 'the entry point reads ThirdPartyEDR from clients.json and applies it after evaluation' {
-        $entry = Get-Content (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $entry | Should -Match "PSObject\.Properties\['ThirdPartyEDR'\]"
         # The declaration runs inside the post-evaluation pipeline, which the live
         # path calls after the evaluators.

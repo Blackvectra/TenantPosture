@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Apply-TPBaseline.ps1  (v4.6.3)
 # Interactive WRITE-MODE deployment tool for TenantPosture remediations.

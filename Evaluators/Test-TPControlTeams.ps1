@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlTeams.ps1
 # Evaluates Microsoft Teams controls. Reads: Get-TPRawData -Key 'Teams'

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Install-TPPrerequisites.ps1  (v4.5.5)
 #
@@ -31,9 +31,11 @@ Write-Host ""
 
 # ── PowerShell version check ─────────────────────────────────────────────────
 Write-Host "[1/6] Checking PowerShell version..." -ForegroundColor Cyan
-if ($PSVersionTable.PSVersion.Major -lt 7) {
-    Write-Host "  [!] PowerShell 7+ required (you have $($PSVersionTable.PSVersion))" -ForegroundColor Red
-    Write-Host "  [!] Install: winget install Microsoft.PowerShell" -ForegroundColor Yellow
+# #Requires -Version 7.6 above already stops an older host with PowerShell's own
+# message; this line is the belt to that brace and names the install command.
+if ([version]('{0}.{1}' -f $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor) -lt [version]'7.6') {
+    Write-Host "  [!] PowerShell 7.6 or later required (you have $($PSVersionTable.PSVersion))" -ForegroundColor Red
+    Write-Host "  [!] Install: winget install --id Microsoft.PowerShell --source winget" -ForegroundColor Yellow
     exit 1
 }
 Write-Host "  [+] PowerShell $($PSVersionTable.PSVersion) — OK" -ForegroundColor Green
@@ -261,10 +263,10 @@ Write-Host ""
 Write-Host "[4/6] Checking PowerShell modules..." -ForegroundColor Cyan
 
 # Specific version requirements:
-# - ExchangeOnlineManagement 3.7.2 or later: 3.7.2 added -DisableWAM, the
-#   supported way around the WAM broker crash the old 3.2.0 pin worked
-#   around. Microsoft's module notes: 3.5.0-3.9.x need PowerShell 7.4,
-#   3.10.0+ need PowerShell 7.6, so the ceiling follows the PowerShell in use.
+# - ExchangeOnlineManagement: the floor follows the PowerShell in use
+#   (Get-TPExoModuleFloor). On the tool's 7.6 floor that is 3.10.0 or later,
+#   which Microsoft's module notes require on PowerShell 7.6 (3.9.x and older
+#   fail inside Connect-ExchangeOnline there).
 # - Graph.Authentication 2.x for modern MSAL flow
 # - Teams 5.x+ for device code auth
 # ── Module install scope: avoid OneDrive-synced paths ────────────────────────

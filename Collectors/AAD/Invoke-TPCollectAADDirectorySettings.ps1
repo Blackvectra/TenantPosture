@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADDirectorySettings.ps1
 # Dependencies: Invoke-TPGraphRequest, Get-TPGraphAllPages, Get-TPObjectField,

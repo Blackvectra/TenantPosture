@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlAADPrivAccess.ps1
 # Evaluates AAD-3.1 "Global Administrator Count 2-4, Cloud-Only" (canonical

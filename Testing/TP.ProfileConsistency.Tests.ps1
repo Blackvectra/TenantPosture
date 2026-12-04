@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.ProfileConsistency.Tests.ps1
 # TenantPosture
@@ -116,9 +116,46 @@ Describe 'Profile consistency' {
         }
 
         It 'puts TP_PROFILE back after the import, so a later run in the same console does not keep this run''s practice' {
-            $script:EntrySrc | Should -Match '\$profileEnvBefore = \$env:TP_PROFILE'
-            $script:EntrySrc | Should -Match 'Remove-Item -LiteralPath Env:TP_PROFILE'
-            $script:EntrySrc | Should -Match '\$env:TP_PROFILE = \$profileEnvBefore'
+            # The import lives in Import-TPEntryModule (Lib/Initialize-TPEntryPoint.ps1), which every entry script calls.
+            $helper = Get-Content -LiteralPath (Join-Path $script:Root 'Lib' 'Initialize-TPEntryPoint.ps1') -Raw
+            $helper | Should -Match '\$profileEnvBefore = \$env:TP_PROFILE'
+            $helper | Should -Match 'Remove-Item -LiteralPath Env:TP_PROFILE'
+            $helper | Should -Match '\$env:TP_PROFILE = \$profileEnvBefore'
+            foreach ($name in 'Invoke-TPAssessment.ps1', 'Start-TPWebViewer.ps1', 'Register-TPAssessmentApp.ps1', 'Start-TPDistributionListScan.ps1') {
+                $src = Get-Content -LiteralPath (Join-Path $script:Root $name) -Raw
+                $src | Should -Match 'Import-TPEntryModule -ScriptDir \$scriptDir -Profile \$Profile' -Because "$name must import through the shared helper"
+                $src | Should -Not -Match 'Import-Module \$manifestPath' -Because "$name must not keep a second copy of the import"
+            }
+        }
+
+        It 'Import-TPEntryModule gives the import the profile and restores TP_PROFILE, set or not, even when the import fails' {
+            # A stand-in module in a temp folder, so the test needs neither the Graph nor the Exchange module:
+            # it records the TP_PROFILE it saw at import, or throws when asked to.
+            $fake = Join-Path $script:Tmp 'fake-install'
+            $null = New-Item -ItemType Directory -Path $fake -Force
+            Set-Content -LiteralPath (Join-Path $fake 'TenantPosture.psd1') -Encoding utf8 -Value "@{ RootModule = 'TenantPosture.psm1'; ModuleVersion = '1.0.0'; FunctionsToExport = @(); VariablesToExport = @('SeenProfile') }"
+            Set-Content -LiteralPath (Join-Path $fake 'TenantPosture.psm1') -Encoding utf8 -Value "if (`$env:TP_FAKE_THROW) { throw 'fake import failure' }; `$SeenProfile = [string]`$env:TP_PROFILE; Export-ModuleMember -Variable SeenProfile"
+            $helper = Join-Path $script:Root 'Lib' 'Initialize-TPEntryPoint.ps1'
+            $cmd = @"
+. '$helper'
+`$env:TP_PROFILE = 'keep-me'
+Import-TPEntryModule -ScriptDir '$fake' -Profile 'acme'
+'SEEN=' + `$SeenProfile
+'SET=' + `$env:TP_PROFILE
+Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue
+Import-TPEntryModule -ScriptDir '$fake' -Profile 'acme'
+'UNSET=' + [string](Test-Path Env:TP_PROFILE)
+`$env:TP_PROFILE = 'keep-me'
+`$env:TP_FAKE_THROW = '1'
+try { Import-TPEntryModule -ScriptDir '$fake' -Profile 'acme'; 'NO-THROW' } catch { 'THREW' }
+'AFTER-FAIL=' + `$env:TP_PROFILE
+"@
+            $out = & $script:Pwsh -NoProfile -NonInteractive -Command $cmd 2>&1 | Out-String
+            $out | Should -Match 'SEEN=acme' -Because 'the module reads the profile at import'
+            $out | Should -Match 'SET=keep-me'
+            $out | Should -Match 'UNSET=False'
+            $out | Should -Match 'THREW' -Because 'a failed import is reported to the caller, which owns the exit code'
+            $out | Should -Match 'AFTER-FAIL=keep-me'
         }
     }
 

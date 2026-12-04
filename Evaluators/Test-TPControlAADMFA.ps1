@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlAADMFA.ps1
 # Evaluates AAD-1.2 "MFA Required for All Users" (canonical control per

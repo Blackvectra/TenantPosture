@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPModuleInstallScope.ps1
 # Dependencies: None (reads $env:PSModulePath, the current Windows identity and
@@ -81,7 +81,10 @@ function Get-TPModuleInstallScope {
 # ExchangeOnlineManagement's supported version depends on the PowerShell in
 # use (Microsoft's "About the Exchange Online PowerShell module" support
 # table): 3.10.0 and later need 7.6; 3.5.0 to 3.9.2 need 7.4 or later; 3.0.0
-# to 3.4.0 run on 7.2 to 7.3.7. The tool's own floor is 3.7.2 (-DisableWAM).
+# to 3.4.0 run on 7.2 to 7.3.7. The tool's own PowerShell floor is 7.6 (the
+# manifest's PowerShellVersion), so the module it needs is 3.10.0 or later; a
+# PowerShell below the floor gets one answer, upgrade PowerShell, whatever
+# Exchange module it could have run (7.4 and 7.5 ended support on 2026-11-10).
 # The first live run of v4.14.3 found 3.9.2 installed beside PowerShell 7.6.6:
 # the installer accepted it because it only checked the minimum, and
 # Connect-ExchangeOnline then failed inside the module with "You cannot call
@@ -105,12 +108,11 @@ function Get-TPExoModuleFloor {
         return [ordered]@{ Min = '3.10.0'; Max = $null;    Supported = $true;  StoreBuild = $store
                            Reason = 'PowerShell 7.6 or later needs ExchangeOnlineManagement 3.10.0 or later.' }
     }
-    if ($PSVersion -ge [version]'7.4.0') {
-        return [ordered]@{ Min = '3.7.2';  Max = '3.9.99'; Supported = $true;  StoreBuild = $store
-                           Reason = 'PowerShell 7.4 and 7.5 run ExchangeOnlineManagement 3.7.2 to 3.9.x; 3.10.0 and later need 7.6.' }
-    }
-    return [ordered]@{ Min = '3.7.2'; Max = '3.4.99'; Supported = $false; StoreBuild = $store
-                       Reason = "PowerShell $PSVersion cannot run ExchangeOnlineManagement 3.7.2 or later (the tool's floor, which added -DisableWAM); upgrade PowerShell to 7.4 or later (winget install --id Microsoft.PowerShell)." }
+    # Reachable only through -PSVersion: every file requires 7.6, so a real host below
+    # it stops at #Requires before this runs. Kept so the preflight never reads an
+    # older PowerShell as supported.
+    return [ordered]@{ Min = '3.10.0'; Max = $null; Supported = $false; StoreBuild = $store
+                       Reason = "TenantPosture needs PowerShell 7.6 or later (found $PSVersion); upgrade PowerShell (winget install --id Microsoft.PowerShell --source winget)." }
 }
 
 # The version range of a module the tool requires, read from the module manifest's
@@ -170,10 +172,11 @@ function Get-TPExoPreflightNotes {
 
 # Is the PowerShell running the tool still supported by Microsoft? The dates come from
 # Config/powershell-lifecycle.json, copied from Microsoft's PowerShell Support Lifecycle page
-# (7.4 LTS and 7.5 end on 2026-11-10; 7.6 LTS runs to 2028-11-14). An operator on an
-# out-of-support release gets no security updates for the shell that holds tenant tokens,
-# and the Exchange module's floor rises with PowerShell (Get-TPExoModuleFloor), so this is a
-# warning, never a refusal: the run still works. A release line not in the file (a preview,
+# (7.4 LTS and 7.5 ended on 2026-11-10; 7.6 LTS runs to 2028-11-14). An operator on an
+# out-of-support release gets no security updates for the shell that holds tenant tokens.
+# The floor itself is the manifest's PowerShellVersion, enforced by #Requires; this is a
+# warning, never a refusal, for a release at or above the floor that has since lost
+# support (7.6 on 2028-11-14) or is about to: the run still works. A release line not in the file (a preview,
 # or a release newer than the file) is reported as unknown, never as supported.
 function Get-TPPowerShellSupportStatus {
     [CmdletBinding()]

@@ -3,7 +3,7 @@
 Things that are known, not hidden, and not blocking. Each says what happens, why, and what to do
 meanwhile. A fix is its own change, not part of the pull request that recorded it.
 
-## Web GUI (`-Web`)
+## Web GUI (`Start-TPWebViewer.ps1`, `-Web`)
 
 The server shell, the run list, the report viewer and the tenant box were exercised on a real
 workstation (see CHANGELOG).
@@ -26,14 +26,14 @@ workstation (see CHANGELOG).
 - **The report site is not linked.** The GUI opens the single-page `*-assessment.html` report only.
   The multi-page report site (`<base>-report\`) is in the output folder; the GUI does not link to it.
 - **Calling `Start-TPWebServer` directly needs `-ScriptDir`.** Its default points at `Lib`, where
-  the `Web` folder does not exist. `Invoke-TPAssessment.ps1 -Web` passes the right folder, so normal
+  the `Web` folder does not exist. `Start-TPWebViewer.ps1` (and `-Web`, which forwards to it) passes the right folder, so normal
   use is not affected.
 - **Pode is a separate install.** `Install-Module Pode` fails on a machine whose PowerShellGet or
   NuGet layer is broken; `Install-PSResource` or `Save-PSResource` works without NuGet.
 - **The tests that start a real server run only where Pode is installed.** CI skips them. Run
   `Testing/TP.WebServer.Tests.ps1` locally with Pode installed.
 
-## Distribution-list scan (`-DistributionListsOnly`)
+## Distribution-list scan (`Start-TPDistributionListScan.ps1`, `-DistributionListsOnly`)
 
 Tested against a stubbed Exchange boundary fed raw cmdlet shapes; **not yet run against a live
 tenant**. Until it is, treat these as open:
@@ -187,15 +187,23 @@ Confirmed by the 2026-10-04 review; none of them produces a clean conclusion fro
   Microsoft adds a mode.
 - **`-FromResults` on a results file without a `Connections` key** throws (files the tool writes
   always carry it).
-- **Structure:** `Invoke-TPAssessment.ps1` is about 1,730 lines; the report-site builder is one
+- **Structure:** `Invoke-TPAssessment.ps1` keeps its parameters, start-up checks, summary and exit
+  codes; the run itself is four phase functions in `Lib/`, of which the publish phase
+  (`Lib/Invoke-TPPublishPhase.ps1`) is still one long function; the report-site builder is one
   long function; one Intune read hand-rolls paging instead of `Get-TPGraphAllPages`;
   `Config/branding.psd1` is read twice in a row. PSScriptAnalyzer reports
   `PSUseDeclaredVarsMoreThanAssignments` for `$monitoringSet` in `Invoke-TPAssessment.ps1`
-  (present before the review; CI does not fail on it).
+  (present before the review; CI does not fail on it), and the same warning for the variables
+  the entry script assigns only to hand to a phase: `Get-TPPhaseArgument` reads them by name
+  through `Get-Variable`, which the analyzer cannot see (a false positive; a warning, not an error).
 
 ## Not yet confirmed on a live run
 
 These fixes passed their tests but have not been seen working against a real tenant or workstation.
+
+- **Read-only Exchange session (`-CommandName`).** The Exchange Online service decides which listed cmdlets a `-CommandName` sign-in imports; how it treats a listed cmdlet the signed-in role cannot run is not documented and was checked only against stubs. Expected: the sign-in succeeds and the console names the missing cmdlets. Check on the first live run that Exchange connects, that the "Not in this Exchange session" line names nothing unexpected, and that the Exchange, Defender and distribution-list sections collect as they did on the previous run of the same tenant.
+
+- **The PowerShell 7.6 floor on the cloud runbook.** `Cloud/Invoke-TPCloudRunbook.ps1` now needs an Azure Automation PowerShell 7.6 runtime environment (generally available since July 2026) with ExchangeOnlineManagement 3.10.0 or later. The runbook has not been run on that runtime; check that the module package imports and the summary prints. A runtime environment created for 7.4 must be recreated for 7.6.
 
 - **Sign-in triage.** The recent sign-ins read now retries without its property list if Graph rejects
   it (BadRequest). Confirm the section completes and SIGNIN-1.4 names only active risky users.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectEXOMailboxConfig.ps1  (v4.5.5)
 # Collects Exchange Online transport, mailbox audit, SMTP AUTH, and accepted domain data,

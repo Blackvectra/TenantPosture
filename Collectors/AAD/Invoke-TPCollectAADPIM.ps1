@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADPIM.ps1  (v4.5.5)
 # Collects PIM eligible/active role schedules and activation policies.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlExchangeCis.ps1
 # Evaluates the Exchange Online and Defender for Office 365 settings seven CIS

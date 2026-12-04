@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Reads a FILLED SSP questionnaire PDF (from Publish-TPSSPQuestionnaire)

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 #
 # TP.Bod2501.Tests.ps1
@@ -307,7 +307,7 @@ Describe 'CISA BOD 25-01 required-configurations view' {
     Context 'Entry point' {
 
         It 'has a -BOD2501 switch that -AllFiles implies, and passes -ScubaResultsPath to the view' {
-            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
+            $src = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
             $src | Should -Match '\[switch\] \$BOD2501'
             $src | Should -Match ([regex]::Escape('if (($BOD2501 -or $AllFiles)'))
             $src | Should -Match ([regex]::Escape('$bodArgs.ScubaResultsPath = $ScubaResultsPath'))

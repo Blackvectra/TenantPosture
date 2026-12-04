@@ -2,7 +2,7 @@
 
 **GitHub:** https://github.com/Blackvectra/TenantPosture
 **Version:** 4.14.3
-**Language:** PowerShell 7.0+ (the module floor; Exchange Online and Purview sessions need 7.4 or later, see `Get-TPExoModuleFloor`)
+**Language:** PowerShell 7.6 or later (the module floor: `PowerShellVersion` in `TenantPosture.psd1` and `#Requires -Version 7.6` in every file; on 7.6 the Exchange module must be 3.10.0 or later, see `Get-TPExoModuleFloor`). The one exception is `Device/`, which is Windows PowerShell 5.1.
 **Purpose:** Read-only Microsoft 365 security assessment framework for MSP multi-tenant environments.
 
 This file is the always-loaded core: what the tool is, the honesty principles every change must respect, the coding standards and the security rules. Topic rules live in `docs/agent/`; the topic map below says when to read each one.
@@ -11,7 +11,7 @@ This file is the always-loaded core: what the tool is, the honesty principles ev
 
 TenantPosture runs agentlessly against any Microsoft 365 tenant, collects security configuration data via Microsoft Graph and Exchange Online PowerShell, evaluates every control in `Config/controls.json` against a license-aware baseline, and produces an interactive HTML report with executive summary, compliance matrix, attack scenario analysis, and NRG services pitch. It is a read-only assessment — it never modifies tenant configuration.
 
-The entry points: `Invoke-TPAssessment.ps1` runs against a single tenant interactively. `Invoke-TPBatchAssessment.ps1` runs against all clients defined in `Config/clients.json` sequentially using GDAP delegated access, producing per-client reports and a batch summary. `Invoke-TPSignInTriage.ps1` (v4.12.0) runs admin-scope sign-in IoC triage to rank likely-compromised users. `Invoke-TPEmailAssessment.ps1` (v4.12.0) runs a per-user mailbox incident-response deep-dive. `Compare-TPTenantBaseline.ps1` is a standalone offline tool, not an assessment: it compares two tenants' results JSON files against the NRG Security Baseline and connects to nothing. `New-TPFleetDashboard.ps1` (every client's saved runs on one page), `New-TPRemediationProof.ps1` (a proof-of-fix certificate from two runs of one tenant) and `New-TPDriftReport.ps1` (what got worse since the previous run of one tenant, for scheduled monitoring; its exit codes 5 and 6 are its own, documented in the script) are offline in the same way.
+The entry points: `Invoke-TPAssessment.ps1` runs against a single tenant interactively. `Invoke-TPBatchAssessment.ps1` runs against all clients defined in `Config/clients.json` sequentially using GDAP delegated access, producing per-client reports and a batch summary. `Invoke-TPSignInTriage.ps1` (v4.12.0) runs admin-scope sign-in IoC triage to rank likely-compromised users. `Invoke-TPEmailAssessment.ps1` (v4.12.0) runs a per-user mailbox incident-response deep-dive. `Compare-TPTenantBaseline.ps1` is a standalone offline tool, not an assessment: it compares two tenants' results JSON files against the NRG Security Baseline and connects to nothing. `New-TPFleetDashboard.ps1` (every client's saved runs on one page), `New-TPRemediationProof.ps1` (a proof-of-fix certificate from two runs of one tenant) and `New-TPDriftReport.ps1` (what got worse since the previous run of one tenant, for scheduled monitoring; its exit codes 5 and 6 are its own, documented in the script) are offline in the same way. Three workflows have their own entry scripts, and the old `Invoke-TPAssessment.ps1` switches forward to them before the full run loads anything: `Start-TPDistributionListScan.ps1` (`-DistributionListsOnly`, Exchange Online only), `Register-TPAssessmentApp.ps1` (`-RegisterApp`, one-time onboarding that writes to the tenant) and `Start-TPWebViewer.ps1` (`-Web`, the offline viewer). Their shared start-up steps (TLS and broker settings, output path, profile check, module import, client sign-in record) live once in `Lib/Initialize-TPEntryPoint.ps1`.
 
 The v4.12.0 Email-IR mode lives in the top-level `Email-IR/` subtree (`Lib/`, `Collectors/`, `Evaluators/`, `Publishers/`, `Testing/`), auto-loaded by the psm1 `$loadOrder`. Its evaluators use `EMAIL-*` and `SIGNIN-*` control IDs and are not in `Config/controls.json` — they are heuristic IoC checks, not baseline controls.
 
@@ -21,8 +21,8 @@ Controls span 9 workloads: Azure AD / Entra ID (AAD), Exchange Online (EXO), Def
 
 The directories are the source of truth for file names; list them rather than trusting a written inventory.
 
-- Repository root: the entry points (`Invoke-TPAssessment.ps1`, `Invoke-TPBatchAssessment.ps1`, `Invoke-TPBatchSignInTriage.ps1`, `Invoke-TPSignInTriage.ps1`, `Invoke-TPEmailAssessment.ps1`, the offline `New-TP*.ps1` / `Compare-TPTenantBaseline.ps1` scripts, and `Sync-TPClientRegistry.ps1`, which fills `clients.json` from GDAP), `TenantPosture.psm1` (loader that dot-sources the subdirectories in its `$loadOrder`) and `TenantPosture.psd1` (manifest; its `FunctionsToExport` is the module's only export list).
-- `Lib/`: shared helpers: module state (`Add-TPFinding.ps1`: findings, raw data, coverage, `Clear-TPState`), connections, licensing, scoring, views and their models, escaping and safe file writing.
+- Repository root: the entry points (`Invoke-TPAssessment.ps1`, `Invoke-TPBatchAssessment.ps1`, `Invoke-TPBatchSignInTriage.ps1`, `Invoke-TPSignInTriage.ps1`, `Invoke-TPEmailAssessment.ps1`, `Start-TPDistributionListScan.ps1`, `Register-TPAssessmentApp.ps1`, `Start-TPWebViewer.ps1`, the offline `New-TP*.ps1` / `Compare-TPTenantBaseline.ps1` scripts, and `Sync-TPClientRegistry.ps1`, which fills `clients.json` from GDAP), `TenantPosture.psm1` (loader that dot-sources the subdirectories in its `$loadOrder`) and `TenantPosture.psd1` (manifest; its `FunctionsToExport` is the module's only export list).
+- `Lib/`: shared helpers: module state (`Add-TPFinding.ps1`: findings, raw data, coverage, `Clear-TPState`), the assessment phases `Invoke-TPAssessment.ps1` runs (`Invoke-TPConnectPhase`, `Invoke-TPCollectPhase`, `Invoke-TPEvaluatePhase`, `Invoke-TPPublishPhase`, with `Import-TPReplayedRun` for `-FromResults`), connections, licensing, scoring, views and their models, escaping and safe file writing.
 - `Collectors/`: one folder per workload (`AAD/`, `EXO/`, `DNS/`, `Teams/`, `SharePoint/`, `Intune/`, `Purview/`, `PowerPlatform/`, `Device/`); each collector sets one or more raw-data keys. The Defender collector reads Exchange cmdlets and lives in `EXO/`.
 - `Evaluators/`: one function per `EvaluatorFunction` in `Config/controls.json`, grouped by workload or topic file; count functions from the code, not from prose.
 - `Publishers/`: one publisher per deliverable (HTML report, Markdown summary, XLSX matrix, delta, playbook, views).
@@ -33,7 +33,7 @@ The directories are the source of truth for file names; list them rather than tr
 
 ## Data Flow
 
-`Connect-TPServices` establishes Graph (the read scopes listed in `docs/agent/collection-and-evaluation.md`) plus EXO, Teams (optional), and IPPSSession (optional). Collectors run first and populate module-scope raw data using `Set-TPRawData` with a key per workload. Each result object has `CollectorId`, `CollectedAt`, `Success`, and `Data`. Evaluators read raw data using `Get-TPRawData` and write findings using `Add-TPFinding` with states of `Satisfied`, `Gap`, `Partial`, `NotApplicable`, or `Error`. Publishers consume findings via `Get-TPFindings`, score them through `Get-TPCoverageScore` over `Get-TPScoringFindings` (one worst-state finding per control) with the maturity label from `Get-TPMaturityTier`, judge the NRG baseline through `Get-TPBaselineCompliance`, and produce the HTML report and JSON export.
+`Connect-TPServices` establishes Graph (the read scopes listed in `docs/agent/collection-and-evaluation.md`) plus EXO, Teams (optional), and IPPSSession (optional). Collectors run first and populate module-scope raw data using `Set-TPRawData` with a key per workload. Each result object has `CollectorId`, `CollectedAt`, `Success`, and `Data`. Evaluators read raw data using `Get-TPRawData` and write findings using `Add-TPFinding` with states of `Satisfied`, `Gap`, `Partial`, `NotApplicable`, or `Error`. Publishers consume findings via `Get-TPFindings`, score them through `Get-TPCoverageScore` over `Get-TPScoringFindings` (one worst-state finding per control) with the maturity label from `Get-TPMaturityTier`, judge the NRG baseline through `Get-TPBaselineCompliance`, and produce the HTML report and JSON export. `Invoke-TPAssessment.ps1` runs these steps as four phase functions in `Lib/` (connect, collect, evaluate, publish); each takes its inputs as parameters, which `Get-TPPhaseArgument` fills by name from the entry script's variables, and hands what the next step needs back in one dictionary, never through script scope.
 
 The raw-data key each collector sets is listed in `docs/agent/collection-and-evaluation.md`.
 
@@ -58,7 +58,7 @@ These cross-cutting rules recur through every topic doc. Each is defined once he
 
 ## Coding Standards
 
-Every script file requires a header block with `#Requires -Version 7.0`, the filename, a one-line purpose statement, the data keys set or consumed, and the Graph scopes or cmdlets required.
+Every script file requires a header block with `#Requires -Version 7.6` (the manifest's `PowerShellVersion`; `TP.Security.Tests.ps1` holds every file to it), the filename, a one-line purpose statement, the data keys set or consumed, and the Graph scopes or cmdlets required.
 
 All functions use `[CmdletBinding()]`. All data structures that get serialized use `[ordered]` hashtables. All external API calls use `ErrorAction Stop` and are wrapped in `try/catch` with `Register-TPException`. `Write-Host` is never used in collectors or evaluators — use `Write-Verbose` only. No hardcoded credentials, tenant IDs, or domain names in code. Exit codes are 0 for success, 1 for auth failure, 2 for no findings, 3 for partial collection, 4 for fatal error.
 
@@ -91,8 +91,8 @@ Read the topic doc before changing anything in its area. Each rule lives in exac
 - Changing the NRG Security Baseline, reason codes, exceptions, plan, sign-in effectiveness or `Compare-TPTenantBaseline` → [docs/agent/baseline.md](docs/agent/baseline.md)
 - Changing a report, view or client deliverable → [docs/agent/views-and-reports.md](docs/agent/views-and-reports.md)
 - Adding or changing a framework citation, benchmark mapping, `-Framework` selection or profile → [docs/agent/frameworks.md](docs/agent/frameworks.md)
-- Changing the `-Web` viewer or the MCP server → [docs/agent/web-and-mcp.md](docs/agent/web-and-mcp.md)
-- Changing the `-DistributionListsOnly` scan → [docs/agent/distribution-lists.md](docs/agent/distribution-lists.md)
+- Changing the web viewer (`Start-TPWebViewer.ps1`, `-Web`) or the MCP server → [docs/agent/web-and-mcp.md](docs/agent/web-and-mcp.md)
+- Changing the distribution-list scan (`Start-TPDistributionListScan.ps1`, `-DistributionListsOnly`) → [docs/agent/distribution-lists.md](docs/agent/distribution-lists.md)
 - Changing sign-in triage or Email-IR → [docs/agent/incident-response.md](docs/agent/incident-response.md)
 - Writing or reviewing PowerShell (StrictMode, assignment traps, variable case, spelling) → [docs/agent/powershell-standards.md](docs/agent/powershell-standards.md)
 - Changing CI, security gates, fuzzing, Python calls, file writing or escaping → [docs/agent/ci-security.md](docs/agent/ci-security.md)

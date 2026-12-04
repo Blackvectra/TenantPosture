@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Register-TPTenantApp.ps1
 # TenantPosture
@@ -101,7 +101,7 @@ function Register-TPTenantApp {
     #
     # PS7's `$IsWindows` is authoritative — the older `-or $env:OS = Windows_NT`
     # fallback was over-permissive (WSL or any shell with that env var inherited
-    # bypassed the guard). #Requires -Version 7.0 at the file head guarantees
+    # bypassed the guard). #Requires -Version 7.6 at the file head guarantees
     # `$IsWindows` exists; no PS5.1 reach-through is possible.
     #
     # Skip the throw under -WhatIf so operators can preview from non-Windows

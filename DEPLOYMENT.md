@@ -11,10 +11,10 @@
 
 
 ### PowerShell Version
-PowerShell 7.0 or later loads the module (every file has `#Requires -Version 7.0`); Exchange Online and Purview sessions need **7.4 or later**, because the ExchangeOnlineManagement versions the tool supports do (`Get-TPExoModuleFloor` in `Lib/Get-TPModuleInstallScope.ps1`).
+PowerShell **7.6 or later** (the MSI build) is required: the manifest's `PowerShellVersion` is 7.6 and every file has `#Requires -Version 7.6`, so an older PowerShell stops before anything runs, the offline tools included. 7.6 is the only PowerShell line Microsoft still supports (7.4 and 7.5 ended on 2026-11-10) and the one CI tests. Upgrade with `winget install --id Microsoft.PowerShell --source winget`.
 
 ```powershell
-$PSVersionTable.PSVersion   # 7.4 or later for a full assessment
+$PSVersionTable.PSVersion   # 7.6 or later
 ```
 
 ### Required Modules
@@ -30,14 +30,14 @@ The ranges it enforces (source of truth: `TenantPosture.psd1` `RequiredModules`,
 | Module | Supported versions | Notes |
 |---|---|---|
 | Microsoft.Graph.Authentication | 2.20.0 to 2.99.99 | Required by the module manifest. |
-| ExchangeOnlineManagement | 3.7.2 to 3.9.x on PowerShell 7.4 and 7.5; 3.10.0 or later on PowerShell 7.6 or later | 3.7.2 is the floor (it added `-DisableWAM`). The manifest requires 3.7.2 to 3.99.99; the ceiling follows the PowerShell in use. |
+| ExchangeOnlineManagement | 3.10.0 or later | PowerShell 7.6 needs 3.10.0 or later (`Get-TPExoModuleFloor`); 3.9.x fails inside `Connect-ExchangeOnline` there, and the preflight reports it as an error. The manifest's own range is 3.7.2 to 3.99.99 (3.7.2 added `-DisableWAM`), lower so a too-old module is reported by the preflight and the installer rather than refused at import. |
 | MicrosoftTeams | 5.0.0 or later | Optional: the Teams collector skips when it is missing. |
 | Microsoft.Online.SharePoint.PowerShell | any | Optional, only for `-IncludeSharePointShell`; SharePoint is otherwise read through Graph. |
 
 Power Platform needs no module (the assessment signs in to its admin API in-process). To install one module by hand, give the range, for example:
 
 ```powershell
-Install-PSResource -Name ExchangeOnlineManagement -Version '[3.7.2,3.9.99]' -TrustRepository
+Install-PSResource -Name ExchangeOnlineManagement -Version '[3.10.0,3.99.99]' -TrustRepository
 ```
 
 > **Integrity.** Neither `Install-PSResource` nor `Install-Module` verifies a package hash against an independent record; integrity of a PSGallery package rests on the gallery's TLS and the publisher's Authenticode signature on the module, which `Get-AuthenticodeSignature` can check after install. CI installs its tools only through `tools/Install-TPPinnedModule.ps1`, which checks a SHA-256 from `tools/pinned-modules.psd1`.

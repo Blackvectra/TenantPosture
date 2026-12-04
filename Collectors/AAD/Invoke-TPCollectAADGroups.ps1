@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADGroups.ps1
 # Dependencies: Get-TPGraphPagesBounded, Get-TPObjectField, ConvertTo-TPTriStateBool,

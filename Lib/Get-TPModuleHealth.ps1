@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPModuleHealth.ps1
 # Dependencies: None (reads Get-Module + the current AppDomain; no tenant calls)
@@ -47,12 +47,12 @@ function Get-TPModuleHealth {
 
     Set-StrictMode -Version Latest
 
-    # Critical modules. ExchangeOnlineManagement needs 3.7.2, which added
-    # -DisableWAM (the supported way around the WAM broker crash the old 3.2.0
-    # pin worked around); no version is pinned. The MSAL carriers are the two
+    # Critical modules. ExchangeOnlineManagement's floor follows the PowerShell
+    # in use (Get-TPExoModuleFloor: 3.10.0 on the 7.6 floor); the fallback is the
+    # same figure. No version is pinned. The MSAL carriers are the two
     # that bundle Microsoft.Identity.Client and therefore drive the assembly
     # conflict.
-    $exoMin = [version]'3.7.2'
+    $exoMin = [version]'3.10.0'
     if (Get-Command Get-TPExoModuleFloor -ErrorAction SilentlyContinue) { $exoMin = [version](Get-TPExoModuleFloor).Min }
     # Graph's floor is the manifest's (Get-TPRequiredModuleRange), the version the module loader enforces.
     $graphMin = [version]'2.20.0'

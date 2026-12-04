@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.ProspectSnapshot.Tests.ps1
 #
@@ -383,10 +383,10 @@ Describe 'Prospect snapshot: New-TPProspectSnapshot.ps1 (offline)' {
     }
     It 'every reader of a saved results file takes its licensing from Get-TPLicenseProfileFromRawData, with one rule for Success' {
         # One definition (CLAUDE.md principle 10): the prospect snapshot, the
-        # tenant comparison and the -BaselineResults plan read a saved run's
+        # tenant comparison and the -BaselineResults plan (in the connect phase) read a saved run's
         # licensing the same way, so one file cannot be unknown in one and
         # licensed in another.
-        foreach ($f in 'New-TPProspectSnapshot.ps1', 'Lib/Get-TPBaselineTenantComparison.ps1', 'Invoke-TPAssessment.ps1') {
+        foreach ($f in 'New-TPProspectSnapshot.ps1', 'Lib/Get-TPBaselineTenantComparison.ps1', 'Lib/Invoke-TPConnectPhase.ps1') {
             $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
             $src | Should -Match 'Get-TPLicenseProfileFromRawData' -Because $f
             $src | Should -Not -Match "AAD-Inventory\.Data\.SubscribedSkus'|Path 'Data\.SubscribedSkus'" -Because "$f must not read the SKUs itself"
@@ -449,7 +449,7 @@ Describe 'Prospect snapshot: the entry point' {
         }
     }
     It 'declares -ProspectSnapshot, implied by -AllFiles' {
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         (Get-Command (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')).Parameters.ContainsKey('ProspectSnapshot') | Should -BeTrue
         $src | Should -Match '\(\$ProspectSnapshot -or \$AllFiles\)'
         $src | Should -Match '-prospect-snapshot\.html'

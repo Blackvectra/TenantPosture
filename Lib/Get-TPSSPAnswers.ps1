@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPSSPAnswers.ps1
 # Dependencies: Get-TPObjectField, Config/ssp/*.psd1

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectIntuneAppProtection.ps1  (v4.6.4)
 # Collects Intune app protection (MAM) and app configuration policies.

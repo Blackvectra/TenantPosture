@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.TeamsTruth.Tests.ps1
 # Pins the Teams verdicts to what each Get-Cs* setting means (Microsoft

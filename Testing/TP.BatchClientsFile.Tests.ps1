@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.BatchClientsFile.Tests.ps1
 # TenantPosture
@@ -156,8 +156,13 @@ Describe 'Batch clients file' {
 
         It 'judges a product name taken from the record before connecting, and lets -RegisterApp name a file that is not there yet' {
             $script:EntrySrc | Should -Match 'Get-TPProductNamePattern'
-            $script:EntrySrc | Should -Match "-not \`$RegisterApp"
-            $script:EntrySrc | Should -Match "\`$regParams\['ClientsFile'\] = \`$clientsPath"
+            # An assessment needs a named clients file to exist; onboarding (Register-TPAssessmentApp.ps1)
+            # may name one that does not exist yet, and refuses only one it cannot read.
+            $script:EntrySrc | Should -Match ([regex]::Escape("`$ClientsFile -and `$clientLookup.Status -in @('Unreadable', 'NoFile')"))
+            $reg = Get-Content -LiteralPath (Join-Path $script:Root 'Register-TPAssessmentApp.ps1') -Raw
+            $reg | Should -Match ([regex]::Escape("`$ClientsFile -and `$clientLookup.Status -eq 'Unreadable'"))
+            $reg | Should -Not -Match "'NoFile'"
+            $reg | Should -Match "\`$regParams\['ClientsFile'\] = \`$clientsPath"
         }
     }
 

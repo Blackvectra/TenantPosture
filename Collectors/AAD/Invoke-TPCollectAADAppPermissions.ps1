@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADAppPermissions.ps1
 # Dependencies: Invoke-TPGraphRequest, Set-TPRawData, Get-TPNestedProperty,

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -745,7 +745,7 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
 
         It 'is not a Test-TPControl* function, so a full assessment never runs it' {
             @(Get-Command -Module TenantPosture -Name 'Test-TPControl*' | Where-Object { $_.Name -eq 'Test-TPDistributionLists' }) | Should -BeNullOrEmpty
-            (Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw) | Should -Match "Name 'Test-TPControl\*'"
+            ((& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)) | Should -Match "Name 'Test-TPControl\*'"
         }
     }
 
@@ -1541,7 +1541,9 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
             $old = @(Get-TPExoPreflightNotes -Floor $f76 -InstalledVersion ([version]'3.9.2'))
             $old.Count | Should -Be 1; $old[0].Level | Should -Be 'Error'
             $old[0].Text | Should -Match '3\.9\.2 is older than the 3\.10\.0 this PowerShell needs'
-            $f74 = Get-TPExoModuleFloor -PSVersion ([version]'7.4.6') -PSHomePath 'C:\Program Files\PowerShell\7'
+            # A floor with a ceiling (none is produced on the 7.6 floor today; the
+            # note stays for the next PowerShell line whose module range closes).
+            $f74 = [ordered]@{ Min = '3.7.2'; Max = '3.9.99'; Supported = $true; StoreBuild = $false; Reason = '' }
             $new = @(Get-TPExoPreflightNotes -Floor $f74 -InstalledVersion ([version]'3.10.0'))
             $new.Count | Should -Be 1; $new[0].Level | Should -Be 'Warning'; $new[0].Text | Should -Match 'newer than PowerShell'
             @(Get-TPExoPreflightNotes -Floor $f74 -InstalledVersion ([version]'3.8.0')).Count | Should -Be 0
@@ -1647,25 +1649,26 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
             $code | Should -Match 'Set-TPSensitiveFileContent'
         }
 
-        It 'the entry point''s -DistributionListsOnly block signs in to nothing but Exchange and runs before the Graph prerequisite check' {
-            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
-            $src | Should -Match '\[switch\]\s+\$DistributionListsOnly'
-            $start = $src.IndexOf('if ($DistributionListsOnly) {')
-            $start | Should -BeGreaterThan 0
-            $end = $src.IndexOf('exit ([int]$dlResult.ExitCode)', $start)
-            $end | Should -BeGreaterThan $start
-            $block = $src.Substring($start, $end - $start)
-            $block | Should -Match 'Invoke-TPDistributionListScan'
+        It 'the scan''s entry point signs in to nothing but Exchange, and -DistributionListsOnly forwards to it before the Graph prerequisite check' {
+            # Start-TPDistributionListScan.ps1 is the scan's entry point; Invoke-TPAssessment.ps1
+            # -DistributionListsOnly forwards there before the module loads.
+            $block = Get-Content -LiteralPath (Join-Path $script:Root 'Start-TPDistributionListScan.ps1') -Raw
+            $block | Should -Match 'Invoke-TPDistributionListScan @dlParams'
+            $block | Should -Match ([regex]::Escape('exit ([int]$dlResult.ExitCode)'))
             $block | Should -Not -Match 'Connect-TPServices|Connect-MgGraph|Connect-IPPSSession|Connect-MicrosoftTeams|Connect-SPOService'
-            $start | Should -BeLessThan $src.IndexOf('$moduleSpecs = @(') -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
-            $start | Should -BeGreaterThan $src.IndexOf('Start-TPWebServer')
+            $block | Should -Not -Match '\$moduleSpecs' -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
+            $src = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
+            $src | Should -Match '\[switch\]\s+\$DistributionListsOnly'
+            $fwd = $src.IndexOf("Script = 'Start-TPDistributionListScan.ps1'")
+            $fwd | Should -BeGreaterThan 0
+            $fwd | Should -BeLessThan $src.IndexOf('$moduleSpecs = @(') -Because 'the forward must come before the Graph / Teams prerequisite check'
+            $fwd | Should -BeLessThan $src.IndexOf('Import-TPEntryModule -ScriptDir') -Because 'the forward must come before the full run loads anything'
+            $fwd | Should -BeGreaterThan $src.IndexOf("Script = 'Start-TPWebViewer.ps1'") -Because '-Web keeps precedence over -DistributionListsOnly'
         }
 
-        It 'the entry point refuses an unconfirmable tenant, falls back to the routing domain for app-only, and shares the Exchange preflight wording' {
-            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
-            $start = $src.IndexOf('if ($DistributionListsOnly) {')
-            $end = $src.IndexOf('exit ([int]$dlResult.ExitCode)', $start)
-            $block = $src.Substring($start, $end - $start)
+        It 'the scan''s entry point refuses an unconfirmable tenant, falls back to the routing domain for app-only, and shares the Exchange preflight wording' {
+            $src = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
+            $block = Get-Content -LiteralPath (Join-Path $script:Root 'Start-TPDistributionListScan.ps1') -Raw
             $block | Should -Match 'Could not resolve a tenant ID for \$TenantDomain'
             $block.IndexOf('Could not resolve a tenant ID') | Should -BeLessThan $block.IndexOf('Invoke-TPDistributionListScan @dlParams') -Because 'the refusal must come before any sign-in'
             $block | Should -Match '-not \$dlAppOnly -and -not \$targetTenantId'
