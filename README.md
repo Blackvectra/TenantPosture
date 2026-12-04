@@ -25,7 +25,16 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 
 Connects to a Microsoft 365 tenant via delegated auth (or GDAP for MSP batch runs), collects raw configuration data across all M365 services, evaluates **254 security controls with license-aware scoring**, and produces client-ready HTML and Markdown reports with citations into six frameworks (CIS M365, CISA SCuBA, NIST 800-53r5, CMMC 2.0, ISO 27001, MITRE ATT&CK) plus CIS Controls v8.1, and a mapping to the ASD Essential Eight that names the requirements a control partly evidences and never states a maturity level ([mapping](docs/TP-ESSENTIAL-EIGHT.md)).
 
-**Zero writes to tenant. Read-only by design.**
+**An assessment run makes zero writes to the tenant. Read-only by design.** The few opt-in tools that do write (onboarding and the separate remediation script) live outside the assessment module; see [What writes, and what never does](#what-writes-and-what-never-does).
+
+```mermaid
+flowchart LR
+    A["Sign-in<br/>delegated · GDAP · app-only cert · managed identity"] --> C["Collectors<br/>GET-only Graph, read-only Exchange cmdlets, DNS"]
+    C -->|raw data, in memory| E["Evaluators<br/>controls.json, license-aware"]
+    E -->|findings| P["Publishers<br/>HTML · Markdown · XLSX · JSON"]
+    P --> O[("output/<br/>results JSON + reports")]
+    O -.->|offline, connects to nothing| V["Drift · fleet dashboard · proof of fix<br/>web viewer · MCP server"]
+```
 
 Four assessment entry points, and standalone offline tools that connect to nothing:
 
@@ -43,6 +52,20 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 | `New-TPHipaaReport.ps1` | **Offline, client-facing.** The HIPAA Security Rule report as HTML and PDF from a saved full-run results file: what was verified in Microsoft 365, what needs attention, what could not be checked, and the documentation checklist. `-ClientName`, `-PreparedBy`, `-Profile`, `-NoPdf`. See [Client-facing HIPAA report](#client-facing-hipaa-report-pdf) |
 | `New-TPAiUseReview.ps1` | **Offline, client-facing.** The AI use readiness review as HTML (and PDF with `-Pdf`) from a saved full-run results file: what the assessment observed about Microsoft Copilot seats and Copilot Studio agents, which recorded settings support AI use of the tenant's data, which need attention, what the organization itself has to decide and record, and the next steps by what each needs. A Copilot deployment gate over the approved blocker controls (not ready / no blockers found in the controls checked / cannot be determined), and with `-User` what each named account still needs. No score. `-ClientName`, `-PreparedBy`, `-Profile`, `-HIPAA` (ePHI wording only), `-User`, `-Pdf`. See [AI use readiness review](#ai-use-readiness-review-client-facing), [`docs/TP-AI-USE-REVIEW.md`](docs/TP-AI-USE-REVIEW.md) and, for government-cloud clients, [`docs/TP-COPILOT-VENDOR-EVIDENCE.md`](docs/TP-COPILOT-VENDOR-EVIDENCE.md) |
 | `Compare-TPTenantBaseline.ps1` | **Offline, internal.** Compares two tenants (a prospect and an existing client, say) against the NRG Security Baseline from two `-results.json` files. Any tier; only controls required at both are compared. Markdown, HTML and CSV; `-Anonymize` labels the tenants A and B. See [`docs/TP-TENANT-COMPARISON.md`](docs/TP-TENANT-COMPARISON.md) |
+
+### What writes, and what never does
+
+The read-only rule covers the assessment: the module, its collectors, evaluators and publishers. A handful of tools outside that load do write, each only when an operator runs it on purpose.
+
+| Component | Writes to a tenant? | What it writes |
+|---|---|---|
+| `Invoke-TPAssessment.ps1`, `Invoke-TPBatchAssessment.ps1`, sign-in triage, Email-IR | **No** | Graph calls are GET only, with one documented exception: the Conditional Access What If call, an evaluation that changes nothing. Exchange calls are read-only cmdlets. Output goes to local files. |
+| Offline tools (`New-TP*.ps1`, `Compare-TPTenantBaseline.ps1`), `-Web` viewer, `Start-TPMcpServer.ps1` | **No**, they connect to nothing | They read saved results files. The MCP server pseudonymizes identities by default and serves no incident-response output. |
+| `Sync-TPClientRegistry.ps1` | **No** | Reads GDAP relationships; writes only the local `clients.json` (with `-WhatIf` and a `.bak`). |
+| `Invoke-TPAssessment.ps1 -RegisterApp`, `Onboard/Register-TPTenantApp.ps1` | **Yes, once per tenant** | Creates the read-only app registration and certificate for app-only runs; grants consent only with `-GrantConsent`. |
+| `Onboard/Grant-TPManagedIdentityAccess.ps1` | **Yes, once per tenant** | Grants a managed identity the read permissions and Global Reader; `-WhatIf` supported. |
+| `Grant-TPGraphConsent.ps1` | No API writes itself | An administrator grants the read scopes in Microsoft's consent prompt. |
+| `Apply-TPBaseline.ps1` + `Apply/` | **Yes, by design** | Applies selected remediations from a results file. `-WhatIf` / `-Confirm` (ConfirmImpact High), a tenant-ID pin against the results file, a re-read before each change, and a JSON-lines rollback log. It is not part of the assessment and is never called by it. |
 
 ---
 
