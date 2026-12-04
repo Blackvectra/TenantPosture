@@ -400,6 +400,62 @@ function Test-TPControlTeamsWatermarks {
     Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowWatermarkForScreenSharing = True'
 }
 
+# ── TMS-3.5 External Meeting Content Sharing Restricted ──────────────────────
+# ContentSharingInExternalMeetings (meeting policy, per user; Teams Premium).
+# Microsoft Learn, "Prevent users from sharing content in external Teams meetings":
+#   EnabledForAnyone      — share in meetings any organization hosts (default)
+#   EnabledForTrustedOrgs — only in meetings trusted orgs and guests host
+#   Disabled              — never in external meetings
+# Any other value is outside the documented set and is not read.
+function Test-TPControlTeamsExternalContentSharing {
+    [CmdletBinding()] param()
+    $cid = 'TMS-3.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $cs = [string](Get-TPObjectField -Item $m -Key 'ContentSharingInExternalMeetings' -Default '')
+        switch ($cs) {
+            'Disabled'              { return @{ State = 'Satisfied'; Value = 'ContentSharingInExternalMeetings = Disabled'; Detail = 'Users cannot share content in meetings other organizations host.' } }
+            'EnabledForTrustedOrgs' { return @{ State = 'Satisfied'; Value = 'ContentSharingInExternalMeetings = EnabledForTrustedOrgs'; Detail = 'Users can share content only in meetings that trusted organizations and guests host.' } }
+            'EnabledForAnyone'      { return @{ State = 'Gap'; Value = 'ContentSharingInExternalMeetings = EnabledForAnyone'; Detail = 'Users can present their screen or apps in meetings any organization hosts, including organizations the tenant does not trust.' } }
+            ''                      { return @{ State = 'Unread'; Value = 'ContentSharingInExternalMeetings not returned' } }
+            default                 { return @{ State = 'Unread'; Value = "ContentSharingInExternalMeetings = $cs (not a documented value)" } }
+        }
+    }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'ContentSharingInExternalMeetings = EnabledForTrustedOrgs or Disabled'
+}
+
+# ── TMS-1.7 Anonymous Users Cannot Interact with Meeting Apps ────────────────
+# DisableAppInteractionForAnonymousUsers is on the tenant-wide meeting
+# configuration (Set-CsTeamsMeetingConfiguration), not a policy: there is no
+# per-user assignment to resolve. Anonymous participants can interact with
+# apps by default (Microsoft Learn, "Manage anonymous participant access to
+# Teams meetings and events"). With DisableAnonymousJoin on, anonymous users
+# cannot join any meeting, so the setting has nothing to act on.
+function Test-TPControlTeamsAnonymousAppInteraction {
+    [CmdletBinding()] param()
+    $cid = 'TMS-1.7'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $mcfg = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingConfiguration'
+    if ($null -eq $mcfg) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The Teams meeting configuration (Get-CsTeamsMeetingConfiguration) was not collected; not assessed.'
+        return
+    }
+    $off      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mcfg -Key 'DisableAppInteractionForAnonymousUsers' -Default $null)
+    $noAnonym = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mcfg -Key 'DisableAnonymousJoin' -Default $null)
+    if ($null -eq $off) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'DisableAppInteractionForAnonymousUsers was not returned by Get-CsTeamsMeetingConfiguration; not assessed.'
+    } elseif ($off -eq $true) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Anonymous meeting participants cannot interact with apps in meetings (DisableAppInteractionForAnonymousUsers = True).'
+    } elseif ($noAnonym -eq $true) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Anonymous users cannot join meetings in this organization (DisableAnonymousJoin = True), so app interaction for anonymous users has nothing to act on. DisableAppInteractionForAnonymousUsers = False would take effect if anonymous join were turned on.'
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail 'Anonymous meeting participants can interact with apps already in a meeting (the default). They inherit the Global app permission policy, so any app it allows is reachable by people who are not signed in.' `
+            -CurrentValue 'DisableAppInteractionForAnonymousUsers = False' -RequiredValue 'DisableAppInteractionForAnonymousUsers = True' -Remediation $ctrl.Remediation
+    }
+}
+
 # ── TMS-3.2 Auto-Admit Only Organization Users ────────────────────────────────
 # Who bypasses the lobby (Microsoft):
 #   OrganizerOnly / EveryoneInCompanyExcludingGuests — only the organization

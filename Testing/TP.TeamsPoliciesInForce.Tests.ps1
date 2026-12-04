@@ -215,4 +215,73 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
         Collect $o
         (Verdict 'Test-TPControlTeamsCloudRecording' 'TMS-5.5').State | Should -Be 'Satisfied'
     }
+
+    # ── TMS-3.5: external meeting content sharing (meeting policy, per user) ──
+    # Learn, "Prevent users from sharing content in external Teams meetings":
+    # EnabledForAnyone (default) / EnabledForTrustedOrgs / Disabled.
+    It 'TMS-3.5: an assigned policy that shares with any org is the Gap even when Global is restricted' {
+        $o = Base
+        $o['Get-CsTeamsMeetingPolicy'] = @(([pscustomobject]@{ Identity = 'Global'; ContentSharingInExternalMeetings = 'EnabledForTrustedOrgs' }),
+                                           ([pscustomobject]@{ Identity = 'Tag:Sales'; ContentSharingInExternalMeetings = 'EnabledForAnyone' }))
+        $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User))
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsExternalContentSharing' 'TMS-3.5'
+        $f.State  | Should -Be 'Gap'
+        $f.Detail | Should -Match 'Sales'
+        $f.CurrentValue | Should -Match 'EnabledForAnyone'
+    }
+    It 'TMS-3.5: Disabled and EnabledForTrustedOrgs in every policy in force pass' {
+        $o = Base
+        $o['Get-CsTeamsMeetingPolicy'] = @(([pscustomobject]@{ Identity = 'Global'; ContentSharingInExternalMeetings = 'Disabled' }),
+                                           ([pscustomobject]@{ Identity = 'Tag:Sales'; ContentSharingInExternalMeetings = 'EnabledForTrustedOrgs' }))
+        $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User))
+        Collect $o
+        (Verdict 'Test-TPControlTeamsExternalContentSharing' 'TMS-3.5').State | Should -Be 'Satisfied'
+    }
+    It 'TMS-3.5: a value outside Microsoft''s documented set, or none, is not read, never a pass' {
+        foreach ($val in @('SomethingNew', $null)) {
+            $o = Base
+            $g = [pscustomobject]@{ Identity = 'Global' }
+            if ($null -ne $val) { $g | Add-Member -NotePropertyName ContentSharingInExternalMeetings -NotePropertyValue $val }
+            $o['Get-CsTeamsMeetingPolicy'] = @($g)
+            Collect $o
+            (Verdict 'Test-TPControlTeamsExternalContentSharing' 'TMS-3.5').State | Should -Be 'NotApplicable'
+        }
+    }
+
+    # ── TMS-1.7: anonymous app interaction (tenant-wide meeting configuration) ──
+    # Learn, "Manage anonymous participant access": Set-CsTeamsMeetingConfiguration
+    # -DisableAppInteractionForAnonymousUsers; anonymous users can interact by default.
+    It 'TMS-1.7: anonymous users interacting with meeting apps (the default) is a Gap' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $false; DisableAppInteractionForAnonymousUsers = $false }
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7'
+        $f.State | Should -Be 'Gap'
+        $f.CurrentValue | Should -Match 'DisableAppInteractionForAnonymousUsers = False'
+    }
+    It 'TMS-1.7: app interaction off for anonymous users passes' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $false; DisableAppInteractionForAnonymousUsers = $true }
+        Collect $o
+        (Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7').State | Should -Be 'Satisfied'
+    }
+    It 'TMS-1.7: with anonymous join off for the organization the setting has nothing to act on' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $true; DisableAppInteractionForAnonymousUsers = $false }
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'DisableAnonymousJoin = True'
+    }
+    It 'TMS-1.7: the setting not returned, a string "False", and a failed read' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $false }
+        Collect $o
+        (Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7').State | Should -Be 'NotApplicable'
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = 'False'; DisableAppInteractionForAnonymousUsers = 'False' }
+        Collect $o
+        (Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7').State | Should -Be 'Gap' -Because 'the text "False" is False, never a [bool] cast to True'
+        $o = Base; $o.Remove('Get-CsTeamsMeetingConfiguration')
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'not collected'
+    }
 }
