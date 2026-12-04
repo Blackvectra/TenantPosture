@@ -360,6 +360,8 @@ Describe 'Unread booleans in the Purview and collaboration controls are unknown'
             function script:Teams([hashtable] $Sections) {
                 $st = @{}; foreach ($k in $Sections.Keys) { $st[$k] = 'Collected' }
                 $d = @{ SectionStatus = $st }; foreach ($k in $Sections.Keys) { $d[$k] = $Sections[$k] }
+                # The collector reads every instance of a policy type; here Global is the only one.
+                $d.PolicyInstances = @{}; foreach ($k in $Sections.Keys) { $d.PolicyInstances[$k] = @(@{ Identity = 'Global'; Settings = $Sections[$k] }) }
                 Set-TPRawData -Key 'Teams' -Data (Raw $d)
             }
             $script:Closed = @{ AllowWebinars = 'Enabled'; EventAccessType = 'EveryoneInCompanyExcludingGuests'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests' }

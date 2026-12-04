@@ -141,7 +141,7 @@ Describe 'Benchmark mapping' {
             function script:Teams([hashtable] $Meeting) {
                 Clear-TPState
                 Set-TPRawData -Key 'Teams' -Data ([ordered]@{ CollectorId = 'Teams'; CollectedAt = '2026-10-26T00:00:00Z'; Success = $true
-                    Data = @{ MeetingPolicy = $Meeting; SectionStatus = @{ MeetingPolicy = 'Collected' } } })
+                    Data = @{ MeetingPolicy = $Meeting; PolicyInstances = @{ MeetingPolicy = @(@{ Identity = 'Global'; Settings = $Meeting }) }; SectionStatus = @{ MeetingPolicy = 'Collected' } } })
                 Test-TPControlTeamsMeetingRecordingScope | Out-Null
                 @(Get-TPFindings | Where-Object ControlId -eq 'TMS-4.1')[0]
             }
