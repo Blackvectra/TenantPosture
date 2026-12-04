@@ -163,6 +163,41 @@ Describe 'Teams controls read the setting they name' {
         Set-TPRawData -Key 'Purview' -Data @{ Success = $true; Data = @{ DLPPolicies = @(); SectionStatus = @{ DLPPolicies = 'Failed' } } }
         (Verdict 'Test-TPControlTeamsChatCopy' 'TMS-3.4').State | Should -Be 'NotApplicable'
     }
+    It 'a setting delivered as the text "False" reads as off, never on, and an unrecognized value is not assessed (was: [bool]"False" is $true)' {
+        $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AllowExternalParticipantGiveRequestControl = 'False'
+        $o['Get-CsTeamsClientConfiguration'].AllowEmailIntoChannel = 'False'
+        $o['Get-CsTenantFederationConfiguration'].AllowFederatedUsers = 'False'
+        Collect $o
+        (Get-TPRawData -Key 'Teams').Data.MeetingPolicy.AllowExternalParticipantGiveRequestControl | Should -BeExactly $false
+        (Verdict 'Test-TPControlTeams' 'TMS-1.4').State | Should -Be 'Satisfied'
+        (Verdict 'Test-TPControlTeamsEmailIntegration' 'TMS-2.4').State | Should -Be 'Satisfied'
+        (Verdict 'Test-TPControlTeamsExternalChat' 'TMS-2.7').State | Should -Be 'Satisfied' -Because 'federation is off'
+        $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AllowExternalParticipantGiveRequestControl = 'sometimes'; Collect $o
+        (Verdict 'Test-TPControlTeams' 'TMS-1.4').State | Should -Be 'NotApplicable'
+    }
+    It 'a real boolean is read exactly as before' {
+        $o = Defaults; Collect $o
+        (Get-TPRawData -Key 'Teams').Data.ClientConfiguration.AllowEmailIntoChannel | Should -BeExactly $true
+        (Verdict 'Test-TPControlTeamsEmailIntegration' 'TMS-2.4').State | Should -Be 'Gap'
+        (Verdict 'Test-TPControlTeams' 'TMS-1.4').State | Should -Be 'Satisfied'
+    }
+    It 'TMS-4.4: an event type that is on but whose attendee setting was not returned is unknown, never closed (was: Satisfied)' {
+        $o = Defaults
+        $o['Get-CsTeamsEventsPolicy'] = [pscustomobject]@{ AllowWebinars = 'Enabled'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests' }
+        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ AllowBroadcastScheduling = $false; BroadcastAttendeeVisibilityMode = 'Everyone' }
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'EventAccessType'
+        # Webinars off: nothing unread, so the restricted town halls pass as before.
+        $o['Get-CsTeamsEventsPolicy'].AllowWebinars = 'Disabled'; Collect $o
+        (Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4').State | Should -Be 'Satisfied'
+        # An open town hall beside an unread webinar setting is still the exposure it is, and says what was not read.
+        $o['Get-CsTeamsEventsPolicy'].AllowWebinars = 'Enabled'; $o['Get-CsTeamsEventsPolicy'].TownhallEventAttendeeAccess = 'Everyone'; Collect $o
+        $f = Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4'
+        $f.State  | Should -Be 'Gap'
+        $f.Detail | Should -Match 'EventAccessType'
+    }
 }
 
 # CIS Microsoft 365 v7.0.0 Teams recommendations no earlier control read (TMS-5.x,

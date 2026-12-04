@@ -45,7 +45,9 @@ function Invoke-TPCollectTeams {
         }
     }
     $f = { param($o, $k) Get-TPObjectField -Item $o -Key $k -Default $null }
-    $b = { param($o, $k) $v = Get-TPObjectField -Item $o -Key $k -Default $null; if ($null -eq $v) { $null } else { [bool]$v } }
+    # ConvertTo-TPTriStateBool, never [bool]: [bool]'False' is $true, so a value
+    # delivered as text would have read "off" as "on".
+    $b = { param($o, $k) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $o -Key $k -Default $null) }
     # Runs one Get-Cs* read into its section. A cmdlet the session does not
     # expose is a failed read, never "none configured".
     $section = {
