@@ -201,6 +201,8 @@ Confirmed by the 2026-10-04 review; none of them produces a clean conclusion fro
 
 These fixes passed their tests but have not been seen working against a real tenant or workstation.
 
+- **Read-only Exchange session (`-CommandName`).** The Exchange Online service decides which listed cmdlets a `-CommandName` sign-in imports; how it treats a listed cmdlet the signed-in role cannot run is not documented and was checked only against stubs. Expected: the sign-in succeeds and the console names the missing cmdlets. Check on the first live run that Exchange connects, that the "Not in this Exchange session" line names nothing unexpected, and that the Exchange, Defender and distribution-list sections collect as they did on the previous run of the same tenant.
+
 - **Sign-in triage.** The recent sign-ins read now retries without its property list if Graph rejects
   it (BadRequest). Confirm the section completes and SIGNIN-1.4 names only active risky users.
 - **Email assessment findings.** EMAIL-3.1 (display-name-only leads rank below strong leads) and

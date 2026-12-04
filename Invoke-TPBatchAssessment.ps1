@@ -383,8 +383,15 @@ foreach ($client in $clients) {
         if (-not $tenantMismatch) {
             # Connect EXO via delegated org
             Write-Host "  [-] Connecting EXO → $($client.DelegatedOrg)..." -ForegroundColor DarkGray
-            Connect-ExchangeOnline -DelegatedOrganization $client.DelegatedOrg `
-                -ShowBanner:$false -ErrorAction Stop
+            # The assessment reuses this session, so it is opened the way the
+            # assessment's own sign-in opens it: only the Get-* cmdlets the
+            # collectors run (Get-TPExchangeReadCommand), when the installed
+            # Connect-ExchangeOnline has -CommandName.
+            $batchExoParams = @{ DelegatedOrganization = $client.DelegatedOrg; ShowBanner = $false; ErrorAction = 'Stop' }
+            if ((Get-Command Connect-ExchangeOnline -ErrorAction Stop).Parameters.ContainsKey('CommandName')) {
+                $batchExoParams['CommandName'] = Get-TPExchangeReadCommand
+            }
+            Connect-ExchangeOnline @batchExoParams
 
             # Same defense-in-depth for EXO. Get-ConnectionInformation surfaces
             # the actual tenant of the established session — compare against

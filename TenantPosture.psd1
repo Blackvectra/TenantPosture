@@ -133,6 +133,7 @@
         'Invoke-TPCollectPhase',
         'Invoke-TPEvaluatePhase',
         'Invoke-TPPublishPhase',
+        'Get-TPExchangeReadCommand',
         'Set-TPThirdPartyEdr',
         'Set-TPThirdPartyAwareness',
         'Set-TPEmergencyAccessApproval',

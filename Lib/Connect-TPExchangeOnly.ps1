@@ -10,7 +10,7 @@
 #
 # Sets:     nothing (returns the connection summary)
 # Consumes: nothing
-# Cmdlets:  Connect-ExchangeOnline, Get-ConnectionInformation, Get-Command
+# Cmdlets:  Connect-ExchangeOnline (-CommandName from Get-TPExchangeReadCommand), Get-ConnectionInformation, Get-Command
 #
 # Same sign-in rules as Connect-TPServices: the WAM broker is kept off so the system
 # browser handles the sign-in with the same MFA and Conditional Access; -DisableWAM is
@@ -99,6 +99,9 @@ function Connect-TPExchangeOnly {
     $cmd = Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue
     $pmap = if ($cmd) { Get-TPObjectField -Item $cmd -Key 'Parameters' -Default $null } else { $null }
     if ($null -ne $pmap -and $pmap.ContainsKey('DisableWAM')) { $params['DisableWAM'] = $true }
+    # The scan only reads: the session imports only the Get-* cmdlets in
+    # Get-TPExchangeReadCommand (passed when the installed cmdlet has -CommandName).
+    if ($null -ne $pmap -and $pmap.ContainsKey('CommandName')) { $params['CommandName'] = Get-TPExchangeReadCommand }
     if ($isAppOnly) {
         $params['AppId'] = $AppId; $params['CertificateThumbprint'] = $CertificateThumbprint; $params['Organization'] = $OrganizationDomain
     } else {

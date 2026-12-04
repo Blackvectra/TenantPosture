@@ -96,6 +96,9 @@ function Invoke-TPConnectPhase {
         if ($targetTenantId)     { $connectParams['ExpectedTenantId']      = $targetTenantId }
         if ($targetDelegatedOrg) { $connectParams['DelegatedOrganization'] = $targetDelegatedOrg }
     }
+    # The Exchange Online session holds only the Get-* cmdlets the collectors
+    # run (Get-TPExchangeReadCommand). Changed in this phase, not moved code.
+    $connectParams['ReadOnlyExchange'] = $true
     if ($SkipPurview) { $connectParams['SkipPurview'] = $true }
     if ($SkipTeams)   { $connectParams['SkipTeams']   = $true }
     # SharePoint tenant settings come from Graph; the Management Shell (a
