@@ -238,9 +238,9 @@ function Test-TPControlTeamsSecurityReporting {
                 @{ K = 'ReportJunkToCustomizedAddress'; Want = $true; Ok = 'Junk reports go to the reporting mailbox.'; Bad = 'Junk reports do not go to a reporting mailbox (ReportJunkToCustomizedAddress = False).' },
                 @{ K = 'ReportNotJunkToCustomizedAddress'; Want = $true; Ok = 'Not-junk reports go to the reporting mailbox.'; Bad = 'Not-junk reports do not go to a reporting mailbox (ReportNotJunkToCustomizedAddress = False).' },
                 @{ K = 'ReportPhishToCustomizedAddress'; Want = $true; Ok = 'Phishing reports go to the reporting mailbox.'; Bad = 'Phishing reports do not go to a reporting mailbox (ReportPhishToCustomizedAddress = False).' })) {
-            $v = Get-TPObjectField -Item $rsp -Key $sw.K -Default $null
+            $v = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rsp -Key $sw.K -Default $null)
             if ($null -eq $v) { $unread += "$($sw.K) was not returned." }
-            elseif ([bool]$v -eq $sw.Want) { $verified += $sw.Ok }
+            elseif ($v -eq $sw.Want) { $verified += $sw.Ok }
             else { $short += $sw.Bad }
         }
         foreach ($k in @('ReportJunkAddresses', 'ReportNotJunkAddresses', 'ReportPhishAddresses')) {

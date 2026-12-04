@@ -194,7 +194,7 @@ function Invoke-TPCollectPowerPlatform {
                 foreach ($n in $Names) {
                     foreach ($p in @($n, "powerPlatform.governance.$n")) {
                         $v = Get-TPNestedProperty -Object $ts -Path $p -Default $null
-                        if ($null -ne $v) { return [bool]$v }
+                        if ($null -ne $v) { return (ConvertTo-TPTriStateBool $v) }
                     }
                 }
                 return $null

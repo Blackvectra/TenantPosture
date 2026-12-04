@@ -34,9 +34,9 @@ function Get-TPTeamsFederationMode {
     [CmdletBinding()]
     param([AllowNull()] $Federation)
     if (-not $Federation) { return $null }
-    $on = Get-TPObjectField -Item $Federation -Key 'AllowFederatedUsers' -Default $null
+    $on = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $Federation -Key 'AllowFederatedUsers' -Default $null)
     if ($null -eq $on) { return $null }
-    if (-not [bool]$on) { return 'Disabled' }
+    if (-not $on) { return 'Disabled' }
     if (@(Get-TPObjectField -Item $Federation -Key 'AllowedDomains' -Default @() | Where-Object { $_ }).Count -gt 0) { return 'AllowList' }
     if (@(Get-TPObjectField -Item $Federation -Key 'BlockedDomains' -Default @() | Where-Object { $_ }).Count -gt 0) { return 'BlockList' }
     return 'Open'
@@ -64,13 +64,13 @@ function Get-TPTeamsStorageProviderState {
     $core = [ordered]@{ Dropbox = 'AllowDropBox'; Box = 'AllowBox'; 'Google Drive' = 'AllowGoogleDrive'; ShareFile = 'AllowShareFile' }
     $enabled = @(); $unread = @(); $checked = @()
     foreach ($k in $core.Keys) {
-        $v = Get-TPObjectField -Item $ClientConfiguration -Key $core[$k] -Default $null
-        if ($null -eq $v) { $unread += $k } else { $checked += $k; if ([bool]$v) { $enabled += $k } }
+        $v = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $ClientConfiguration -Key $core[$k] -Default $null)
+        if ($null -eq $v) { $unread += $k } else { $checked += $k; if ($v) { $enabled += $k } }
     }
     $note = ''
-    $eg = Get-TPObjectField -Item $ClientConfiguration -Key 'AllowEgnyte' -Default $null
+    $eg = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $ClientConfiguration -Key 'AllowEgnyte' -Default $null)
     if ($null -eq $eg) { $note = ' Egnyte was not reported by this MicrosoftTeams module version and was not checked.' }
-    else { $checked += 'Egnyte'; if ([bool]$eg) { $enabled += 'Egnyte' } }
+    else { $checked += 'Egnyte'; if ($eg) { $enabled += 'Egnyte' } }
     return @{ Enabled = $enabled; Unread = $unread; Checked = $checked; Note = $note }
 }
 
@@ -122,8 +122,8 @@ function Test-TPControlTeams {
     $c = Get-TPControlById -ControlId 'TMS-1.3'
     if ($c) {
         $cit   = Get-TPFrameworkCitations -ControlId 'TMS-1.3'
-        $orgNo = Get-TPObjectField -Item $mcfg -Key 'DisableAnonymousJoin' -Default $null
-        $join  = Get-TPObjectField -Item $meet -Key 'AllowAnonymousUsersToJoinMeeting' -Default $null
+        $orgNo = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mcfg -Key 'DisableAnonymousJoin' -Default $null)
+        $join  = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $meet -Key 'AllowAnonymousUsersToJoinMeeting' -Default $null)
         $admit = [string](Get-TPObjectField -Item $meet -Key 'AutoAdmittedUsers' -Default '')
         if ($orgNo -eq $true) {
             Add-TPFinding -ControlId 'TMS-1.3' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'Anonymous join: blocked organization-wide (DisableAnonymousJoin)'
@@ -147,8 +147,8 @@ function Test-TPControlTeams {
     $c = Get-TPControlById -ControlId 'TMS-1.2'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'TMS-1.2'
-        $consumer = Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumer' -Default $null
-        $inbound  = Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumerInbound' -Default $null
+        $consumer = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumer' -Default $null)
+        $inbound  = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumerInbound' -Default $null)
         if ($consumer -eq $false) {
             Add-TPFinding -ControlId 'TMS-1.2' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'Consumer Teams: blocked'
         } elseif ($null -eq $consumer -or $null -eq $inbound) {
@@ -169,11 +169,11 @@ function Test-TPControlTeams {
     $c = Get-TPControlById -ControlId 'TMS-1.4'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'TMS-1.4'
-        $give = Get-TPObjectField -Item $meet -Key 'AllowExternalParticipantGiveRequestControl' -Default $null
+        $give = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $meet -Key 'AllowExternalParticipantGiveRequestControl' -Default $null)
         if ($null -eq $give) {
             Add-TPFinding -ControlId 'TMS-1.4' -State 'NotApplicable' -Category 'Teams' -Title $c.Title -FrameworkIds $cit `
                 -Detail 'AllowExternalParticipantGiveRequestControl was not collected; not assessed.'
-        } elseif (-not [bool]$give) {
+        } elseif (-not $give) {
             Add-TPFinding -ControlId 'TMS-1.4' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'External participants cannot give or request control'
         } else {
             Add-TPFinding -ControlId 'TMS-1.4' -State 'Gap' -Category 'Teams' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit `
@@ -189,7 +189,7 @@ function Test-TPControlTeams {
     $c = Get-TPControlById -ControlId 'TMS-1.6'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'TMS-1.6'
-        $guest = Get-TPObjectField -Item $cli -Key 'AllowGuestUser' -Default $null
+        $guest = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $cli -Key 'AllowGuestUser' -Default $null)
         $invites = ''
         foreach ($src in @(@{ K = 'AAD-IdentityGovernance'; P = 'Data.ExternalCollab.AllowInvitesFrom' }, @{ K = 'AAD-AuthPolicies'; P = 'Data.AuthorizationPolicy.AllowInvitesFrom' })) {
             $r = Get-TPRawData -Key $src.K
@@ -200,7 +200,7 @@ function Test-TPControlTeams {
         }
         if ($null -eq $guest) {
             Add-TPFinding -ControlId 'TMS-1.6' -State 'NotApplicable' -Category 'Teams' -Title $c.Title -FrameworkIds $cit -Detail 'AllowGuestUser (Teams client configuration) was not collected; not assessed.'
-        } elseif (-not [bool]$guest) {
+        } elseif (-not $guest) {
             Add-TPFinding -ControlId 'TMS-1.6' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'Teams guest access: off'
         } elseif (-not $invites) {
             Add-TPFinding -ControlId 'TMS-1.6' -State 'NotApplicable' -Category 'Teams' -Title $c.Title -FrameworkIds $cit `
@@ -314,10 +314,10 @@ function Test-TPControlTeamsEmailIntegration {
     $cid = 'TMS-2.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $cli = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'ClientConfiguration'
-    $emailInt = Get-TPObjectField -Item $cli -Key 'AllowEmailIntoChannel' -Default $null
+    $emailInt = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $cli -Key 'AllowEmailIntoChannel' -Default $null)
     if ($null -eq $emailInt) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowEmailIntoChannel (Teams client configuration) was not collected; not assessed.'
-    } elseif (-not [bool]$emailInt) {
+    } elseif (-not $emailInt) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Email into Teams channels is disabled.'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Email can be sent directly into Teams channels. A channel email address is a way to put a message, and any attachment, in front of the channel''s members.' -CurrentValue 'AllowEmailIntoChannel = True' -Remediation $ctrl.Remediation
@@ -344,10 +344,10 @@ function Test-TPControlTeamsBroadChannel {
     $cid = 'TMS-2.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $broad = Get-TPObjectField -Item $meet -Key 'AllowChannelMeetingScheduling' -Default $null
+    $broad = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $meet -Key 'AllowChannelMeetingScheduling' -Default $null)
     if ($null -eq $broad) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowChannelMeetingScheduling (global meeting policy) was not collected; not assessed.'
-    } elseif (-not [bool]$broad) {
+    } elseif (-not $broad) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Channel meeting scheduling is off in the global meeting policy.'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Channel meeting scheduling is on — a channel meeting invites every channel member, including guests. Review channel membership before relying on it.' -CurrentValue 'AllowChannelMeetingScheduling = True' -Remediation $ctrl.Remediation
@@ -379,10 +379,10 @@ function Test-TPControlTeamsPSTN {
     $cid = 'TMS-2.8'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $pstn = Get-TPObjectField -Item $meet -Key 'AllowPSTNUsersToBypassLobby' -Default $null
+    $pstn = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $meet -Key 'AllowPSTNUsersToBypassLobby' -Default $null)
     if ($null -eq $pstn) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowPSTNUsersToBypassLobby (global meeting policy) was not collected; not assessed.'
-    } elseif (-not [bool]$pstn) {
+    } elseif (-not $pstn) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'PSTN dial-in users cannot bypass the lobby — they wait for admission like other external participants.'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PSTN dial-in users bypass the meeting lobby. Anyone who dials the meeting number joins directly without admission.' -CurrentValue 'AllowPSTNUsersToBypassLobby = True' -RequiredValue 'AllowPSTNUsersToBypassLobby = False' -Remediation $ctrl.Remediation
@@ -397,10 +397,10 @@ function Test-TPControlTeamsWatermarks {
     $cid = 'TMS-3.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $wm = Get-TPObjectField -Item $meet -Key 'AllowWatermarkForScreenSharing' -Default $null
+    $wm = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $meet -Key 'AllowWatermarkForScreenSharing' -Default $null)
     if ($null -eq $wm) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowWatermarkForScreenSharing (global meeting policy) was not collected; not assessed.'
-    } elseif ([bool]$wm) {
+    } elseif ($wm) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Organizers can watermark shared content in meetings, showing each viewer''s email address over it.'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Watermarking of shared content is off in the global meeting policy. A leaked screenshot of a sensitive meeting cannot be traced to the participant who took it.' -CurrentValue 'AllowWatermarkForScreenSharing = False' -Remediation $ctrl.Remediation
@@ -552,10 +552,10 @@ function Test-TPControlTeamsAnonymousStart {
     $cid = 'TMS-4.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $anonStart = Get-TPObjectField -Item $meet -Key 'AllowAnonymousUsersToStartMeeting' -Default $null
+    $anonStart = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $meet -Key 'AllowAnonymousUsersToStartMeeting' -Default $null)
     if ($null -eq $anonStart) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowAnonymousUsersToStartMeeting (global meeting policy) was not collected; not assessed.'
-    } elseif (-not [bool]$anonStart) {
+    } elseif (-not $anonStart) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Anonymous users cannot start Teams meetings independently.'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Anonymous users can start meetings. Unidentified external users can initiate calls into your organization.' -CurrentValue 'AllowAnonymousUsersToStartMeeting = $true' -RequiredValue '$false' -Remediation $ctrl.Remediation
@@ -596,13 +596,16 @@ function Test-TPControlTeamsLiveEvents {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The Teams events policy (Get-CsTeamsEventsPolicy) was not collected; not assessed.'
         return
     }
-    $open = @(); $closed = @()
+    # An event type that is not turned off and whose attendee setting was not
+    # returned is unknown, never closed: it used to drop out of both lists, so
+    # a restricted town hall beside an unread webinar setting passed.
+    $open = @(); $closed = @(); $eventUnread = @()
     $web = [string](Get-TPObjectField -Item $ev -Key 'AllowWebinars' -Default '')
     $webAccess = [string](Get-TPObjectField -Item $ev -Key 'EventAccessType' -Default '')
-    if ($web -eq 'Disabled') { $closed += 'webinars (off)' } elseif ($webAccess -eq 'Everyone') { $open += 'webinars (EventAccessType = Everyone)' } elseif ($webAccess) { $closed += "webinars ($webAccess)" }
+    if ($web -eq 'Disabled') { $closed += 'webinars (off)' } elseif ($webAccess -eq 'Everyone') { $open += 'webinars (EventAccessType = Everyone)' } elseif ($webAccess) { $closed += "webinars ($webAccess)" } else { $eventUnread += 'EventAccessType (webinar attendees)' }
     $th = [string](Get-TPObjectField -Item $ev -Key 'AllowTownhalls' -Default '')
     $thAccess = [string](Get-TPObjectField -Item $ev -Key 'TownhallEventAttendeeAccess' -Default '')
-    if ($th -eq 'Disabled') { $closed += 'town halls (off)' } elseif ($thAccess -eq 'Everyone') { $open += 'town halls (TownhallEventAttendeeAccess = Everyone)' } elseif ($thAccess) { $closed += "town halls ($thAccess)" }
+    if ($th -eq 'Disabled') { $closed += 'town halls (off)' } elseif ($thAccess -eq 'Everyone') { $open += 'town halls (TownhallEventAttendeeAccess = Everyone)' } elseif ($thAccess) { $closed += "town halls ($thAccess)" } else { $eventUnread += 'TownhallEventAttendeeAccess (town hall attendees)' }
     # Live events scheduled before the June 30, 2026 retirement stay attendable
     # through February 28, 2027 (Test-TPLiveEventsSupported), and the broadcast
     # policy's attendee setting still decides who can join one. The tool does not
@@ -626,15 +629,17 @@ function Test-TPControlTeamsLiveEvents {
         }
     }
     $liveNote = if ($liveUnread) { " Not read: $liveUnread, so who can attend live events scheduled before the June 30, 2026 retirement (supported through February 28, 2027) is unknown." } else { '' }
+    $eventNote = if ($eventUnread.Count -gt 0) { " Not returned by the events policy: $($eventUnread -join ', '), so who can attend that event type is unknown." } else { '' }
     if (($open.Count + $closed.Count) -eq 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The events policy returned neither webinar nor town hall attendee settings; not assessed.'
-    } elseif ($open.Count -eq 0 -and $liveUnread) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "Not assessed. No webinar or town hall is open to anonymous internet users ($($closed -join '; ')).$liveNote Confirm with Get-CsTeamsMeetingBroadcastPolicy -Identity Global."
+    } elseif ($open.Count -eq 0 -and ($liveUnread -or $eventUnread.Count -gt 0)) {
+        $confirm = @(if ($eventUnread.Count -gt 0) { 'Get-CsTeamsEventsPolicy -Identity Global' }; if ($liveUnread) { 'Get-CsTeamsMeetingBroadcastPolicy -Identity Global' }) -join ' and '
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "Not assessed. None of the event types read is open to anonymous internet users ($($closed -join '; ')).$eventNote$liveNote Confirm with $confirm."
     } elseif ($open.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No Teams event type can be attended by anonymous internet users: $($closed -join '; ')."
     } elseif ($closed.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '); restricted: $($closed -join '; ').$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '); restricted: $($closed -join '; ').$eventNote$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '). Organizers can publish company content to a fully public, unauthenticated audience.$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '). Organizers can publish company content to a fully public, unauthenticated audience.$eventNote$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
     }
 }

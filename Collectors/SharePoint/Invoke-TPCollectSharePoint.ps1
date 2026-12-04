@@ -60,7 +60,7 @@ function Invoke-TPCollectSharePoint {
                 # default read an absent isLegacyAuthProtocolsEnabled as
                 # "legacy auth disabled" (SPO-1.3 pass) and an absent
                 # isUnmanagedSyncAppForTenantRestricted as "not restricted".
-                $flag = { param([string] $k) $v = Get-TPObjectField -Item $settings -Key $k -Default $null; if ($null -eq $v) { $null } else { [bool]$v } }
+                $flag = { param([string] $k) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $settings -Key $k -Default $null) }
                 $result.Data.TenantSettings = @{
                     IsLegacyAuthProtocolsEnabled         = (& $flag 'isLegacyAuthProtocolsEnabled')
                     IsLoopEnabled                        = (& $flag 'isLoopEnabled')
