@@ -142,10 +142,16 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
             $offenders | Should -BeNullOrEmpty -Because 'All file ops must use -LiteralPath to prevent wildcard expansion (ASVS V12.3.1)'
         }
 
-        It 'Orchestrator validates OutputPath against traversal sequences' {
-            $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
-            $content  = Get-Content -LiteralPath $orchPath -Raw
-            $content | Should -Match '\.\.\[/\\\\]' -Because 'OutputPath must reject ../ sequences (OWASP A01)'
+        It 'Every entry script with -OutputPath rejects traversal sequences through Resolve-TPEntryOutputPath' {
+            # OWASP A01: the rule lives once, in Lib/Initialize-TPEntryPoint.ps1; each entry script calls it.
+            $helperPath = Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryPoint.ps1'
+            (Get-Content -LiteralPath $helperPath -Raw) | Should -Match '\.\.\[/\\\\]' -Because 'OutputPath must reject ../ sequences (OWASP A01)'
+            foreach ($name in 'Invoke-TPAssessment.ps1', 'Start-TPWebViewer.ps1', 'Start-TPDistributionListScan.ps1') {
+                (Get-Content -LiteralPath (Join-Path $script:RepoRoot $name) -Raw) | Should -Match 'Resolve-TPEntryOutputPath -Path \$OutputPath' -Because "$name must validate -OutputPath"
+            }
+            . $helperPath
+            { Resolve-TPEntryOutputPath -Path '../escape' -ScriptDir $script:RepoRoot } | Should -Throw '*traversal*'
+            { Resolve-TPEntryOutputPath -Path 'a\..\b' -ScriptDir $script:RepoRoot } | Should -Throw '*traversal*'
         }
 
         It 'tenantTag is sanitized before use in file path' {
@@ -279,10 +285,15 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
             $content | Should -Not -Match "StrictMode.*intentionally off" -Because 'Disabling StrictMode for "safe property access" is wrong — use null-coalescing operators instead'
         }
 
-        It 'WAM broker is disabled before module load' {
-            $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
-            $content  = Get-Content -LiteralPath $orchPath -Raw
-            $content | Should -Match 'MSAL_ALLOW_BROKER.*0' -Because 'WAM broker causes RuntimeBroker crashes when elevated'
+        It 'WAM broker is disabled before module load, in every entry script that loads the module through the shared helper' {
+            $helper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryPoint.ps1') -Raw
+            $helper | Should -Match 'MSAL_ALLOW_BROKER.*0' -Because 'WAM broker causes RuntimeBroker crashes when elevated'
+            foreach ($name in 'Invoke-TPAssessment.ps1', 'Start-TPWebViewer.ps1', 'Register-TPAssessmentApp.ps1', 'Start-TPDistributionListScan.ps1') {
+                $content = Get-Content -LiteralPath (Join-Path $script:RepoRoot $name) -Raw
+                $init = $content.IndexOf('Initialize-TPEntryProcess')
+                $init | Should -BeGreaterThan 0 -Because "$name must call Initialize-TPEntryProcess"
+                $init | Should -BeLessThan $content.IndexOf('Import-TPEntryModule -ScriptDir') -Because "$name must disable the broker before the module loads"
+            }
         }
     }
 
@@ -379,11 +390,13 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
 
     Context 'A04 — TLS Enforcement [Static]' {
 
-        It 'Orchestrator enforces TLS 1.2 and 1.3' {
-            $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
-            $content  = Get-Content -LiteralPath $orchPath -Raw
-            $content | Should -Match 'Tls12' -Because 'TLS 1.2 minimum required (ASVS V11.2.2)'
-            $content | Should -Match 'Tls13' -Because 'TLS 1.3 should be preferred where available'
+        It 'Entry scripts enforce TLS 1.2 and 1.3 (Initialize-TPEntryProcess)' {
+            $helper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryPoint.ps1') -Raw
+            $helper | Should -Match 'Tls12' -Because 'TLS 1.2 minimum required (ASVS V11.2.2)'
+            $helper | Should -Match 'Tls13' -Because 'TLS 1.3 should be preferred where available'
+            foreach ($name in 'Invoke-TPAssessment.ps1', 'Start-TPWebViewer.ps1', 'Register-TPAssessmentApp.ps1', 'Start-TPDistributionListScan.ps1') {
+                (Get-Content -LiteralPath (Join-Path $script:RepoRoot $name) -Raw) | Should -Match '(?m)^Initialize-TPEntryProcess\s*$' -Because "$name must set the process defaults"
+            }
         }
 
         It 'Connect-TPServices enforces TLS' {

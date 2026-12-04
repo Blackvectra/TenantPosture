@@ -10,7 +10,7 @@ One request is a POST without being a write: the Conditional Access checklist as
 
 Three sanctioned write paths ship in this repository. None executes during an assessment run:
 
-1. `Register-TPTenantApp` — optional onboarding helper that creates a read-only enterprise app in a customer tenant. Gated behind `-RegisterApp` + `SupportsShouldProcess` (`-WhatIf` / `-Confirm`). `Onboard/Grant-TPManagedIdentityAccess.ps1` is its managed-identity counterpart: it assigns read-only Graph application permissions, `Exchange.ManageAsApp` and Global Reader to an Azure managed identity (only to a service principal of type ManagedIdentity), with `SupportsShouldProcess` and `ConfirmImpact = 'High'`.
+1. `Register-TPTenantApp` — optional onboarding helper that creates a read-only enterprise app in a customer tenant. Run only by `Register-TPAssessmentApp.ps1` (or `Invoke-TPAssessment.ps1 -RegisterApp`, which forwards to it) + `SupportsShouldProcess` (`-WhatIf` / `-Confirm`). `Onboard/Grant-TPManagedIdentityAccess.ps1` is its managed-identity counterpart: it assigns read-only Graph application permissions, `Exchange.ManageAsApp` and Global Reader to an Azure managed identity (only to a service principal of type ManagedIdentity), with `SupportsShouldProcess` and `ConfirmImpact = 'High'`.
 2. `Apply-TPBaseline.ps1` and the scripts it dot-sources from `Apply/` — the explicit write-mode remediation tool, which modifies tenant configuration by design. It is a separate entry point, never invoked by `Invoke-TPAssessment.ps1`, and carries mandatory `-WhatIf` support with `-Confirm` on auth-policy and admin-role changes.
 
 ---

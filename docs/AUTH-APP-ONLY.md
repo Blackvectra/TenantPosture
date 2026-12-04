@@ -2,7 +2,7 @@
 
 App-only (certificate) sign-in is implemented. It is how a run is scheduled: interactive browser sign-in and the GDAP batch runner both need a person at the keyboard. The run signs in as an app registration in the client tenant with a certificate, and reads with application permissions.
 
-The source of truth for what follows is the code: `Invoke-TPAssessment.ps1` (parameters), `Lib/Connect-TPServices.ps1` (what each service does in app-only mode) and `Onboard/Register-TPTenantApp.ps1` (what `-RegisterApp` creates). Check the parameter names with:
+The source of truth for what follows is the code: `Invoke-TPAssessment.ps1` (parameters), `Lib/Connect-TPServices.ps1` (what each service does in app-only mode) and `Register-TPAssessmentApp.ps1` with `Onboard/Register-TPTenantApp.ps1` (what onboarding creates; `Invoke-TPAssessment.ps1 -RegisterApp` forwards to the script). Check the parameter names with:
 
 ```powershell
 (Get-Command ./Invoke-TPAssessment.ps1).Parameters.Keys
@@ -24,9 +24,11 @@ App-only mode is used when `-AppId`, `-TenantId` and `-CertificateThumbprint` ar
 
 ---
 
-## Setup, once per tenant: `-RegisterApp`
+## Setup, once per tenant: `Register-TPAssessmentApp.ps1`
 
 ```powershell
+.\Register-TPAssessmentApp.ps1 -TenantDomain contoso.com
+# Same thing, through the assessment's switch (it forwards):
 .\Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain contoso.com
 ```
 

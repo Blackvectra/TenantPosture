@@ -30,7 +30,7 @@ Untrusted input, in order of concern:
    workbooks (`Import-TP*Questionnaire.ps1`), and PSD1 data files under `Config/`
    (`clients.json`, SSP answers, baseline exceptions, profiles). The PSD1 files
    are read with `Import-PowerShellDataFile`; they must never be executed.
-4. **The local web GUI** (`Invoke-TPAssessment.ps1 -Web`, `Lib/Start-TPWebServer.ps1`,
+4. **The local web GUI** (`Start-TPWebViewer.ps1` or `Invoke-TPAssessment.ps1 -Web`, `Lib/Start-TPWebServer.ps1`,
    `Web/`, `Lib/*Web*.ps1`): a
    Pode server bound to loopback that lists runs and serves report files, and
    nothing else: every route is a GET and none starts a process (the route that

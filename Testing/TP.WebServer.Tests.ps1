@@ -507,9 +507,12 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
                 -Because 'Operators invoke the GUI via Invoke-TPAssessment.ps1 -Web'
         }
 
-        It '-Web short-circuits to Start-TPWebServer (no scan side-effects)' {
+        It '-Web forwards to Start-TPWebViewer.ps1, which starts Start-TPWebServer and no scan' {
             $entry = Get-Content -LiteralPath $script:EntryScript -Raw
-            $entry | Should -Match 'if \(\$Web\)\s*\{[\s\S]*Start-TPWebServer'
+            $entry | Should -Match "if \(\`$Web\)\s*\{\s*\`$forwardTo = @\{\s*Script = 'Start-TPWebViewer\.ps1'"
+            $viewer = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Start-TPWebViewer.ps1') -Raw
+            $viewer | Should -Match 'Start-TPWebServer\s+-Port'
+            $viewer | Should -Not -Match 'Connect-TPServices|Connect-MgGraph|Connect-ExchangeOnline|Invoke-TPCollect' -Because 'the viewer signs in to nothing and collects nothing'
         }
 
         It 'Start-TPWebServer is in the manifest FunctionsToExport list' {
@@ -597,9 +600,12 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
 
         It 'keeps the explicit -ScriptDir parameter, and the entry point passes both it and its output folder' {
             $script:ScriptDirParam | Should -Not -BeNullOrEmpty
+            $viewer = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Start-TPWebViewer.ps1') -Raw
+            $viewer | Should -Match 'Start-TPWebServer\s+-Port\s+\$Port\s+-ScriptDir\s+\$scriptDir\s+-OutputRoot\s+\$OutputPath' `
+                -Because 'Start-TPWebViewer.ps1 -OutputPath D:\reports must show D:\reports'
             $entry = Get-Content -LiteralPath $script:EntryScript -Raw
-            $entry | Should -Match 'Start-TPWebServer\s+-Port\s+\$WebPort\s+-ScriptDir\s+\$scriptDir\s+-OutputRoot\s+\$OutputPath' `
-                -Because 'Invoke-TPAssessment.ps1 -OutputPath D:\reports -Web must show D:\reports'
+            $entry | Should -Match "WebPort = 'Port'; OutputPath = 'OutputPath'" `
+                -Because 'Invoke-TPAssessment.ps1 -OutputPath D:\reports -Web must hand D:\reports and the port to the viewer'
         }
 
         It 'reads runs from the ScriptDir output folder, where the command line writes, never from the current directory' {
@@ -610,10 +616,15 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
             $script:OutputRootParam.DefaultValue.Extent.Text | Should -Match 'Join-Path \$ScriptDir ''output'''
             $script:OutputRootParam.DefaultValue.Extent.Text | Should -Not -Match 'Get-Location|\$PWD'
             $script:Src | Should -Not -Match 'Join-Path \(Get-Location\)'
-            $entry = Get-Content -LiteralPath $script:EntryScript -Raw
-            $entry | Should -Match '\[string\]\s*\$OutputPath'
-            $entry | Should -Match 'if \(-not \$OutputPath\) \{ \$OutputPath = Join-Path \$scriptDir ''output'' \}' `
+            # Every entry script takes its default output folder from Resolve-TPEntryOutputPath.
+            $helper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryPoint.ps1') -Raw
+            $helper | Should -Match 'if \(-not \$Path\) \{ \$Path = Join-Path \$ScriptDir ''output'' \}' `
                 -Because 'the two defaults must stay the same folder, or the history splits again'
+            foreach ($name in 'Invoke-TPAssessment.ps1', 'Start-TPWebViewer.ps1') {
+                $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $name) -Raw
+                $src | Should -Match '\[string\]\s*\$OutputPath'
+                $src | Should -Match 'Resolve-TPEntryOutputPath -Path \$OutputPath -ScriptDir \$scriptDir' -Because "$name must use the shared default"
+            }
         }
 
         It 'a relative -OutputRoot is resolved from the PowerShell location, not the process start folder' {

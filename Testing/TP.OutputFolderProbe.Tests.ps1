@@ -102,6 +102,7 @@ Describe 'Output folder probe: the writer is proven before any sign-in' {
             @{ Name = 'Invoke-TPSignInTriage.ps1';     SignIn = @('Connect-TPServices', 'Connect-MgGraph') }
             @{ Name = 'Invoke-TPEmailAssessment.ps1';  SignIn = @('Connect-TPServices', 'Connect-MgGraph') }
             @{ Name = 'Invoke-TPBatchSignInTriage.ps1'; SignIn = @('Connect-MgGraph', 'Connect-TPServices') }
+            @{ Name = 'Start-TPDistributionListScan.ps1'; SignIn = @('Invoke-TPDistributionListScan', 'Connect-ExchangeOnline') }
         ) {
             $path = Join-Path $script:Root $Name
             $t = $null; $e = $null
@@ -125,8 +126,9 @@ Describe 'Output folder probe: the writer is proven before any sign-in' {
                 $first | Should -BeGreaterThan ($whatIfExit | ForEach-Object { $_.Extent.StartLineNumber } | Measure-Object -Minimum).Minimum -Because 'a -WhatIf preview creates and probes nothing'
             }
         }
-        It 'the single-tenant entry point skips the probe for -RegisterApp and -WhatIfConnections, which write nothing under -OutputPath' {
-            (Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw) | Should -Match '-not \$RegisterApp -and -not \$WhatIfConnections'
+        It 'the single-tenant entry point skips the probe for -WhatIfConnections, and onboarding, which writes nothing under -OutputPath, has none' {
+            (Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw) | Should -Match 'if \(-not \$WhatIfConnections\) \{'
+            (Get-Content -LiteralPath (Join-Path $script:Root 'Register-TPAssessmentApp.ps1') -Raw) | Should -Not -Match 'Test-TPSensitiveOutputFolder'
         }
     }
 }
