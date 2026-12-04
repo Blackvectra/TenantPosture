@@ -212,9 +212,12 @@ function Get-TPNISTImprovementPlan {
             Workload     = [string](Get-TPObjectField -Item $def -Key 'Workload' -Default '')
             NistControls = $nistIds
             Families     = $families
-            Remediation  = [string](Get-TPObjectField -Item $f -Key 'Remediation' -Default (
-                              [string](Get-TPObjectField -Item $def -Key 'Remediation' -Default '')))
-            CurrentValue = [string](Get-TPObjectField -Item $f -Key 'CurrentValue' -Default '')
+            # Remediation and current value are written for the multi-framework
+            # report and can name CIS, HIPAA or MITRE; this plan names NIST
+            # only, so both go through the one rewrite (Lib/ConvertTo-TPSingleFrameworkText.ps1).
+            Remediation  = ConvertTo-TPSingleFrameworkText ([string](Get-TPObjectField -Item $f -Key 'Remediation' -Default (
+                              [string](Get-TPObjectField -Item $def -Key 'Remediation' -Default ''))))
+            CurrentValue = ConvertTo-TPSingleFrameworkText ([string](Get-TPObjectField -Item $f -Key 'CurrentValue' -Default ''))
             Licensed     = $licensed
             LicenseReq   = $licReq
             Impact       = $im

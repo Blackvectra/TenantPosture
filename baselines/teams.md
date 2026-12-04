@@ -341,13 +341,13 @@ External participants cannot initiate or control meeting cloud recordings.
 External participants recording meetings capture confidential discussions with no internal awareness or consent controls.
 
 **Remediation:**
-Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls $false for externally-scoped policies
+None required: there is no tenant setting for this, because Teams does not let guests or external participants start a meeting recording (third-party compliance recording aside). To limit who in your organization can record meetings, set Set-CsTeamsMeetingPolicy -AllowCloudRecording $false on the policies of users who must not record.
 
 **Framework mappings:**
 
 | Framework | Reference |
 |---|---|
-| NIST SP 800-53 Rev 5 | AU-9 |
+| NIST SP 800-53 Rev 5 | AC-3 |
 | CIS Controls v8.1 | 4.1 |
 | CMMC 2.0 | AU.L2-3.3.8 |
 | ISO/IEC 27001:2022 | A.8.10, A.8.12 |
