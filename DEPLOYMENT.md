@@ -31,7 +31,7 @@ The ranges it enforces (source of truth: `TenantPosture.psd1` `RequiredModules`,
 |---|---|---|
 | Microsoft.Graph.Authentication | 2.20.0 to 2.99.99 | Required by the module manifest. |
 | ExchangeOnlineManagement | 3.7.2 to 3.9.x on PowerShell 7.4 and 7.5; 3.10.0 or later on PowerShell 7.6 or later | 3.7.2 is the floor (it added `-DisableWAM`). The manifest requires 3.7.2 to 3.99.99; the ceiling follows the PowerShell in use. |
-| MicrosoftTeams | 5.0.0 or later | Optional: the Teams collector skips when it is missing. |
+| MicrosoftTeams | 5.0.0 or later (6.9.0 or later to read per-user policy assignments) | Optional: the Teams collector skips when it is missing. Before 6.9.0, `Get-CsOnlineUser -Properties` fails, so a Teams control whose Global policy passes is not assessed when another policy that exists falls short. |
 | Microsoft.Online.SharePoint.PowerShell | any | Optional, only for `-IncludeSharePointShell`; SharePoint is otherwise read through Graph. |
 
 Power Platform needs no module (the assessment signs in to its admin API in-process). To install one module by hand, give the range, for example:

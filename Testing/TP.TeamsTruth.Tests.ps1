@@ -31,11 +31,11 @@ Describe 'Teams controls read the setting they name' {
         function script:Defaults {
             @{
                 'Get-CsTenantFederationConfiguration' = [pscustomobject]@{ AllowFederatedUsers = $true; AllowTeamsConsumer = $true; AllowTeamsConsumerInbound = $true; AllowedDomains = [pscustomobject]@{}; BlockedDomains = @() }
-                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ AllowAnonymousUsersToJoinMeeting = $true; AllowAnonymousUsersToStartMeeting = $false; AutoAdmittedUsers = 'EveryoneInCompanyExcludingGuests'
+                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowAnonymousUsersToJoinMeeting = $true; AllowAnonymousUsersToStartMeeting = $false; AutoAdmittedUsers = 'EveryoneInCompanyExcludingGuests'
                     AllowExternalParticipantGiveRequestControl = $false; AllowPSTNUsersToBypassLobby = $false; NewMeetingRecordingExpirationDays = 120; AllowChannelMeetingScheduling = $true
                     AllowWatermarkForScreenSharing = $false; MeetingChatEnabledType = 'Enabled'; AllowCloudRecording = $true }
                 'Get-CsTeamsMeetingConfiguration' = [pscustomobject]@{ DisableAnonymousJoin = $false }
-                'Get-CsTeamsEventsPolicy' = [pscustomobject]@{ AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' }
+                'Get-CsTeamsEventsPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' }
                 'Get-CsTeamsClientConfiguration' = [pscustomobject]@{ AllowEmailIntoChannel = $true; AllowDropBox = $true; AllowBox = $true; AllowGoogleDrive = $true; AllowShareFile = $true; AllowEgnyte = $true; AllowGuestUser = $true }
             }
         }
@@ -128,7 +128,7 @@ Describe 'Teams controls read the setting they name' {
         $o['Get-CsTeamsEventsPolicy'].EventAccessType = 'EveryoneInCompanyExcludingGuests'
         $o['Get-CsTeamsEventsPolicy'].TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests'
         # The fixture carries no broadcast policy by default (the section is absent); give it one.
-        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ AllowBroadcastScheduling = $true; BroadcastAttendeeVisibilityMode = 'Everyone' }
+        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ Identity = 'Global'; AllowBroadcastScheduling = $true; BroadcastAttendeeVisibilityMode = 'Everyone' }
         Collect $o
         $f = Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4'
         if (& $script:Mod { Test-TPLiveEventsSupported }) {
@@ -183,8 +183,8 @@ Describe 'Teams controls read the setting they name' {
     }
     It 'TMS-4.4: an event type that is on but whose attendee setting was not returned is unknown, never closed (was: Satisfied)' {
         $o = Defaults
-        $o['Get-CsTeamsEventsPolicy'] = [pscustomobject]@{ AllowWebinars = 'Enabled'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests' }
-        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ AllowBroadcastScheduling = $false; BroadcastAttendeeVisibilityMode = 'Everyone' }
+        $o['Get-CsTeamsEventsPolicy'] = [pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Enabled'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests' }
+        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ Identity = 'Global'; AllowBroadcastScheduling = $false; BroadcastAttendeeVisibilityMode = 'Everyone' }
         Collect $o
         $f = Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4'
         $f.State  | Should -Be 'NotApplicable'
@@ -227,7 +227,7 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
             @{
                 'Get-CsTenantFederationConfiguration' = [pscustomobject]@{ AllowFederatedUsers = $true; AllowTeamsConsumer = $true; AllowTeamsConsumerInbound = $true; AllowedDomains = [pscustomobject]@{}; BlockedDomains = @(); ExternalAccessWithTrialTenants = 'Blocked' }
                 'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true }
-                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ DesignatedPresenterRoleMode = 'EveryoneUserOverride'; AllowExternalNonTrustedMeetingChat = $true; AllowCloudRecording = $true }
+                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ Identity = 'Global'; DesignatedPresenterRoleMode = 'EveryoneUserOverride'; AllowExternalNonTrustedMeetingChat = $true; AllowCloudRecording = $true }
                 'Get-CsTeamsMessagingPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowSecurityEndUserReporting = $true }
             }
         }
@@ -265,13 +265,13 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         $o = Defaults; $o['Get-CsTenantFederationConfiguration'].AllowTeamsConsumer = $false; Collect $o
         (Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1').State | Should -Be 'Satisfied' -Because 'turning the parent off also stops unmanaged accounts starting a conversation'
         $o = Defaults; $o['Get-CsExternalAccessPolicy'].EnableTeamsConsumerInbound = $false; Collect $o
-        (Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1').State | Should -Be 'Satisfied' -Because 'the CIS audit accepts the Global external access policy'
+        (Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1').State | Should -Be 'Satisfied' -Because 'every external access policy in force (here Global, the only one) blocks it'
     }
     It 'TMS-5.1: an open organization with the Global policy unread is not assessed, never a Gap' {
         $o = Defaults; $o.Remove('Get-CsExternalAccessPolicy'); Collect $o
         $f = Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1'
         $f.State  | Should -Be 'NotApplicable'
-        $f.Detail | Should -Match 'EnableTeamsConsumerInbound was not collected'
+        $f.Detail | Should -Match 'external access policy \(Global\) was not collected'
         @($f.FrameworkIds).Count | Should -BeGreaterThan 0
     }
     It 'TMS-5.2 (8.2.4): Blocked passes, Allowed is a Gap, not returned (module before 6.4.0) is not assessed' {
@@ -296,7 +296,7 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         $o['Get-CsTeamsMeetingPolicy'].AllowExternalNonTrustedMeetingChat = $false; $o['Get-CsTeamsMeetingPolicy'].AllowCloudRecording = $false; Collect $o
         (Verdict 'Test-TPControlTeamsExternalMeetingChat' 'TMS-5.4').State | Should -Be 'Satisfied'
         (Verdict 'Test-TPControlTeamsCloudRecording' 'TMS-5.5').State | Should -Be 'Satisfied'
-        $o['Get-CsTeamsMeetingPolicy'] = [pscustomobject]@{ AutoAdmittedUsers = 'OrganizerOnly' }; Collect $o
+        $o['Get-CsTeamsMeetingPolicy'] = [pscustomobject]@{ Identity = 'Global'; AutoAdmittedUsers = 'OrganizerOnly' }; Collect $o
         (Verdict 'Test-TPControlTeamsExternalMeetingChat' 'TMS-5.4').State | Should -Be 'NotApplicable'
         (Verdict 'Test-TPControlTeamsCloudRecording' 'TMS-5.5').State | Should -Be 'NotApplicable'
     }
