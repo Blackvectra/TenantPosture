@@ -11,7 +11,9 @@
 #
 # Every setting is read as collected: a property the Teams module did not
 # return is $null and reported "not assessed", never defaulted to the secure
-# or the insecure value. Settings Microsoft has retired or that the platform
+# or the insecure value. A per-user policy setting is judged across every
+# policy in force (Resolve-TPTeamsPolicyVerdict, Lib/Get-TPTeamsPoliciesInForce.ps1):
+# Global plus each instance assigned to a user or group; Global alone never passes. Settings Microsoft has retired or that the platform
 # enforces on its own are reported as such rather than scored.
 #
 
@@ -90,7 +92,6 @@ function Test-TPControlTeams {
     }
 
     $fed  = Get-TPTeamsSection -Teams $raw -Name 'FederationConfig'
-    $meet = Get-TPTeamsSection -Teams $raw -Name 'MeetingPolicy'
     $mcfg = Get-TPTeamsSection -Teams $raw -Name 'MeetingConfiguration'
     $cli  = Get-TPTeamsSection -Teams $raw -Name 'ClientConfiguration'
 
@@ -123,23 +124,21 @@ function Test-TPControlTeams {
     if ($c) {
         $cit   = Get-TPFrameworkCitations -ControlId 'TMS-1.3'
         $orgNo = Get-TPObjectField -Item $mcfg -Key 'DisableAnonymousJoin' -Default $null
-        $join  = Get-TPObjectField -Item $meet -Key 'AllowAnonymousUsersToJoinMeeting' -Default $null
-        $admit = [string](Get-TPObjectField -Item $meet -Key 'AutoAdmittedUsers' -Default '')
         if ($orgNo -eq $true) {
             Add-TPFinding -ControlId 'TMS-1.3' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'Anonymous join: blocked organization-wide (DisableAnonymousJoin)'
-        } elseif ($join -eq $false) {
-            Add-TPFinding -ControlId 'TMS-1.3' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'Anonymous join: blocked by the global meeting policy'
-        } elseif ($null -eq $join -or $null -eq $orgNo -or -not $admit) {
-            Add-TPFinding -ControlId 'TMS-1.3' -State 'NotApplicable' -Category 'Teams' -Title $c.Title -FrameworkIds $cit `
-                -Detail 'The anonymous-join settings (meeting policy, organization meeting configuration, lobby) were not all collected; not assessed.'
-        } elseif ($admit -eq 'Everyone') {
-            Add-TPFinding -ControlId 'TMS-1.3' -State 'Gap' -Category 'Teams' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit `
-                -Detail 'Anonymous users can join meetings and everyone bypasses the lobby, so an unauthenticated attendee with the link is admitted without anyone letting them in.' `
-                -CurrentValue 'AllowAnonymousUsersToJoinMeeting = True; AutoAdmittedUsers = Everyone' -RequiredValue 'AllowAnonymousUsersToJoinMeeting = False' -Remediation $c.Remediation
         } else {
-            Add-TPFinding -ControlId 'TMS-1.3' -State 'Partial' -Category 'Teams' -Title $c.Title -Severity 'Medium' -FrameworkIds $cit `
-                -Detail "Anonymous users can join meetings, but wait in the lobby until admitted (AutoAdmittedUsers = $admit)." `
-                -CurrentValue 'AllowAnonymousUsersToJoinMeeting = True' -RequiredValue 'AllowAnonymousUsersToJoinMeeting = False' -Remediation $c.Remediation
+            $v = Resolve-TPTeamsPolicyVerdict -Teams $raw -PolicyType 'MeetingPolicy' -Context $orgNo -Judge {
+                param($m, $org)
+                $join  = Get-TPObjectField -Item $m -Key 'AllowAnonymousUsersToJoinMeeting' -Default $null
+                $admit = [string](Get-TPObjectField -Item $m -Key 'AutoAdmittedUsers' -Default '')
+                if ($join -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowAnonymousUsersToJoinMeeting = False'; Detail = 'Anonymous users cannot join meetings.' } }
+                if ($null -eq $join) { return @{ State = 'Unread'; Value = 'AllowAnonymousUsersToJoinMeeting not returned' } }
+                if ($null -eq $org) { return @{ State = 'Unread'; Value = 'AllowAnonymousUsersToJoinMeeting = True, and the organization-wide DisableAnonymousJoin was not read' } }
+                if (-not $admit) { return @{ State = 'Unread'; Value = 'AllowAnonymousUsersToJoinMeeting = True; AutoAdmittedUsers not returned' } }
+                if ($admit -eq 'Everyone') { return @{ State = 'Gap'; Value = 'AllowAnonymousUsersToJoinMeeting = True; AutoAdmittedUsers = Everyone'; Detail = 'Anonymous users can join meetings and everyone bypasses the lobby, so an unauthenticated attendee with the link is admitted without anyone letting them in.' } }
+                return @{ State = 'Partial'; Value = "AllowAnonymousUsersToJoinMeeting = True; AutoAdmittedUsers = $admit"; Detail = 'Anonymous users can join meetings, but wait in the lobby until admitted.' }
+            }
+            Add-TPTeamsPolicyFinding -ControlId 'TMS-1.3' -Control $c -Citations $cit -Verdict $v -RequiredValue 'AllowAnonymousUsersToJoinMeeting = False (or DisableAnonymousJoin = True organization-wide)'
         }
     }
 
@@ -169,17 +168,14 @@ function Test-TPControlTeams {
     $c = Get-TPControlById -ControlId 'TMS-1.4'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'TMS-1.4'
-        $give = Get-TPObjectField -Item $meet -Key 'AllowExternalParticipantGiveRequestControl' -Default $null
-        if ($null -eq $give) {
-            Add-TPFinding -ControlId 'TMS-1.4' -State 'NotApplicable' -Category 'Teams' -Title $c.Title -FrameworkIds $cit `
-                -Detail 'AllowExternalParticipantGiveRequestControl was not collected; not assessed.'
-        } elseif (-not [bool]$give) {
-            Add-TPFinding -ControlId 'TMS-1.4' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue 'External participants cannot give or request control'
-        } else {
-            Add-TPFinding -ControlId 'TMS-1.4' -State 'Gap' -Category 'Teams' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit `
-                -Detail 'External participants can give or request control of a shared screen, so a participant from outside the organization can operate a presenter''s desktop once control is accepted.' `
-                -CurrentValue 'AllowExternalParticipantGiveRequestControl = True' -RequiredValue 'AllowExternalParticipantGiveRequestControl = False' -Remediation $c.Remediation
+        $v = Resolve-TPTeamsPolicyVerdict -Teams $raw -PolicyType 'MeetingPolicy' -Judge {
+            param($m)
+            $give = Get-TPObjectField -Item $m -Key 'AllowExternalParticipantGiveRequestControl' -Default $null
+            if ($null -eq $give) { return @{ State = 'Unread'; Value = 'AllowExternalParticipantGiveRequestControl not returned' } }
+            if ($give -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowExternalParticipantGiveRequestControl = False'; Detail = 'External participants cannot give or request control of a shared screen.' } }
+            return @{ State = 'Gap'; Value = 'AllowExternalParticipantGiveRequestControl = True'; Detail = 'External participants can give or request control of a shared screen, so a participant from outside the organization can operate a presenter''s desktop once control is accepted.' }
         }
+        Add-TPTeamsPolicyFinding -ControlId 'TMS-1.4' -Control $c -Citations $cit -Verdict $v -RequiredValue 'AllowExternalParticipantGiveRequestControl = False'
     }
 
     # TMS-1.5 is scored by Test-TPControlTeamsRecordingRetention (Purview).
@@ -343,15 +339,14 @@ function Test-TPControlTeamsBroadChannel {
     [CmdletBinding()] param()
     $cid = 'TMS-2.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $broad = Get-TPObjectField -Item $meet -Key 'AllowChannelMeetingScheduling' -Default $null
-    if ($null -eq $broad) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowChannelMeetingScheduling (global meeting policy) was not collected; not assessed.'
-    } elseif (-not [bool]$broad) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Channel meeting scheduling is off in the global meeting policy.'
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Channel meeting scheduling is on — a channel meeting invites every channel member, including guests. Review channel membership before relying on it.' -CurrentValue 'AllowChannelMeetingScheduling = True' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $broad = Get-TPObjectField -Item $m -Key 'AllowChannelMeetingScheduling' -Default $null
+        if ($null -eq $broad) { return @{ State = 'Unread'; Value = 'AllowChannelMeetingScheduling not returned' } }
+        if ($broad -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowChannelMeetingScheduling = False'; Detail = 'Channel meeting scheduling is off.' } }
+        return @{ State = 'Gap'; Value = 'AllowChannelMeetingScheduling = True'; Detail = 'Channel meeting scheduling is on — a channel meeting invites every channel member, including guests. Review channel membership before relying on it.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowChannelMeetingScheduling = False'
 }
 
 # ── TMS-2.7 Chat with External Users Restricted ──────────────────────────────
@@ -378,15 +373,14 @@ function Test-TPControlTeamsPSTN {
     [CmdletBinding()] param()
     $cid = 'TMS-2.8'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $pstn = Get-TPObjectField -Item $meet -Key 'AllowPSTNUsersToBypassLobby' -Default $null
-    if ($null -eq $pstn) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowPSTNUsersToBypassLobby (global meeting policy) was not collected; not assessed.'
-    } elseif (-not [bool]$pstn) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'PSTN dial-in users cannot bypass the lobby — they wait for admission like other external participants.'
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PSTN dial-in users bypass the meeting lobby. Anyone who dials the meeting number joins directly without admission.' -CurrentValue 'AllowPSTNUsersToBypassLobby = True' -RequiredValue 'AllowPSTNUsersToBypassLobby = False' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $pstn = Get-TPObjectField -Item $m -Key 'AllowPSTNUsersToBypassLobby' -Default $null
+        if ($null -eq $pstn) { return @{ State = 'Unread'; Value = 'AllowPSTNUsersToBypassLobby not returned' } }
+        if ($pstn -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowPSTNUsersToBypassLobby = False'; Detail = 'PSTN dial-in users cannot bypass the lobby — they wait for admission like other external participants.' } }
+        return @{ State = 'Gap'; Value = 'AllowPSTNUsersToBypassLobby = True'; Detail = 'PSTN dial-in users bypass the meeting lobby. Anyone who dials the meeting number joins directly without admission.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowPSTNUsersToBypassLobby = False'
 }
 
 # ── TMS-3.1 Teams Meeting Watermarks Enabled ─────────────────────────────────
@@ -396,15 +390,14 @@ function Test-TPControlTeamsWatermarks {
     [CmdletBinding()] param()
     $cid = 'TMS-3.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $wm = Get-TPObjectField -Item $meet -Key 'AllowWatermarkForScreenSharing' -Default $null
-    if ($null -eq $wm) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowWatermarkForScreenSharing (global meeting policy) was not collected; not assessed.'
-    } elseif ([bool]$wm) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Organizers can watermark shared content in meetings, showing each viewer''s email address over it.'
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Watermarking of shared content is off in the global meeting policy. A leaked screenshot of a sensitive meeting cannot be traced to the participant who took it.' -CurrentValue 'AllowWatermarkForScreenSharing = False' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $wm = Get-TPObjectField -Item $m -Key 'AllowWatermarkForScreenSharing' -Default $null
+        if ($null -eq $wm) { return @{ State = 'Unread'; Value = 'AllowWatermarkForScreenSharing not returned' } }
+        if ($wm -eq $true) { return @{ State = 'Satisfied'; Value = 'AllowWatermarkForScreenSharing = True'; Detail = 'Organizers can watermark shared content in meetings, showing each viewer''s email address over it.' } }
+        return @{ State = 'Gap'; Value = 'AllowWatermarkForScreenSharing = False'; Detail = 'Watermarking of shared content is off. A leaked screenshot of a sensitive meeting cannot be traced to the participant who took it.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowWatermarkForScreenSharing = True'
 }
 
 # ── TMS-3.2 Auto-Admit Only Organization Users ────────────────────────────────
@@ -419,21 +412,18 @@ function Test-TPControlTeamsAutoAdmit {
     [CmdletBinding()] param()
     $cid = 'TMS-3.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $autoAdmit = [string](Get-TPObjectField -Item $meet -Key 'AutoAdmittedUsers' -Default '')
-    $req = 'OrganizerOnly or EveryoneInCompanyExcludingGuests'
-    if (-not $autoAdmit) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AutoAdmittedUsers (global meeting policy) was not collected; not assessed.'
-    } elseif ($autoAdmit -in @('OrganizerOnly','EveryoneInCompanyExcludingGuests')) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Auto-admit: $autoAdmit — everyone outside the organization, guests included, waits in the lobby."
-    } elseif ($autoAdmit -in @('EveryoneInCompany','InvitedUsers')) {
-        $who = if ($autoAdmit -eq 'EveryoneInCompany') { 'guest accounts' } else { 'any external person the organizer invited' }
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
-            -Detail "Auto-admit is '$autoAdmit': besides the organization, $who bypass the lobby." -CurrentValue "AutoAdmittedUsers = $autoAdmit" -RequiredValue $req -Remediation $ctrl.Remediation
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "Auto-admit is '$autoAdmit', so participants from outside the organization are admitted without waiting in the lobby." -CurrentValue "AutoAdmittedUsers = $autoAdmit" -RequiredValue $req -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $a = [string](Get-TPObjectField -Item $m -Key 'AutoAdmittedUsers' -Default '')
+        if (-not $a) { return @{ State = 'Unread'; Value = 'AutoAdmittedUsers not returned' } }
+        if ($a -in @('OrganizerOnly','EveryoneInCompanyExcludingGuests')) { return @{ State = 'Satisfied'; Value = "AutoAdmittedUsers = $a"; Detail = 'Everyone outside the organization, guests included, waits in the lobby.' } }
+        if ($a -in @('EveryoneInCompany','InvitedUsers')) {
+            $who = if ($a -eq 'EveryoneInCompany') { 'guest accounts' } else { 'any external person the organizer invited' }
+            return @{ State = 'Partial'; Value = "AutoAdmittedUsers = $a"; Detail = "Besides the organization, $who bypass the lobby." }
+        }
+        return @{ State = 'Gap'; Value = "AutoAdmittedUsers = $a"; Detail = 'Participants from outside the organization are admitted without waiting in the lobby.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'OrganizerOnly or EveryoneInCompanyExcludingGuests'
 }
 
 # ── TMS-3.3 Meeting Chat Managed for External Users ─────────────────────────
@@ -441,17 +431,15 @@ function Test-TPControlTeamsMeetingChat {
     [CmdletBinding()] param()
     $cid = 'TMS-3.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $chat = [string](Get-TPObjectField -Item $meet -Key 'MeetingChatEnabledType' -Default '')
-    if (-not $chat) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'MeetingChatEnabledType (global meeting policy) was not collected; not assessed.'
-    } elseif ($chat -eq 'Disabled' -or $chat -match 'ExceptAnonymous') {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Anonymous participants cannot use meeting chat (MeetingChatEnabledType = $chat)."
-    } elseif ($chat -eq 'Enabled') {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Meeting chat is open to every participant, anonymous ones included.' -CurrentValue 'MeetingChatEnabledType = Enabled' -RequiredValue 'EnabledExceptAnonymous or Disabled' -Remediation 'Set-CsTeamsMeetingPolicy -Identity Global -MeetingChatEnabledType EnabledExceptAnonymous'
-    } else {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "MeetingChatEnabledType returned an unrecognized value ('$chat'); not assessed."
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $chat = [string](Get-TPObjectField -Item $m -Key 'MeetingChatEnabledType' -Default '')
+        if (-not $chat) { return @{ State = 'Unread'; Value = 'MeetingChatEnabledType not returned' } }
+        if ($chat -eq 'Disabled' -or $chat -match 'ExceptAnonymous') { return @{ State = 'Satisfied'; Value = "MeetingChatEnabledType = $chat"; Detail = 'Anonymous participants cannot use meeting chat.' } }
+        if ($chat -eq 'Enabled') { return @{ State = 'Gap'; Value = 'MeetingChatEnabledType = Enabled'; Detail = 'Meeting chat is open to every participant, anonymous ones included.' } }
+        return @{ State = 'Unread'; Value = "MeetingChatEnabledType = '$chat', a value this tool does not recognize" }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'EnabledExceptAnonymous or Disabled' -Remediation 'Set-CsTeamsMeetingPolicy -Identity <policy> -MeetingChatEnabledType EnabledExceptAnonymous'
 }
 
 # ── TMS-3.4 Prevent Copying Meeting Chat ─────────────────────────────────────
@@ -530,20 +518,19 @@ function Test-TPControlTeamsMeetingRecordingScope {
     [CmdletBinding()] param()
     $cid = 'TMS-4.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
     # NewMeetingRecordingExpirationDays: 1-99999 = auto-expiry; -1 = never.
-    $expiry = Get-TPObjectField -Item $meet -Key 'NewMeetingRecordingExpirationDays' -Default $null
-    if ($null -eq $expiry) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'NewMeetingRecordingExpirationDays (global meeting policy) was not collected; not assessed.'
-    } elseif ([int]$expiry -gt 0 -and [int]$expiry -le 120) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Meeting recordings auto-expire after $expiry days, within Microsoft's 120-day default — recordings are not retained indefinitely." -CurrentValue "NewMeetingRecordingExpirationDays = $expiry"
-    } elseif ([int]$expiry -gt 120) {
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Context ([string]$ctrl.Severity) -Judge {
+        param($m, $sev)
+        $e = Get-TPObjectField -Item $m -Key 'NewMeetingRecordingExpirationDays' -Default $null
+        if ($null -eq $e) { return @{ State = 'Unread'; Value = 'NewMeetingRecordingExpirationDays not returned' } }
+        $e = [int]$e
+        if ($e -gt 0 -and $e -le 120) { return @{ State = 'Satisfied'; Value = "NewMeetingRecordingExpirationDays = $e"; Detail = "Meeting recordings auto-expire within Microsoft's 120-day default — recordings are not retained indefinitely." } }
         # A finite but long expiry (the setting accepts up to 99,999 days) keeps
         # recordings for longer than Microsoft's default for new recordings.
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Meeting recordings auto-expire after $expiry days, longer than Microsoft's 120-day default for new recordings, so recorded content stays in OneDrive and SharePoint longer than the default." -CurrentValue "NewMeetingRecordingExpirationDays = $expiry" -RequiredValue 'An expiration of 120 days or less (Microsoft''s default)' -Remediation $ctrl.Remediation
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Meeting recordings never auto-expire (retention set to unlimited). Recorded meeting content accumulates in OneDrive/SharePoint indefinitely, expanding the data-at-rest exposure.' -CurrentValue 'NewMeetingRecordingExpirationDays = -1 (never expires)' -RequiredValue 'An expiration of 120 days or less (Microsoft''s default)' -Remediation $ctrl.Remediation
+        if ($e -gt 120) { return @{ State = 'Partial'; Severity = $sev; Value = "NewMeetingRecordingExpirationDays = $e"; Detail = "Meeting recordings auto-expire later than Microsoft's 120-day default for new recordings, so recorded content stays in OneDrive and SharePoint longer than the default." } }
+        return @{ State = 'Gap'; Value = "NewMeetingRecordingExpirationDays = $e (never expires)"; Detail = 'Meeting recordings never auto-expire (retention set to unlimited). Recorded meeting content accumulates in OneDrive/SharePoint indefinitely, expanding the data-at-rest exposure.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'An expiration of 120 days or less (Microsoft''s default)'
 }
 
 # ── TMS-4.2 Anonymous Users Cannot Start Meetings ────────────────────────────
@@ -551,15 +538,14 @@ function Test-TPControlTeamsAnonymousStart {
     [CmdletBinding()] param()
     $cid = 'TMS-4.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $anonStart = Get-TPObjectField -Item $meet -Key 'AllowAnonymousUsersToStartMeeting' -Default $null
-    if ($null -eq $anonStart) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AllowAnonymousUsersToStartMeeting (global meeting policy) was not collected; not assessed.'
-    } elseif (-not [bool]$anonStart) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Anonymous users cannot start Teams meetings independently.'
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Anonymous users can start meetings. Unidentified external users can initiate calls into your organization.' -CurrentValue 'AllowAnonymousUsersToStartMeeting = $true' -RequiredValue '$false' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $a = Get-TPObjectField -Item $m -Key 'AllowAnonymousUsersToStartMeeting' -Default $null
+        if ($null -eq $a) { return @{ State = 'Unread'; Value = 'AllowAnonymousUsersToStartMeeting not returned' } }
+        if ($a -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowAnonymousUsersToStartMeeting = False'; Detail = 'Anonymous users cannot start Teams meetings independently.' } }
+        return @{ State = 'Gap'; Value = 'AllowAnonymousUsersToStartMeeting = True'; Detail = 'Anonymous users can start meetings. Unidentified external users can initiate calls into your organization.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowAnonymousUsersToStartMeeting = False'
 }
 
 # ── TMS-4.3 Federated External Domain Allowlist ───────────────────────────────
@@ -591,18 +577,24 @@ function Test-TPControlTeamsLiveEvents {
     $cid = 'TMS-4.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $tms = Get-TPRawData -Key 'Teams'
-    $ev  = Get-TPTeamsSection -Teams $tms -Name 'EventsPolicy'
-    if (-not $ev) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The Teams events policy (Get-CsTeamsEventsPolicy) was not collected; not assessed.'
-        return
+    $req = 'Every event type restricted to the organization (and guests), or turned off, in every events policy in force'
+    # Per events policy: webinars and town halls, each off, restricted or open to
+    # Everyone (anonymous internet users). Both must be read; one unread is unknown.
+    $ev = Resolve-TPTeamsPolicyVerdict -Teams $tms -PolicyType 'EventsPolicy' -Judge {
+        param($e)
+        $open = @(); $closed = @(); $unread = @()
+        $web = [string](Get-TPObjectField -Item $e -Key 'AllowWebinars' -Default '')
+        $webAccess = [string](Get-TPObjectField -Item $e -Key 'EventAccessType' -Default '')
+        if ($web -eq 'Disabled') { $closed += 'webinars off' } elseif ($webAccess -eq 'Everyone') { $open += 'webinars (EventAccessType = Everyone)' } elseif ($webAccess) { $closed += "webinars ($webAccess)" } else { $unread += 'webinars (AllowWebinars / EventAccessType not returned)' }
+        $th = [string](Get-TPObjectField -Item $e -Key 'AllowTownhalls' -Default '')
+        $thAccess = [string](Get-TPObjectField -Item $e -Key 'TownhallEventAttendeeAccess' -Default '')
+        if ($th -eq 'Disabled') { $closed += 'town halls off' } elseif ($thAccess -eq 'Everyone') { $open += 'town halls (TownhallEventAttendeeAccess = Everyone)' } elseif ($thAccess) { $closed += "town halls ($thAccess)" } else { $unread += 'town halls (AllowTownhalls / TownhallEventAttendeeAccess not returned)' }
+        $value = (@($open) + @($closed) + @($unread | ForEach-Object { "not read: $_" })) -join '; '
+        if ($open.Count -gt 0 -and $closed.Count -eq 0) { return @{ State = 'Gap'; Value = $value; Detail = 'Anonymous internet users can attend Teams events. Organizers can publish company content to a fully public, unauthenticated audience.' } }
+        if ($open.Count -gt 0) { return @{ State = 'Partial'; Value = $value; Detail = 'Anonymous internet users can attend one Teams event type; the other is restricted.' } }
+        if ($unread.Count -gt 0) { return @{ State = 'Unread'; Value = $value } }
+        return @{ State = 'Satisfied'; Value = $value; Detail = 'No Teams event type can be attended by anonymous internet users.' }
     }
-    $open = @(); $closed = @()
-    $web = [string](Get-TPObjectField -Item $ev -Key 'AllowWebinars' -Default '')
-    $webAccess = [string](Get-TPObjectField -Item $ev -Key 'EventAccessType' -Default '')
-    if ($web -eq 'Disabled') { $closed += 'webinars (off)' } elseif ($webAccess -eq 'Everyone') { $open += 'webinars (EventAccessType = Everyone)' } elseif ($webAccess) { $closed += "webinars ($webAccess)" }
-    $th = [string](Get-TPObjectField -Item $ev -Key 'AllowTownhalls' -Default '')
-    $thAccess = [string](Get-TPObjectField -Item $ev -Key 'TownhallEventAttendeeAccess' -Default '')
-    if ($th -eq 'Disabled') { $closed += 'town halls (off)' } elseif ($thAccess -eq 'Everyone') { $open += 'town halls (TownhallEventAttendeeAccess = Everyone)' } elseif ($thAccess) { $closed += "town halls ($thAccess)" }
     # Live events scheduled before the June 30, 2026 retirement stay attendable
     # through February 28, 2027 (Test-TPLiveEventsSupported), and the broadcast
     # policy's attendee setting still decides who can join one. The tool does not
@@ -610,31 +602,63 @@ function Test-TPControlTeamsLiveEvents {
     # exposure it may still be; after it the setting governs nothing and is not judged.
     # A broadcast policy not collected, or a scheduling switch or attendee setting
     # not read, is unknown: never "live events closed".
-    $liveUnread = $null
+    $bc = $null
     if (Test-TPLiveEventsSupported) {
-        $bc = Get-TPTeamsSection -Teams $tms -Name 'BroadcastPolicy'
-        $bcSched = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $bc -Key 'AllowBroadcastScheduling' -Default $null)
-        $bcVis   = [string](Get-TPObjectField -Item $bc -Key 'BroadcastAttendeeVisibilityMode' -Default '')
-        if ($bcSched -eq $true -and $bcVis -eq 'Everyone') {
-            $open += 'live events scheduled before the June 30, 2026 retirement, which Microsoft supports through February 28, 2027 (BroadcastAttendeeVisibilityMode = Everyone)'
-        } elseif (-not $bc) {
-            $liveUnread = 'the Teams live events broadcast policy (Get-CsTeamsMeetingBroadcastPolicy) was not collected'
-        } elseif ($null -eq $bcSched) {
-            $liveUnread = 'AllowBroadcastScheduling (Get-CsTeamsMeetingBroadcastPolicy) was not read'
-        } elseif ($bcSched -eq $true -and -not $bcVis) {
-            $liveUnread = 'BroadcastAttendeeVisibilityMode (Get-CsTeamsMeetingBroadcastPolicy) was not read'
+        $bc = Resolve-TPTeamsPolicyVerdict -Teams $tms -PolicyType 'BroadcastPolicy' -Judge {
+            param($b)
+            $sched = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $b -Key 'AllowBroadcastScheduling' -Default $null)
+            $vis   = [string](Get-TPObjectField -Item $b -Key 'BroadcastAttendeeVisibilityMode' -Default '')
+            if ($null -eq $sched) { return @{ State = 'Unread'; Value = 'AllowBroadcastScheduling not read' } }
+            if ($sched -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowBroadcastScheduling = False' } }
+            if (-not $vis) { return @{ State = 'Unread'; Value = 'AllowBroadcastScheduling = True; BroadcastAttendeeVisibilityMode not read' } }
+            if ($vis -eq 'Everyone') { return @{ State = 'Gap'; Value = 'BroadcastAttendeeVisibilityMode = Everyone' } }
+            return @{ State = 'Satisfied'; Value = "BroadcastAttendeeVisibilityMode = $vis" }
         }
     }
-    $liveNote = if ($liveUnread) { " Not read: $liveUnread, so who can attend live events scheduled before the June 30, 2026 retirement (supported through February 28, 2027) is unknown." } else { '' }
-    if (($open.Count + $closed.Count) -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The events policy returned neither webinar nor town hall attendee settings; not assessed.'
-    } elseif ($open.Count -eq 0 -and $liveUnread) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "Not assessed. No webinar or town hall is open to anonymous internet users ($($closed -join '; ')).$liveNote Confirm with Get-CsTeamsMeetingBroadcastPolicy -Identity Global."
-    } elseif ($open.Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No Teams event type can be attended by anonymous internet users: $($closed -join '; ')."
-    } elseif ($closed.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '); restricted: $($closed -join '; ').$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous internet users can attend $($open -join '; '). Organizers can publish company content to a fully public, unauthenticated audience.$liveNote" -CurrentValue ($open -join '; ') -RequiredValue 'Every event type restricted to the organization (and guests), or turned off' -Remediation $ctrl.Remediation
+    $label = { param($j) "$($j.Name) ($($j.Scope))" }
+    $liveOpen = ''; $liveNote = ''
+    if ($bc) {
+        if ($bc.State -in @('Gap','Partial')) {
+            $liveCurrent = (@($bc.Judged | Where-Object { $_.InForce -eq $true -and $_.State -in @('Gap','Partial') } | ForEach-Object { "$(& $label $_): $($_.Value)" })) -join '; '
+            $liveOpen = "live events scheduled before the June 30, 2026 retirement, which Microsoft supports through February 28, 2027, are open to anonymous attendees under the live events policy in force: $liveCurrent."
+        } elseif ($bc.State -eq 'NotApplicable') {
+            $liveNote = " Who can attend live events scheduled before the June 30, 2026 retirement (supported through February 28, 2027) is unknown: $($bc.Reason)"
+        }
+    }
+    $shortEv = @($ev.Judged | Where-Object { $_.InForce -eq $true -and $_.State -in @('Gap','Partial') } | ForEach-Object { "$(& $label $_): $($_.Value)" })
+    $maybeEv = @($ev.Judged | Where-Object { $null -eq $_.InForce -and $_.State -ne 'Satisfied' } | ForEach-Object { "$($_.Name): $($_.Value)" })
+    $maybeNote = if ($maybeEv.Count -gt 0) { " Assignments were not read ($($ev.InForce.UnreadReason)); these events policies may also govern users and do not pass: $($maybeEv -join '; ')." } else { '' }
+    $liveText = if ($liveOpen) { " Also: $liveOpen" } else { '' }
+    switch ($ev.State) {
+        'Gap' {
+            Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+                -Detail "$($ev.Worst.Detail) Open in the events policy in force: $($shortEv -join '; ').$maybeNote$liveText$liveNote" -CurrentValue ($shortEv -join '; ') -RequiredValue $req -Remediation $ctrl.Remediation
+        }
+        'Partial' {
+            Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
+                -Detail "$($ev.Worst.Detail) Open in the events policy in force: $($shortEv -join '; ').$maybeNote$liveText$liveNote" -CurrentValue ($shortEv -join '; ') -RequiredValue $req -Remediation $ctrl.Remediation
+        }
+        'NotApplicable' {
+            if ($liveOpen) {
+                # Webinars and town halls unknown, but live events read as public: still a shortfall.
+                Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
+                    -Detail "Anonymous internet users can attend Teams events: $liveOpen Webinar and town hall settings: $($ev.Reason)" -CurrentValue "Live events: $liveCurrent" -RequiredValue $req -Remediation $ctrl.Remediation
+            } else {
+                Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "$($ev.Reason)$liveNote"
+            }
+        }
+        default {
+            $inForce = @($ev.Judged | Where-Object { $_.InForce -ne $false } | ForEach-Object { "$(& $label $_): $($_.Value)" })
+            if ($liveOpen) {
+                Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
+                    -Detail "Webinars and town halls are restricted ($($inForce -join '; ')), but $liveOpen" -CurrentValue "$($inForce -join '; '); live events: $liveCurrent" -RequiredValue $req -Remediation $ctrl.Remediation
+            } elseif ($liveNote) {
+                Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                    -Detail "Not assessed. No webinar or town hall is open to anonymous internet users ($($inForce -join '; ')).$liveNote Confirm with Get-CsTeamsMeetingBroadcastPolicy."
+            } else {
+                Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+                    -Detail "No Teams event type can be attended by anonymous internet users in any events policy in force: $($inForce -join '; ')." -CurrentValue ($inForce -join '; ')
+            }
+        }
     }
 }
