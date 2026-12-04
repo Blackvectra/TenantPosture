@@ -69,8 +69,6 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$STATUS_VALUES = @('Fully implemented', 'Partially implemented', 'Not implemented', 'Not applicable', 'Not assessed', 'Compensating control', 'Risk accepted')
-
 try {
     Import-Module (Join-Path $PSScriptRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
 
@@ -84,6 +82,13 @@ try {
     }
 
     $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
+    # A physical review form numbers NIST controls, not controls.json ids: importing
+    # it here would file AC-18 answers under Config/manual-review as if they were
+    # controls. A manifest from before the Form tag existed is a manual-review one.
+    $form = [string](Get-TPObjectField -Item $manifest -Key 'Form' -Default 'ManualReview')
+    if ($form -and $form -ne 'ManualReview') {
+        throw "Manifest at $ManifestPath is for the '$form' questionnaire, not the manual-review one. Use the importer for that form (Import-TPPhysicalReviewQuestionnaire.ps1 for PhysicalReview)."
+    }
     $indexToId = @{}
     foreach ($m in @(Get-TPObjectField -Item $manifest -Key 'Items' -Default @())) {
         $i = [int](Get-TPObjectField -Item $m -Key 'Index' -Default 0)
@@ -114,69 +119,12 @@ try {
     $fieldMap = Read-TPQuestionnaireFields -PdfPath $PdfPath -Python $pythonCmd
 
     # ── Build one answer per control, applying the honesty gates ────────────
-    $accepted      = [ordered]@{}
-    $needsFollowUp = [System.Collections.Generic.List[string]]::new()
-    $unanswered    = 0
-
-    foreach ($idx in ($indexToId.Keys | Sort-Object)) {
-        $cid = $indexToId[$idx]
-        $get = { param($suffix) if ($fieldMap.ContainsKey("q${idx}_$suffix")) { $fieldMap["q${idx}_$suffix"].Trim() } else { '' } }
-
-        $status = & $get 'status'
-        if ($status -eq '-- not answered --') { $status = '' }
-        $evidence    = & $get 'evidence'
-        $owner       = & $get 'owner'
-        $naReason    = & $get 'nareason'
-        $compensating = & $get 'compensating'
-        $riskAccept  = & $get 'riskaccept'
-        $poamWeak    = & $get 'poamweakness'
-        $poamRemedy  = & $get 'poamremedy'
-        $poamOwner   = & $get 'poamowner'
-        $poamDue     = & $get 'poamdue'
-
-        if (-not $status) {
-            if ($evidence -or $poamWeak -or $poamRemedy) {
-                $ans = [ordered]@{}
-                if ($evidence) { $ans['Evidence'] = $evidence }
-                if ($owner) { $ans['Owner'] = $owner }
-                if ($poamWeak -or $poamRemedy -or $poamOwner -or $poamDue) {
-                    $ans['Poam'] = [ordered]@{ Weakness = $poamWeak; Remedy = $poamRemedy; Owner = $poamOwner; DueDate = $poamDue }
-                }
-                $accepted[$cid] = $ans
-            } else {
-                $unanswered++
-            }
-            continue
-        }
-
-        if ($status -notin $STATUS_VALUES) {
-            $needsFollowUp.Add("$cid — Status field contains an unrecognized value ('$status'); left unanswered rather than guessed. Valid values: $($STATUS_VALUES -join ', ').")
-            continue
-        }
-        if ($status -eq 'Not applicable' -and -not $naReason) {
-            $needsFollowUp.Add("$cid — Status is 'Not applicable' but no reason was given. Ask the client why, then re-submit.")
-            continue
-        }
-        if ($status -eq 'Compensating control' -and -not $compensating) {
-            $needsFollowUp.Add("$cid — Status is 'Compensating control' but nothing describes it. Ask the client what the alternative control is, then re-submit.")
-            continue
-        }
-        if ($status -eq 'Risk accepted' -and -not $riskAccept) {
-            $needsFollowUp.Add("$cid — Status is 'Risk accepted' but no accepting owner/expiration was given. A risk acceptance with no named owner is not a decision anyone made — ask the client, then re-submit.")
-            continue
-        }
-
-        $ans = [ordered]@{ Status = $status }
-        if ($owner) { $ans['Owner'] = $owner }
-        if ($evidence) { $ans['Evidence'] = $evidence }
-        if ($status -eq 'Not applicable') { $ans['NotApplicableReason'] = $naReason }
-        if ($status -eq 'Compensating control') { $ans['CompensatingControl'] = $compensating }
-        if ($status -eq 'Risk accepted') { $ans['RiskAcceptance'] = $riskAccept }
-        if ($poamWeak -or $poamRemedy -or $poamOwner -or $poamDue) {
-            $ans['Poam'] = [ordered]@{ Weakness = $poamWeak; Remedy = $poamRemedy; Owner = $poamOwner; DueDate = $poamDue }
-        }
-        $accepted[$cid] = $ans
-    }
+    # The rules live in Lib/ConvertFrom-TPReviewFormFields.ps1, shared with the
+    # physical review importer.
+    $result        = ConvertFrom-TPReviewFormFields -FieldMap $fieldMap -IndexToId $indexToId
+    $accepted      = $result.Accepted
+    $needsFollowUp = @($result.NeedsFollowUp)
+    $unanswered    = $result.Unanswered
 
     if ($accepted.Count -eq 0) {
         Write-Host ''
@@ -192,18 +140,7 @@ try {
     if (-not (Test-Path -LiteralPath $mrDir)) { $null = [System.IO.Directory]::CreateDirectory($mrDir) }
     $targetPath = Join-Path $mrDir "$slug.psd1"
 
-    $entries = [System.Collections.Generic.List[string]]::new()
-    foreach ($id in $accepted.Keys) {
-        $entries.Add((ConvertTo-TPManualReviewAnswerPsd1 -ControlId $id -Answer $accepted[$id] -Indent 2))
-    }
-    $entriesText = ($entries -join "`n`n")
-    # Re-read before writing: a curly quote or stray character in a client answer
-    # must not produce a file that drops every answer or carries an entry nobody wrote.
-    $null = Test-TPPsd1EntriesRoundTrip -EntriesText $entriesText -Block 'Controls' -ExpectedIds @($accepted.Keys)
-
-    Write-Host ''
-    if (-not (Test-Path -LiteralPath $targetPath)) {
-        $header = @"
+    $header = @"
 # Manual-review answers — $ClientName
 #
 # Created by Import-TPManualReviewQuestionnaire.ps1 from a filled
@@ -215,34 +152,15 @@ try {
 #
 # A Status set here is the client's attestation for a control this tool
 # could not verify itself, not something the assessment confirmed.
-
-@{
-
-    Controls = @{
-
-$entriesText
-
-    }
-}
 "@
-        [System.IO.File]::WriteAllText($targetPath, $header, [System.Text.UTF8Encoding]::new($false))
+    $written = Write-TPReviewAnswersFile -Accepted $accepted -TargetPath $targetPath -HeaderComment $header -SourceDescription $PdfPath
+
+    Write-Host ''
+    if ($written.Created) {
         Write-Host "  [+] Created $targetPath with $($accepted.Count) answered control(s)." -ForegroundColor Green
     } else {
-        $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
-        $snippetPath = "$targetPath.import-$stamp.psd1.txt"
-        $snippetHeader = @"
-# $($accepted.Count) control answer(s) imported from $PdfPath on $(Get-Date -Format 'yyyy-MM-dd').
-#
-# $targetPath already exists and was NOT modified — re-serializing it would
-# discard its hand-written comments. Paste the block(s) below inside the
-# EXISTING file's `Controls = @{ ... }` block, replacing any prior entry
-# for the same control id.
-
-$entriesText
-"@
-        [System.IO.File]::WriteAllText($snippetPath, $snippetHeader, [System.Text.UTF8Encoding]::new($false))
         Write-Host "  [+] $targetPath already exists — wrote $($accepted.Count) answer(s) to:" -ForegroundColor Green
-        Write-Host "      $snippetPath" -ForegroundColor Green
+        Write-Host "      $($written.Path)" -ForegroundColor Green
         Write-Host "      Paste its contents into the existing file's Controls block by hand." -ForegroundColor Yellow
     }
 

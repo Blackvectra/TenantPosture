@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 #
 # Get-TPManualReviewAnswers.ps1
-# Dependencies: Get-TPObjectField, ConvertTo-TPSSPClientSlug, Config/manual-review/*.psd1
+# Dependencies: Get-TPObjectField, ConvertTo-TPSSPClientSlug, Config/manual-review/*.psd1,
+#               Config/physical-review/*.psd1
 #
 # Purpose: Loads the per-client manual-review answers file — the human half
 #          of the controls.json manual-review questionnaire, mirroring
@@ -15,15 +16,16 @@
 #          between the MSP and the client.
 #
 # Inputs:  -Path       explicit path to a .psd1 answers file, or
-#          -ClientName resolved to Config/manual-review/<slug>.psd1 via the
+#          -ClientName resolved to Config/<Folder>/<slug>.psd1 via the
 #                      SAME slugging rule Get-TPSSPAnswers uses, so the
 #                      client-facing file layout stays predictable.
+#          -Folder     'manual-review' (default) or 'physical-review'.
 #
 # Outputs: [ordered] hashtable — Controls, Path, Available. Available is
 #          $false when no file was found, which is a normal state: the
 #          questionnaire still renders, with every prior answer blank.
 #
-# Consumes: Config/manual-review/*.psd1. No Graph, no EXO, no network.
+# Consumes: Config/manual-review/*.psd1 or Config/physical-review/*.psd1. No Graph, no EXO, no network.
 #
 
 function Get-TPManualReviewAnswers {
@@ -36,7 +38,14 @@ function Get-TPManualReviewAnswers {
 
         [Parameter(Mandatory = $false)]
         [AllowNull()] [AllowEmptyString()]
-        [string] $ClientName
+        [string] $ClientName,
+
+        # Which answers folder -ClientName resolves into: the controls.json
+        # manual-review answers, or the physical review answers read by
+        # Get-TPNISTPhysicalPosture. Same file shape, same rules.
+        [Parameter(Mandatory = $false)]
+        [ValidateSet('manual-review', 'physical-review')]
+        [string] $Folder = 'manual-review'
     )
 
     Set-StrictMode -Version Latest
@@ -55,20 +64,20 @@ function Get-TPManualReviewAnswers {
     } elseif ($ClientName) {
         $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
         if (-not $slug) { return $empty }
-        $resolved = Join-Path $moduleRoot 'Config' 'manual-review' "$slug.psd1"
+        $resolved = Join-Path $moduleRoot 'Config' $Folder "$slug.psd1"
     } else {
         return $empty
     }
 
     if (-not (Test-Path -LiteralPath $resolved)) {
-        Write-Verbose "Manual-review answers file not found at $resolved — answers will be blank."
+        Write-Verbose "Review answers file not found at $resolved — answers will be blank."
         return $empty
     }
 
     try {
         $data = Import-PowerShellDataFile -LiteralPath $resolved -ErrorAction Stop
     } catch {
-        Write-Warning "Manual-review answers file could not be parsed, continuing without it: $($_.Exception.Message)"
+        Write-Warning "Review answers file could not be parsed, continuing without it: $($_.Exception.Message)"
         return $empty
     }
 

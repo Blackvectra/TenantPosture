@@ -90,7 +90,7 @@ Every assigned Windows compliance policy requires BitLocker (Device Health Attes
 Unencrypted laptops allow physical theft to result in data breach.
 
 **Remediation:**
-Intune compliance policy for Windows: Device Health > Require BitLocker = Require.
+In each assigned Windows compliance policy set Device Health > Require BitLocker = Require. This only reports encryption state (measured at boot); to turn encryption on, assign an Endpoint security > Disk encryption (BitLocker) profile that requires device encryption and stores recovery information in Microsoft Entra ID.
 
 **Framework mappings:**
 

@@ -637,7 +637,9 @@ function Publish-TPAssessmentHTML {
     $physHtml = ''
     $physCov  = $null
     if (Get-Command Get-TPNISTPhysicalPosture -ErrorAction SilentlyContinue) {
-        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings }
+        # -ClientName loads Config/physical-review/<slug>.psd1: shown as
+        # "Attested, not verified", never scored (view-not-verdict).
+        try { $physCov = Get-TPNISTPhysicalPosture -Findings $Findings -ClientName ([string](Get-TPObjectField -Item $Metadata -Key 'TenantDomain' -Default '')) }
         catch { $physCov = $null }
     }
     if ($physCov -and $physCov.Available -and @($physCov.Groups).Count -gt 0) {
@@ -647,6 +649,7 @@ function Publish-TPAssessmentHTML {
             'Gap'                  = @{Cls='pv-gap';  Txt='Gap'}
             'Not assessed'         = @{Cls='pv-na';   Txt='Not assessed'}
             'Attestation required' = @{Cls='pv-att';  Txt='Attestation required'}
+            'Attested, not verified' = @{Cls='pv-att'; Txt='Attested, not verified'}
         }
         $scopeMeta = @{
             'Tenant'   = 'Evidenced by this assessment'
@@ -687,6 +690,7 @@ function Publish-TPAssessmentHTML {
   $(if ($it.DeviceAspect) { "<div class='pv-asp'>$(hx $it.DeviceAspect)</div>" })
   $(if ($evHtml) { "<div class='pv-evs'><span class='pv-lbl'>Evidence from this assessment</span>$evHtml</div>" })
   $(if ($it.OffTenantEvidence) { "<div class='pv-off'><span class='pv-lbl'>&#128203; Evidence the assessor must collect</span>$(hx $it.OffTenantEvidence)</div>" })
+  $(if ($it.AttestationSummary) { "<div class='pv-off'><span class='pv-lbl'>Client attestation (not verified by this tool)</span>$(hx $it.AttestationSummary)</div>" } elseif ($it.AttestationNote) { "<div class='pv-off'><span class='pv-lbl'>Client attestation</span>$(hx $it.AttestationNote)</div>" })
   $(if ($optHtml) { "<div class='pv-opt'><span class='pv-lbl'>&#9654; Implementation options</span><ul>$optHtml</ul></div>" })
 </div>
 "@
@@ -705,7 +709,7 @@ function Publish-TPAssessmentHTML {
     <div><div class="card-label">NIST SP 800-53 &mdash; Physical, Media and Device Controls</div><div class="card-sub">$($physCov.TenantItems) evidenced from the tenant &middot; $($physCov.HybridItems) partly evidenced &middot; $($physCov.AttestedItems) not visible from Microsoft 365</div></div>
     <div class="pv-badge">$($physCov.AttestationCount) need off-tenant evidence</div>
   </div>
-  <div class="pv-intro">A Microsoft 365 assessment can evidence endpoint posture &mdash; encryption, patch level, screen lock, endpoint protection, device identity &mdash; and it cannot see a locked server room, a certificate of destruction, or a returned badge. Those are still 800-53 controls, so they are listed here with the implementation options for each and the evidence an assessor has to collect directly. <strong>Nothing in this section is scored</strong>: rows marked <em>Attestation required</em> were never assessed by this tool and are not claimed as compliant.</div>
+  <div class="pv-intro">A Microsoft 365 assessment can evidence endpoint posture &mdash; encryption, patch level, screen lock, endpoint protection, device identity &mdash; and it cannot see a locked server room, a certificate of destruction, or a returned badge. Those are still 800-53 controls, so they are listed here with the implementation options for each and the evidence an assessor has to collect directly. <strong>Nothing in this section is scored</strong>: rows marked <em>Attestation required</em> were never assessed by this tool and are not claimed as compliant, and rows marked <em>Attested, not verified</em> show the client's own answer, which this tool did not check.</div>
   $physGroups
 </div>
 "@

@@ -391,4 +391,36 @@ return @{ value = @() }
             @($c.Controls | Where-Object { $_.ControlId -eq 'AAD-1.2' })[0].EffectivenessState | Should -Be 'Ineffective'
         }
     }
+
+    Context 'Assessment parameter' {
+
+        BeforeAll {
+            $script:AssessPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
+            $script:AssessText = Get-Content -LiteralPath $script:AssessPath -Raw
+        }
+
+        It 'Invoke-TPAssessment takes -SignInEvidenceBudgetMinutes as an int from 1 to 120' {
+            # 120 minutes is the collector's own ceiling (-TimeBudgetSeconds 7200).
+            $p = (Get-Command $script:AssessPath).Parameters['SignInEvidenceBudgetMinutes']
+            $p | Should -Not -BeNullOrEmpty
+            $p.ParameterType | Should -Be ([int])
+            $range = @($p.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateRangeAttribute] })[0]
+            $range.MinRange | Should -Be 1
+            $range.MaxRange | Should -Be 120
+            $collectorRange = @((Get-Command Invoke-TPCollectAADSignInEvidence).Parameters['TimeBudgetSeconds'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateRangeAttribute] })[0]
+            ($range.MaxRange * 60) | Should -BeLessOrEqual $collectorRange.MaxRange
+        }
+
+        It 'passes the budget to the collector in seconds, and only when it was given' {
+            # Not given, the collector's own default stands: the default lives in one place.
+            $script:AssessText | Should -Match ([regex]::Escape("if (`$SignInEvidenceBudgetMinutes -gt 0) { `$signInParams['TimeBudgetSeconds'] = `$SignInEvidenceBudgetMinutes * 60 }"))
+            $script:AssessText | Should -Match ([regex]::Escape('Invoke-TPCollectAADSignInEvidence'' -Params $signInParams'))
+        }
+
+        It 'a budget given reaches the collector as its time budget' {
+            # Drive the real collector with the seconds the assessment would pass.
+            $r = Invoke-TPCollectAADSignInEvidence -MaxPages 2 -Now ([datetime]'2026-10-26T00:00:00Z') -TimeBudgetSeconds (2 * 60) 3>$null
+            $r.Data.TimeBudget.Seconds | Should -Be 120
+        }
+    }
 }

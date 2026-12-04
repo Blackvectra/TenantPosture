@@ -1,0 +1,80 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+    Writes the physical and off-tenant review questionnaire for one client:
+    the Attested and Hybrid controls of Config/nist-physical.json asked as
+    questions. Offline: connects to nothing.
+
+.DESCRIPTION
+    A Microsoft 365 scan cannot see a locked server room, a certificate of
+    destruction, a returned badge or how the office wireless authenticates.
+    This writes those questions as Markdown, HTML and (when Python reportlab is
+    available) a fillable PDF with a manifest. The client fills in the PDF;
+    Import-TPPhysicalReviewQuestionnaire.ps1 reads it back into
+    Config/physical-review/<client-slug>.psd1, and the next report shows each
+    answer as "Attested, not verified". Answers are never scored.
+
+    A prior answers file for the client, when present, pre-fills the form so
+    the client re-attests rather than starts again.
+
+    Data keys: none. Graph scopes / cmdlets: none.
+
+.PARAMETER ClientName
+    The client: titles the document and selects Config/physical-review/<slug>.psd1.
+
+.PARAMETER OutputPath
+    Folder to write into. Defaults to .\output.
+
+.EXAMPLE
+    .\New-TPPhysicalReviewQuestionnaire.ps1 -ClientName contoso.com
+
+.NOTES
+    Exit codes: 0 success, 4 fatal error.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $ClientName,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateScript({
+        if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed in -OutputPath.' }
+        return $true
+    })]
+    [string] $OutputPath = (Join-Path (Get-Location).Path 'output')
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+try {
+    Import-Module (Join-Path $PSScriptRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+
+    $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
+    if (-not $slug) { throw "-ClientName '$ClientName' slugs to an empty string." }
+
+    $answers = Get-TPManualReviewAnswers -ClientName $ClientName -Folder 'physical-review'
+    $stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $mdPath  = Join-Path $OutputPath "$slug-$stamp-physical-review.md"
+
+    Publish-TPPhysicalReviewQuestionnaire -Answers $answers -OutputPath $mdPath -ClientName $ClientName
+
+    Write-Host ''
+    foreach ($ext in @('.md', '.html', '.pdf', '.manifest.json')) {
+        $p = [System.IO.Path]::ChangeExtension($mdPath, $ext)
+        if (Test-Path -LiteralPath $p) { Write-Host "  [+] $p" -ForegroundColor Green }
+    }
+    if (-not (Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($mdPath, '.pdf')))) {
+        Write-Host '  [i] No PDF: Python with reportlab was not found. The Markdown and HTML were written.' -ForegroundColor DarkGray
+    }
+    if ($answers.Available) { Write-Host "  [i] Pre-filled from $($answers.Path)" -ForegroundColor DarkGray }
+    Write-Host ''
+    exit 0
+} catch {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    Write-Error "Physical review questionnaire failed: $($_.Exception.Message)"
+    $ErrorActionPreference = $prevEap
+    exit 4
+}

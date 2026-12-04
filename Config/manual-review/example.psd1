@@ -5,6 +5,8 @@
 # example.com -> example.com.psd1, "Acme Widgets" -> acme-widgets.psd1.
 # Publish-TPManualReviewQuestionnaire finds it automatically from
 # -ClientName.
+# Client answer files in this folder are ignored by git; only this example
+# is tracked, so a client's answers are never committed by accident.
 #
 # This file holds the human half of the controls.json manual-review
 # questionnaire — the answer for every control that has no automated test

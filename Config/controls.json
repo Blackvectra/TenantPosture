@@ -240,7 +240,7 @@
       "Automated": true,
       "CollectorDependency": "EXO-MailboxConfig",
       "EvaluatorFunction": "Test-TPControlEXOAutoForward",
-      "Remediation": "Set-HostedOutboundSpamFilterPolicy -Identity Default -AutoForwardingMode Off. Set-RemoteDomain -Identity Default -AutoForwardEnabled $false",
+      "Remediation": "Set AutoForwardingMode Off in every outbound spam policy in force: Default and each custom policy the finding names (Set-HostedOutboundSpamFilterPolicy -Identity <name> -AutoForwardingMode Off). Decide approved forwarding exceptions first, then run Set-RemoteDomain -Identity Default -AutoForwardEnabled $false: when one setting allows external forwarding and another blocks it, the block typically wins, so the remote-domain block also stops forwarding an exception policy allows.",
       "References": {
         "CISControls": [
           "3.13"
@@ -1391,7 +1391,7 @@
       "Automated": true,
       "CollectorDependency": "Intune-DeviceCompliance",
       "EvaluatorFunction": "Test-TPControlIntune",
-      "Remediation": "Intune compliance policy for Windows: Device Health > Require BitLocker = Require.",
+      "Remediation": "In each assigned Windows compliance policy set Device Health > Require BitLocker = Require. This only reports encryption state (measured at boot); to turn encryption on, assign an Endpoint security > Disk encryption (BitLocker) profile that requires device encryption and stores recovery information in Microsoft Entra ID.",
       "References": {
         "CISControls": [
           "3.6"
@@ -2359,7 +2359,7 @@
       "Automated": true,
       "CollectorDependency": "AAD-IdentityGovernance",
       "EvaluatorFunction": "Test-TPControlAADBreakGlass",
-      "Remediation": "Create two cloud-only GA accounts with strong random passwords, exclude from all CA policies, store credentials in secure offline location. Monitor for sign-in activity.",
+      "Remediation": "Keep two or more cloud-only (*.onmicrosoft.com) accounts permanently assigned Global Administrator. Register a passwordless method for each, which satisfies mandatory MFA: a passkey (FIDO2), recommended, or certificate-based authentication; keep the keys in separate secure locations. Exclude the accounts from every Conditional Access policy that would otherwise reach them, and monitor their sign-ins.",
       "References": {
         "CISControls": [
           "5.4"
@@ -2714,7 +2714,7 @@
     {
       "ControlId": "SPO-2.1",
       "Title": "OneDrive Sync Client Restricted to Managed Devices",
-      "Description": "OneDrive sync is restricted to domain-joined or Intune-managed devices via tenant GUID allowlist.",
+      "Description": "OneDrive sync is restricted to computers joined to allowed Active Directory domains (the AD domain GUID allow-list).",
       "BusinessRisk": "Unrestricted sync allows personal, unmanaged devices to mirror all SharePoint and OneDrive content locally.",
       "Severity": "High",
       "Workload": "SPO",
@@ -2722,7 +2722,7 @@
       "Automated": true,
       "CollectorDependency": "SharePoint",
       "EvaluatorFunction": "Test-TPControlSPOOneDriveSync",
-      "Remediation": "Set-SPOTenant -AllowedDomainGuidsForSyncApp @('your-tenant-guid')",
+      "Remediation": "For computers joined to Active Directory: Set-SPOTenantSyncClientRestriction -Enable -DomainGuids '<AD domain GUID>' (the GUID from (Get-ADDomain).ObjectGUID, not the tenant ID). This restriction does not apply to Microsoft Entra-joined-only devices; for those, require a compliant device in Conditional Access and use SharePoint unmanaged-device access control (SPO-1.5).",
       "References": {
         "CISControls": [
           "3.3",
@@ -2812,7 +2812,7 @@
       "Automated": true,
       "CollectorDependency": "SharePoint",
       "EvaluatorFunction": "Test-TPControlSPOCustomScript",
-      "Remediation": "Set-SPOSite -DenyAddAndCustomizePages 1 (applies to all sites)",
+      "Remediation": "Custom script is blocked by default. Review Active sites for any site where it is allowed: an allow set with Set-SPOSite -Identity <site URL> -DenyAddAndCustomizePages 0 reverts to not allowed within 24 hours. To block new custom script permanently, turn on Baseline security mode.",
       "References": {
         "CISControls": [
           "2.7"
@@ -2923,16 +2923,16 @@
     },
     {
       "ControlId": "SPO-2.8",
-      "Title": "OneDrive Sync Restricted by Tenant Domain GUID",
-      "Description": "OneDrive sync is restricted to authorized tenant GUIDs preventing cross-tenant syncing.",
-      "BusinessRisk": "Without GUID restriction, users can sync organizational data to personal Microsoft 365 tenants or competitor tenants.",
+      "Title": "OneDrive Sync Restricted to Allowed AD Domain Computers",
+      "Description": "OneDrive sync is restricted to computers joined to allowed Active Directory domains (the AD domain GUID allow-list). This limits which computers can sync; it does not stop syncing to another organization's tenant, which is the OneDrive device policy AllowTenantList and is not read here.",
+      "BusinessRisk": "Without the restriction, personal and unmanaged computers can sync organizational data. Syncing to another organization's tenant is controlled separately, on the device (AllowTenantList).",
       "Severity": "High",
       "Workload": "SPO",
       "Category": "Collaboration",
       "Automated": true,
       "CollectorDependency": "SharePoint",
       "EvaluatorFunction": "Test-TPControlSPODomainSync",
-      "Remediation": "Set-SPOTenant -AllowedDomainGuidsForSyncApp (Get-SPOTenant).TenantId",
+      "Remediation": "For computers joined to Active Directory: Set-SPOTenantSyncClientRestriction -Enable -DomainGuids '<AD domain GUID>' (the GUID from (Get-ADDomain).ObjectGUID, not the tenant ID). This restriction does not apply to Microsoft Entra-joined-only devices; for those, require a compliant device in Conditional Access and use SharePoint unmanaged-device access control (SPO-1.5). To stop syncing to other organizations' tenants, deploy the OneDrive policy 'Allow syncing OneDrive accounts for only specific organizations' (AllowTenantList) through Intune or Group Policy.",
       "References": {
         "CISControls": [
           "3.3",

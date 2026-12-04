@@ -8,7 +8,9 @@
 #            DETECTION   which enabled rules in an enforcing policy match sensitive
 #                        information types
 #            ENFORCEMENT whether those rules block, or only notify / audit (BlockAccess;
-#                        $null when the collector did not read it)
+#                        $null when the collector did not read it); for an endpoint
+#                        rule, the strongest EndpointDlpRestrictions action
+#                        (Get-TPEndpointDlpAction), since BlockAccess is not its action
 #          A policy in test mode (TestWithNotifications / TestWithoutNotifications) or
 #          turned off detects nothing that is enforced, so its workloads and its
 #          sensitive information types do not count; they are reported as test mode.
@@ -47,12 +49,78 @@ function Get-TPDlpRuleStates {
                  elseif ($pm -in @('TestWithNotifications', 'TestWithoutNotifications', 'Disable', 'PendingDeletion')) { 'TestMode' }
                  else { 'Unknown' }
         $blocks = Get-TPObjectField -Item $r -Key 'BlockAccess' -Default $null
+        # The collector stores $null for "not returned" and a list (empty when nothing was set) for
+        # "read"; an older results file has no field. Read the raw value: Get-TPObjectField returns
+        # an empty list as $null, which would turn "no endpoint restriction returned" into "not read".
+        $edr = $null
+        if (Test-TPFieldPresent -Item $r -Key 'EndpointDlpRestrictions') {
+            $rawEdr = if ($r -is [System.Collections.IDictionary]) { , $r['EndpointDlpRestrictions'] } else { , $r.PSObject.Properties['EndpointDlpRestrictions'].Value }
+            if ($null -ne $rawEdr) { $edr = @(@($rawEdr) | Where-Object { $null -ne $_ }) }
+        }
         [pscustomobject]@{
             Rule = [string](Get-TPObjectField -Item $r -Key 'Name' -Default ''); Policy = $parent; PolicyMode = $pm; State = $state
             SITs = @(@(Get-TPObjectField -Item $r -Key 'SensitiveInfoTypes' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+            # BlockAccess is the Exchange / SharePoint / OneDrive / Teams block action. An endpoint
+            # rule's actions are in EndpointDlpRestrictions instead (EndpointAction; $null when the
+            # collector did not read them, as in a results file from before the field existed).
             Blocks = ConvertTo-TPTriStateBool $blocks
+            EndpointAction = Get-TPEndpointDlpAction -Restrictions $edr
         }
     }
+}
+
+function ConvertTo-TPEndpointDlpRestrictions {
+    <#
+    .SYNOPSIS
+        Reads a DLP rule's EndpointDlpRestrictions into a list of [ordered]@{ Setting; Value } entries.
+        Microsoft documents the parameter as an array of hashtables, each with Setting (Print,
+        CopyPaste, RemovableMedia, ...) and Value (Audit, Block, Ignore or Warn; an app name for
+        UnallowedApps). The shape Get-DlpComplianceRule returns is not documented, so an entry is read
+        as a dictionary or an object, or from the "@{Setting=...; Value=...}" text a hashtable becomes
+        when serialized; a part that cannot be read is kept as ''. Writes one entry per restriction
+        (callers wrap the call in @()); a $null input writes nothing: the caller decides whether the
+        property was returned at all.
+    #>
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param([AllowNull()] $Restrictions)
+    foreach ($e in @($Restrictions | Where-Object { $null -ne $_ })) {
+        $setting = ''; $value = ''
+        if ($e -is [string]) {
+            $m = [regex]::Match($e, '(?i)\bSetting\s*=\s*"?([^;"}]*)')
+            if ($m.Success) { $setting = $m.Groups[1].Value.Trim() }
+            $m = [regex]::Match($e, '(?i)\bValue\s*=\s*"?([^;"}]*)')
+            if ($m.Success) { $value = $m.Groups[1].Value.Trim() }
+        } else {
+            $setting = [string](Get-TPObjectField -Item $e -Key 'Setting' -Default '')
+            $value   = [string](Get-TPObjectField -Item $e -Key 'Value'   -Default '')
+        }
+        [ordered]@{ Setting = $setting; Value = $value }
+    }
+}
+
+function Get-TPEndpointDlpAction {
+    <#
+    .SYNOPSIS
+        The strongest action an endpoint DLP rule takes, from its collected EndpointDlpRestrictions:
+        Block, Warn (the user can override), Audit, None (no restriction returned, or only Ignore),
+        Unrecognized (an entry whose Value is not Audit, Block, Ignore or Warn, or was not read, and
+        no Block: that entry could be stronger than what was read), or $null when the restrictions
+        were not read. UnallowedApps names an app in its Value, not an action, so it is skipped.
+        Never inferred from BlockAccess, which is not the endpoint action.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Restrictions)
+    if ($null -eq $Restrictions) { return $null }
+    $values = @(ConvertTo-TPEndpointDlpRestrictions -Restrictions $Restrictions |
+        Where-Object { ([string]$_['Setting']).Trim() -ne 'UnallowedApps' } |
+        ForEach-Object { ([string]$_['Value']).Trim() })
+    if ($values -contains 'Block') { return 'Block' }
+    if (@($values | Where-Object { $_ -notin @('Audit', 'Warn', 'Ignore') }).Count -gt 0) { return 'Unrecognized' }
+    if ($values -contains 'Warn') { return 'Warn' }
+    if ($values -contains 'Audit') { return 'Audit' }
+    'None'
 }
 
 function Get-TPDlpSensitiveTypeNames {

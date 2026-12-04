@@ -63,3 +63,15 @@ __pycache__/
 # Claude Security scan reports: they describe real vulnerabilities and must
 # never reach this public repository.
 CLAUDE-SECURITY-*/
+
+# Questionnaire answers are client data: only each folder's example is tracked.
+# The .psd1.txt files are the importers' paste-in snippets.
+Config/manual-review/*.psd1
+!Config/manual-review/example.psd1
+Config/manual-review/*.psd1.txt
+Config/ssp/*.psd1
+!Config/ssp/example.psd1
+Config/ssp/*.psd1.txt
+Config/physical-review/*.psd1
+!Config/physical-review/example.psd1
+Config/physical-review/*.psd1.txt

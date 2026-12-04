@@ -141,7 +141,8 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-IncludePurview` | No longer needed: Purview is on by default. Kept so existing commands still run. |
 | `-IncludeSharePointShell` | Also reads the SharePoint settings Graph does not expose, through the SharePoint Online Management Shell in a Windows PowerShell child process. One extra sign-in; an Attack Surface Reduction rule that blocks process creation stops it, and those controls then report not assessed. |
 | `-SkipTeams`, `-SkipSharePoint`, `-SkipIntune`, `-SkipPowerPlatform`, `-SkipDNS` | Skip that workload; its controls report "not assessed" (neither a pass nor a failure), and the scope section says which flag skipped them. |
-| `-SkipSignInEvidence` | Skip the 30-day sign-in log reads (27 filtered beta queries). They feed only the baseline's effectiveness column, never a verdict; with the flag those rows read "skipped by the operator". Without it the collector shows each read on the console and stops at a 10-minute time budget, marking whatever it did not read as incomplete. |
+| `-SkipSignInEvidence` | Skip the 30-day sign-in log reads (27 filtered beta queries). They feed only the baseline's effectiveness column, never a verdict; with the flag those rows read "skipped by the operator". Without it the collector shows each read on the console and stops at a 10-minute time budget (`-SignInEvidenceBudgetMinutes` changes it), marking whatever it did not read as incomplete. |
+| `-SignInEvidenceBudgetMinutes <1-120>` | How long the sign-in evidence reads may run before the collector stops and marks the reads it did not make as incomplete. Not given: 10 minutes. A busy tenant can need longer; a request already sent is not interrupted. |
 | `-DnsDomains` | Domains for the email-authentication DNS checks. Default: the tenant's accepted (or verified) domains. |
 | `-DeviceResults` | Folder of endpoint results from `Device\Invoke-TPDeviceCompliance.ps1`; adds the DEV-* controls. |
 | `-ScapResults` | SCAP scan results (XCCDF or ARF from DISA SCC or OpenSCAP): a folder (searched for `*.xml`) or one file. Writes `<base>-scap.html` / `.md`, a separate view of each STIG or CIS benchmark rule across the scanned hosts (failing hosts named). It is never scored, and the page says TenantPosture did not verify the results and covers only the hosts in the files. `New-TPScapView.ps1 -Path <folder>` builds the same view offline. |
@@ -170,6 +171,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-BOD2501` | CISA BOD 25-01 required-configurations view for government clients: every Microsoft 365 policy CISA lists as required (`Config/bod-25-01-required.json`, 56 policies), what this assessment's checks found for it and what they do not check, with the ScubaGear result beside it when `-ScubaResultsPath` is given and disagreements flagged for review. A technical readiness view, not an attestation; ScubaGear's report is what CISA expects. Markdown + HTML. Implied by `-AllFiles`. |
 | `-SSPQuestionnaire`, `-SSPQuestionnaireFamily` | Fillable client questionnaire for the SSP requirements the run could not evidence, optionally for one 800-171 family (for example `3.9`). Not included in `-AllFiles`. |
 | `-ManualReviewQuestionnaire`, `-ManualReviewWorkload` | Fillable questionnaire for the controls the run could not assess, optionally for one workload (for example `SPO`). Not included in `-AllFiles`. |
+| `-PhysicalReviewQuestionnaire` | Fillable questionnaire for the physical and off-tenant controls (server room, media, disposal, maintenance, remote and wireless access, leavers), pre-filled from `Config/physical-review/<tenant>.psd1`. Never scored. Not included in `-AllFiles`; `New-TPPhysicalReviewQuestionnaire.ps1` writes the same file without a scan. |
 | `-ImprovementPlan` | Ordered NIST SP 800-53 improvement plan with the projected coverage after each step. |
 | `-ChangeImpact` | What fixing each open item would break (`<base>-change-impact.html` / `.md`): **Implement now** (licensed, documented as invisible to users), **Needs planning** (someone will notice), and **Could break accounts** (can lock a person, an administrator, a device or a mailbox out), each risky change naming the accounts the run's data shows would be affected and the emergency-access accounts to exclude. The view is always in the results JSON (`ChangeImpact`, read by the MCP server's `tenantposture_get_change_impact`); this switch writes the files. Implied by `-AllFiles`; works with `-FromResults`. |
 | `-CAChecklist` | The Conditional Access checklist the way Maester checks it (`<base>-ca-checklist.html` / `.md`): is each policy Microsoft recommends in place and on (a report-only one is named, never a pass), are the existing policies set up safely (break-glass exclusions, sync accounts, deleted or unprotected groups, exclusions with no fallback), and what Microsoft's What If evaluation says for five sampled users and the approved break-glass accounts. Each missing recommended policy is written as a report-only policy file in `<base>-ca-policies\` for an administrator to review and import; the tool creates nothing. Always in the results JSON (`CAChecklist`); implied by `-AllFiles`; works with `-FromResults`. |
@@ -416,9 +418,11 @@ New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two r
 New-TPDriftReport.ps1            ← Offline drift report: what got worse since the previous run of one tenant (connects to nothing)
 New-TPProspectSnapshot.ps1       ← Offline one-page prospect snapshot from one full run (connects to nothing)
 New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness review from one full run (connects to nothing)
+New-TPPhysicalReviewQuestionnaire.ps1 ← Offline physical / off-tenant questionnaire for one client (connects to nothing)
+Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnaire PDF into Config/physical-review (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (540 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (546 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -467,7 +471,7 @@ Mcp/                              Local MCP server (stdio JSON-RPC, tools, reade
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
 
-Publishers/                       (33 files; the main deliverables below)
+Publishers/                       (34 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
   Publish-TPComplianceMatrix.ps1 Framework compliance matrix (XLSX when openpyxl present)
@@ -487,7 +491,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          178 Pester suites — the FULL suite gates every PR
+Testing/                          179 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -876,6 +880,15 @@ Each row names the device aspect it covers, links back to the tool controls that
 
 **Nothing in this section is scored.** Tenant and Hybrid rows reflect findings already scored under their own control IDs; counting them again would double-count. Attested rows were never assessed and read *Attestation required* — never Satisfied, never Partial. That is the same rule the tool applies to advisory controls, enforced here by `TP.NISTPhysical.Tests.ps1`, which feeds the posture a findings set that satisfies every control in the tool and asserts the attested rows still refuse to claim anything.
 
+**Asking the client: the physical review questionnaire.** Each Attested and Hybrid item carries two or three `Questions` in `nist-physical.json` (the wording is a draft for review). Remote access (AC-17) and wireless (AC-18) are asked, not scanned: network equipment stays out of scope.
+
+```powershell
+.\New-TPPhysicalReviewQuestionnaire.ps1 -ClientName contoso.com
+.\Import-TPPhysicalReviewQuestionnaire.ps1 -PdfPath .\output\contoso-filled.pdf -ManifestPath .\output\contoso.com-20261203-101500-physical-review.manifest.json -ClientName contoso.com
+```
+
+The first writes Markdown, HTML and, when Python reportlab is installed, a fillable PDF with its manifest, pre-filled from any earlier answers. The second reads the filled PDF (pypdf) into `Config/physical-review/<client-slug>.psd1` with the manual-review rules: the same status values, Not applicable needs a reason, Compensating control a description, Risk accepted who and until when, and the date attested must be yyyy-mm-dd; an incomplete answer is listed for follow-up, and an existing answers file is never overwritten (a paste-in snippet is written beside it). Client answer files are ignored by git; `Config/physical-review/example.psd1` shows the shape. The next report shows each complete answer on its row as **Attested, not verified** with status, owner, date and evidence; a Hybrid row keeps its tenant verdict and shows the answer beside it. An answer creates no finding and moves no score (`TP.PhysicalReviewQuestionnaire.Tests.ps1`).
+
 ---
 
 ## Security Hardening
@@ -895,7 +908,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **178 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **179 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -953,7 +966,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (178 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (179 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -989,4 +1002,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 540 exported functions · full Pester suite (178 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 546 exported functions · full Pester suite (179 suites) gating CI*

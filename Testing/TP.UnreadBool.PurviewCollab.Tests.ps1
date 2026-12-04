@@ -153,6 +153,43 @@ Describe 'Unread booleans in the Purview and collaboration controls are unknown'
             ($s | Where-Object Rule -eq 'c').Blocks | Should -BeFalse -Because "[bool]'False' read the rule as blocking"
             ($s | Where-Object Rule -eq 'd').State | Should -Be 'Disabled'
         }
+        It 'EndpointDlpRestrictions: read as Setting/Value entries; absent is not read ($null), returned null or empty is no restriction' {
+            $raw = Collect -Gc @{
+                'Get-DlpCompliancePolicy' = @([pscustomobject]@{ Name = 'Endpoint'; Mode = 'Enable'; Workload = 'EndpointDevices' })
+                'Get-DlpComplianceRule'   = @(
+                    [pscustomobject]@{ Name = 'hash'; ParentPolicyName = 'Endpoint'; Disabled = 'False'; BlockAccess = 'True'
+                                       EndpointDlpRestrictions = @(@{ Setting = 'Print'; Value = 'Audit' }, @{ Setting = 'RemovableMedia'; Value = 'Block' }) },
+                    [pscustomobject]@{ Name = 'obj'; ParentPolicyName = 'Endpoint'; Disabled = 'False'
+                                       EndpointDlpRestrictions = @([pscustomobject]@{ Setting = 'CopyPaste'; Value = 'Warn' }) },
+                    [pscustomobject]@{ Name = 'text'; ParentPolicyName = 'Endpoint'; Disabled = 'False'
+                                       EndpointDlpRestrictions = @('@{Setting=Print; Value=Audit}') },
+                    [pscustomobject]@{ Name = 'null'; ParentPolicyName = 'Endpoint'; Disabled = 'False'; EndpointDlpRestrictions = $null },
+                    [pscustomobject]@{ Name = 'absent'; ParentPolicyName = 'Endpoint'; Disabled = 'False' })
+            }
+            $rules = @($raw.Data.DLPRules)
+            $by = { param($n) @($rules | Where-Object { $_.Name -eq $n })[0] }
+            $h = (& $by 'hash').EndpointDlpRestrictions
+            @($h).Count | Should -Be 2
+            $h[1]['Setting'] | Should -Be 'RemovableMedia'; $h[1]['Value'] | Should -Be 'Block'
+            (& $by 'obj').EndpointDlpRestrictions[0]['Value'] | Should -Be 'Warn'
+            (& $by 'text').EndpointDlpRestrictions[0]['Setting'] | Should -Be 'Print'
+            (& $by 'text').EndpointDlpRestrictions[0]['Value'] | Should -Be 'Audit'
+            @((& $by 'null').EndpointDlpRestrictions).Count | Should -Be 0
+            $null -eq (& $by 'null').EndpointDlpRestrictions | Should -BeFalse -Because 'a returned property is read, even when empty'
+            $null -eq (& $by 'absent').EndpointDlpRestrictions | Should -BeTrue -Because 'a property not returned is not read, never "no restriction"'
+            $s = @(& $script:Mod { param($p, $r) Get-TPDlpRuleStates -Policies $p -Rules $r } @($raw.Data.DLPPolicies) $rules)
+            $act = { param($n) @($s | Where-Object Rule -eq $n)[0].EndpointAction }
+            & $act 'hash'   | Should -Be 'Block'
+            & $act 'obj'    | Should -Be 'Warn'
+            & $act 'text'   | Should -Be 'Audit'
+            & $act 'null'   | Should -Be 'None'
+            & $act 'absent' | Should -BeNullOrEmpty
+            @($s | Where-Object Rule -eq 'hash')[0].Blocks | Should -BeTrue -Because 'BlockAccess is still read for the other DLP controls'
+            # A -FromResults republish reads the rules back from JSON: the same actions, empty stays empty.
+            $back = @($rules | ConvertTo-Json -Depth 6 | ConvertFrom-Json)
+            $s2 = @(& $script:Mod { param($p, $r) Get-TPDlpRuleStates -Policies $p -Rules $r } @($raw.Data.DLPPolicies) $back)
+            foreach ($n in 'hash', 'obj', 'text', 'null', 'absent') { @($s2 | Where-Object Rule -eq $n)[0].EndpointAction | Should -Be (& $act $n) -Because "$n after a JSON round trip" }
+        }
         It 'PVW-3.4 and DEF-4.2: the only rule matching a type did not return Disabled: not assessed, naming it (was: Satisfied)' {
             Collect -Gc @{
                 'Get-DlpCompliancePolicy' = @([pscustomobject]@{ Name = 'Financial'; Mode = 'Enable'; Workload = 'Exchange' })

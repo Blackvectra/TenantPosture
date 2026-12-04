@@ -136,6 +136,11 @@
           "DeviceAspect": "Access from devices the organization does not own or manage — home computers, contractor laptops, kiosks.",
           "EvidenceControls": ["INT-1.2", "SPO-2.1"],
           "OffTenantEvidence": "The written policy defining what staff and contractors may do from personal or third-party equipment, and the contractual terms binding contractors to it. Conditional Access shows what is technically permitted; it does not show what has been agreed.",
+          "Questions": [
+            "Is there a written policy that says what staff may do from personal or other non-company devices (home computers, kiosks, family devices)? Name the document and when it was last reviewed.",
+            "Are contractors who use their own equipment bound to that policy by contract? Name the contract clause or agreement.",
+            "Who approves an exception that lets a non-company device reach company data, and where are those approvals recorded?"
+          ],
           "Options": [
             "Conditional Access session controls restricting unmanaged devices to browser-only, no download.",
             "Windows 365 or Azure Virtual Desktop for contractors, so no corporate data reaches equipment you do not control.",
@@ -149,6 +154,11 @@
           "DeviceAspect": "Remote sessions into the environment are authorized, monitored and cryptographically protected — including RMM and remote-support tooling.",
           "EvidenceControls": ["INT-1.2"],
           "OffTenantEvidence": "VPN, firewall and RMM configuration, and the list of accounts holding remote-support rights. These are the highest-value credentials in an MSP-managed environment and none of them are visible from Microsoft 365.",
+          "Questions": [
+            "List every way staff or support providers connect remotely into the office network or servers (VPN, remote desktop, RMM or remote-support tools, vendor portals).",
+            "For each, is multi-factor authentication required on the remote-access tool itself, and who holds accounts on it today?",
+            "Are remote sessions logged, how long are the logs kept, and who reviews them?"
+          ],
           "Options": [
             "Conditional Access with device compliance and MFA on every remote-access path into M365.",
             "MFA on the VPN and on the RMM console itself, not only on M365.",
@@ -161,6 +171,11 @@
           "Scope": "Attested",
           "DeviceAspect": "Corporate wireless authenticates devices and users, and guest wireless is segregated from the corporate network.",
           "OffTenantEvidence": "Wireless controller or access-point configuration: SSID list, authentication method (WPA2/WPA3-Enterprise vs pre-shared key), guest VLAN segregation, and whether the corporate pre-shared key has ever been rotated after a staff departure.",
+          "Questions": [
+            "List the wireless networks (SSIDs) at each site, and the authentication each uses: WPA2/WPA3-Enterprise with individual credentials, or a shared password.",
+            "Is guest wireless kept on a separate network that cannot reach company systems? How was that confirmed?",
+            "If any company network uses a shared password, when was it last changed, and is it changed when someone with it leaves?"
+          ],
           "Options": [
             "WPA2/WPA3-Enterprise with certificate authentication, deploying the certificate via Intune SCEP or PKCS so device identity carries onto the wireless network.",
             "A separate guest SSID on an isolated VLAN with no route to corporate resources.",
@@ -174,6 +189,10 @@
           "DeviceAspect": "A current, accurate inventory of every device that holds or reaches corporate data.",
           "EvidenceControls": ["INT-1.1"],
           "OffTenantEvidence": "Reconciliation between the Intune device list, the RMM asset list, and the finance or procurement asset register. Devices that appear in one and not the others are the ones that go missing.",
+          "Questions": [
+            "Besides Intune, which lists of company devices exist (RMM, finance or procurement asset register, spreadsheet)? Name each and its owner.",
+            "When were those lists last reconciled against each other, and what happened to devices found in one list but not another?"
+          ],
           "Options": [
             "Intune as the authoritative inventory for managed endpoints, reviewed for stale records on a fixed cadence.",
             "RMM inventory reconciled against Intune, so an unmanaged-but-present device is visible.",
@@ -205,6 +224,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Who may physically obtain backup tapes, external drives, and archived media.",
           "OffTenantEvidence": "The list of individuals with access to the media store or safe, and the log of media checked in and out.",
+          "Questions": [
+            "Where are backup drives, tapes, archived disks or other physical media kept, and who has keys or access to that location?",
+            "Is media checked in and out with a log? Name the log and how long it is kept."
+          ],
           "Options": [
             "A locked media store with a named access list, reviewed on the same cadence as privileged M365 roles.",
             "Eliminating the control surface where possible — immutable cloud backup removes the tape handling question entirely.",
@@ -217,6 +240,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Media and devices moving off-site — including laptops going home and drives going to a backup vault.",
           "OffTenantEvidence": "Transport authorization records, and confirmation that media leaving the site is encrypted at rest before it moves.",
+          "Questions": [
+            "When media or drives leave the building (to an off-site vault, a vendor or an employee's home), who authorizes it and where is that recorded?",
+            "Is media encrypted before it leaves the site? Name the encryption method or product."
+          ],
           "Options": [
             "Encrypt before transport as an unconditional rule, so a transport failure is not a disclosure.",
             "A documented custody record for anything leaving the site.",
@@ -229,6 +256,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Devices and drives are sanitized before disposal, resale, or return at end of lease.",
           "OffTenantEvidence": "Certificates of destruction or sanitization records for disposed equipment, and the procedure that produces them. This is one of the most commonly missing pieces of evidence in an MSP-managed environment, because disposal usually happens outside the managed-service scope.",
+          "Questions": [
+            "How are computers, drives, phones and copiers wiped or destroyed before disposal, resale or lease return? Name the vendor or procedure.",
+            "Do you receive certificates of destruction or sanitization records, and where are they kept? Give the date of the most recent one."
+          ],
           "Options": [
             "Cryptographic erase on self-encrypting and BitLocker-protected drives, which is fast and verifiable when the key is destroyed.",
             "A certified disposal vendor issuing per-asset certificates of destruction, retained with the asset register.",
@@ -241,6 +272,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Physical protection of media at rest, in the office and at any off-site location.",
           "OffTenantEvidence": "Where media is stored, whether that location is locked and access-controlled, and whether it is covered by the same environmental protections as the server room.",
+          "Questions": [
+            "Where is physical media stored at the office and at any off-site location, and is each location locked with controlled access?",
+            "Does that storage have the same fire and environmental protection as the server room or comms cabinet?"
+          ],
           "Options": [
             "Locked, access-controlled storage for any media holding regulated data.",
             "Off-site copies held under the same controls as on-site, contractually where a third party holds them.",
@@ -260,6 +295,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Who is authorized to enter areas holding systems and media, and how that list is kept current.",
           "OffTenantEvidence": "The current authorized-entrant list for the server room and any comms cabinet, with evidence it is reviewed and that departed staff are removed.",
+          "Questions": [
+            "Who is authorized to enter the server room and any comms or network cabinet? Name the list and who maintains it.",
+            "When was that list last reviewed, and how is a departing employee or vendor removed from it?"
+          ],
           "Options": [
             "A named access list reviewed on the same schedule as privileged M365 role assignments, so the two do not drift apart.",
             "Badge or keypad access with per-person credentials rather than a shared key or code.",
@@ -272,6 +311,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Entry to facilities and equipment areas is enforced, not merely defined.",
           "OffTenantEvidence": "Door and cabinet locks, badge system configuration, and how server rooms and comms cabinets are secured outside business hours.",
+          "Questions": [
+            "How are doors to the office, the server room and comms cabinets secured (key, badge, keypad), and who controls the keys or badge system?",
+            "How are those areas secured outside business hours, and when were the locks or codes last changed?"
+          ],
           "Options": [
             "Locked server room and locked comms cabinets, keyed separately from general office space.",
             "Badge system with per-person credentials and retained entry logs.",
@@ -284,6 +327,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Physical entry is logged and the logs are reviewed, not merely recorded.",
           "OffTenantEvidence": "Badge-system logs, camera retention period, and evidence that someone actually reviews them on a defined cadence.",
+          "Questions": [
+            "Is physical entry logged (badge system, camera, sign-in sheet)? How long are those records kept?",
+            "Who reviews the entry logs or camera footage, how often, and where is that review recorded?"
+          ],
           "Options": [
             "Badge log review on a fixed cadence, with the review itself recorded.",
             "Camera coverage of entry points with a retention period matching the incident-detection window.",
@@ -296,6 +343,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Visitors — including vendors and maintenance technicians — are recorded and escorted.",
           "OffTenantEvidence": "The visitor log, the escort rule, and the retention period applied to both.",
+          "Questions": [
+            "Are visitors, vendors and maintenance technicians signed in and escorted? Name the visitor log.",
+            "How long is the visitor log kept, and who is responsible for it?"
+          ],
           "Options": [
             "A visitor log with escort requirement for any area holding systems or media.",
             "Vendor and maintenance visits recorded against the specific work performed, so the log ties to MA-2.",
@@ -308,6 +359,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Fire detection and suppression covering equipment areas.",
           "OffTenantEvidence": "Inspection and test certificates for detection and suppression systems serving the server room.",
+          "Questions": [
+            "What fire detection and suppression protects the server room or comms cabinet (smoke detectors, extinguishers, a suppression system)?",
+            "When were they last inspected or tested, and who holds the inspection certificate?"
+          ],
           "Options": [
             "Detection and suppression appropriate to the equipment, with current inspection certificates.",
             "Where equipment sits in shared or leased space, the landlord's certificates obtained and retained as inherited evidence.",
@@ -320,6 +375,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Temperature and humidity kept within the equipment's operating range, and monitored.",
           "OffTenantEvidence": "Environmental monitoring records or alerting configuration for the server room.",
+          "Questions": [
+            "Are temperature and humidity monitored where servers and network equipment live, and who is alerted when they go out of range?",
+            "Name the monitoring tool or record, and the most recent alert or check."
+          ],
           "Options": [
             "Temperature and humidity sensors with alerting to the same channel that receives infrastructure alerts.",
             "Documented operating range and escalation path when it is exceeded.",
@@ -332,6 +391,11 @@
           "Scope": "Attested",
           "DeviceAspect": "Security controls applied where staff actually work remotely — home offices and other non-facility locations.",
           "OffTenantEvidence": "The remote-work policy, and what it requires of the home environment: device use, screen privacy, home network, and printing.",
+          "Questions": [
+            "Is there a written remote-work policy? Name it and when it was last reviewed.",
+            "What does it require of home offices: company devices only, screen privacy, a secured home network, printing and paper disposal?",
+            "How do staff acknowledge the policy, and where are those acknowledgments kept?"
+          ],
           "Options": [
             "A remote-work policy stating what is required of the home setup, acknowledged by staff.",
             "Conditional Access and device compliance carrying the technical half of the control to wherever the device is.",
@@ -345,6 +409,10 @@
           "DeviceAspect": "Where components and data physically reside, including the data residency of the cloud tenant itself.",
           "EvidenceControls": ["EXO-2.5"],
           "OffTenantEvidence": "The physical siting of on-premises equipment — away from external walls, water, and public access — and the tenant's declared data residency for any regulated workload.",
+          "Questions": [
+            "Where is on-premises equipment located, and is it away from external walls, water pipes and public access?",
+            "For any regulated data, what data residency has been chosen for the Microsoft 365 tenant, and who confirmed it?"
+          ],
           "Options": [
             "Confirm and record the tenant's data-residency region, and Advanced Data Residency where a regulator requires it.",
             "Customer Lockbox, so Microsoft support cannot access content without explicit approval.",
@@ -358,6 +426,10 @@
           "DeviceAspect": "Knowing where portable assets are, and being able to act when one is not where it should be.",
           "EvidenceControls": ["INT-1.1"],
           "OffTenantEvidence": "The asset register and the loss-reporting procedure — specifically, how quickly a lost laptop is reported and who is authorized to trigger the wipe.",
+          "Questions": [
+            "How is the location of laptops and other portable devices tracked (asset register, Intune, RMM)?",
+            "How quickly must a lost or stolen device be reported, to whom, and who is authorized to wipe it? Give the most recent example if there is one."
+          ],
           "Options": [
             "Intune remote wipe and BitLocker key escrow, so a reported loss has an immediate technical response.",
             "A documented loss-reporting path with a target reporting time, communicated to staff.",
@@ -377,6 +449,10 @@
           "Scope": "Attested",
           "DeviceAspect": "Maintenance on equipment is scheduled, approved, and recorded — including work performed by the MSP.",
           "OffTenantEvidence": "Ticket or change records covering maintenance performed on in-scope equipment, showing approval and what was done.",
+          "Questions": [
+            "How is maintenance on servers, network equipment and workstations scheduled and approved, including work done by the MSP?",
+            "Where is maintenance recorded (ticket or change system), and can you name a recent record?"
+          ],
           "Options": [
             "Use the existing RMM or PSA ticket history as the maintenance record, provided it captures approval and scope.",
             "A change-approval step for maintenance touching in-scope systems.",
@@ -390,6 +466,10 @@
           "DeviceAspect": "Remote maintenance sessions — the MSP's own remote access — are authorized, authenticated, and logged.",
           "EvidenceControls": ["INT-1.2"],
           "OffTenantEvidence": "RMM and remote-support tool configuration: who holds access, whether MFA is enforced on the tool itself, and whether sessions are logged and retained.",
+          "Questions": [
+            "Which tools does the MSP or any vendor use for remote maintenance, and who holds accounts on each?",
+            "Is multi-factor authentication enforced on those tools, and are remote sessions logged and kept? For how long?"
+          ],
           "Options": [
             "MFA on the RMM and remote-support consoles, not only on M365 — the RMM is the higher-value target.",
             "Named technician accounts rather than a shared login, so a session is attributable.",
@@ -402,6 +482,10 @@
           "Scope": "Attested",
           "DeviceAspect": "The people permitted to perform maintenance are authorized, and escorted when they are not cleared for unsupervised access.",
           "OffTenantEvidence": "The authorized maintenance-personnel list, including MSP staff and any subcontractors, and the escort rule for those without independent authorization.",
+          "Questions": [
+            "Who is authorized to perform maintenance on company equipment, including MSP staff and subcontractors? Name the list.",
+            "Are maintenance personnel without standing authorization escorted? Who escorts them, and is it recorded?"
+          ],
           "Options": [
             "A named authorized-personnel list covering MSP staff, reviewed when staff change.",
             "Escort requirement for vendors and subcontractors without independent authorization.",
@@ -415,6 +499,10 @@
           "DeviceAspect": "Equipment, badges and keys are recovered when someone leaves — the physical half of the offboarding that the tenant only shows the digital half of.",
           "EvidenceControls": ["AAD-12.3"],
           "OffTenantEvidence": "The leaver checklist and completed instances of it, showing device return, badge return, and key return alongside account disablement. Stale licensed accounts in the tenant are the visible symptom of an offboarding process that did not run; the physical half is not visible at all.",
+          "Questions": [
+            "Is there a leaver checklist covering return of devices, badges and keys as well as account disablement? Name it.",
+            "Can you show a completed checklist for the most recent departure, and who signs off that every item came back?"
+          ],
           "Options": [
             "One leaver checklist covering account disablement, device return, badge return, and key return, so the physical steps cannot be forgotten while the digital ones are automated.",
             "Intune device retirement or wipe triggered as part of the same process.",

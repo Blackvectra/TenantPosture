@@ -35,16 +35,24 @@
 #
 # Inputs:  -Findings   assessment findings (shape-agnostic).
 #          -ConfigPath optional override for Config/nist-physical.json.
+#          -Answers    optional physical review answers; or
+#          -ClientName loads Config/physical-review/<slug>.psd1.
 #
 # Outputs: [ordered] hashtable:
 #            Groups     array of groups, each with Id/Title/Description and
 #                       Items, where each item adds to its config row:
 #                         Status        'Met' | 'Partial' | 'Gap' |
-#                                       'Not assessed' | 'Attestation required'
+#                                       'Not assessed' | 'Attestation required' |
+#                                       'Attested, not verified' (an Attested
+#                                       item with a complete client answer)
+#                         Attestation / AttestationSummary / AttestationNote
+#                                       the client's answer as stated (Attested
+#                                       and Hybrid items); never a verdict
 #                         Evidence      per-control {ControlId,State,Title}
 #                         Satisfied/Partial/Gap/NA counts over Evidence
 #            TenantItems / HybridItems / AttestedItems  counts
 #            AttestationCount   items needing assessor-collected evidence
+#            AttestedCount      of those, items with a complete client answer
 #            Available          $false when the config could not be loaded
 #
 # Consumes: findings + Config/nist-physical.json. No raw data, no Graph, no EXO.
@@ -108,7 +116,18 @@ function Get-TPNISTPhysicalPosture {
         [object[]] $Findings,
 
         [Parameter(Mandatory = $false)]
-        [string] $ConfigPath
+        [string] $ConfigPath,
+
+        # Physical review answers (Get-TPManualReviewAnswers -Folder
+        # physical-review). When omitted, -ClientName loads them from
+        # Config/physical-review/<slug>.psd1. Shown only; never scored.
+        [Parameter(Mandatory = $false)]
+        [AllowNull()]
+        [object] $Answers,
+
+        [Parameter(Mandatory = $false)]
+        [AllowNull()] [AllowEmptyString()]
+        [string] $ClientName
     )
 
     Set-StrictMode -Version Latest
@@ -116,8 +135,20 @@ function Get-TPNISTPhysicalPosture {
 
     $empty = [ordered]@{
         Groups = @(); TenantItems = 0; HybridItems = 0; AttestedItems = 0
-        AttestationCount = 0; Available = $false
+        AttestationCount = 0; AttestedCount = 0; Available = $false
     }
+
+    if ($null -eq $Answers -and $ClientName -and (Get-Command Get-TPManualReviewAnswers -ErrorAction SilentlyContinue)) {
+        $Answers = Get-TPManualReviewAnswers -ClientName $ClientName -Folder 'physical-review'
+    }
+    $answerMap = @{}
+    if ($Answers) {
+        $node = Get-TPObjectField -Item $Answers -Key 'Controls' -Default $null
+        if ($node -is [System.Collections.IDictionary]) {
+            foreach ($k in $node.Keys) { $answerMap[[string]$k] = $node[$k] }
+        }
+    }
+    $canGate = [bool](Get-Command Test-TPReviewAnswerComplete -ErrorAction SilentlyContinue)
 
     $defs = if ($ConfigPath) {
         Get-TPNISTPhysicalDefinitions -ConfigPath $ConfigPath
@@ -136,7 +167,7 @@ function Get-TPNISTPhysicalPosture {
     }
 
     $groups   = [System.Collections.Generic.List[object]]::new()
-    $nTenant  = 0; $nHybrid = 0; $nAttested = 0; $nAttestation = 0
+    $nTenant  = 0; $nHybrid = 0; $nAttested = 0; $nAttestation = 0; $nAnswered = 0
 
     # Every field is read through Get-TPObjectField: this is a hand-edited
     # config file, StrictMode is active, and a group missing Items would
@@ -192,6 +223,51 @@ function Get-TPNISTPhysicalPosture {
                 elseif ($sat -eq 0 -and $part -eq 0) { 'Gap' }
                 else { 'Partial' }
 
+            # The client's answer, when one was recorded. View-not-verdict: it
+            # replaces only the bare "Attestation required" label on an Attested
+            # row with "Attested, not verified". It never derives Met/Gap, never
+            # touches a Hybrid row's tenant verdict, and never reaches a score.
+            # An answer missing a required field (the same gate the importers
+            # apply) or saying 'Not assessed' leaves the row as it was, with a note.
+            $nistId      = [string](Get-TPObjectField -Item $it -Key 'NistControl' -Default '')
+            $attestation = $null; $attSummary = ''; $attNote = ''
+            if ($scope -ne 'Tenant' -and $nistId -and $answerMap.ContainsKey($nistId)) {
+                $ans = $answerMap[$nistId]
+                $aField = { param($k) $v = Get-TPObjectField -Item $ans -Key $k -Default $null; if ($null -eq $v) { '' } else { ([string]$v).Trim() } }
+                $aStatus = & $aField 'Status'
+                $problem = if (-not $aStatus) { "$nistId — the answer has no Status." }
+                           elseif (-not $canGate) { "$nistId — the answer could not be checked (review rules not loaded)." }
+                           else { Test-TPReviewAnswerComplete -Id $nistId -Answer $ans }
+                if ($problem) {
+                    $attNote = "Answer recorded but incomplete: $problem"
+                } elseif ($aStatus -eq 'Not assessed') {
+                    $attNote = 'The client recorded this as not yet assessed.'
+                } else {
+                    $attestation = [ordered]@{
+                        Label               = 'Attested, not verified'
+                        Status              = $aStatus
+                        Owner               = & $aField 'Owner'
+                        AttestedDate        = & $aField 'AttestedDate'
+                        Evidence            = & $aField 'Evidence'
+                        NotApplicableReason = & $aField 'NotApplicableReason'
+                        CompensatingControl = & $aField 'CompensatingControl'
+                        RiskAcceptance      = & $aField 'RiskAcceptance'
+                    }
+                    $parts = [System.Collections.Generic.List[string]]::new()
+                    $parts.Add("Attested, not verified: $aStatus")
+                    $parts.Add($(if ($attestation.Owner) { "owner $($attestation.Owner)" } else { 'no owner named' }))
+                    $parts.Add($(if ($attestation.AttestedDate) { "attested $($attestation.AttestedDate)" } else { 'no date given' }))
+                    $detail = if ($attestation.Evidence) { $attestation.Evidence }
+                              elseif ($attestation.NotApplicableReason) { $attestation.NotApplicableReason }
+                              elseif ($attestation.CompensatingControl) { $attestation.CompensatingControl }
+                              elseif ($attestation.RiskAcceptance) { $attestation.RiskAcceptance }
+                              else { 'no evidence named' }
+                    $attSummary = ($parts -join ', ') + ". $detail"
+                    $nAnswered++
+                    if ($scope -eq 'Attested') { $status = 'Attested, not verified' }
+                }
+            }
+
             switch ($scope) {
                 'Tenant'   { $nTenant++ }
                 'Hybrid'   { $nHybrid++; $nAttestation++ }
@@ -212,6 +288,9 @@ function Get-TPNISTPhysicalPosture {
                 Gap               = $gap
                 NA                = $na
                 NotRun            = $absent
+                Attestation       = $attestation
+                AttestationSummary = $attSummary
+                AttestationNote   = $attNote
             })
         }
 
@@ -229,6 +308,7 @@ function Get-TPNISTPhysicalPosture {
         HybridItems      = $nHybrid
         AttestedItems    = $nAttested
         AttestationCount = $nAttestation
+        AttestedCount    = $nAnswered
         Available        = $true
     }
 }

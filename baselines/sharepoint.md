@@ -179,13 +179,13 @@ Set-SPOTenant -ConditionalAccessPolicy AllowLimitedAccess
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-OneDrive sync is restricted to domain-joined or Intune-managed devices via tenant GUID allowlist.
+OneDrive sync is restricted to computers joined to allowed Active Directory domains (the AD domain GUID allow-list).
 
 **Business risk:**
 Unrestricted sync allows personal, unmanaged devices to mirror all SharePoint and OneDrive content locally.
 
 **Remediation:**
-Set-SPOTenant -AllowedDomainGuidsForSyncApp @('your-tenant-guid')
+For computers joined to Active Directory: Set-SPOTenantSyncClientRestriction -Enable -DomainGuids '<AD domain GUID>' (the GUID from (Get-ADDomain).ObjectGUID, not the tenant ID). This restriction does not apply to Microsoft Entra-joined-only devices; for those, require a compliant device in Conditional Access and use SharePoint unmanaged-device access control (SPO-1.5).
 
 **Framework mappings:**
 
@@ -276,7 +276,7 @@ Custom script execution is disabled on personal and all SharePoint sites.
 Custom scripts enable JavaScript injection into SharePoint pages — XSS, credential harvesting, and data exfiltration.
 
 **Remediation:**
-Set-SPOSite -DenyAddAndCustomizePages 1 (applies to all sites)
+Custom script is blocked by default. Review Active sites for any site where it is allowed: an allow set with Set-SPOSite -Identity <site URL> -DenyAddAndCustomizePages 0 reverts to not allowed within 24 hours. To block new custom script permanently, turn on Baseline security mode.
 
 **Framework mappings:**
 
@@ -387,20 +387,20 @@ Set-SPOTenant -EmailAttestationReAuthDays 30
 
 ---
 
-### SPO-2.8 — OneDrive Sync Restricted by Tenant Domain GUID
+### SPO-2.8 — OneDrive Sync Restricted to Allowed AD Domain Computers
 
 **Severity:** High  |  **Category:** Collaboration  |  **Automated:** Yes
 
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-OneDrive sync is restricted to authorized tenant GUIDs preventing cross-tenant syncing.
+OneDrive sync is restricted to computers joined to allowed Active Directory domains (the AD domain GUID allow-list). This limits which computers can sync; it does not stop syncing to another organization's tenant, which is the OneDrive device policy AllowTenantList and is not read here.
 
 **Business risk:**
-Without GUID restriction, users can sync organizational data to personal Microsoft 365 tenants or competitor tenants.
+Without the restriction, personal and unmanaged computers can sync organizational data. Syncing to another organization's tenant is controlled separately, on the device (AllowTenantList).
 
 **Remediation:**
-Set-SPOTenant -AllowedDomainGuidsForSyncApp (Get-SPOTenant).TenantId
+For computers joined to Active Directory: Set-SPOTenantSyncClientRestriction -Enable -DomainGuids '<AD domain GUID>' (the GUID from (Get-ADDomain).ObjectGUID, not the tenant ID). This restriction does not apply to Microsoft Entra-joined-only devices; for those, require a compliant device in Conditional Access and use SharePoint unmanaged-device access control (SPO-1.5). To stop syncing to other organizations' tenants, deploy the OneDrive policy 'Allow syncing OneDrive accounts for only specific organizations' (AllowTenantList) through Intune or Group Policy.
 
 **Framework mappings:**
 

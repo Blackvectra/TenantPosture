@@ -137,6 +137,12 @@ param(
     # feed the baseline's effectiveness evidence, never a verdict; skipping is
     # recorded, so those rows read "skipped by the operator".
     [switch] $SkipSignInEvidence,
+    # Minutes the sign-in evidence collector may spend before it stops and
+    # marks the reads it did not make as incomplete. Not given: the
+    # collector's own default (10 minutes). A busy tenant's 27 filtered reads
+    # can need longer; a request already sent is not interrupted.
+    [ValidateRange(1, 120)]
+    [int] $SignInEvidenceBudgetMinutes,
 
     # Run modes
     [switch] $NonInteractive,
@@ -362,6 +368,14 @@ param(
     # everyone getting every unassessed control across the tenant.
     [ValidateNotNullOrEmpty()]
     [string] $ManualReviewWorkload,
+
+    # The physical and off-tenant review questionnaire: the Attested and Hybrid
+    # controls of Config/nist-physical.json asked as questions, pre-filled from
+    # Config/physical-review/<tenant>.psd1. Needs nothing from the scan, so it is
+    # the same file New-TPPhysicalReviewQuestionnaire.ps1 writes offline. Never
+    # scored. Not implied by -AllFiles, like the two questionnaires above. See
+    # Import-TPPhysicalReviewQuestionnaire.ps1 for the return half.
+    [switch] $PhysicalReviewQuestionnaire,
 
     # The NIST 800-53 Rev 5 improvement plan — what to do next, in what order,
     # and what it will cost. Ordered steps with the exact projected coverage
@@ -1425,8 +1439,12 @@ if (-not $skipCollection) {
         # The group list for the group hygiene view; members (a request or more
         # per group) only when its files are asked for.
         Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
+        # Only a budget the operator gave is passed; otherwise the collector's
+        # own default stands (one definition, in the collector).
+        $signInParams = @{}
+        if ($SignInEvidenceBudgetMinutes -gt 0) { $signInParams['TimeBudgetSeconds'] = $SignInEvidenceBudgetMinutes * 60 }
         if (-not $SkipSignInEvidence) {
-            Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence'
+            Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence' -Params $signInParams
         }
         if (-not $SkipCAWhatIf) {
             # Microsoft's What If evaluation for a sample of users and the approved
@@ -2230,6 +2248,23 @@ if (-not $JsonOnly) {
                 }
             }
         } catch { Write-Warning "Manual review questionnaire publish failed: $($_.Exception.Message)" }
+    }
+
+    # Physical and off-tenant review questionnaire. Opt-in like the two above.
+    if ($PhysicalReviewQuestionnaire -and (Get-Command Publish-TPPhysicalReviewQuestionnaire -ErrorAction SilentlyContinue)) {
+        $prqPath = Join-Path $OutputPath "$baseName-physical-review.md"
+        try {
+            $prqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
+            $prqAnswers = Get-TPManualReviewAnswers -ClientName $prqClient -Folder 'physical-review'
+            Publish-TPPhysicalReviewQuestionnaire -Answers $prqAnswers -OutputPath $prqPath -ClientName $prqClient
+            foreach ($ext in @('.md', '.html', '.pdf', '.manifest.json')) {
+                $side = [System.IO.Path]::ChangeExtension($prqPath, $ext)
+                if (Test-Path -LiteralPath $side) {
+                    Write-TPReportFile "Physical review questionnaire ($($ext.TrimStart('.')))" $side
+                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                }
+            }
+        } catch { Write-Warning "Physical review questionnaire publish failed: $($_.Exception.Message)" }
     }
 
     # NIST 800-53 improvement plan. Same shape as the two above: its own switch
