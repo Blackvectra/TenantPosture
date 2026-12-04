@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlCollabCis.ps1
 # Evaluates the Teams and SharePoint / OneDrive settings of the CIS Microsoft 365

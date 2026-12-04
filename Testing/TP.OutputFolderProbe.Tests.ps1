@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
     TP.OutputFolderProbe.Tests.ps1
     Purpose: The output folder is proven to hold a protected file before any sign-in

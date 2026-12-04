@@ -58,7 +58,7 @@
         'PSAvoidUsingEmptyCatchBlock',
 
         # UTF-8 without BOM is the canonical encoding for PowerShell 7 source
-        # files (#Requires -Version 7.0 at the top of every script in this repo
+        # files (#Requires -Version 7.6 at the top of every script in this repo
         # guarantees PS7). The BOM-required rule targets PS 5.1 compatibility,
         # which we don't support. Suppressing this drops ~70 false positives
         # that would otherwise drown out signal in CI logs. Revisit if

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Add-TPFinding.ps1  (v4.5.5)
 # Module-state helpers: findings, exceptions, coverage, raw data.

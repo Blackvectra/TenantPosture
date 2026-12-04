@@ -2,7 +2,7 @@
 
 **GitHub:** https://github.com/Blackvectra/TenantPosture
 **Version:** 4.14.3
-**Language:** PowerShell 7.0+ (the module floor; Exchange Online and Purview sessions need 7.4 or later, see `Get-TPExoModuleFloor`)
+**Language:** PowerShell 7.6 or later (the module floor: `PowerShellVersion` in `TenantPosture.psd1` and `#Requires -Version 7.6` in every file; on 7.6 the Exchange module must be 3.10.0 or later, see `Get-TPExoModuleFloor`). The one exception is `Device/`, which is Windows PowerShell 5.1.
 **Purpose:** Read-only Microsoft 365 security assessment framework for MSP multi-tenant environments.
 
 This file is the always-loaded core: what the tool is, the honesty principles every change must respect, the coding standards and the security rules. Topic rules live in `docs/agent/`; the topic map below says when to read each one.
@@ -58,7 +58,7 @@ These cross-cutting rules recur through every topic doc. Each is defined once he
 
 ## Coding Standards
 
-Every script file requires a header block with `#Requires -Version 7.0`, the filename, a one-line purpose statement, the data keys set or consumed, and the Graph scopes or cmdlets required.
+Every script file requires a header block with `#Requires -Version 7.6` (the manifest's `PowerShellVersion`; `TP.Security.Tests.ps1` holds every file to it), the filename, a one-line purpose statement, the data keys set or consumed, and the Graph scopes or cmdlets required.
 
 All functions use `[CmdletBinding()]`. All data structures that get serialized use `[ordered]` hashtables. All external API calls use `ErrorAction Stop` and are wrapped in `try/catch` with `Register-TPException`. `Write-Host` is never used in collectors or evaluators — use `Write-Verbose` only. No hardcoded credentials, tenant IDs, or domain names in code. Exit codes are 0 for success, 1 for auth failure, 2 for no findings, 3 for partial collection, 4 for fatal error.
 

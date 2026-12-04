@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     TP.ExchangeCommandName.Tests.ps1 — TenantPosture

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -1541,7 +1541,9 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
             $old = @(Get-TPExoPreflightNotes -Floor $f76 -InstalledVersion ([version]'3.9.2'))
             $old.Count | Should -Be 1; $old[0].Level | Should -Be 'Error'
             $old[0].Text | Should -Match '3\.9\.2 is older than the 3\.10\.0 this PowerShell needs'
-            $f74 = Get-TPExoModuleFloor -PSVersion ([version]'7.4.6') -PSHomePath 'C:\Program Files\PowerShell\7'
+            # A floor with a ceiling (none is produced on the 7.6 floor today; the
+            # note stays for the next PowerShell line whose module range closes).
+            $f74 = [ordered]@{ Min = '3.7.2'; Max = '3.9.99'; Supported = $true; StoreBuild = $false; Reason = '' }
             $new = @(Get-TPExoPreflightNotes -Floor $f74 -InstalledVersion ([version]'3.10.0'))
             $new.Count | Should -Be 1; $new[0].Level | Should -Be 'Warning'; $new[0].Text | Should -Match 'newer than PowerShell'
             @(Get-TPExoPreflightNotes -Floor $f74 -InstalledVersion ([version]'3.8.0')).Count | Should -Be 0

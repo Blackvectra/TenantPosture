@@ -9,7 +9,7 @@ This threat model covers the TenantPosture PowerShell module and its execution e
 ## Trust Boundaries
 
 ### Trusted
-- PowerShell 7.x runtime (installed, version-verified by `#Requires`)
+- PowerShell 7.6 or later (installed, version-verified by `#Requires -Version 7.6`)
 - Microsoft Graph SDK, ExchangeOnlineManagement, Teams, SharePoint modules (version-pinned at install time)
 - `$PSScriptRoot` — the tool's own directory
 

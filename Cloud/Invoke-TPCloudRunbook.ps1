@@ -1,9 +1,9 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCloudRunbook.ps1
 # TenantPosture
 #
-# Purpose: An Azure Automation runbook (PowerShell 7.4 runtime) that runs one
+# Purpose: An Azure Automation runbook (PowerShell 7.6 runtime) that runs one
 #          assessment of the tenant it lives in, signed in as the Automation
 #          account's managed identity, and stores the results in that
 #          tenant's own storage account. PROTOTYPE: it also reports run time

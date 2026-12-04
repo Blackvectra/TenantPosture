@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPRemediationPlaybook.ps1  (v4.5.5)
 # Generates a phased, client-ready remediation playbook from assessment findings.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectSharePoint.ps1
 # Collects SharePoint Online tenant configuration via Graph API.

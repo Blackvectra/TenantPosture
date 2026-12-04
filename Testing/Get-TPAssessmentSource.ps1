@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Get-TPAssessmentSource.ps1 — TenantPosture (test helper, not a suite)

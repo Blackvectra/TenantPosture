@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # New-TPCodeSigningCert.ps1
 # One-time per workstation. Generates a self-signed Authenticode code-signing

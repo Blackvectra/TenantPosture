@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPHipaaReadiness.ps1
 # TenantPosture

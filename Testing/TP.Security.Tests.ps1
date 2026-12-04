@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
 <#
 .SYNOPSIS
@@ -28,7 +28,7 @@
       ASVS V12.3.1 Path traversal prevention, LiteralPath
       ASVS V16.2.3 Explicit encoding on file writes
       ASVS V16.4.1 StrictMode on all files
-      CVE-2025-54100 PS 7.0+ required on all files
+      CVE-2025-54100 PS 7.6 (the manifest floor) required on all files
 #>
 
 Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
@@ -625,33 +625,46 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
 
     Context 'CVE-2025-54100 — PowerShell Version Floor [Static]' {
 
-        It 'All .ps1 and .psm1 files require PS 7.0+' {
+        It 'All .ps1 and .psm1 files require the manifest''s PowerShell floor' {
             # Device/ is carved out and re-asserted below. Everything that runs
-            # on the ASSESSOR'S machine must be 7.0+.
+            # on the ASSESSOR'S machine requires the floor the manifest declares
+            # (PowerShellVersion), written once in TenantPosture.psd1: a file
+            # carrying an older #Requires would admit a host the module refuses.
+            $floor = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psd1')).PowerShellVersion
+            $floor | Should -Match '\A7\.\d+\z'
+            $want = '(?m)^#Requires -Version ' + [regex]::Escape($floor) + '\s*$'
             $offenders = @()
             $endpointDir = [System.IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'Device'))
             foreach ($file in ($script:PsFiles | Where-Object { -not $_.FullName.StartsWith($endpointDir, [StringComparison]::OrdinalIgnoreCase) })) {
                 $content = Get-Content -LiteralPath $file.FullName -Raw
-                if ($content -notmatch '#Requires -Version 7') {
+                if ($content -notmatch $want) {
                     $offenders += $file.Name
                 }
             }
-            $offenders | Should -BeNullOrEmpty -Because '#Requires -Version 7.0 blocks PS 5.1 MSHTML injection (CVE-2025-54100)'
+            $offenders | Should -BeNullOrEmpty -Because "#Requires -Version $floor keeps PS 5.1 (MSHTML injection, CVE-2025-54100) and every release older than the floor out"
+        }
+
+        It 'the generated remediation script requires the same floor' {
+            # Publish-TPRemediationScript writes a script that imports this module, so
+            # its header follows the manifest too.
+            $floor = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psd1')).PowerShellVersion
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Publishers' 'Publish-TPRemediationScript.ps1') -Raw
+            $src | Should -Match ([regex]::Escape('AppendLine("#Requires -Version ' + $floor + '")'))
         }
 
         It 'the Device/ endpoint collector is the ONLY 5.1 exception, and earns it' {
             # Stock Windows ships Windows PowerShell 5.1. An endpoint collector
-            # pushed by RMM to a bare machine cannot require 7.0 — so this file
+            # pushed by RMM to a bare machine cannot require PowerShell 7 — so this file
             # is a deliberate, single exception rather than an oversight.
             #
-            # The 7.0 floor exists to keep PS 5.1's MSHTML/COM surface out of
+            # The PowerShell 7 floor exists to keep PS 5.1's MSHTML/COM surface out of
             # the tool. The exception is only defensible while this file carries
             # none of that surface, so the properties are asserted here rather
             # than assumed: it renders no HTML, evaluates no supplied string,
             # instantiates no COM object, and reaches no network. It reads local
             # state and writes one JSON file.
             # The TOP-LEVEL Device/ folder only. Collectors/Device/ holds the
-            # ingestion side, which runs on the assessor's machine and is 7.0
+            # ingestion side, which runs on the assessor's machine and is 7.6
             # like everything else.
             $endpointDir = [System.IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'Device'))
             $deviceFiles = @($script:PsFiles | Where-Object { $_.FullName.StartsWith($endpointDir, [StringComparison]::OrdinalIgnoreCase) })

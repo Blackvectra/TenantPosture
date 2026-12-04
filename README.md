@@ -7,7 +7,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![CI](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml)
 [![Secret Scan](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml)
 [![Release](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml/badge.svg)](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml)
-[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.0%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
+[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.6%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
 [![Controls](https://img.shields.io/badge/controls-254-0c7d8c)](Config/controls.json)
 
 [![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF_Best_Practices-Passing_(self--assessed)-blue)](docs/OPENSSF-BEST-PRACTICES.md)
@@ -100,11 +100,12 @@ This installs or updates the required PowerShell modules, choosing the ExchangeO
 # Install required modules. Versions match the manifest's ranges —
 # Graph.Authentication [2.20.0, <3.0) and ExchangeOnlineManagement [3.7.2, <4.0);
 # major-version bumps are adopted deliberately, never by surprise.
-# ExchangeOnlineManagement: on PowerShell 7.4/7.5 install 3.7.2 to 3.9.x; on 7.6 or later install 3.10.0 or later
-# (Microsoft's support table). Use the MSI build of PowerShell, not the Microsoft Store one.
+# The tool requires PowerShell 7.6 or later (TenantPosture.psd1 PowerShellVersion; every file says
+# #Requires -Version 7.6), and on 7.6 ExchangeOnlineManagement must be 3.10.0 or later (Microsoft's
+# support table). Use the MSI build of PowerShell, not the Microsoft Store one.
 # (Install-TPPrerequisites.ps1 picks the newest your PowerShell supports).
 Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.20.0,2.99.99]' -TrustRepository
-Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -TrustRepository   # 7.6+; use '[3.7.2,3.9.99]' on 7.4/7.5
+Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -TrustRepository
 Install-PSResource -Name MicrosoftTeams                 -TrustRepository   # optional — Teams collector
 Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -TrustRepository   # optional — SPO-2.x/3.x tenant controls
 Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository        # tests only
@@ -708,7 +709,7 @@ The assessment can run inside each client's own Azure subscription, on no operat
 
 What runs where:
 
-- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.4 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
+- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.6 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
 - `Onboard/Grant-TPManagedIdentityAccess.ps1` is run once per tenant by an administrator. It grants the identity the Microsoft Graph application permissions in `Lib/Get-TPAppPermissionList.ps1` (the same list `-RegisterApp` requests, all read-only), `Exchange.ManageAsApp`, and the Global Reader role. It grants only to a service principal of type ManagedIdentity, grants only what is missing, and supports `-WhatIf`. It writes role assignments and nothing else.
 
 Like the certificate app, a managed-identity run is app-only, so Purview, the SharePoint Online Management Shell and Power Platform are not assessed. Teams is not assessed either: this tool does not yet sign in to Teams as a managed identity. Those controls are listed as not assessed, never passed. The XLSX matrix and PDF need Python, which the sandbox does not have, so a run writes the results JSON, HTML and Markdown.
@@ -716,7 +717,7 @@ Like the certificate app, a managed-identity run is app-only, so Purview, the Sh
 Setup for one tenant, all in that tenant's own Azure subscription:
 
 1. Create a resource group and an Automation account. Under **Identity**, turn on the system-assigned identity and copy its Object (principal) ID.
-2. Create a PowerShell 7.4 runtime environment. Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.7.2 or later) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
+2. Create a PowerShell 7.6 runtime environment (the module requires 7.6; Azure Automation has offered it since July 2026). Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.10.0 or later, which PowerShell 7.6 needs) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
 3. Grant the identity its read access, signed in as an administrator who can assign app roles and directory roles (for example Privileged Role Administrator):
 
    ```powershell
@@ -726,7 +727,7 @@ Setup for one tenant, all in that tenant's own Azure subscription:
    ```
 
 4. Optional, to keep the results: create a storage account with public blob access off and shared-key access off, and a private container (default name `tenantposture`). Give the identity **Storage Blob Data Contributor** on that container alone.
-5. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.4 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
+5. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.6 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
 6. Start it once and read the job output: `ExitCode`, `Minutes`, `PeakMemoryMB`. A job near 400 MB, or one Azure stops for memory, means the sandbox is too small for that tenant.
 7. Link a monthly schedule, and set a budget alert on the subscription. Azure Automation includes 500 job minutes per subscription per month at no charge; check current Azure pricing for storage.
 
@@ -933,7 +934,7 @@ The first writes Markdown, HTML and, when Python reportlab is installed, a filla
 
 This tool is hardened against the threats it assesses. Every production file has:
 
-- `#Requires -Version 7.0` — blocks PS 5.1 MSHTML injection (CVE-2025-54100)
+- `#Requires -Version 7.6` — the module's PowerShell floor; blocks PS 5.1 MSHTML injection (CVE-2025-54100) and every PowerShell release Microsoft no longer supports
 - `Set-StrictMode -Version Latest` — catches uninitialized variables at runtime
 - `$ErrorActionPreference = 'Stop'` — no silent error swallowing
 - `-LiteralPath` on all file operations — no wildcard expansion (OWASP A01)
@@ -1021,7 +1022,7 @@ The framework-accuracy suite validates every SCuBA citation against the bundled 
 
 ## Security scanning (OSS Scanner)
 
-`.oss-scanner/` holds the enrollment for Anthropic's [OSS Scanner](https://red.anthropic.com/oss-scanner/): a `Dockerfile` that installs PowerShell 7.5, Pester, PSScriptAnalyzer and openpyxl, imports the module and runs the full test suite with no network, and a `threat_model.md` that tells the scanner where untrusted input enters (tenant data rendered into reports, DNS answers, replayed files, the local web GUI) and how to rate what it finds. `project.yaml` is the record submitted to the scanner's repository. The Dockerfile doubles as a reproducible test environment:
+`.oss-scanner/` holds the enrollment for Anthropic's [OSS Scanner](https://red.anthropic.com/oss-scanner/): a `Dockerfile` that starts from the .NET 10 SDK image (PowerShell 7.6) and installs Pester, PSScriptAnalyzer and openpyxl, imports the module and runs the full test suite with no network, and a `threat_model.md` that tells the scanner where untrusted input enters (tenant data rendered into reports, DNS answers, replayed files, the local web GUI) and how to rate what it finds. `project.yaml` is the record submitted to the scanner's repository. The Dockerfile doubles as a reproducible test environment:
 
 ```powershell
 docker build -f .oss-scanner/Dockerfile -t tenantposture .

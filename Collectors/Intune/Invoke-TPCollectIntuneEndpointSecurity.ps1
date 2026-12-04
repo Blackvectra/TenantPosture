@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectIntuneEndpointSecurity.ps1
 # Collects Intune Endpoint Security policies (LAPS, ASR, Firewall, EDR, Antivirus),

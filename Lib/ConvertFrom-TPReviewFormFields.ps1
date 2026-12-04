@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # ConvertFrom-TPReviewFormFields.ps1
 # TenantPosture

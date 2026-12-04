@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Generates the NIST SP 800-53 Rev 5 device and endpoint guide. Reference

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPManualReviewQuestionnaire.ps1
 # Dependencies: Get-TPManualReviewItems, python3/python + reportlab

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADRoles.ps1  (v4.5.5)
 # Collects directory role assignments (active, permanent, and service principals).

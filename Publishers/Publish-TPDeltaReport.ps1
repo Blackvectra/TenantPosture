@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPDeltaReport.ps1  (v4.5.6)
 # Compares current assessment findings + raw configuration data against a

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADIdentityGovernance.ps1  (v4.5.5)
 # Collects SSPR config, guest access settings, app registration/consent policies,

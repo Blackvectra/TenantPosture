@@ -142,7 +142,7 @@ Researchers who comply with this policy will be acknowledged in the advisory (wi
 
 ### CVE-2025-54100
 
-`#Requires -Version 7.0` on every production file blocks the PS 5.1 MSHTML injection vulnerability.
+`#Requires -Version 7.6` on every production file (the manifest's `PowerShellVersion`) blocks the PS 5.1 MSHTML injection vulnerability and every PowerShell release Microsoft no longer supports.
 
 ---
 

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlPurview.ps1
 # Evaluates Purview controls. Reads: Get-TPRawData -Key 'Purview'

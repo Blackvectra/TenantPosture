@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPAssessment.ps1
 # Entry point for TenantPosture (version read from module manifest at runtime)

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Connect-TPServices.ps1  (v4.5.5)
 # Authentication to Microsoft 365 services for read-only assessment.
@@ -49,7 +49,7 @@
 #   when pwsh is elevated. Disabling forces MSAL to use interactive browser modern-auth.
 #
 # CVE-2025-54100 (Dec 2025, CVSS 7.8): MSHTML-based Invoke-WebRequest parser injection
-# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.0+ which is
+# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.6 or later, which is
 # not vulnerable.
 #
 

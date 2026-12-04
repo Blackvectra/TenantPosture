@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPIPThreatIntel.ps1  (v4.12.x)
 #

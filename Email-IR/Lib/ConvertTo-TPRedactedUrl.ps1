@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # ConvertTo-TPRedactedUrl.ps1  (v4.14.x)
 #

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Reports every PowerShell module in tools/pinned-modules.psd1 that has a

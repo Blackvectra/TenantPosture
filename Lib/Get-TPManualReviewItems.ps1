@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPManualReviewItems.ps1
 # Dependencies: Get-TPObjectField, Get-TPControlDefinitions, Get-TPAssessmentScope output.

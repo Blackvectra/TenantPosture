@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Judges the active ZAP scan of the -Web GUI from its JSON report.

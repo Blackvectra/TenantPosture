@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlPowerPlatform.ps1
 # Evaluates Power Platform controls. Reads: Get-TPRawData -Key 'PowerPlatform'

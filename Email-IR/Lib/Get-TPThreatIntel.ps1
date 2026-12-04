@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPThreatIntel.ps1  (v4.12.0)
 #

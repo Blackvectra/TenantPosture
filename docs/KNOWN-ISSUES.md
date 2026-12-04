@@ -203,6 +203,8 @@ These fixes passed their tests but have not been seen working against a real ten
 
 - **Read-only Exchange session (`-CommandName`).** The Exchange Online service decides which listed cmdlets a `-CommandName` sign-in imports; how it treats a listed cmdlet the signed-in role cannot run is not documented and was checked only against stubs. Expected: the sign-in succeeds and the console names the missing cmdlets. Check on the first live run that Exchange connects, that the "Not in this Exchange session" line names nothing unexpected, and that the Exchange, Defender and distribution-list sections collect as they did on the previous run of the same tenant.
 
+- **The PowerShell 7.6 floor on the cloud runbook.** `Cloud/Invoke-TPCloudRunbook.ps1` now needs an Azure Automation PowerShell 7.6 runtime environment (generally available since July 2026) with ExchangeOnlineManagement 3.10.0 or later. The runbook has not been run on that runtime; check that the module package imports and the summary prints. A runtime environment created for 7.4 must be recreated for 7.6.
+
 - **Sign-in triage.** The recent sign-ins read now retries without its property list if Graph rejects
   it (BadRequest). Confirm the section completes and SIGNIN-1.4 names only active risky users.
 - **Email assessment findings.** EMAIL-3.1 (display-name-only leads rank below strong leads) and

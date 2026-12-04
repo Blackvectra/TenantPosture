@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPAssessmentScope.ps1
 # Dependencies: Get-TPControlDefinitions, Get-TPCoverage, Get-TPObjectField,
