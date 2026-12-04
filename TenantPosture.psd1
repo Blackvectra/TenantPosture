@@ -438,6 +438,8 @@
         'Test-TPControlTeams3PStorage',
         'Test-TPControlTeamsEmailIntegration',
         'Test-TPControlTeamsRecordingExternal',
+        'Test-TPControlTeamsExternalContentSharing',
+        'Test-TPControlTeamsAnonymousAppInteraction',
         'Test-TPControlTeamsBroadChannel',
         'Test-TPControlTeamsExternalChat',
         'Test-TPControlTeamsPSTN',
