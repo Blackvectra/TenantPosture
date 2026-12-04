@@ -446,7 +446,8 @@ function Test-TPControlTeamsAnonymousAppInteraction {
     if ($null -eq $off) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'DisableAppInteractionForAnonymousUsers was not returned by Get-CsTeamsMeetingConfiguration; not assessed.'
     } elseif ($off -eq $true) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Anonymous meeting participants cannot interact with apps in meetings (DisableAppInteractionForAnonymousUsers = True).'
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Anonymous meeting participants cannot interact with apps in meetings (DisableAppInteractionForAnonymousUsers = True).' `
+            -CurrentValue 'DisableAppInteractionForAnonymousUsers = True' -RequiredValue 'DisableAppInteractionForAnonymousUsers = True'
     } elseif ($noAnonym -eq $true) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Anonymous users cannot join meetings in this organization (DisableAnonymousJoin = True), so app interaction for anonymous users has nothing to act on. DisableAppInteractionForAnonymousUsers = False would take effect if anonymous join were turned on.'
     } else {
