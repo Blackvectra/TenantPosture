@@ -50,44 +50,42 @@ function Get-TPCollabSpoContext {
 # ── TMS-5.1 External unmanaged Teams users cannot initiate conversations (CIS 8.2.3) ──
 # Satisfied when the organization blocks communication with unmanaged Teams
 # accounts (AllowTeamsConsumer = False, which also stops them starting one),
-# blocks them starting one (AllowTeamsConsumerInbound = False), or the Global
-# external access policy does (EnableTeamsConsumerInbound = False).
+# blocks them starting one (AllowTeamsConsumerInbound = False), or every
+# external access policy in force does (EnableTeamsConsumerInbound = False;
+# Resolve-TPTeamsPolicyVerdict judges Global and each assigned policy).
 function Test-TPControlTeamsConsumerInbound {
     [CmdletBinding()] param()
     $cid = 'TMS-5.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $teams = Get-TPRawData -Key 'Teams'
     $fed = Get-TPTeamsSection -Teams $teams -Name 'FederationConfig'
-    $pol = Get-TPTeamsSection -Teams $teams -Name 'ExternalAccessPolicy'
-    $consumer = Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumer' -Default $null
-    $inbound  = Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumerInbound' -Default $null
-    $polIn    = Get-TPObjectField -Item $pol -Key 'EnableTeamsConsumerInbound' -Default $null
+    $consumer = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumer' -Default $null)
+    $inbound  = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $fed -Key 'AllowTeamsConsumerInbound' -Default $null)
+    $req = 'AllowTeamsConsumerInbound = False (or AllowTeamsConsumer = False, or EnableTeamsConsumerInbound = False in every external access policy in force)'
     if ($consumer -eq $false) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
             -Detail 'Communication with unmanaged Teams accounts is off for the organization (AllowTeamsConsumer = False), so an unmanaged account cannot start a conversation either.' `
             -CurrentValue 'AllowTeamsConsumer = False'
-    } elseif ($inbound -eq $false) {
+        return
+    }
+    if ($inbound -eq $false) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
             -Detail 'Unmanaged Teams accounts cannot find or start a conversation with users in the organization (AllowTeamsConsumerInbound = False); users here must start every conversation.' `
             -CurrentValue 'AllowTeamsConsumerInbound = False'
-    } elseif ($polIn -eq $false) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'The Global external access policy stops unmanaged Teams accounts starting a conversation with its users (EnableTeamsConsumerInbound = False). Users assigned another external access policy are governed by that policy, which was not read.' `
-            -CurrentValue 'Global external access policy: EnableTeamsConsumerInbound = False'
-    } elseif ($consumer -eq $true -and $inbound -eq $true -and $polIn -eq $true) {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'Unmanaged (personal or free) Teams accounts can search for users in the organization by email address and start a chat or meeting with them. Such accounts take minutes to create and carry no accountability, and the contact arrives outside email filtering.' `
-            -CurrentValue 'AllowTeamsConsumer = True; AllowTeamsConsumerInbound = True; Global policy EnableTeamsConsumerInbound = True' `
-            -RequiredValue 'AllowTeamsConsumerInbound = False (or AllowTeamsConsumer = False, or the Global external access policy EnableTeamsConsumerInbound = False)' `
-            -Remediation $ctrl.Remediation
-    } else {
-        $unread = @()
-        if ($null -eq $consumer) { $unread += 'AllowTeamsConsumer' }
-        if ($null -eq $inbound)  { $unread += 'AllowTeamsConsumerInbound' }
-        if ($null -eq $polIn)    { $unread += 'the Global external access policy EnableTeamsConsumerInbound' }
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "$($unread -join ', ') was not collected; not assessed."
+        return
     }
+    # The organization allows it (or did not say): each external access policy in
+    # force decides for its users.
+    $tenantOpen = ($consumer -eq $true -and $inbound -eq $true)
+    $v = Resolve-TPTeamsPolicyVerdict -Teams $teams -PolicyType 'ExternalAccessPolicy' -Context $tenantOpen -Judge {
+        param($p, $open)
+        $polIn = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'EnableTeamsConsumerInbound' -Default $null)
+        if ($null -eq $polIn) { return @{ State = 'Unread'; Value = 'EnableTeamsConsumerInbound not returned' } }
+        if ($polIn -eq $false) { return @{ State = 'Satisfied'; Value = 'EnableTeamsConsumerInbound = False'; Detail = 'The external access policy stops unmanaged Teams accounts starting a conversation with its users.' } }
+        if (-not $open) { return @{ State = 'Unread'; Value = 'EnableTeamsConsumerInbound = True, and AllowTeamsConsumer / AllowTeamsConsumerInbound were not both read' } }
+        return @{ State = 'Gap'; Value = 'EnableTeamsConsumerInbound = True'; Detail = 'Unmanaged (personal or free) Teams accounts can search for users in the organization by email address and start a chat or meeting with them (AllowTeamsConsumer = True; AllowTeamsConsumerInbound = True). Such accounts take minutes to create and carry no accountability, and the contact arrives outside email filtering.' }
+    }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue $req
 }
 
 # ── TMS-5.2 No communication with trial-only Teams tenants (CIS 8.2.4) ───────
@@ -124,34 +122,18 @@ function Test-TPControlTeamsPresenterRole {
     [CmdletBinding()] param()
     $cid = 'TMS-5.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $v = [string](Get-TPObjectField -Item $meet -Key 'DesignatedPresenterRoleMode' -Default '')
-    $req = 'DesignatedPresenterRoleMode = OrganizerOnlyUserOverride'
-    switch ($v) {
-        '' {
-            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-                -Detail 'DesignatedPresenterRoleMode (global meeting policy) was not collected; not assessed.'
-        }
-        'OrganizerOnlyUserOverride' {
-            Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-                -Detail 'New meetings default to only the organizer and co-organizers presenting; everyone else joins as an attendee. An organizer can still change this in a meeting''s options.' `
-                -CurrentValue "DesignatedPresenterRoleMode = $v"
-        }
-        'EveryoneInCompanyUserOverride' {
-            Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
-                -Detail 'New meetings default to every authenticated person in the organization, guests included, joining as a presenter. External and anonymous participants join as attendees, but any internal attendee or guest can take over the screen.' `
-                -CurrentValue "DesignatedPresenterRoleMode = $v" -RequiredValue $req -Remediation $ctrl.Remediation
-        }
-        'EveryoneUserOverride' {
-            Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-                -Detail 'New meetings default to everyone presenting (Microsoft''s default): anyone who joins, external and anonymous participants included, can share content with the whole meeting.' `
-                -CurrentValue "DesignatedPresenterRoleMode = $v" -RequiredValue $req -Remediation $ctrl.Remediation
-        }
-        default {
-            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-                -Detail "DesignatedPresenterRoleMode returned '$v', which is not a value Microsoft documents; not assessed."
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $r = [string](Get-TPObjectField -Item $m -Key 'DesignatedPresenterRoleMode' -Default '')
+        switch ($r) {
+            ''                              { return @{ State = 'Unread'; Value = 'DesignatedPresenterRoleMode not returned' } }
+            'OrganizerOnlyUserOverride'     { return @{ State = 'Satisfied'; Value = "DesignatedPresenterRoleMode = $r"; Detail = 'New meetings default to only the organizer and co-organizers presenting; everyone else joins as an attendee. An organizer can still change this in a meeting''s options.' } }
+            'EveryoneInCompanyUserOverride' { return @{ State = 'Partial'; Value = "DesignatedPresenterRoleMode = $r"; Detail = 'New meetings default to every authenticated person in the organization, guests included, joining as a presenter. External and anonymous participants join as attendees, but any internal attendee or guest can take over the screen.' } }
+            'EveryoneUserOverride'          { return @{ State = 'Gap'; Value = "DesignatedPresenterRoleMode = $r"; Detail = 'New meetings default to everyone presenting (Microsoft''s default): anyone who joins, external and anonymous participants included, can share content with the whole meeting.' } }
+            default                         { return @{ State = 'Unread'; Value = "DesignatedPresenterRoleMode = '$r', a value Microsoft does not document" } }
         }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'DesignatedPresenterRoleMode = OrganizerOnlyUserOverride'
 }
 
 # ── TMS-5.4 External meeting chat off (CIS 8.5.8) ────────────────────────────
@@ -161,20 +143,14 @@ function Test-TPControlTeamsExternalMeetingChat {
     [CmdletBinding()] param()
     $cid = 'TMS-5.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $v = Get-TPObjectField -Item $meet -Key 'AllowExternalNonTrustedMeetingChat' -Default $null
-    if ($null -eq $v) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'AllowExternalNonTrustedMeetingChat (global meeting policy) was not collected; not assessed.'
-    } elseif ($v -eq $false) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'Users cannot read or send chat in meetings hosted by organizations the tenant has no trusted relationship with.' `
-            -CurrentValue 'AllowExternalNonTrustedMeetingChat = False'
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'Users can read and send chat in meetings hosted by organizations the tenant does not trust, where links and files from unknown senders reach them outside email filtering.' `
-            -CurrentValue 'AllowExternalNonTrustedMeetingChat = True' -RequiredValue 'AllowExternalNonTrustedMeetingChat = False' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $x = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AllowExternalNonTrustedMeetingChat' -Default $null)
+        if ($null -eq $x) { return @{ State = 'Unread'; Value = 'AllowExternalNonTrustedMeetingChat not returned' } }
+        if ($x -eq $false) { return @{ State = 'Satisfied'; Value = 'AllowExternalNonTrustedMeetingChat = False'; Detail = 'Users cannot read or send chat in meetings hosted by organizations the tenant has no trusted relationship with.' } }
+        return @{ State = 'Gap'; Value = 'AllowExternalNonTrustedMeetingChat = True'; Detail = 'Users can read and send chat in meetings hosted by organizations the tenant does not trust, where links and files from unknown senders reach them outside email filtering.' }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowExternalNonTrustedMeetingChat = False'
 }
 
 # ── TMS-5.5 Meeting recording off by default (CIS 8.5.9) ─────────────────────
@@ -184,14 +160,17 @@ function Test-TPControlTeamsCloudRecording {
     [CmdletBinding()] param()
     $cid = 'TMS-5.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $meet = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
-    $v = Get-TPObjectField -Item $meet -Key 'AllowCloudRecording' -Default $null
-    if ($null -eq $v) {
+    # Global only: 8.5.9 is recording off *by default* (cis-m365-v7.0.0.txt), and the
+    # default is the Global policy, so an assigned policy for users who must record
+    # is not judged. The benchmark's audit text is not in this repository.
+    $m = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingPolicy'
+    $x = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AllowCloudRecording' -Default $null)
+    if ($null -eq $x) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'AllowCloudRecording (global meeting policy) was not collected; not assessed.'
-    } elseif ($v -eq $false) {
+            -Detail 'AllowCloudRecording (Global meeting policy) was not collected; not assessed.'
+    } elseif ($x -eq $false) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'Meeting recording is off in the Global meeting policy; recording is granted on purpose through a separate policy.' `
+            -Detail 'Meeting recording is off in the Global meeting policy, the default every user without another assignment gets; recording is granted on purpose through a separate policy.' `
             -CurrentValue 'AllowCloudRecording = False'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
@@ -211,11 +190,19 @@ function Test-TPControlTeamsSecurityReporting {
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $verified = @(); $short = @(); $unread = @()
 
-    $msg = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MessagingPolicy'
-    $rep = Get-TPObjectField -Item $msg -Key 'AllowSecurityEndUserReporting' -Default $null
-    if ($null -eq $rep) { $unread += 'The Global Teams messaging policy (AllowSecurityEndUserReporting) was not collected.' }
-    elseif ($rep -eq $true) { $verified += 'Report a security concern is on in the Global Teams messaging policy.' }
-    else { $short += 'Report a security concern is off in the Global Teams messaging policy (AllowSecurityEndUserReporting = False), so users cannot report a Teams message.' }
+    # Every messaging policy in force, not Global alone (Resolve-TPTeamsPolicyVerdict).
+    $mv = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MessagingPolicy' -Judge {
+        param($m)
+        $r = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AllowSecurityEndUserReporting' -Default $null)
+        if ($null -eq $r) { return @{ State = 'Unread'; Value = 'AllowSecurityEndUserReporting not returned' } }
+        if ($r -eq $true) { return @{ State = 'Satisfied'; Value = 'AllowSecurityEndUserReporting = True' } }
+        return @{ State = 'Gap'; Value = 'AllowSecurityEndUserReporting = False' }
+    }
+    switch ($mv.State) {
+        'Satisfied' { $verified += "Report a security concern is on in every Teams messaging policy in force ($((@($mv.Judged | Where-Object { $_.InForce -ne $false } | ForEach-Object { "$($_.Name): $($_.Scope)" })) -join '; '))." }
+        'NotApplicable' { $unread += "Teams messaging policies: $($mv.Reason)" }
+        default { $short += "Report a security concern is off in a Teams messaging policy in force, so its users cannot report a Teams message: $((@($mv.Judged | Where-Object { $_.InForce -eq $true -and $_.State -eq 'Gap' } | ForEach-Object { "$($_.Name) ($($_.Scope)): $($_.Value)" })) -join '; ')." }
+    }
 
     $def = Get-TPRawData -Key 'Defender-Policies'
     $defData = Get-TPObjectField -Item $def -Key 'Data' -Default $null

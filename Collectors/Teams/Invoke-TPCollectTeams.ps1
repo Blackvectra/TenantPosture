@@ -3,7 +3,16 @@
 # Invoke-TPCollectTeams.ps1
 # Collects Microsoft Teams meeting, external access, and client configuration.
 #
-# READ-ONLY. Uses MicrosoftTeams module Get-* cmdlets.
+# READ-ONLY. Uses MicrosoftTeams module Get-* cmdlets: Get-CsTenantFederationConfiguration,
+# Get-CsExternalAccessPolicy, Get-CsTeamsMeetingPolicy, Get-CsTeamsMeetingConfiguration,
+# Get-CsTeamsMeetingBroadcastPolicy, Get-CsTeamsEventsPolicy, Get-CsTeamsMessagingPolicy,
+# Get-CsTeamsClientConfiguration, Get-CsTeamsGuestMeetingConfiguration, Get-CsOnlineUser
+# (-Properties, module 6.9.0 or later) and Get-CsGroupPolicyAssignment.
+#
+# Sets raw-data key 'Teams'. For the five policy types (Get-TPTeamsPolicyTypeMap),
+# Data.<Type> is the Global policy and Data.PolicyInstances.<Type> every instance;
+# Data.PolicyAssignments holds per-policy COUNTS of direct and group assignments
+# (no user names), read by Get-TPTeamsPoliciesInForce.
 #
 # Required session: Teams (Connect-MicrosoftTeams).
 #
@@ -31,6 +40,8 @@ function Invoke-TPCollectTeams {
             BroadcastPolicy      = $null
             EventsPolicy         = $null
             MessagingPolicy      = $null
+            PolicyInstances      = [ordered]@{}
+            PolicyAssignments    = [ordered]@{ Direct = [ordered]@{}; Groups = [ordered]@{}; UsersRead = 0 }
             SectionStatus        = @{
                 FederationConfig     = 'NotRun'
                 ExternalAccessPolicy = 'NotRun'
@@ -41,6 +52,8 @@ function Invoke-TPCollectTeams {
                 BroadcastPolicy      = 'NotRun'
                 EventsPolicy         = 'NotRun'
                 MessagingPolicy      = 'NotRun'
+                UserPolicyAssignments  = 'NotRun'
+                GroupPolicyAssignments = 'NotRun'
             }
         }
     }
@@ -57,6 +70,37 @@ function Invoke-TPCollectTeams {
             $o = @(& $Cmd @CmdArgs -ErrorAction Stop) | Select-Object -First 1
             if ($null -eq $o) { throw "$Cmd returned nothing." }
             $result.Data[$Name] = & $Shape $o
+            $result.Data.SectionStatus[$Name] = 'Collected'
+        } catch {
+            $result.Data.SectionStatus[$Name] = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source "Teams-$Name" -Message $_.Exception.Message
+            }
+        }
+    }
+
+    # Reads EVERY instance of one policy type (Global and each 'Tag:' policy):
+    # a user assigned a custom policy, directly or through a group, is governed by
+    # it, not by Global. Data.<Name> stays the Global policy; every instance,
+    # shaped the same way, goes to Data.PolicyInstances.<Name>. A read that returns
+    # no Global is a failed read, never "no policy".
+    $policySection = {
+        param([string] $Name, [string] $Cmd, [scriptblock] $Shape)
+        try {
+            if (-not (Get-Command $Cmd -ErrorAction SilentlyContinue)) { throw "$Cmd is not available in this session." }
+            $all = @(& $Cmd -ErrorAction Stop | Where-Object { $null -ne $_ })
+            $list = [System.Collections.Generic.List[object]]::new()
+            $glob = $null
+            foreach ($o in $all) {
+                $id = [string](& $f $o 'Identity')
+                if (-not $id) { throw "$Cmd returned a policy without an Identity." }
+                $shaped = & $Shape $o
+                $list.Add([ordered]@{ Identity = $id; Settings = $shaped })
+                if ($id -eq 'Global' -and $null -eq $glob) { $glob = $shaped }
+            }
+            if ($null -eq $glob) { throw "$Cmd did not return the Global policy." }
+            $result.Data[$Name] = $glob
+            $result.Data.PolicyInstances[$Name] = @($list)
             $result.Data.SectionStatus[$Name] = 'Collected'
         } catch {
             $result.Data.SectionStatus[$Name] = 'Failed'
@@ -90,7 +134,7 @@ function Invoke-TPCollectTeams {
             }
         }
 
-        & $section 'ExternalAccessPolicy' 'Get-CsExternalAccessPolicy' @{ Identity = 'Global' } {
+        & $policySection 'ExternalAccessPolicy' 'Get-CsExternalAccessPolicy' {
             param($ext)
             @{
                 Identity                   = [string](& $f $ext 'Identity')
@@ -101,10 +145,10 @@ function Invoke-TPCollectTeams {
             }
         }
 
-        # Global meeting policy. Every field any TMS control reads is here —
+        # Meeting policies (Global and every instance). Every field any TMS control reads is here —
         # four controls read fields this block never wrote and could only
         # ever report "not assessed".
-        & $section 'MeetingPolicy' 'Get-CsTeamsMeetingPolicy' @{ Identity = 'Global' } {
+        & $policySection 'MeetingPolicy' 'Get-CsTeamsMeetingPolicy' {
             param($meet)
             $exp = & $f $meet 'NewMeetingRecordingExpirationDays'
             @{
@@ -135,7 +179,7 @@ function Invoke-TPCollectTeams {
             @{ DisableAnonymousJoin = & $b $mc 'DisableAnonymousJoin' }
         }
 
-        & $section 'BroadcastPolicy' 'Get-CsTeamsMeetingBroadcastPolicy' @{ Identity = 'Global' } {
+        & $policySection 'BroadcastPolicy' 'Get-CsTeamsMeetingBroadcastPolicy' {
             param($bcast)
             [ordered]@{
                 AllowBroadcastScheduling        = & $b $bcast 'AllowBroadcastScheduling'
@@ -146,7 +190,7 @@ function Invoke-TPCollectTeams {
         # Teams events (webinars, town halls) replaced live events, which
         # Microsoft retired on June 30, 2026. Both attendee settings default
         # to Everyone — public, anonymous attendance.
-        & $section 'EventsPolicy' 'Get-CsTeamsEventsPolicy' @{ Identity = 'Global' } {
+        & $policySection 'EventsPolicy' 'Get-CsTeamsEventsPolicy' {
             param($ev)
             [ordered]@{
                 AllowWebinars               = [string](& $f $ev 'AllowWebinars')
@@ -156,9 +200,9 @@ function Invoke-TPCollectTeams {
             }
         }
 
-        # Global messaging policy (TMS-5.6, CIS 8.6.1): "Report a security
+        # Messaging policies (TMS-5.6, CIS 8.6.1): "Report a security
         # concern" is AllowSecurityEndUserReporting.
-        & $section 'MessagingPolicy' 'Get-CsTeamsMessagingPolicy' @{ Identity = 'Global' } {
+        & $policySection 'MessagingPolicy' 'Get-CsTeamsMessagingPolicy' {
             param($msg)
             @{ AllowSecurityEndUserReporting = & $b $msg 'AllowSecurityEndUserReporting' }
         }
@@ -182,6 +226,62 @@ function Invoke-TPCollectTeams {
                 AllowIPVideo      = & $b $guest 'AllowIPVideo'
                 AllowMeetNow      = & $b $guest 'AllowMeetNow'
                 ScreenSharingMode = [string](& $f $guest 'ScreenSharingMode')
+            }
+        }
+
+        # Who is assigned which policy. Direct assignments come from Get-CsOnlineUser
+        # (it reports only direct ones); group assignments from
+        # Get-CsGroupPolicyAssignment. Only COUNTS per policy name are kept, never a
+        # user. A policy property no user returned leaves that type unread ($null),
+        # never "nobody assigned"; soft-deleted users govern nothing and are skipped.
+        $typeMap = Get-TPTeamsPolicyTypeMap
+        try {
+            if (-not (Get-Command 'Get-CsOnlineUser' -ErrorAction SilentlyContinue)) { throw 'Get-CsOnlineUser is not available in this session.' }
+            $props = (@($typeMap.Values | ForEach-Object { $_.UserProperty }) + 'SoftDeletionTimestamp') -join ','
+            $users = @(Get-CsOnlineUser -Properties $props -ErrorAction Stop | Where-Object { $null -ne $_ })
+            if ($users.Count -eq 0) { throw 'Get-CsOnlineUser returned no users.' }
+            $counts = [ordered]@{}; $seen = @{}
+            foreach ($t in $typeMap.Keys) { $counts[$t] = [ordered]@{}; $seen[$t] = $false }
+            $read = 0
+            foreach ($u in $users) {
+                if ($null -ne (& $f $u 'SoftDeletionTimestamp')) { continue }
+                $read++
+                foreach ($t in $typeMap.Keys) {
+                    $prop = $typeMap[$t].UserProperty
+                    if (-not (Test-TPFieldPresent -Item $u -Key $prop)) { continue }
+                    $seen[$t] = $true
+                    $n = ConvertTo-TPTeamsPolicyName (& $f $u $prop)
+                    if ($n -and $n -ne 'Global') { $counts[$t][$n] = 1 + [int]($counts[$t][$n] ?? 0) }
+                }
+            }
+            foreach ($t in $typeMap.Keys) { $result.Data.PolicyAssignments.Direct[$t] = if ($seen[$t]) { $counts[$t] } else { $null } }
+            $result.Data.PolicyAssignments.UsersRead = $read
+            $result.Data.SectionStatus.UserPolicyAssignments = 'Collected'
+        } catch {
+            $result.Data.SectionStatus.UserPolicyAssignments = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'Teams-UserPolicyAssignments' -Message $_.Exception.Message
+            }
+        }
+        try {
+            if (-not (Get-Command 'Get-CsGroupPolicyAssignment' -ErrorAction SilentlyContinue)) { throw 'Get-CsGroupPolicyAssignment is not available in this session.' }
+            # An empty answer from a completed read is "no group assignments".
+            $assign = @(Get-CsGroupPolicyAssignment -ErrorAction Stop | Where-Object { $null -ne $_ })
+            foreach ($t in $typeMap.Keys) {
+                $gt = $typeMap[$t].GroupPolicyType
+                $c = [ordered]@{}
+                foreach ($a in $assign) {
+                    if ([string](& $f $a 'PolicyType') -ne $gt) { continue }
+                    $n = ConvertTo-TPTeamsPolicyName (& $f $a 'PolicyName')
+                    if ($n) { $c[$n] = 1 + [int]($c[$n] ?? 0) }
+                }
+                $result.Data.PolicyAssignments.Groups[$t] = $c
+            }
+            $result.Data.SectionStatus.GroupPolicyAssignments = 'Collected'
+        } catch {
+            $result.Data.SectionStatus.GroupPolicyAssignments = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'Teams-GroupPolicyAssignments' -Message $_.Exception.Message
             }
         }
 

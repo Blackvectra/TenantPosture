@@ -654,27 +654,6 @@
     },
     {
       "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsAnonymousStart",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsAutoAdmit",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsBroadChannel",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
       "Function": "Test-TPControlTeamsChatCopy",
       "State": "Satisfied",
       "Count": 1,
@@ -717,27 +696,6 @@
     },
     {
       "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsLiveEvents",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsMeetingChat",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsPSTN",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
       "Function": "Test-TPControlTeamsRecordingRetention",
       "State": "Gap",
       "Count": 1,
@@ -753,13 +711,6 @@
     {
       "Path": "Evaluators/Test-TPControlTeams.ps1",
       "Function": "Test-TPControlTeamsRecordingRetention",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlTeams.ps1",
-      "Function": "Test-TPControlTeamsWatermarks",
       "State": "Satisfied",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
