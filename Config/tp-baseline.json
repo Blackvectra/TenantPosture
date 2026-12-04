@@ -2125,7 +2125,7 @@
       "Tier": "Minimum",
       "Cis": "8.2.3",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -2209,7 +2209,7 @@
       "Tier": "Minimum",
       "Cis": "8.5.2",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -2230,7 +2230,7 @@
       "Tier": "Minimum",
       "Cis": "8.5.3",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -2252,7 +2252,7 @@
       "Tier": "Minimum",
       "Cis": "8.5.4",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -2273,7 +2273,7 @@
       "Tier": "Minimum",
       "Cis": "8.5.7",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -2840,7 +2840,7 @@
       "Tier": "Standard",
       "Cis": "8.6.1",
       "CisProfile": "E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -3977,7 +3977,7 @@
       "Tier": "Hardened",
       "Cis": "8.5.1",
       "CisProfile": "E3 Level 2 / E5 Level 2",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -3998,7 +3998,7 @@
       "Tier": "Hardened",
       "Cis": "8.5.5",
       "CisProfile": "E3 Level 2 / E5 Level 2",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -4019,7 +4019,7 @@
       "Tier": "Hardened",
       "Cis": "8.5.6",
       "CisProfile": "E3 Level 2 / E5 Level 2",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"
@@ -4040,7 +4040,7 @@
       "Tier": "Hardened",
       "Cis": "8.5.8",
       "CisProfile": "E3 Level 2 / E5 Level 2",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Teams"

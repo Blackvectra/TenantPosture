@@ -706,7 +706,7 @@ Set-CsTeamsEventsPolicy -Identity Global -EventAccessType EveryoneInCompanyExclu
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Unmanaged (personal or free) Teams accounts cannot search for users in the organization or start a chat or meeting with them: AllowTeamsConsumerInbound is False, communication with unmanaged accounts is off entirely, or the Global external access policy sets EnableTeamsConsumerInbound to False.
+Unmanaged (personal or free) Teams accounts cannot search for users in the organization or start a chat or meeting with them: AllowTeamsConsumerInbound is False, communication with unmanaged accounts is off entirely, or every external access policy in force (Global and each assigned to a user or group) sets EnableTeamsConsumerInbound to False.
 
 **Business risk:**
 Unmanaged Teams accounts take minutes to create and carry no accountability. Letting them start conversations hands phishing, malware delivery (DarkGate) and social engineering (Midnight Blizzard) a direct channel to staff outside email filtering.
@@ -768,7 +768,7 @@ Set-CsTenantFederationConfiguration -ExternalAccessWithTrialTenants Blocked (Mic
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-The Global meeting policy sets the default "Who can present" to only organizers and co-organizers (DesignatedPresenterRoleMode = OrganizerOnlyUserOverride); everyone else joins as an attendee unless the organizer changes it.
+Every meeting policy in force (Global and each assigned to a user or group) sets the default "Who can present" to only organizers and co-organizers (DesignatedPresenterRoleMode = OrganizerOnlyUserOverride); everyone else joins as an attendee unless the organizer changes it.
 
 **Business risk:**
 When everyone joins as a presenter, any participant, including an external or anonymous one, can take over the screen and share malicious content, links or confidential material with the whole meeting.
@@ -799,7 +799,7 @@ Set-CsTeamsMeetingPolicy -Identity Global -DesignatedPresenterRoleMode Organizer
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Users cannot read or send chat in meetings hosted by organizations the tenant has no trusted relationship with (Global meeting policy AllowExternalNonTrustedMeetingChat = False).
+Users cannot read or send chat in meetings hosted by organizations the tenant has no trusted relationship with (AllowExternalNonTrustedMeetingChat = False in every meeting policy in force: Global and each assigned to a user or group).
 
 **Business risk:**
 Chat in an untrusted organization's meeting carries links and files from unknown senders to staff outside email filtering, a route for phishing and malware.
@@ -861,7 +861,7 @@ Set-CsTeamsMeetingPolicy -Identity Global -AllowCloudRecording $false, and grant
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Users can report a suspicious Teams message (Global messaging policy AllowSecurityEndUserReporting = True), and the user reported settings keep reports in the organization: Teams reports go to the reporting mailbox only (ReportChatMessageEnabled = False, ReportChatMessageToCustomizedAddressEnabled = True) and junk, not-junk and phishing reports go to a named reporting mailbox.
+Users can report a suspicious Teams message (AllowSecurityEndUserReporting = True in every messaging policy in force: Global and each assigned to a user or group), and the user reported settings keep reports in the organization: Teams reports go to the reporting mailbox only (ReportChatMessageEnabled = False, ReportChatMessageToCustomizedAddressEnabled = True) and junk, not-junk and phishing reports go to a named reporting mailbox.
 
 **Business risk:**
 Without a reporting path, a malicious Teams message a user recognizes never reaches the security team, and reports sent only to Microsoft are not visible to the people who must respond.

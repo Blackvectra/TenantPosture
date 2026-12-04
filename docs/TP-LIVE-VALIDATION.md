@@ -85,5 +85,8 @@ the raw collector output and add a failing test before changing code.
 What the fresh run must also show, because fixtures cannot: the collectors returned the evidence the
 new checks need (preset exclusion identities, DLP rule `BlockAccess` and `EndpointDlpRestrictions`, whose
 returned shape Microsoft does not document, antivirus settings, malware
-`ZapEnabled`), and each report says what was and was not read. If a field is absent, the finding
+`ZapEnabled`, and for Teams the `Get-CsOnlineUser -Properties` policy values, whose string or
+`UserPolicyDefinition` shape and `Tag:` prefix the collector accepts either way, plus the
+`TeamsMeetingBroadcastPolicy` and `TeamsEventsPolicy` property names; `SectionStatus.UserPolicyAssignments`
+and the per-type `PolicyAssignments.Direct` entries show whether they were returned), and each report says what was and was not read. If a field is absent, the finding
 should say "not read"; an absent field that reads as a pass is a defect.
