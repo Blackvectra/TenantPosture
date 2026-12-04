@@ -414,7 +414,7 @@ Describe 'HIPAA Security Rule readiness view' {
     Context 'Entry point' {
 
         It 'has a -HIPAA switch, and -AllFiles implies it' {
-            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+            $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
             $src | Should -Match '\[switch\] \$HIPAA'
             $src | Should -Match ([regex]::Escape('if (($HIPAA -or $AllFiles)'))
         }

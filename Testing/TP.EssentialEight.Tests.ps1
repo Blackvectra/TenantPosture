@@ -227,7 +227,7 @@ Describe '-Framework EssentialEight' {
         (Get-Command New-TPProfile).Parameters['DefaultFramework'].Attributes |
             Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] } |
             ForEach-Object { $_.ValidValues } | Should -Contain 'EssentialEight'
-        $src = Get-Content (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
         $src | Should -Match "-notin @\('NIST','CIS','SCuBA','CMMC','EssentialEight','All'\)"
         # All keeps meaning the four scored cards.
         $src | Should -Match "\`$Framework -eq 'All'\) \{ @\('CIS','SCuBA','NIST','CMMC'\) \}"

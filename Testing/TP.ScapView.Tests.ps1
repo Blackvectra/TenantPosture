@@ -218,7 +218,7 @@ Describe 'The standalone script and the entry point' {
         @(Get-ChildItem -LiteralPath $out -Filter 'scap-view-*.md').Count | Should -Be 1
     }
     It 'the entry point takes -ScapResults, keeps the view in the results JSON and writes the files' {
-        $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $entry | Should -Match '\[string\] \$ScapResults'
         $entry | Should -Match 'ScapView\s+=\s+\$scapView'
         $entry | Should -Match 'Publish-TPScapView -Model \$scapView'

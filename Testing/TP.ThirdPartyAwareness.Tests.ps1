@@ -86,7 +86,7 @@ Describe 'Third-party security awareness declaration' {
     It 'runs before license gating on a live run, so gating leaves it alone' {
         # Both paths run the passes through one pipeline, so the order is checked there
         # once (TP.LicenseGating.Tests.ps1 drives the pipeline itself).
-        $entry = Get-Content (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $entry.LastIndexOf('Invoke-TPPostEvaluation @postParams') | Should -BeGreaterThan $entry.IndexOf('Invoke-TPEvaluatorSafe -EvaluatorFunction $ev')
         $entry.IndexOf('Invoke-TPPostEvaluation -Findings $findings') | Should -BeGreaterThan 0
         $postSrc = Get-Content (Join-Path $script:RepoRoot 'Lib/Invoke-TPPostEvaluation.ps1') -Raw
@@ -120,7 +120,7 @@ Describe 'Third-party security awareness declaration' {
     }
 
     It 'the entry point reads it from clients.json and the loaded profile, and records it in the metadata' {
-        $entry = Get-Content (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $entry | Should -Match "PSObject\.Properties\['ThirdPartyAwareness'\]"
         # From the profile the module loaded ($TPBrand), through the one validating helper,
         # never from a second read of branding.psd1 (which ignored -Profile).

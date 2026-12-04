@@ -125,7 +125,7 @@ Describe 'Microsoft.Graph.Authentication: the installer accepts only what the mo
     }
 
     It 'the entry point preflight and the batch runners take the same floor' {
-        $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $entry | Should -Match "Get-TPRequiredModuleRange -Name 'Microsoft\.Graph\.Authentication'"
         $entry | Should -Match "Name='Microsoft\.Graph\.Authentication';\s+MinVersion=\`$graphRange\.Min"
         $script:InstallerText | Should -Match "Name='Microsoft\.Graph\.Authentication';\s+MinVersion=\`$graphRange\.Min;\s+PinVersion=\`$null;\s+MaxVersion=\`$graphRange\.Max"

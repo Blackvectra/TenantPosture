@@ -155,8 +155,8 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
 
         It 'tenantTag is sanitized before use in file path' {
-            $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
-            $content  = Get-Content -LiteralPath $orchPath -Raw
+            # The entry script with its phase functions expanded in place.
+            $content  = & (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot
             $content | Should -Match 'tenantTag.*replace.*\[.a-zA-Z0-9' -Because 'tenantTag must strip non-alphanumeric before file path use'
         }
 

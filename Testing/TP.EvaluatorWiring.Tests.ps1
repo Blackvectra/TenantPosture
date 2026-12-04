@@ -73,7 +73,7 @@ Describe 'controls.json -> evaluator wiring' {
                 }
             }
         }
-        $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $orphans = @(foreach ($key in @($script:Controls.CollectorDependency | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Sort-Object -Unique)) {
             $fns = if ($setBy.ContainsKey($key)) { @($setBy[$key]) } else { @() }
             if (-not @($fns | Where-Object { $entry -match "'$([regex]::Escape($_))'" })) { "$key (set by: $(if ($fns) { $fns -join ', ' } else { 'nothing' }))" }

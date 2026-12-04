@@ -110,7 +110,8 @@ Describe 'Unread booleans: endpoint ingest, Intune enrollment restrictions and t
         }
 
         It 'the run summary counts devices with Elevated = $false, not DeviceCount - ElevatedCount (was: an unrecorded value counted as non-elevated)' {
-            $path = Join-Path $script:Root 'Invoke-TPAssessment.ps1'
+            # The summary line is in the collect phase (Lib/Invoke-TPCollectPhase.ps1).
+            $path = Join-Path $script:Root 'Lib' 'Invoke-TPCollectPhase.ps1'
             $tok = $null; $err = $null
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tok, [ref]$err)
             $assign = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$ne' }, $true)

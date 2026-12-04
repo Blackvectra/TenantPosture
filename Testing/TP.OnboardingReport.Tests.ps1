@@ -237,7 +237,7 @@ Describe 'Onboarding: what the report says' {
 
 Describe 'Onboarding: the entry point' {
     It 'declares -OnboardingReport, implied by -AllFiles' {
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         (Get-Command (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')).Parameters.ContainsKey('OnboardingReport') | Should -BeTrue
         $src | Should -Match '\(\$OnboardingReport -or \$AllFiles\)'
         $src | Should -Match "On = \[bool\]\`$OnboardingReport;"

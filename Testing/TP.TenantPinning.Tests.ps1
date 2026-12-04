@@ -55,7 +55,7 @@ Describe 'Connect-TPServices refuses a session for the wrong tenant' {
 Describe 'Entry points pin the scan to the requested tenant' {
     BeforeAll {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
-        $script:Entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $script:Entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $script:Web   = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Start-TPWebServer.ps1') -Raw
     }
     It 'the Web GUI launches no scan at all, so it has no tenant to pin and no account to invent' {

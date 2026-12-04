@@ -176,7 +176,7 @@ Describe 'PDF printing' {
 
 Describe 'HIPAA client report: wiring' {
     It 'the entry point writes it with -HIPAA, prints it with -Pdf and takes -ClientName' {
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $src | Should -Match '\[switch\] \$Pdf'
         $src | Should -Match '\[string\] \$ClientName'
         $src | Should -Match 'Publish-TPHipaaClientReport -Model \$hipaaModel .*-Pdf:\$Pdf'

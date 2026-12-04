@@ -396,7 +396,7 @@ Describe 'Approved emergency-access exclusions' {
         It 'runs the pass on both the live and the -FromResults path, after the declarations and before license gating' {
             # Both paths call the one pipeline, which runs the pass after the
             # declarations and before license gating.
-            $text = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw -Encoding utf8
+            $text = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
             @([regex]::Matches($text, 'Invoke-TPPostEvaluation\b(?!\.ps1)')).Count | Should -Be 2
             $text | Should -Not -Match 'Set-TPEmergencyAccessApproval -TenantDomain' -Because 'the pass is called through the pipeline only'
             $text | Should -Match 'TenantDomain\s*=\s*\[string\]\$conn\.TenantDomain' -Because 'the live path reads the CONNECTED tenant'

@@ -524,7 +524,7 @@ Describe 'Group hygiene: wiring and replay' {
         }
     }
     It 'the entry point has the switch, implies it with -AllFiles, reads members only for it, and writes the JSON section' {
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $src | Should -Match '\[switch\] \$GroupHygiene'
         $src | Should -Match '\(\$GroupHygiene -or \$AllFiles\) -and \$null -ne \$groupHygieneView'
         $src | Should -Match "'Invoke-TPCollectAADGroups' -Params @\{ ReadMembers = \[bool\]\(\`$GroupHygiene -or \`$AllFiles\) \}"

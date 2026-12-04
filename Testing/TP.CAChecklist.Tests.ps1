@@ -599,7 +599,7 @@ Describe 'The referenced-object read' {
 
 Describe 'Entry point wiring' {
     It 'writes the view to the results JSON as CAChecklist under a name that shadows no parameter' {
-        $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $text = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $text | Should -Match 'CAChecklist\s+=\s+\$caChecklistView'
         $text | Should -Match '\[switch\] \$CAChecklist'
         $text | Should -Match '\[switch\] \$SkipCAWhatIf'

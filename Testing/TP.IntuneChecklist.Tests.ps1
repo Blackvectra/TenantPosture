@@ -331,7 +331,7 @@ Describe 'Collector reads' {
 
 Describe 'Entry point wiring' {
     It 'writes the view as IntuneChecklist under a name that shadows no parameter' {
-        $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $text = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $text | Should -Match 'IntuneChecklist\s+=\s+\$intuneChecklistView'
         $text | Should -Match '\[switch\] \$IntuneChecklist'
         $text | Should -Not -Match '(?m)^\s*\$intuneChecklist\s*='

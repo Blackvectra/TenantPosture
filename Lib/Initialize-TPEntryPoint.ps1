@@ -5,7 +5,8 @@
 # Purpose: The start-up steps the entry scripts share, defined once: process
 #          defaults set before any module loads, the output folder, the profile
 #          check, the module import with TP_PROFILE put back afterwards, and the
-#          sign-in a client record in clients.json gives a tenant. Used by
+#          sign-in a client record in clients.json gives a tenant, and the
+#          arguments for each assessment phase (Get-TPPhaseArgument). Used by
 #          Invoke-TPAssessment.ps1, Start-TPWebViewer.ps1,
 #          Register-TPAssessmentApp.ps1 and Start-TPDistributionListScan.ps1.
 #
@@ -142,5 +143,37 @@ function Resolve-TPClientSignIn {
         $out.CertificateThumbprint = [string]$Record.CertThumbprint
         if ($Record.PSObject.Properties['TenantDomain']) { $out.OrganizationDomain = [string]$Record.TenantDomain }
     }
+    return $out
+}
+
+# The arguments for one assessment phase (Lib/Invoke-TP*Phase.ps1,
+# Test-TPAssessmentPrerequisite, Import-TPReplayedRun), taken by name from the
+# entry script's variables: the entry script passes (Get-Variable), and every
+# parameter the phase declares, apart from -Result and the common parameters,
+# must be one of them. A phase parameter with no variable of its name throws
+# rather than binding nothing: a renamed variable must fail the run, not hand a
+# phase an empty value it would read as "not set". -Verbose is passed on when
+# the entry script was run with it, because a module function does not inherit
+# the caller's preference variables.
+function Get-TPPhaseArgument {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)] [string] $Command,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Management.Automation.PSVariable[]] $Variable
+    )
+    $cmd = Get-Command -Name $Command -CommandType Function -ErrorAction Stop
+    $common = [System.Management.Automation.Cmdlet]::CommonParameters + [System.Management.Automation.Cmdlet]::OptionalCommonParameters
+    $byName = @{}
+    foreach ($v in $Variable) { $byName[$v.Name] = $v }
+    $out = @{}
+    foreach ($p in $cmd.Parameters.Values) {
+        if ($p.Name -eq 'Result' -or $p.Name -in $common) { continue }
+        if (-not $byName.ContainsKey($p.Name)) {
+            throw "Get-TPPhaseArgument: $Command declares -$($p.Name), but the calling script has no variable `$$($p.Name)."
+        }
+        $out[$p.Name] = $byName[$p.Name].Value
+    }
+    if ($byName.ContainsKey('VerbosePreference') -and "$($byName['VerbosePreference'].Value)" -eq 'Continue') { $out['Verbose'] = $true }
     return $out
 }

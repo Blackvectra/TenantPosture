@@ -745,7 +745,7 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
 
         It 'is not a Test-TPControl* function, so a full assessment never runs it' {
             @(Get-Command -Module TenantPosture -Name 'Test-TPControl*' | Where-Object { $_.Name -eq 'Test-TPDistributionLists' }) | Should -BeNullOrEmpty
-            (Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw) | Should -Match "Name 'Test-TPControl\*'"
+            ((& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)) | Should -Match "Name 'Test-TPControl\*'"
         }
     }
 
@@ -1655,7 +1655,7 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
             $block | Should -Match ([regex]::Escape('exit ([int]$dlResult.ExitCode)'))
             $block | Should -Not -Match 'Connect-TPServices|Connect-MgGraph|Connect-IPPSSession|Connect-MicrosoftTeams|Connect-SPOService'
             $block | Should -Not -Match '\$moduleSpecs' -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
-            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
+            $src = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
             $src | Should -Match '\[switch\]\s+\$DistributionListsOnly'
             $fwd = $src.IndexOf("Script = 'Start-TPDistributionListScan.ps1'")
             $fwd | Should -BeGreaterThan 0
@@ -1665,7 +1665,7 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
         }
 
         It 'the scan''s entry point refuses an unconfirmable tenant, falls back to the routing domain for app-only, and shares the Exchange preflight wording' {
-            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
+            $src = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
             $block = Get-Content -LiteralPath (Join-Path $script:Root 'Start-TPDistributionListScan.ps1') -Raw
             $block | Should -Match 'Could not resolve a tenant ID for \$TenantDomain'
             $block.IndexOf('Could not resolve a tenant ID') | Should -BeLessThan $block.IndexOf('Invoke-TPDistributionListScan @dlParams') -Because 'the refusal must come before any sign-in'

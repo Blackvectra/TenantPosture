@@ -367,7 +367,7 @@ Describe 'Account lifecycle: collection and wiring' {
         }
     }
     It 'the entry point computes the view on both paths, writes it to the results JSON and passes it to the security review' {
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $src | Should -Match '\[switch\] \$AccountLifecycle'
         $src | Should -Match 'AccountLifecycle\s+= \$accountLifecycleView'
         $src | Should -Match '\(\$AccountLifecycle -or \$AllFiles\)'

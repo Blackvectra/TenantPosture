@@ -352,13 +352,15 @@ Describe 'Change impact: wiring' {
         }
     }
     It 'the entry point computes the view, writes it to the results JSON and publishes it under -ChangeImpact or -AllFiles' {
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
         $src | Should -Match '\[switch\] \$ChangeImpact'
         $src | Should -Match 'ChangeImpact\s+= \$changeImpactView'
         $src | Should -Match '\(\$ChangeImpact -or \$AllFiles\)'
     }
     It 'no variable in the entry point shadows a parameter under another casing' {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'), [ref]$null, [ref]$null)
+        # The entry script with each phase call expanded: a phase variable that
+        # differs from a parameter only in case would shadow it the same way.
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput((& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot), [ref]$null, [ref]$null)
         $params = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
         $assigned = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) |
             ForEach-Object { $_.Left.VariablePath.UserPath } | Sort-Object -Unique)

@@ -187,11 +187,15 @@ Confirmed by the 2026-10-04 review; none of them produces a clean conclusion fro
   Microsoft adds a mode.
 - **`-FromResults` on a results file without a `Connections` key** throws (files the tool writes
   always carry it).
-- **Structure:** `Invoke-TPAssessment.ps1` is about 1,730 lines; the report-site builder is one
+- **Structure:** `Invoke-TPAssessment.ps1` keeps its parameters, start-up checks, summary and exit
+  codes; the run itself is four phase functions in `Lib/`, of which the publish phase
+  (`Lib/Invoke-TPPublishPhase.ps1`) is still one long function; the report-site builder is one
   long function; one Intune read hand-rolls paging instead of `Get-TPGraphAllPages`;
   `Config/branding.psd1` is read twice in a row. PSScriptAnalyzer reports
   `PSUseDeclaredVarsMoreThanAssignments` for `$monitoringSet` in `Invoke-TPAssessment.ps1`
-  (present before the review; CI does not fail on it).
+  (present before the review; CI does not fail on it), and the same warning for the variables
+  the entry script assigns only to hand to a phase: `Get-TPPhaseArgument` reads them by name
+  through `Get-Variable`, which the analyzer cannot see (a false positive; a warning, not an error).
 
 ## Not yet confirmed on a live run
 
