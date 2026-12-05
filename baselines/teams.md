@@ -365,13 +365,13 @@ None required: there is no tenant setting for this, because Teams does not let g
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Channel meeting scheduling that invites all channel members is restricted or requires deliberate selection.
+Advisory: a channel meeting is visible to every member of the team, guests included. The assessment reports AllowChannelMeetingScheduling in every meeting policy in force, but it does not read which teams have guest members, so it does not score this control.
 
 **Business risk:**
 Channel meetings can inadvertently include all members — including external guests — in sensitive meeting invites.
 
 **Remediation:**
-Review AllowChannelMeetingScheduling in meeting policy — restrict if channels have broad guest membership.
+Review which teams have guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Where channel meetings in a team with guests must not reach them, assign the people who schedule there a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.
 
 **Framework mappings:**
 

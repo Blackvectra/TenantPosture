@@ -104,13 +104,38 @@ Describe 'Teams controls read the setting they name' {
         $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AutoAdmittedUsers = 'Everyone'; Collect $o
         (Verdict 'Test-TPControlTeams' 'TMS-1.3').State | Should -Be 'Gap'
     }
-    It 'TMS-3.3 / TMS-3.1 / TMS-2.6 are collected and scored (were: never collected, always not assessed)' {
+    It 'TMS-3.3 / TMS-3.1 are collected and scored (were: never collected, always not assessed)' {
         $o = Defaults; Collect $o
         (Verdict 'Test-TPControlTeamsMeetingChat' 'TMS-3.3').State | Should -Be 'Gap'
         (Verdict 'Test-TPControlTeamsWatermarks' 'TMS-3.1').State | Should -Be 'Gap'
-        (Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6').State | Should -Be 'Gap'
         $o['Get-CsTeamsMeetingPolicy'].MeetingChatEnabledType = 'EnabledExceptAnonymous'; Collect $o
         (Verdict 'Test-TPControlTeamsMeetingChat' 'TMS-3.3').State | Should -Be 'Satisfied'
+    }
+    # TMS-2.6: AllowChannelMeetingScheduling only decides whether a user can
+    # schedule a channel meeting (Learn, "Manage who can start instant meetings
+    # and schedule meetings"). Whether a channel meeting reaches guests depends
+    # on which teams have guest members, which is not read, so the setting
+    # alone is never a Gap and never a pass.
+    It 'TMS-2.6 with channel meeting scheduling on (the default) is advisory, never a Gap (was: Gap)' {
+        $o = Defaults; Collect $o
+        $f = Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'Manual review required'
+        $f.Detail | Should -Match 'AllowChannelMeetingScheduling = True'
+        $f.Detail | Should -Match 'guest membership .*not read'
+    }
+    It 'TMS-2.6 with channel meeting scheduling off is advisory too, never a pass (was: Satisfied)' {
+        $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AllowChannelMeetingScheduling = $false; Collect $o
+        $f = Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'Manual review required'
+        $f.Detail | Should -Match 'AllowChannelMeetingScheduling = False'
+    }
+    It 'TMS-2.6 with the setting not returned says it was not read' {
+        $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].PSObject.Properties.Remove('AllowChannelMeetingScheduling'); Collect $o
+        $f = Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'not returned'
     }
     It 'TMS-2.3 counts Egnyte (was: ignored)' {
         $o = Defaults; $c = $o['Get-CsTeamsClientConfiguration']; $c.AllowDropBox = $false; $c.AllowBox = $false; $c.AllowGoogleDrive = $false; $c.AllowShareFile = $false
