@@ -1144,6 +1144,28 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
     $reportMetadata = if ($priorMeta) { [hashtable]$priorMeta } else {
         @{ TenantDomain='Unknown'; AssessmentDate=(Get-Date -Format 'MMMM dd, yyyy'); ToolVersion=$script:TPAssessmentVersion }
     }
+    # -TenantDomain names the client this republish is for: its clients.json
+    # record (declared products, monitoring addresses, baseline tier, the client
+    # name on client-facing reports) and its answer files are applied below. A
+    # live run refuses a tenant other than the one requested (the check after
+    # the sign-in, which this path never reaches), so a results file is held to
+    # the same rule here, before anything is written: it must record the
+    # requested tenant's ID.
+    if ($TenantDomain) {
+        $fileTenantId = [string](Get-TPObjectField -Item $reportMetadata -Key 'TenantId' -Default '')
+        $fromWhy = $null
+        if (-not $targetTenantId)                  { $fromWhy = "could not resolve a tenant ID for $TenantDomain, so the results file cannot be shown to be that tenant's" }
+        elseif (-not $fileTenantId)                { $fromWhy = "the results file records no TenantId, so it cannot be shown to be $TenantDomain's" }
+        elseif ($fileTenantId -ne $targetTenantId) { $fromWhy = "the results file is for tenant $fileTenantId, not $TenantDomain ($targetTenantId)" }
+        if ($fromWhy) {
+            Write-Host "  [!] -FromResults with -TenantDomain: $fromWhy. Nothing was written." -ForegroundColor Red
+            Write-Host "      Republish without -TenantDomain, or name the client whose run this file holds." -ForegroundColor Red
+            # Nothing signed in on this path, so the finally block has nothing to disconnect.
+            $skipCollection = $true
+            $script:TPFatalExitCode = 4
+            throw [System.InvalidOperationException]::new("Tenant mismatch on -FromResults: $fromWhy.")
+        }
+    }
     if ($Quick) {
         Write-Warning "-Quick has no effect with -FromResults: findings are loaded from the baseline JSON, not re-evaluated. To produce a Quick scan, re-run against the live tenant."
     }

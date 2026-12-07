@@ -385,6 +385,14 @@ The Conditional Access policies it creates are named `TP-*` (`TP-Require-MFA-All
 legacy `NRG-*` name an earlier release created, counts as already present: the run reports it
 by name and creates no duplicate.
 
+Before it changes anything it checks that Graph and Exchange are signed in to the tenant the
+findings came from: the results file's `Metadata.TenantId`, or, when findings are passed with
+`-Findings`, the tenant GUID given with `-ExpectedTenantId`. A real run with `-Findings` and no
+`-ExpectedTenantId` is refused; `-WhatIf` only warns. With `-RequireSignedCode`, every script it
+loads, the `Apply/` scripts and the `Lib/` helpers alike, must carry a valid Authenticode
+signature, or the run stops before loading it (the signature can only be checked on Windows, so
+elsewhere `-RequireSignedCode` refuses).
+
 ---
 
 ## Where things live

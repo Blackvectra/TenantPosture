@@ -81,7 +81,7 @@ If 90 days elapse from triage without a fix, we will publish the advisory with t
 - The write-mode remediation tool (`Apply-TPBaseline.ps1` and `Apply/`) — the only code in this repository that modifies tenant configuration
 - The HTML/Markdown/XLSX/JSON report artifacts (XSS, injection, sensitive-data leakage in output)
 - The control definition pipeline (`Config/controls.json`, schema validation, framework citations)
-- The local web GUI (`Lib/Start-TPWebServer.ps1`, `Web/`) — loopback-only by design
+- The local web GUI (`Lib/Start-TPWebServer.ps1`, `Web/`) — loopback-only by design, and usable only with the random launch key each start makes (passed once in the address it opens, then held in an `HttpOnly`, `SameSite=Strict` cookie). Known limit: the key reaches the browser on its command line, which other local users can read on Linux and macOS, so on a shared Linux or macOS machine another local user can read the reports while the viewer runs. Do not run `-Web` on a machine shared with users who must not see the tenant data.
 - The tenant onboarding helpers (`Onboard/Register-TPTenantApp.ps1`, `Onboard/Grant-TPManagedIdentityAccess.ps1`, outside the module)
 - CI/CD workflows (`.github/workflows/`)
 - Sample reports, sample data, documentation that could mislead operators
