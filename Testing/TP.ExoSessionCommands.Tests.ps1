@@ -115,9 +115,15 @@ Describe 'The Exchange session command lists match the cmdlets the code calls' {
             }
         }
 
+        # Built-ins come from a clean child process: in a shared test run, other suites define
+        # global stubs of Exchange cmdlets (Get-SafeLinksRule, ...), and reading this process's
+        # commands would count them as built-ins and hide them from the scan.
         $builtin = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        Get-Command -CommandType Cmdlet, Function -ErrorAction SilentlyContinue |
-            Where-Object { $_.Source -notmatch '^(TenantPosture|tmpEXO)' } | ForEach-Object { [void]$builtin.Add($_.Name) }
+        $pwsh = (Get-Process -Id $PID).Path
+        foreach ($n in @(& $pwsh -NoProfile -NonInteractive -Command 'Get-Command -CommandType Cmdlet, Function -ListImported -ErrorAction SilentlyContinue | ForEach-Object Name; Get-Command -CommandType Cmdlet -ErrorAction SilentlyContinue | ForEach-Object Name')) {
+            if ($n) { [void]$builtin.Add([string]$n) }
+        }
+        $builtin.Count | Should -BeGreaterThan 100 -Because 'the clean process must list the built-in cmdlets'
         $notEx = [System.Collections.Generic.HashSet[string]]::new([string[]]$script:NotExchange, [StringComparer]::OrdinalIgnoreCase)
         $script:ExchangeCalled = @($script:Used.Keys | Where-Object {
             -not $defined.Contains($_) -and -not $builtin.Contains($_) -and -not $notEx.Contains($_) -and $_ -notmatch $otherModulePattern
