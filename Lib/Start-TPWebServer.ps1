@@ -36,7 +36,7 @@
 # The repository root: this file is Lib\Start-TPWebServer.ps1 and Web\ sits
 # beside Lib\. A default of Split-Path -Parent $PSCommandPath resolves to Lib\
 # itself, so calling Start-TPWebServer directly failed with "Web asset
-# directory not found"; only Invoke-TPAssessment.ps1 -Web, which passes the
+# directory not found"; only Start-TPViewer.ps1, which passes the
 # root explicitly, worked. A function (not an inline expression) so a test can
 # ask what the default resolves to without starting a server.
 function Get-TPWebDefaultScriptDir {
@@ -105,12 +105,12 @@ function Start-TPWebServer {
     # one-line install instruction below is the only friction.
     if (-not (Get-Module -ListAvailable -Name Pode | Where-Object { $_.Version -ge [version]'2.10.0' })) {
         Write-Host ''
-        Write-Host '  [!] The Pode module is required for -Web mode and was not found.' -ForegroundColor Red
+        Write-Host '  [!] The Pode module is required for the report viewer and was not found.' -ForegroundColor Red
         Write-Host '      Install it once (free, MIT-licensed) with:'
         Write-Host ''
         Write-Host '          Install-Module Pode -MinimumVersion 2.10.0 -Scope CurrentUser' -ForegroundColor Yellow
         Write-Host ''
-        Write-Host '      Then re-run with -Web.' -ForegroundColor DarkGray
+        Write-Host '      Then run .\Start-TPViewer.ps1 again.' -ForegroundColor DarkGray
         return
     }
     Import-Module Pode -ErrorAction Stop

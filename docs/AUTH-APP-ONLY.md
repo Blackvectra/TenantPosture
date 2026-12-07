@@ -2,7 +2,7 @@
 
 App-only (certificate) sign-in is implemented. It is how a run is scheduled: interactive browser sign-in and the GDAP batch runner both need a person at the keyboard. The run signs in as an app registration in the client tenant with a certificate, and reads with application permissions.
 
-The source of truth for what follows is the code: `Invoke-TPAssessment.ps1` (parameters), `Lib/Connect-TPServices.ps1` (what each service does in app-only mode) and `Onboard/Register-TPTenantApp.ps1` (what `-RegisterApp` creates). Check the parameter names with:
+The source of truth for what follows is the code: `Invoke-TPAssessment.ps1` (parameters), `Lib/Connect-TPServices.ps1` (what each service does in app-only mode) and `Onboard/Register-TPTenantApp.ps1` (what `Register-TPTenant.ps1` creates). Check the parameter names with:
 
 ```powershell
 (Get-Command ./Invoke-TPAssessment.ps1).Parameters.Keys
@@ -18,45 +18,47 @@ The source of truth for what follows is the code: `Invoke-TPAssessment.ps1` (par
 | `-TenantId` | The client tenant's ID, a GUID. |
 | `-CertificateThumbprint` | The certificate's 40-character SHA-1 thumbprint. The certificate and its private key must be in the certificate store of the account the run uses. |
 | `-OrganizationDomain` | The tenant's `.onmicrosoft.com` routing domain. Exchange Online app-only sign-in needs it; without it, the run uses the connected tenant domain only when that is an `.onmicrosoft.com` name, and otherwise Exchange Online is not connected. |
-| `-TenantDomain` | Reads `ClientId`, `TenantId`, `CertThumbprint` and `TenantDomain` from the tenant's record in `Config/clients.json` (written by `-RegisterApp`), so none of the above is typed. A tenant with no `ClientId` falls back to interactive sign-in and says so. |
+| `-TenantDomain` | Reads `ClientId`, `TenantId`, `CertThumbprint` and `TenantDomain` from the tenant's record in `Config/clients.json` (written by `Register-TPTenant.ps1`), so none of the above is typed. A tenant with no `ClientId` falls back to interactive sign-in and says so. |
 
 App-only mode is used when `-AppId`, `-TenantId` and `-CertificateThumbprint` are all set, directly or through `-TenantDomain`.
 
 ---
 
-## Setup, once per tenant: `-RegisterApp`
+## Setup, once per tenant: `Register-TPTenant.ps1`
 
 ```powershell
-.\Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain contoso.com
+.\Register-TPTenant.ps1 -TenantDomain contoso.com
 ```
+
+`Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain contoso.com` still works for one release: it warns that the switch is deprecated and forwards to this script.
 
 Run it on Windows (it uses `New-SelfSignedCertificate` and the `Cert:\` provider; `-WhatIf` previews it anywhere) with an account that can create app registrations. You sign in interactively with write scopes for this one operation. It then:
 
 1. creates a self-signed client-authentication certificate in `Cert:\CurrentUser\My` with a non-exportable private key;
-2. resolves the read-only Microsoft Graph application permissions it requests from the tenant's own Graph service principal (the list is `$wantedAppPerms` in `Onboard/Register-TPTenantApp.ps1`; it mirrors the delegated list in [the Graph scope list](agent/collection-and-evaluation.md#graph-scopes), with `RoleManagement.Read.Directory` as the application equivalent of `RoleManagement.Read.All`);
+2. resolves the read-only Microsoft Graph application permissions it requests from the tenant's own Graph service principal (the list is `$wantedAppPerms` in `Onboard/Register-TPTenantApp.ps1`; it mirrors the delegated list in [the Graph scope list](agent/collection-and-evaluation.md#graph-scopes), with `RoleManagement.Read.Directory` as the application equivalent of `RoleManagement.Read.All`), and **Exchange.ManageAsApp** from the tenant's Office 365 Exchange Online service principal;
 3. creates the app registration and its service principal with that certificate;
-4. grants admin consent when you add `-GrantConsent` (Global Administrator or Privileged Role Administrator), or prints the admin-consent URL to hand to one;
+4. grants admin consent for all of them, `Exchange.ManageAsApp` included, when you add `-GrantConsent` (Global Administrator or Privileged Role Administrator), or prints the admin-consent URL to hand to one;
 5. records `ClientId`, `TenantId`, `CertThumbprint` and the `.onmicrosoft.com` domain (`DelegatedOrg`) in `Config/clients.json`.
 
 ### Manual steps for Exchange Online
 
-`-RegisterApp` requests Microsoft Graph permissions only. For Exchange Online app-only sign-in, Microsoft requires, in the client tenant ([Microsoft Learn: App-only authentication for unattended scripts](https://learn.microsoft.com/powershell/exchange/app-only-auth-powershell-v2)):
+For Exchange Online app-only sign-in, Microsoft requires two things in the client tenant ([Microsoft Learn: App-only authentication for unattended scripts](https://learn.microsoft.com/powershell/exchange/app-only-auth-powershell-v2)):
 
-- the application permission **Office 365 Exchange Online > Exchange.ManageAsApp** on the app, with admin consent;
-- a directory role on the app's service principal. **Global Reader** is the read-only role this tool uses (Entra admin center > Roles and administrators > Global Reader > Add assignments > the app). `-RegisterApp` prints this reminder when it finishes.
+- the application permission **Office 365 Exchange Online > Exchange.ManageAsApp** on the app, with admin consent. `Register-TPTenant.ps1` requests it, and it is granted with the rest of the consent. If the tenant's Exchange Online service principal cannot be read, the app is created without it: the script warns and its closing note says to add it by hand (App registrations > the app > API permissions > Add > APIs my organization uses > Office 365 Exchange Online > Application > Exchange.ManageAsApp, then Grant admin consent);
+- a directory role on the app's service principal. **Global Reader** is the read-only role this tool uses (Entra admin center > Roles and administrators > Global Reader > Add assignments > the app). The script does not assign it, because that needs a role-management write scope its sign-in does not request; it prints this reminder when it finishes.
 
-Graph-based collectors work as soon as consent is granted; Exchange collectors work once both steps are done.
+Graph-based collectors work as soon as consent is granted; Exchange collectors work once the permission is consented and the role is assigned.
 
 ### Registering the app by hand instead
 
-If you do not use `-RegisterApp`, create an app registration with the same Graph application permissions (from `Onboard/Register-TPTenantApp.ps1`), grant admin consent, add Exchange.ManageAsApp and Global Reader as above, and upload the public part of a certificate whose private key is in the store of the account that runs the scan. Microsoft recommends a certificate from a trusted authority for production.
+If you do not use `Register-TPTenant.ps1`, create an app registration with the same Graph application permissions (from `Onboard/Register-TPTenantApp.ps1`), grant admin consent, add Exchange.ManageAsApp and Global Reader as above, and upload the public part of a certificate whose private key is in the store of the account that runs the scan. Microsoft recommends a certificate from a trusted authority for production.
 
 ---
 
 ## Running app-only
 
 ```powershell
-# After -RegisterApp: everything is read from clients.json
+# After Register-TPTenant.ps1: everything is read from clients.json
 .\Invoke-TPAssessment.ps1 -TenantDomain contoso.com
 ```
 

@@ -35,18 +35,18 @@
 #   privileged one-time operation, distinct from the read-only scopes the
 #   scanner itself uses. Connect first with:
 #       Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All','Directory.Read.All'
-#   (the orchestrator does this for you when you pass -RegisterApp).
+#   (Register-TPTenant.ps1 does this for you).
 #
 # Read-only invariant: the APP this creates is read-only (all requested Graph
 #   permissions are *.Read.All). This onboarding function itself writes to the
 #   directory (creates an app) — that is the one sanctioned exception, isolated
-#   here and gated behind -RegisterApp + ShouldProcess. It never touches tenant
+#   here and gated behind Register-TPTenant.ps1 + ShouldProcess. It never touches tenant
 #   security configuration.
 #
 # Not part of the module. This file writes to a tenant, so it lives in
 #   Onboard/ — a folder neither the module loader nor Apply-TPBaseline loads —
-#   and Invoke-TPAssessment.ps1 dot-sources it only when -RegisterApp is
-#   passed. The read-only module exports nothing that can create an app.
+#   and only Register-TPTenant.ps1 dot-sources it (Invoke-TPAssessment.ps1
+#   -RegisterApp forwards there for one release). The read-only module exports nothing that can create an app.
 #
 # Graph cmdlets used: Get-MgServicePrincipal, New-MgApplication,
 #   New-MgServicePrincipal, New-MgServicePrincipalAppRoleAssignment, Get-MgContext.
@@ -500,7 +500,7 @@ function Update-TPClientRecord {
             SkipIntune        = $false
             SkipPowerPlatform = $false
             SkipDNS           = $false
-            Notes             = 'Added by -RegisterApp. Review the Skip flags for this client''s license tier.'
+            Notes             = 'Added by Register-TPTenant.ps1. Review the Skip flags for this client''s license tier.'
             Active            = $true
             ClientId          = $ClientId
             CertThumbprint    = $CertThumbprint

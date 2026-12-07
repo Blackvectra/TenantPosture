@@ -2,7 +2,7 @@
 #
 # Invoke-TPDistributionListScan.ps1
 # TenantPosture
-# Purpose: The -DistributionListsOnly run, end to end: sign in to Exchange Online ONLY,
+# Purpose: The distribution-list scan (Invoke-TPDistributionListAssessment.ps1), end to end: sign in to Exchange Online ONLY,
 #          collect the distribution lists and the tenant-wide filtering bypasses,
 #          evaluate them into DL-* findings, and write the worksheet (text and CSV).
 #          Read-only throughout. It says plainly that every other area was not assessed.

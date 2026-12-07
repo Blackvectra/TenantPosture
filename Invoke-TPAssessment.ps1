@@ -47,14 +47,12 @@ param(
     # assessed.
     [switch] $ManagedIdentity,
 
-    # One-time tenant onboarding: register a read-only enterprise app + cert in
-    # the customer tenant so future scans run app-only (no device codes, no
-    # Conditional-Access flow blocks). Requires an operator who can create app
-    # registrations; you'll be connected interactively with write scopes first.
+    # DEPRECATED: run .\Register-TPTenant.ps1 -TenantDomain <domain>. One-time tenant
+    # onboarding (a read-only enterprise app and certificate, so later scans run
+    # app-only); this switch forwards there for one release.
     [switch] $RegisterApp,
 
-    # Auto-grant admin consent during -RegisterApp (operator must be Global
-    # Administrator). Omit to instead receive a consent URL for a Global Admin.
+    # DEPRECATED with -RegisterApp: passed on to Register-TPTenant.ps1 -GrantConsent.
     [switch] $GrantConsent,
 
     # Convenience: look up a previously-onboarded tenant's ClientId + cert
@@ -479,6 +477,8 @@ param(
     })]
     [string] $ProofAgainst,
 
+    # DEPRECATED: run .\Invoke-TPDistributionListAssessment.ps1, to which this switch
+    # forwards for one release (with the parameters below that it takes).
     # The distribution-list scan. Signs in to Exchange Online ONLY (no Graph, Purview, Teams or
     # SharePoint), lists every distribution list with its members, settings and who can reach it
     # (including the tenant-wide filtering bypasses that let mail past spam filtering), compares
@@ -513,6 +513,8 @@ param(
     # Compliance and Teams sessions itself; it closes Graph after the loop.
     [switch] $KeepSession,
 
+    # DEPRECATED: run .\Start-TPViewer.ps1, to which this switch forwards for one
+    # release (-WebPort becomes its -Port).
     # Launch the local web GUI instead of running a scan in the terminal.
     # The GUI is a local Pode-backed server (loopback only, never exposed
     # to the network) that lists past runs and shows their reports in a
@@ -620,13 +622,12 @@ Write-Host ""
 # OWASP A01 / ASVS V12.3.1 — reject ..[/\\] path-traversal sequences before any
 # file operation. Also ensure the resolved path stays under the script directory
 # unless an absolute path was explicitly provided by the operator.
-if (-not $OutputPath) { $OutputPath = Join-Path $scriptDir 'output' }
-if ($OutputPath -match '\.\.[\\/]') {
-    throw "OutputPath rejected: contains '..[/\\]' traversal sequence."
-}
-if (-not (Test-Path -LiteralPath $OutputPath)) {
-    [void][System.IO.Directory]::CreateDirectory($OutputPath)
-}
+# The default, the traversal refusal and the folder creation are one definition
+# (Lib/Initialize-TPEntryScript.ps1), shared with the other single-tenant entry
+# scripts; it is dot-sourced here, before the module loads.
+. (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
+. (Join-Path $scriptDir 'Lib' 'Initialize-TPEntryScript.ps1')
+$OutputPath = Resolve-TPEntryOutputPath -ScriptDir $scriptDir -OutputPath $OutputPath
 # Resolve to absolute path. $resolvedOutput is intentionally retained as the
 # forward-declaration anchor for the security invariant in
 # Testing/TP.Security.Tests.ps1:106-110, which enforces that any future
@@ -643,20 +644,6 @@ $null = $resolvedOutput
 
 # ── Import module ─────────────────────────────────────────────────────────────
 Write-Host "[-] Loading TenantPosture module..." -ForegroundColor Cyan
-$manifestPath = Join-Path $scriptDir 'TenantPosture.psd1'
-# The profile name is resolved by the one resolver the module itself uses, BEFORE the
-# import: a name that is not a profile is fatal (exit 4), never a quiet fallback to
-# the neutral defaults, which would run a different practice than the one asked for.
-. (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
-$wantedProfile = if ($Profile) { $Profile } else { [string]$env:TP_PROFILE }
-$profileCheck = Resolve-TPProfilePath -Root $scriptDir -Name $wantedProfile
-if ($profileCheck.Status -in @('BadName', 'NotFound')) {
-    Write-Host "  [!] Profile '$wantedProfile': $($profileCheck.Message)" -ForegroundColor Red
-    exit 4
-}
-# TP_PROFILE is the module's only way to learn the profile, and the import reads it once.
-# It is set for the import and put back afterwards, so a later run in the same console
-# without -Profile does not silently keep this run's practice.
 # The clients file is checked here too, before anything connects. A file named with -ClientsFile that
 # is missing or unreadable is fatal (exit 4); the default Config/clients.json is allowed to be absent
 # (a first run has none), but one that exists and cannot be read is said so, not skipped.
@@ -677,17 +664,15 @@ if ($TenantDomain) {
         Write-Host "  [!] $($clientLookup.Message) It is ignored for this run, so no declared EDR, awareness product or other client setting in it applies." -ForegroundColor Yellow
     }
 }
-$profileEnvBefore = $env:TP_PROFILE
-if ($Profile) { $env:TP_PROFILE = $Profile }
+# The profile name is resolved by the one resolver the module itself uses, then the
+# module is imported under it (Import-TPEntryModule): a name that is not a profile is
+# fatal (exit 4), a failed import exit 1, and TP_PROFILE is put back afterwards.
+$entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile
+if ($entryImport.ExitCode -ne 0) {
+    Write-Host "  [!] $($entryImport.Message)" -ForegroundColor Red
+    exit $entryImport.ExitCode
+}
 try {
-    try {
-        Import-Module $manifestPath -Force -ErrorAction Stop
-    } finally {
-        if ($Profile) {
-            if ($null -eq $profileEnvBefore) { Remove-Item -LiteralPath Env:TP_PROFILE -ErrorAction SilentlyContinue }
-            else { $env:TP_PROFILE = $profileEnvBefore }
-        }
-    }
     Write-Host "  [+] Module loaded (v$($TPAssessmentVersion); profile $($TPBrand['ProfileName']))" -ForegroundColor Green
     # The results JSON holds tenant data and is written only where the signed-in
     # user, SYSTEM and Administrators alone can read it. A folder that cannot hold
@@ -790,44 +775,29 @@ if ($ProofAgainst) {
     }
 }
 
-# -Web short-circuits the terminal flow: hand control to the local Pode-backed
-# web GUI, which lists past runs and shows their reports in a browser. It
-# starts no scan. The server binds to 127.0.0.1 only —
-# never exposed to the network — and exits cleanly on Ctrl+C.
-if ($Web) {
-    Start-TPWebServer -Port $WebPort -ScriptDir $scriptDir -OutputRoot $OutputPath
-    exit 0
-}
-
-# -RegisterApp short-circuits into one-time tenant onboarding: connect
-# interactively with WRITE scopes, then create the read-only enterprise app +
-# cert in the customer tenant and record it in clients.json. After this, scans
-# of that tenant run app-only. This is a privileged, deliberate operation — it
-# never happens during a normal scan.
-if ($RegisterApp) {
-    if (-not $TenantDomain) {
-        Write-Host "  [!] -RegisterApp requires -TenantDomain (the customer's domain)." -ForegroundColor Red
-        exit 1
+# ── Modes that moved to their own scripts (deprecated switches) ──────────────
+# -Web, -RegisterApp and -DistributionListsOnly each took over the run. They are now
+# Start-TPViewer.ps1, Register-TPTenant.ps1 and Invoke-TPDistributionListAssessment.ps1;
+# the switches still work for one release by forwarding the parameters given here
+# (Get-TPForwardedParameter, Lib/Initialize-TPEntryScript.ps1) and naming any that the
+# new script does not take, then exiting with its exit code. The refused combinations
+# above still apply to them.
+$modeScripts = @(
+    @{ On = $Web;                   Switch = '-Web';                   Script = 'Start-TPViewer.ps1';                       Rename = @{ WebPort = 'Port' } }
+    @{ On = $RegisterApp;           Switch = '-RegisterApp';           Script = 'Register-TPTenant.ps1';                    Rename = @{} }
+    @{ On = $DistributionListsOnly; Switch = '-DistributionListsOnly'; Script = 'Invoke-TPDistributionListAssessment.ps1'; Rename = @{} }
+)
+foreach ($mode in $modeScripts) {
+    if (-not $mode.On) { continue }
+    $modePath = Join-Path $scriptDir $mode.Script
+    Write-Warning "$($mode.Switch) is deprecated and will be removed in the next release. Run .\$($mode.Script) instead; this run forwards to it."
+    $forward = Get-TPForwardedParameter -Bound $PSBoundParameters -TargetScript $modePath -Rename $mode.Rename -Drop @($mode.Switch.TrimStart('-'))
+    if ($forward.Ignored.Count -gt 0) {
+        Write-Host "  [!] Not used by $($mode.Script), so ignored: $($forward.Ignored -join ', ')" -ForegroundColor Yellow
     }
-    Write-Host ""
-    Write-Host "[-] Connecting to Microsoft Graph with onboarding (write) scopes..." -ForegroundColor Cyan
-    Write-Host "    A browser sign-in will open. Authorize as an admin of $TenantDomain." -ForegroundColor DarkGray
-    try {
-        Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All','Directory.Read.All' `
-                        -ContextScope Process -NoWelcome -ErrorAction Stop
-    } catch {
-        Write-Host "  [!] Graph connect failed: $($_.Exception.Message)" -ForegroundColor Red
-        exit 1
-    }
-    $regParams = @{ TenantDomain = $TenantDomain }
-    if ($GrantConsent) { $regParams['GrantConsent'] = $true }
-    if ($ClientsFile) { $regParams['ClientsFile'] = $clientsPath }
-    # Onboarding writes to the tenant, so it is not in the read-only module:
-    # load it only for this path.
-    . (Join-Path $scriptDir 'Onboard' 'Register-TPTenantApp.ps1')
-    Register-TPTenantApp @regParams
-    try { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null } catch { }
-    exit 0
+    $modeParams = $forward.Parameters
+    & $modePath @modeParams
+    exit $LASTEXITCODE
 }
 
 # -TenantDomain convenience: if the operator gave a domain but no explicit
@@ -838,17 +808,13 @@ $targetTenantId      = $null
 $targetDelegatedOrg  = $null
 if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
     $clientRec = if ($clientLookup -and $clientLookup.Status -eq 'Found') { $clientLookup.Record } else { $null }
-    # The tenant this run must assess. Interactive sign-in otherwise lands on
-    # whatever tenant the account belongs to, and nothing checked that it was
-    # the one asked for.
-    if ($clientRec -and $clientRec.PSObject.Properties['TenantId'] -and "$($clientRec.TenantId)" -match '^[0-9a-fA-F-]{36}$') {
-        $targetTenantId = "$($clientRec.TenantId)".ToLowerInvariant()
-    } else {
-        $targetTenantId = Resolve-TPTenantId -Domain $TenantDomain
-    }
-    if ($clientRec -and $clientRec.PSObject.Properties['DelegatedOrg'] -and "$($clientRec.DelegatedOrg)" -match '\.onmicrosoft\.com$') {
-        $targetDelegatedOrg = [string]$clientRec.DelegatedOrg
-    }
+    # The tenant this run must assess and how it signs in (Lib/Resolve-TPClientTarget.ps1,
+    # shared with the distribution-list scan): the tenant ID to confirm, the GDAP routing
+    # domain, and an onboarded client's app-only credentials.
+    $clientTarget = Resolve-TPClientTarget -TenantDomain $TenantDomain -ClientRecord $clientRec -AppId $AppId -TenantId $TenantId `
+        -CertificateThumbprint $CertificateThumbprint -OrganizationDomain $OrganizationDomain
+    $targetTenantId     = $clientTarget.TargetTenantId
+    $targetDelegatedOrg = $clientTarget.TargetDelegatedOrg
     if (-not $ThirdPartyEDR -and $clientRec -and $clientRec.PSObject.Properties['ThirdPartyEDR'] -and "$($clientRec.ThirdPartyEDR)") {
         $ThirdPartyEDR = [string]$clientRec.ThirdPartyEDR
     }
@@ -879,67 +845,16 @@ if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint))
             Write-Host "  [i] SharePoint Online Management Shell enabled from clients.json (Collectors.SharePointShell)." -ForegroundColor DarkGray
         }
     }
-    $rec = if ($clientRec -and $clientRec.PSObject.Properties['ClientId'] -and $clientRec.ClientId) { $clientRec } else { $null }
-    if ($rec) {
-        $AppId                 = [string]$rec.ClientId
-        $TenantId              = [string]$rec.TenantId
-        $CertificateThumbprint = [string]$rec.CertThumbprint
-        if (-not $OrganizationDomain -and $rec.PSObject.Properties['TenantDomain']) {
-            $OrganizationDomain = [string]$rec.TenantDomain
-        }
+    if ($clientTarget.FromRecord) {
+        $AppId                 = $clientTarget.AppId
+        $TenantId              = $clientTarget.TenantId
+        $CertificateThumbprint = $clientTarget.CertificateThumbprint
+        $OrganizationDomain    = $clientTarget.OrganizationDomain
         Write-Host "  [+] Using app-only auth for $TenantDomain (ClientId $AppId)" -ForegroundColor Green
     } else {
         Write-Host "  [i] $TenantDomain is not onboarded for app-only auth. Falling back to interactive." -ForegroundColor DarkGray
-        Write-Host "      Onboard it once with:  .\Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain $TenantDomain" -ForegroundColor DarkGray
+        Write-Host "      Onboard it once with:  .\Register-TPTenant.ps1 -TenantDomain $TenantDomain" -ForegroundColor DarkGray
     }
-}
-
-# -DistributionListsOnly short-circuits the full assessment, like -Web and -RegisterApp above: it needs
-# Exchange Online and nothing else, so it skips the Graph / Teams / Purview prerequisite check and every
-# collector, evaluator and publisher the full run uses. It is READ-ONLY (Get-* cmdlets only) and says in
-# its output that every other area was not assessed.
-if ($DistributionListsOnly) {
-    # PowerShell's own support lifecycle (Get-TPPowerShellSupportStatus): a warning, never a stop.
-    $psSupport = Get-TPPowerShellSupportStatus
-    if ($psSupport.Level -eq 'Warning') { Write-Host "  [!] $($psSupport.Text)" -ForegroundColor Yellow }
-    $exoFloor = Get-TPExoModuleFloor
-    $exoModule = Get-Module -ListAvailable -Name ExchangeOnlineManagement -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
-    # One wording for the PowerShell floor, the Store build and the module's version range (Get-TPExoPreflightNotes), shared with
-    # the full run. A version this PowerShell cannot run fails INSIDE Connect-ExchangeOnline, so an error-level note stops here.
-    $exoNotes = @(Get-TPExoPreflightNotes -Floor $exoFloor -InstalledVersion $(if ($exoModule) { $exoModule.Version } else { $null }))
-    foreach ($n in $exoNotes) { Write-Host "  [!] $($n.Text)" -ForegroundColor $(if ($n.Level -eq 'Error') { 'Red' } else { 'Yellow' }) }
-    if (-not $exoModule) {
-        Write-Host "  [!] ExchangeOnlineManagement is not installed. Run .\Install-TPPrerequisites.ps1, then retry." -ForegroundColor Red
-        exit 1
-    }
-    if (@($exoNotes | Where-Object { $_.Level -eq 'Error' }).Count -gt 0) { exit 1 }
-    $dlAppOnly = [bool]($AppId -and $TenantId -and $CertificateThumbprint)
-    if (-not $TenantDomain) {
-        Write-Host "  [i] No -TenantDomain given: the tool cannot confirm WHICH tenant you signed in to. The worksheet names the connected tenant; check it before you act on it." -ForegroundColor Yellow
-    } elseif (-not $dlAppOnly -and -not $targetTenantId) {
-        # The full run refuses here too. Without the tenant id nothing checks which tenant the interactive sign-in lands in, and the
-        # worksheet would be labeled with the domain that was TYPED: a client's name on another tenant's members and settings.
-        Write-Host "  [!] Could not resolve a tenant ID for $TenantDomain, so the tenant you sign in to cannot be confirmed. Nothing was collected." -ForegroundColor Red
-        Write-Host "      Check the domain, or add the client to Config\clients.json (TenantId and DelegatedOrg)." -ForegroundColor Red
-        exit 1
-    }
-    $dlParams = @{ OutputPath = $OutputPath; MaxMembersPerList = $MaxMembersPerList; MaxLists = $MaxLists }
-    if ($TenantDomain) { $dlParams['TenantDomain'] = $TenantDomain }
-    if ($AppId -and $TenantId -and $CertificateThumbprint) {
-        $dlParams['AppId'] = $AppId; $dlParams['TenantId'] = $TenantId; $dlParams['CertificateThumbprint'] = $CertificateThumbprint
-        # Exchange wants the .onmicrosoft.com routing domain. An onboarded client's TenantDomain is its primary domain, so use the
-        # client's DelegatedOrg when the domain in hand is not a routing domain.
-        $dlOrg = $OrganizationDomain
-        if ($dlOrg -notmatch '\.onmicrosoft\.com$' -and $targetDelegatedOrg) { $dlOrg = $targetDelegatedOrg }
-        if ($dlOrg) { $dlParams['OrganizationDomain'] = $dlOrg }
-    } else {
-        if ($UserPrincipalName)  { $dlParams['UserPrincipalName']  = $UserPrincipalName }
-        if ($targetTenantId)     { $dlParams['ExpectedTenantId']   = $targetTenantId }
-        if ($targetDelegatedOrg) { $dlParams['DelegatedOrganization'] = $targetDelegatedOrg }
-    }
-    if ($KeepSession) { $dlParams['KeepSession'] = $true }
-    $dlResult = Invoke-TPDistributionListScan @dlParams
-    exit ([int]$dlResult.ExitCode)
 }
 
 # MSP-wide default: EdrStack in the active profile (Config/profiles/<name>.psd1, else

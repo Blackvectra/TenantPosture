@@ -121,6 +121,7 @@
         'Invoke-TPEvaluatorSafe',
         'Resolve-TPDns',
         'Resolve-TPTenantId',
+        'Resolve-TPClientTarget',
         'Set-TPThirdPartyEdr',
         'Set-TPThirdPartyAwareness',
         'Set-TPEmergencyAccessApproval',
