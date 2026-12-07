@@ -48,7 +48,7 @@ Describe 'F302: -FromResults with -TenantDomain republishes only the named clien
         $script:Clients  = Join-Path $script:Tmp 'clients.json'
         @{ clients = @([ordered]@{
                     ClientName = 'Binding Pester'; TenantDomain = $script:Domain; TenantId = $script:ClientId
-                    DelegatedOrg = 'tppesterbinding.onmicrosoft.com'; DnsDomains = @($script:Domain)
+                    DelegatedOrg = 'contoso.onmicrosoft.com'; DnsDomains = @($script:Domain)
                     SkipPurview = $false; SkipTeams = $false; SkipSharePoint = $false; SkipIntune = $false; SkipPowerPlatform = $false; SkipDNS = $true
                     Notes = 'test'; Active = $true }) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $script:Clients -Encoding utf8
 

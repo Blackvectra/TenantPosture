@@ -112,8 +112,12 @@ Describe 'Apply-TPBaseline -RequireSignedCode covers the Lib helpers' {
             $results = Join-Path $wd 'probe-results.json'
             @{ Findings = @(@{ ControlId = 'AAD-1.1'; State = 'Gap' }) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $results -Encoding utf8
             $out = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'Apply-TPBaseline.ps1') -ResultsPath $results -ReportsPath $wd -RequireSignedCode 2>&1 | Out-String)
-            $out | Should -Match 'Lib/Set-TPSensitiveFileAcl\.ps1 does not carry a valid Authenticode signature'
-            $out | Should -Not -Match 'Loading \d+ apply function'
+            # The error view wraps a long message to the console width and
+            # prefixes each line with '| ' (and CI adds ANSI colors), so the
+            # sentence is matched on the output with those taken out.
+            $flat = (($out -replace '\x1b\[[0-9;]*m', '') -replace '(?m)^\s*\|\s?', '') -replace '\s+', ' '
+            $flat | Should -Match 'Lib/Set-TPSensitiveFileAcl\.ps1 does not carry a valid Authenticode signature'
+            $flat | Should -Not -Match 'Loading \d+ apply function'
         } finally { Remove-Item -LiteralPath $wd -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
