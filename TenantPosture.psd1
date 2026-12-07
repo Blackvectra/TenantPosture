@@ -180,6 +180,7 @@
         'Get-TPOptionalCollectorCatalog',
         'Get-TPClientCollectorFlags',
         'Resolve-TPControlSelection',
+        'Get-TPRunConflict',
         'Set-TPControlSelection',
         'Get-TPControlSelection',
         'Get-TPSelectedControlIds',

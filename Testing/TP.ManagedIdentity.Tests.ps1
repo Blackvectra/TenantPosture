@@ -92,10 +92,10 @@ Describe 'Managed-identity runs' {
             @{ Name = 'UserPrincipalName' }, @{ Name = 'TenantDomain' }, @{ Name = 'RegisterApp' },
             @{ Name = 'Web' }, @{ Name = 'FromResults' }, @{ Name = 'DistributionListsOnly' }
         ) {
-            # The conflict block names each parameter it refuses.
-            $block = [regex]::Match($script:Entry, '(?s)if \(\$ManagedIdentity\) \{.*?exit 4').Value
-            $block | Should -Not -BeNullOrEmpty
-            $block | Should -Match ([regex]::Escape("`$$Name"))
+            # The one conflict table (Lib/Get-TPRunConflict.ps1) refuses the pair.
+            $value = if ((Get-Command -Name (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')).Parameters[$Name].ParameterType -eq [switch]) { [switch]::new($true) } else { 'value' }
+            $out = @(Get-TPRunConflict -Bound @{ ManagedIdentity = [switch]::new($true); $Name = $value })
+            @($out | Where-Object { $_ -like '-ManagedIdentity: *' }).Count | Should -Be 1 -Because ($out -join '; ')
         }
         It 'accepts only a .onmicrosoft.com routing domain' {
             $script:Entry | Should -Match ([regex]::Escape("'^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$'"))

@@ -698,7 +698,7 @@ try {
     # unprotectable folder must not stop onboarding or a connection diagnosis.
     # That holds for -WhatIfConnections only because the run stops after
     # connecting: the modes that would bypass that stop are refused with it below
-    # ("Connection diagnosis"), before anything signs in or is written.
+    # ("Refused combinations"), before anything signs in or is written.
     if (-not $RegisterApp -and -not $WhatIfConnections) {
         try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
         catch { Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }
@@ -717,52 +717,33 @@ try {
     exit 1
 }
 
-# ── Managed identity (-ManagedIdentity) ─────────────────────────────────────
-# One sign-in method per run. A managed identity takes no app ID, certificate,
-# account or clients.json lookup, and Exchange needs the routing domain.
-if ($ManagedIdentity) {
-    $miConflicts = @(
-        @{ On = [bool]($AppId -or $TenantId -or $CertificateThumbprint); Text = '-AppId, -TenantId and -CertificateThumbprint are certificate sign-in; a managed identity uses none of them.' }
-        @{ On = [bool]$UserPrincipalName; Text = '-UserPrincipalName is interactive sign-in; a managed identity has no account.' }
-        @{ On = [bool]$TenantDomain;      Text = '-TenantDomain looks up a certificate record in clients.json; a managed identity reaches only the tenant it lives in, so name that tenant with -OrganizationDomain.' }
-        @{ On = [bool]$RegisterApp;       Text = '-RegisterApp creates a certificate app; a managed identity needs none.' }
-        @{ On = [bool]$Web;               Text = '-Web starts the report viewer, which signs in to nothing.' }
-        @{ On = [bool]$FromResults;       Text = '-FromResults republishes an earlier run and signs in to nothing.' }
-        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly signs in on its own path, which has no managed-identity sign-in yet.' }
-        @{ On = (-not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')); Text = '-OrganizationDomain <tenant>.onmicrosoft.com is required: Exchange Online needs the routing domain to sign a managed identity in.' }
-    )
-    $miRefused = @($miConflicts | Where-Object { $_.On })
-    if ($miRefused.Count -gt 0) {
-        foreach ($c in $miRefused) { Write-Host "  [!] -ManagedIdentity: $($c.Text)" -ForegroundColor Red }
-        Write-Host "      Nothing was run." -ForegroundColor Red
-        exit 4
-    }
+# ── Refused combinations ───────────────────────────────────────────────────
+# One table (Lib/Get-TPRunConflict.ps1) holds every combination refused before
+# anything signs in or is written: the action modes (-Web, -RegisterApp,
+# -DistributionListsOnly, -FromResults) each take over the run and would
+# silently drop the others; -WhatIfConnections stops after connecting, so a mode
+# dispatched before that stop would run in full with the output-folder check
+# skipped (F301); a managed identity is one sign-in method; a control selection
+# cannot feed a whole-tenant deliverable. Every conflict is named, then exit 4.
+$runConflicts = [System.Collections.Generic.List[string]]::new()
+foreach ($c in @(Get-TPRunConflict -Bound $PSBoundParameters)) { $runConflicts.Add($c) }
+# Exchange needs the routing domain to sign a managed identity in: a requirement
+# of the mode, not a pair, so it is checked here beside the table.
+if ($ManagedIdentity -and -not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')) {
+    $runConflicts.Add('-ManagedIdentity: -OrganizationDomain <tenant>.onmicrosoft.com is required: Exchange Online needs the routing domain to sign a managed identity in.')
+}
+if ($runConflicts.Count -gt 0) {
+    foreach ($c in $runConflicts) { Write-Host "  [!] $c" -ForegroundColor Red }
+    Write-Host "      Nothing was run." -ForegroundColor Red
+    exit 4
 }
 
 # ── Control selection (-ControlId / -ExcludeControlId) ───────────────────────
 # Resolved here, after the module loads and before anything signs in: a pattern
-# that matches nothing, an empty selection or a combination that would hide
-# results stops the run with exit 4 and nothing collected.
+# that matches nothing or an empty selection stops the run with exit 4 and
+# nothing collected (combinations that would hide results are refused above).
 $controlSelection = $null
 if ($ControlId -or $ExcludeControlId) {
-    $selConflicts = @(
-        @{ On = [bool]$Quick;                 Text = '-Quick drops evaluators by severity and -ControlId selects controls by ID; choose one.' }
-        @{ On = [bool]$FromResults;           Text = '-FromResults republishes what an earlier run assessed; selecting controls there would hide results that run produced. Re-run against the tenant with -ControlId instead.' }
-        @{ On = [bool]$Web;                   Text = '-Web starts the report viewer, which assesses nothing; -ControlId applies to a command-line run.' }
-        @{ On = [bool]$RegisterApp;           Text = '-RegisterApp onboards a tenant and assesses nothing.' }
-        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly runs the distribution-list scan, which has its own DL-* checks.' }
-        @{ On = [bool]$DeviceResults;         Text = '-DeviceResults adds the DEV-* endpoint checks, which are not in Config/controls.json and cannot be selected; run the endpoint checks in a full assessment.' }
-        @{ On = [bool]$SSPQuestionnaire;      Text = '-SSPQuestionnaire would ask the client about requirements this partial run did not evidence only because their controls were not selected.' }
-        @{ On = [bool]$MonthlyReport;         Text = '-MonthlyReport is a whole-tenant client deliverable; a partial run cannot feed it.' }
-        @{ On = [bool]$OnboardingReport;      Text = '-OnboardingReport is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
-        @{ On = [bool]$ProspectSnapshot;      Text = '-ProspectSnapshot is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
-    )
-    $selRefused = @($selConflicts | Where-Object { $_.On })
-    if ($selRefused.Count -gt 0) {
-        foreach ($c in $selRefused) { Write-Host "  [!] -ControlId / -ExcludeControlId: $($c.Text)" -ForegroundColor Red }
-        Write-Host "      Nothing was run." -ForegroundColor Red
-        exit 4
-    }
     try {
         $controlSelection = Resolve-TPControlSelection -Include $ControlId -Exclude $ExcludeControlId -IncludeSharePointShell:$IncludeSharePointShell
     } catch {
@@ -785,28 +766,6 @@ if ($ControlId -or $ExcludeControlId) {
         Write-Host "      The data a selected evaluator reads could not be determined from the code, so every collector runs (never under-collect)." -ForegroundColor Yellow
     }
     Write-Host "      The other $($controlSelection.TotalControls - $controlSelection.SelectedCount) control(s) are not assessed in this run; the reports say so." -ForegroundColor DarkGray
-}
-
-# ── Connection diagnosis (-WhatIfConnections) ────────────────────────────────
-# -WhatIfConnections connects, prints the connection table and stops before
-# collecting anything, and the output-folder probe above is skipped for it on
-# the premise that it writes nothing under -OutputPath. The modes below are
-# dispatched before that stop is reached, so with one of them it would be
-# silently ignored while the other mode runs in full. Refused here, before
-# anything signs in or is written.
-if ($WhatIfConnections) {
-    $wicConflicts = @(
-        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly runs the distribution-list scan, which reads every list and its members and writes the worksheets; -WhatIfConnections would not stop it.' }
-        @{ On = [bool]$FromResults;           Text = '-FromResults republishes an earlier run and signs in to nothing, so there is no connection to show; it would write every report.' }
-        @{ On = [bool]$RegisterApp;           Text = '-RegisterApp creates the app registration in the tenant; -WhatIfConnections would not stop it.' }
-        @{ On = [bool]$Web;                   Text = '-Web starts the report viewer, which signs in to nothing.' }
-    )
-    $wicRefused = @($wicConflicts | Where-Object { $_.On })
-    if ($wicRefused.Count -gt 0) {
-        foreach ($c in $wicRefused) { Write-Host "  [!] -WhatIfConnections: $($c.Text)" -ForegroundColor Red }
-        Write-Host "      Nothing was run." -ForegroundColor Red
-        exit 4
-    }
 }
 
 # ── Proof of fix (-ProofAgainst): the earlier results file is read and checked

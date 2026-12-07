@@ -81,7 +81,7 @@ The tool is **read-only without exception**. No evaluator, collector, or publish
 Read the topic doc before changing anything in its area. Each rule lives in exactly one doc.
 
 - Writing or changing a collector or evaluator → [docs/agent/collection-and-evaluation.md](docs/agent/collection-and-evaluation.md)
-- Changing the score, the Assessment Scope section, third-party declarations, `-Skip*` flags or control selection → [docs/agent/scoring-and-scope.md](docs/agent/scoring-and-scope.md)
+- Changing the score, the Assessment Scope section, third-party declarations, `-Skip*` flags, control selection or the refused parameter combinations → [docs/agent/scoring-and-scope.md](docs/agent/scoring-and-scope.md)
 - Changing Conditional Access judgment, risk policies, emergency-access approval, consent, app permissions or password settings → [docs/agent/identity-conditional-access.md](docs/agent/identity-conditional-access.md)
 - Changing license gating, service-plan rules, Security Defaults or Copilot licensing → [docs/agent/licensing.md](docs/agent/licensing.md)
 - Changing how an Exchange, Defender for Office 365, Teams or SharePoint setting is read or judged → [docs/agent/exchange-teams-sharepoint.md](docs/agent/exchange-teams-sharepoint.md)
