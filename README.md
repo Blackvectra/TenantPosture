@@ -192,7 +192,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-SkipReportSite` | The multi-page report site (`<base>-report/`: landing page, one page per workload, `ActionPlan.csv`) is written automatically with every run that writes reports and with `-FromResults`; this turns it off. |
 | `-FailOnCritical`, `-FailOnHigh`, `-FailOnScoreBelow` | Exit 10, 11 or 12 when the threshold is crossed; 0 (default) turns it off. |
 | `-NonInteractive` | Never prompts. Missing modules end the run with exit code 1 instead of an install prompt. |
-| `-WhatIfConnections` | Connects, prints the connection table, and stops before collecting anything. |
+| `-WhatIfConnections` | Connects, prints the connection table, and stops before collecting anything. Refused with `-DistributionListsOnly`, `-FromResults`, `-RegisterApp` or `-Web` (exit 4), which would otherwise run in full. |
 | `-KeepSession` | Leaves the shared sign-in connected afterwards. The batch runner passes it. |
 | `-Web`, `-WebPort` | Opens the local report viewer instead of a terminal run (loopback only, port 8765 by default). It shows past runs and starts no assessment. |
 <!-- parameter-reference:end -->

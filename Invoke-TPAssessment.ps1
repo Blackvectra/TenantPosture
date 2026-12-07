@@ -696,6 +696,9 @@ try {
     # write, after six minutes of collection, with nothing written.
     # -RegisterApp and -WhatIfConnections write nothing under -OutputPath, so an
     # unprotectable folder must not stop onboarding or a connection diagnosis.
+    # That holds for -WhatIfConnections only because the run stops after
+    # connecting: the modes that would bypass that stop are refused with it below
+    # ("Connection diagnosis"), before anything signs in or is written.
     if (-not $RegisterApp -and -not $WhatIfConnections) {
         try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
         catch { Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }
@@ -782,6 +785,28 @@ if ($ControlId -or $ExcludeControlId) {
         Write-Host "      The data a selected evaluator reads could not be determined from the code, so every collector runs (never under-collect)." -ForegroundColor Yellow
     }
     Write-Host "      The other $($controlSelection.TotalControls - $controlSelection.SelectedCount) control(s) are not assessed in this run; the reports say so." -ForegroundColor DarkGray
+}
+
+# ── Connection diagnosis (-WhatIfConnections) ────────────────────────────────
+# -WhatIfConnections connects, prints the connection table and stops before
+# collecting anything, and the output-folder probe above is skipped for it on
+# the premise that it writes nothing under -OutputPath. The modes below are
+# dispatched before that stop is reached, so with one of them it would be
+# silently ignored while the other mode runs in full. Refused here, before
+# anything signs in or is written.
+if ($WhatIfConnections) {
+    $wicConflicts = @(
+        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly runs the distribution-list scan, which reads every list and its members and writes the worksheets; -WhatIfConnections would not stop it.' }
+        @{ On = [bool]$FromResults;           Text = '-FromResults republishes an earlier run and signs in to nothing, so there is no connection to show; it would write every report.' }
+        @{ On = [bool]$RegisterApp;           Text = '-RegisterApp creates the app registration in the tenant; -WhatIfConnections would not stop it.' }
+        @{ On = [bool]$Web;                   Text = '-Web starts the report viewer, which signs in to nothing.' }
+    )
+    $wicRefused = @($wicConflicts | Where-Object { $_.On })
+    if ($wicRefused.Count -gt 0) {
+        foreach ($c in $wicRefused) { Write-Host "  [!] -WhatIfConnections: $($c.Text)" -ForegroundColor Red }
+        Write-Host "      Nothing was run." -ForegroundColor Red
+        exit 4
+    }
 }
 
 # ── Proof of fix (-ProofAgainst): the earlier results file is read and checked
