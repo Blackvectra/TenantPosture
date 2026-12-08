@@ -67,6 +67,7 @@ Parameters worth knowing:
 | `-ProofAgainst <json>` | After the run, write a proof-of-fix certificate against that earlier run of the same tenant. |
 | `-DeviceResults <folder>` | Fold in endpoint scan results (see below). |
 | `-AllFiles` | Every sidecar deliverable, not just the two-file default. Implies `-NISTMatrix`. |
+| `-ReportView <name[]>` | The deliverables above in one list, each named after its switch: `-ReportView NISTMatrix,ImprovementPlan` is `-NISTMatrix -ImprovementPlan`, and `All` is `-AllFiles`. The switches still work. Refused with `-JsonOnly`. |
 | `-Quick` | Critical + High controls only. Faster, noisier-free. |
 | `-ControlId <pattern[]>` | A partial run: only the matching controls (`EXO-1.6`, `'AAD-*'`, `AAD-1.2,'SPO-5.*'`), their collectors and the services they need. The report says it is partial; the rest read "not selected". |
 | `-ExcludeControlId <pattern[]>` | Leave matching controls out of the run. |

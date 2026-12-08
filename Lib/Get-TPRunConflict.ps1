@@ -98,6 +98,11 @@ function Get-TPRunConflictRule {
         [ordered]@{ When = $sel; Label = $selLabel; With = @('MonthlyReport');         Text = '-MonthlyReport is a whole-tenant client deliverable; a partial run cannot feed it.' }
         [ordered]@{ When = $sel; Label = $selLabel; With = @('OnboardingReport');      Text = '-OnboardingReport is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
         [ordered]@{ When = $sel; Label = $selLabel; With = @('ProspectSnapshot');      Text = '-ProspectSnapshot is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
+
+        # ── Report choice: -ReportView names reports, -JsonOnly writes none. (The entry
+        # point turns -ReportView's switches on before this table is checked, so each
+        # value is also refused wherever its switch is.)
+        [ordered]@{ When = @('ReportView'); Label = '-ReportView'; With = @('JsonOnly'); Text = '-JsonOnly writes only the results JSON, so none of the reports -ReportView names would be written. Drop one of them.' }
     )
 }
 
