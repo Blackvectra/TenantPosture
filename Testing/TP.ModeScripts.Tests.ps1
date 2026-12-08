@@ -89,7 +89,7 @@ function Get-ConnectionInformation { @() }
         }
 
         It '-DistributionListsOnly runs Invoke-TPDistributionListAssessment.ps1, which signs in to Exchange only' {
-            $r = & $script:Run 'Invoke-TPAssessment.ps1' "-DistributionListsOnly -UserPrincipalName admin@fwd.example -AppId 00000000-0000-0000-0000-0000000000aa -TenantId 00000000-0000-0000-0000-000000000001 -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567 -OrganizationDomain fwd.onmicrosoft.com -SkipPurview -MaxLists 10 -OutputPath '$($script:Out)'"
+            $r = & $script:Run 'Invoke-TPAssessment.ps1' "-DistributionListsOnly -UserPrincipalName admin@fwd.example -AppId 00000000-0000-0000-0000-0000000000aa -TenantId 00000000-0000-0000-0000-000000000001 -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567 -OrganizationDomain contoso.onmicrosoft.com -SkipPurview -MaxLists 10 -OutputPath '$($script:Out)'"
             $r.Output | Should -Match '-DistributionListsOnly is deprecated'
             $r.Output | Should -Match 'Not used by Invoke-TPDistributionListAssessment\.ps1, so ignored: .*-SkipPurview'
             $r.Output | Should -Not -Match 'ignored:.*-MaxLists' -Because 'the scan takes -MaxLists'
@@ -198,10 +198,10 @@ function Get-ConnectionInformation { @() }
     Context 'Resolve-TPClientTarget' {
 
         It 'an onboarded record supplies the tenant, the routing domain and the app-only credentials' {
-            $rec = [pscustomobject]@{ TenantDomain = 'rec.example'; TenantId = 'AAAAAAAA-1111-2222-3333-444444444444'; DelegatedOrg = 'rec.onmicrosoft.com'; ClientId = 'app-1'; CertThumbprint = 'THUMB' }
+            $rec = [pscustomobject]@{ TenantDomain = 'rec.example'; TenantId = 'AAAAAAAA-1111-2222-3333-444444444444'; DelegatedOrg = 'contoso.onmicrosoft.com'; ClientId = 'app-1'; CertThumbprint = 'THUMB' }
             $t = Resolve-TPClientTarget -TenantDomain 'rec.example' -ClientRecord $rec
             $t.TargetTenantId | Should -BeExactly 'aaaaaaaa-1111-2222-3333-444444444444'
-            $t.TargetDelegatedOrg | Should -Be 'rec.onmicrosoft.com'
+            $t.TargetDelegatedOrg | Should -Be 'contoso.onmicrosoft.com'
             $t.AppId | Should -Be 'app-1'
             $t.CertificateThumbprint | Should -Be 'THUMB'
             $t.OrganizationDomain | Should -Be 'rec.example'
@@ -210,7 +210,7 @@ function Get-ConnectionInformation { @() }
 
         It 'keeps an -OrganizationDomain given on the command line' {
             $rec = [pscustomobject]@{ TenantDomain = 'rec.example'; TenantId = 'AAAAAAAA-1111-2222-3333-444444444444'; ClientId = 'app-1'; CertThumbprint = 'T' }
-            (Resolve-TPClientTarget -TenantDomain 'rec.example' -ClientRecord $rec -OrganizationDomain 'given.onmicrosoft.com').OrganizationDomain | Should -Be 'given.onmicrosoft.com'
+            (Resolve-TPClientTarget -TenantDomain 'rec.example' -ClientRecord $rec -OrganizationDomain 'fabrikam.onmicrosoft.com').OrganizationDomain | Should -Be 'fabrikam.onmicrosoft.com'
         }
 
         It 'a record without a ClientId gives the tenant to confirm but no credentials, and a routing domain only when it is .onmicrosoft.com' {
