@@ -449,6 +449,11 @@ function Test-TPControlAICopilotInteractionData {
         # covers Copilot is unknown, not "none".
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail 'Unified audit logging is on, but Purview retention policies were not collected, so whether Copilot interactions are retained beyond the default was not assessed.'
+    } elseif ([string]$retention -eq 'unread') {
+        # An app retention policy's applications (or its enabled state) were not read, so
+        # "no policy on the Copilot location" cannot be concluded.
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'Unified audit logging is on, but at least one app retention policy was returned without its applications or enabled state, so whether a policy on the "Microsoft Copilot experiences" location (User:M365Copilot) retains Copilot interactions was not read and is not assessed. Verify in Purview > Data lifecycle management > Retention policies.'
     } elseif ([string]$retention -notin @('copilot-location', 'policy-defined')) {
         $legacyNote = if ([string]$retention -eq 'legacy-ended') { ' An enabled policy on the older "Teams chats and Copilot interactions" location exists, but since 2027-01-15 Microsoft Purview treats those policies as Teams-only: they no longer retain or delete Copilot interactions, previously retained ones included.' } else { '' }
         Add-TPFinding -ControlId $cid -State 'Partial' `

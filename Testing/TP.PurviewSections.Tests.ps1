@@ -125,7 +125,8 @@ Describe 'Purview Security & Compliance sections' {
         # Get-AppRetentionCompliancePolicy reads the newer locations (Learn: retention-cmdlets).
         & $script:Mod { Set-Item -Path 'function:script:Get-AppRetentionCompliancePolicy' -Value { [CmdletBinding()] param()
             [pscustomobject]@{ Name = 'Copilot'; Enabled = $true; Applications = @('User:M365Copilot') }
-            [pscustomobject]@{ Name = 'Shape unknown'; Enabled = 'False' } } }
+            [pscustomobject]@{ Name = 'Shape unknown'; Enabled = 'False' }
+            [pscustomobject]@{ Name = 'No apps'; Enabled = $true; Applications = @() } } }
         try {
             $r = Invoke-Purview @{}
             $r.Data.SectionStatus['AppRetentionPolicies'] | Should -Be 'Collected'
@@ -134,6 +135,8 @@ Describe 'Purview Security & Compliance sections' {
             $rows[0].Enabled | Should -BeExactly $true
             $null -eq $rows[1].Applications | Should -BeTrue -Because 'an absent property is not read, never "no application"'
             $rows[1].Enabled | Should -BeExactly $false
+            $null -eq $rows[2].Applications | Should -BeFalse -Because 'a returned empty list was read: it is empty, not unread'
+            @($rows[2].Applications).Count | Should -Be 0
             & $script:Mod { Set-Item -Path 'function:script:Get-AppRetentionCompliancePolicy' -Value { [CmdletBinding()] param() throw 'Access denied' } }
             (Invoke-Purview @{}).Data.SectionStatus['AppRetentionPolicies'] | Should -Be 'Failed'
         } finally {

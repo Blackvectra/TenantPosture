@@ -236,13 +236,17 @@ function Invoke-TPCollectPurview {
                 $result.Data.AppRetentionPolicies = @($appRet | Where-Object { $_ } | ForEach-Object {
                     $ap = $_
                     $en = Get-TPObjectField -Item $ap -Key 'Enabled' -Default $null
+                    # $null when the property was not returned: not read, never "no application".
+                    # Assigned outside a subexpression so a returned empty list stays an empty
+                    # list ($(...) unrolls @() to $null, which would read as "not read").
+                    $apps = $null
+                    if (Test-TPFieldPresent -Item $ap -Key 'Applications') {
+                        $apps = @(@(Get-TPObjectField -Item $ap -Key 'Applications' -Default @()) | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { [string]$_ })
+                    }
                     @{
                         Name         = [string](Get-TPObjectField -Item $ap -Key 'Name' -Default '')
                         Enabled      = $(if ($null -eq $en) { $null } else { ConvertTo-TPTriStateBool $en })
-                        # $null when the property was not returned: not read, never "no application".
-                        Applications = $(if ($null -ne $ap.PSObject.Properties['Applications'] -or ($ap -is [System.Collections.IDictionary] -and $ap.Contains('Applications'))) {
-                                @(@(Get-TPObjectField -Item $ap -Key 'Applications' -Default @()) | Where-Object { "$_" -ne '' } | ForEach-Object { [string]$_ })
-                            } else { $null })
+                        Applications = $apps
                     }
                 })
                 $result.Data.SectionStatus.AppRetentionPolicies = 'Collected'

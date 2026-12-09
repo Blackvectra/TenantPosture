@@ -100,6 +100,31 @@ Describe 'AI readiness' {
             Cov @() -App @(AppPol @('User:M365Copilot') -Enabled $false) | Should -BeNullOrEmpty
             Cov @() -App @(AppPol @('User:TeamsChatUserInteractions')) | Should -BeNullOrEmpty
         }
+        # The collector keeps Applications as $null when the cmdlet did not
+        # return the property (not read) and as an empty list when it returned
+        # none (read): only a read list can say "no Copilot location".
+        It 'an enabled app policy whose applications were not read is unread coverage, never "no policy" (was: no covering policy)' {
+            Cov @() -App @(@{ Name = 'AI'; Enabled = $true; Applications = $null }) | Should -Be 'unread'
+            Cov @() -App @(@{ Name = 'AI'; Enabled = $true }) | Should -Be 'unread'
+            Cov @() -App @(AppPol @()) | Should -BeNullOrEmpty -Because 'an empty list that was read names no application'
+        }
+        It 'an app policy on User:M365Copilot whose enabled state was not read is unread coverage, never coverage' {
+            Cov @() -App @(AppPol @('User:M365Copilot') -Enabled $null) | Should -Be 'unread'
+        }
+        It 'a positively covering policy outranks an unread one' {
+            Cov @() -App @(@{ Name = 'X'; Enabled = $true; Applications = $null }; AppPol @('User:M365Copilot')) | Should -Be 'copilot-location'
+            Cov @(Pol -Name 'Chats' -Chat 'All') -App @(@{ Name = 'X'; Enabled = $true; Applications = $null }) | Should -Be 'policy-defined'
+        }
+        It 'after 2027-01-15 an older-location policy beside an unread app policy is unread, not ended' {
+            Cov @(Pol -Name 'Chats' -Chat 'All') -App @(@{ Name = 'X'; Enabled = $true; Applications = $null }) -AsOf $script:After | Should -Be 'unread'
+        }
+        It 'unread app-policy coverage is not assessed, never Partial (was: Partial, "no policy found")' {
+            Set-CopilotTenant -Audit $true -Retention 'unread'
+            $f = Ppl35
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'Microsoft Copilot experiences'
+            $f.Detail | Should -Match 'not read'
+        }
         It 'the older Teams chats and Copilot interactions location stops covering Copilot on 2027-01-15 (was: covered for good)' {
             Cov @(Pol -Name 'Chats' -Chat 'All') -AsOf $script:After | Should -Be 'legacy-ended'
         }
