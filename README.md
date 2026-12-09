@@ -7,7 +7,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![CI](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml)
 [![Secret Scan](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml)
 [![Release](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml/badge.svg)](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml)
-[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.0%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
+[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.4%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
 [![Controls](https://img.shields.io/badge/controls-254-0c7d8c)](Config/controls.json)
 
 [![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF_Best_Practices-Passing_(self--assessed)-blue)](docs/OPENSSF-BEST-PRACTICES.md)
@@ -69,6 +69,8 @@ This installs or updates the required PowerShell modules, choosing the ExchangeO
 
 
 ### Prerequisites
+
+PowerShell 7.4 or later. The module refuses to import on an earlier version, because the Exchange Online module it needs does not run there. Microsoft's support for 7.4 and 7.5 ended on 2026-11-10, so the tool warns on them; 7.6 is the supported line.
 
 ```powershell
 # Install required modules. Versions match the manifest's ranges —

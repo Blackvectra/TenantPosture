@@ -145,6 +145,8 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 # The one Markdown escape, for the batch summary; dot-sourced so the summary never
 # depends on what state the module is in after the last client.
 . (Join-Path $scriptDir 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
+# The Exchange read-cmdlet list, for the runner's own Connect-ExchangeOnline below.
+. (Join-Path $scriptDir 'Lib' 'Get-TPExoSessionCommand.ps1')
 
 # A selection (-ControlId / -ExcludeControlId) is judged once, before the first sign-in, by the
 # same resolver each client's run uses: a pattern that matches no control stops the batch here.
@@ -383,7 +385,10 @@ foreach ($client in $clients) {
         if (-not $tenantMismatch) {
             # Connect EXO via delegated org
             Write-Host "  [-] Connecting EXO → $($client.DelegatedOrg)..." -ForegroundColor DarkGray
+            # The same read-cmdlet list every TenantPosture connection loads, so the
+            # assessment that reuses this session finds every cmdlet it calls.
             Connect-ExchangeOnline -DelegatedOrganization $client.DelegatedOrg `
+                -CommandName (Get-TPExoSessionCommand -Session ExchangeOnline) `
                 -ShowBanner:$false -ErrorAction Stop
 
             # Same defense-in-depth for EXO. Get-ConnectionInformation surfaces

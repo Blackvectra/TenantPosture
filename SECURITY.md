@@ -13,6 +13,8 @@ Three sanctioned write paths ship in this repository. None executes during an as
 1. `Register-TPTenantApp` — optional onboarding helper that creates a read-only enterprise app in a customer tenant. Gated behind `-RegisterApp` + `SupportsShouldProcess` (`-WhatIf` / `-Confirm`). `Onboard/Grant-TPManagedIdentityAccess.ps1` is its managed-identity counterpart: it assigns read-only Graph application permissions, `Exchange.ManageAsApp` and Global Reader to an Azure managed identity (only to a service principal of type ManagedIdentity), with `SupportsShouldProcess` and `ConfirmImpact = 'High'`.
 2. `Apply-TPBaseline.ps1` and the scripts it dot-sources from `Apply/` — the explicit write-mode remediation tool, which modifies tenant configuration by design. It is a separate entry point, never invoked by `Invoke-TPAssessment.ps1`, and carries mandatory `-WhatIf` support with `-Confirm` on auth-policy and admin-role changes.
 
+The assessment's Exchange Online and Security & Compliance sessions are opened with `-CommandName`, so they load only the read (`Get-*`) cmdlets the collectors use (`Get-TPExoSessionCommand`): a write cmdlet does not exist in a session TenantPosture opened. `Apply-TPBaseline.ps1` therefore needs a session the operator opens with `Connect-ExchangeOnline`, and refuses before any change when a command an apply function calls is missing.
+
 ---
 
 ## Data the Tool Writes

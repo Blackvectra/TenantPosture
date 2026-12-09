@@ -33,7 +33,7 @@ Describe 'Managed-identity runs' {
             [pscustomobject]@{ Account = $null; TenantId = $script:Tenant; Scopes = @('Directory.Read.All', 'Organization.Read.All'); AuthType = 'ManagedIdentity' }
         }
         function global:Connect-ExchangeOnline {
-            [CmdletBinding()] param([switch]$ManagedIdentity, [string]$Organization, [bool]$ShowBanner, [string]$AppId, [string]$CertificateThumbprint, [switch]$DisableWAM)
+            [CmdletBinding()] param([switch]$ManagedIdentity, [string]$Organization, [bool]$ShowBanner, [string]$AppId, [string]$CertificateThumbprint, [switch]$DisableWAM, [string[]]$CommandName)
             $global:TPStubExoCalls.Add($PSBoundParameters)
         }
         function global:Get-ConnectionInformation { @() }
@@ -70,6 +70,9 @@ Describe 'Managed-identity runs' {
             $call['ManagedIdentity'] | Should -BeTrue
             $call['Organization'] | Should -Be 'contoso.onmicrosoft.com'
             foreach ($k in 'AppId', 'CertificateThumbprint') { $call.ContainsKey($k) | Should -BeFalse }
+            # Read-only session: the managed-identity connection loads the same cmdlet list as every other.
+            @($call['CommandName']) | Should -Contain 'Get-OrganizationConfig'
+            @($call['CommandName']) | Where-Object { $_ -notlike 'Get-*' } | Should -BeNullOrEmpty
         }
         It 'leaves Teams not connected (not assessed), never a pass' {
             $r = Connect-TPServices -ManagedIdentity -OrganizationDomain 'contoso.onmicrosoft.com' -SkipPurview -SkipSharePoint 6>$null 3>$null
