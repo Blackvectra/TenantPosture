@@ -221,7 +221,11 @@ function Get-TPScoringFindings {
         $rep = $byId[$gid]
         if ($ids[$gid].Count -le 1) { $rep; continue }
         # A copy, so the member's own finding is untouched in the report.
-        $copy = if ($rep -is [System.Collections.IDictionary]) { $rep.Clone() } else { $rep.PSObject.Copy() }
+        # Only a Hashtable has Clone(): an [ordered] dictionary or a generic
+        # Dictionary has none, so their copy is built entry by entry, in order.
+        $copy = if ($rep -is [hashtable]) { $rep.Clone() }
+                elseif ($rep -is [System.Collections.IDictionary]) { $o = [ordered]@{}; foreach ($k in @($rep.Keys)) { $o[$k] = $rep[$k] }; $o }
+                else { $rep.PSObject.Copy() }
         $union = [string[]]@($cites[$gid])
         $members = [string[]]@($ids[$gid])
         if ($copy -is [System.Collections.IDictionary]) {

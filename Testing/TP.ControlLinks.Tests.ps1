@@ -77,6 +77,36 @@ Describe 'Linked controls count once' {
         @($s[0]['FrameworkIds'] | Sort-Object) | Should -Be @('NIST:AC-20', 'NIST:SC-7')
     }
 
+    # Get-TPScoringFindings copied a grouped finding with .Clone(), which only a
+    # Hashtable has: a linked pair held as [ordered] dictionaries threw "does not
+    # contain a method named 'Clone'" and stopped the score.
+    It 'merges a linked pair the same whatever shape holds it (<Shape>)' -ForEach @(
+        @{ Shape = 'ordered' }, @{ Shape = 'hashtable' }, @{ Shape = 'PSCustomObject' }) {
+        $make = {
+            param([string] $Id, [string] $State, [string] $Cite)
+            $h = [ordered]@{ ControlId = $Id; State = $State; FrameworkIds = @($Cite) }
+            switch ($Shape) {
+                'ordered' { $h }
+                'hashtable' { @{} + $h }
+                'PSCustomObject' { [pscustomobject]$h }
+            }
+        }
+        $a = & $make 'EXO-1.1' 'NotApplicable' 'NIST:AU-2'
+        $b = & $make 'EXO-5.1' 'Gap' 'NIST:AU-12'
+        $s = @(Score @($a, $b))
+        $s.Count | Should -Be 1
+        $field = { param($o, $k) if ($o -is [System.Collections.IDictionary]) { $o[$k] } else { $o.$k } }
+        & $field $s[0] 'ControlId' | Should -Be 'EXO-5.1'
+        & $field $s[0] 'State' | Should -Be 'Gap'
+        @(& $field $s[0] 'LinkedControls' | Sort-Object) | Should -Be @('EXO-1.1', 'EXO-5.1')
+        @(& $field $s[0] 'FrameworkIds' | Sort-Object) | Should -Be @('NIST:AU-12', 'NIST:AU-2')
+        # The member's own finding is untouched by the merge.
+        @(& $field $b 'FrameworkIds') | Should -Be @('NIST:AU-12')
+        $score = & $script:Mod { param($f) Get-TPCoverageScore -Findings $f } @($a, $b)
+        $score.Gap | Should -Be 1
+        $score.Total | Should -Be 1
+    }
+
     It 'the finding says it is scored together, and with which control' {
         Add-TPFinding -ControlId 'EXO-6.2' -State 'Gap' -Category 'Email' -Title 't' -Detail '18 of 28 shared mailboxes have sign-in enabled.'
         @(Get-TPFindings)[0].Detail | Should -Match 'Scored together with EXO-2\.6 \(both read whether shared mailboxes can sign in directly\); the setting counts once in the score\.$'
