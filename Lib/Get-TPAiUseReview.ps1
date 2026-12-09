@@ -621,7 +621,7 @@ function Get-TPAiUseReview {
         # Failed even when its coverage line says otherwise.
         $rank = @{ Failed = 4; Skipped = 3; NotCollected = 2; Partial = 1; Collected = 0 }
         $cov = ''
-        foreach ($d in @($dep -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        foreach ($d in @(Split-TPCollectorDependency $dep)) {
             $c = [string](Get-TPObjectField -Item $coverage -Key $d -Default '')
             $ok = Get-TPObjectField -Item $rawOk -Key $d -Default $null
             if ($ok -is [bool] -and -not $ok) { $c = 'Failed' }

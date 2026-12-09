@@ -77,6 +77,20 @@ Describe 'Linked controls count once' {
         @($s[0]['FrameworkIds'] | Sort-Object) | Should -Be @('NIST:AC-20', 'NIST:SC-7')
     }
 
+    # Get-TPCoverageScore documents hashtable, ordered and PSCustomObject findings;
+    # an ordered dictionary has no Clone(), so a linked pair of them threw.
+    It 'merges ordered-dictionary findings the same way, leaving the members untouched' {
+        $a = [ordered]@{ ControlId = 'TMS-2.3'; State = 'Satisfied'; FrameworkIds = @('NIST:SC-7') }
+        $b = [ordered]@{ ControlId = 'SPO-2.5'; State = 'Gap'; FrameworkIds = @('NIST:AC-20') }
+        $s = @(Score @($a, $b))
+        $s.Count | Should -Be 1
+        $s[0]['State'] | Should -Be 'Gap'
+        @($s[0]['LinkedControls']) | Should -Be @('TMS-2.3', 'SPO-2.5')
+        @($s[0]['FrameworkIds'] | Sort-Object) | Should -Be @('NIST:AC-20', 'NIST:SC-7')
+        $b.Contains('LinkedControls') | Should -BeFalse
+        @($b['FrameworkIds']) | Should -Be @('NIST:AC-20')
+    }
+
     It 'the finding says it is scored together, and with which control' {
         Add-TPFinding -ControlId 'EXO-6.2' -State 'Gap' -Category 'Email' -Title 't' -Detail '18 of 28 shared mailboxes have sign-in enabled.'
         @(Get-TPFindings)[0].Detail | Should -Match 'Scored together with EXO-2\.6 \(both read whether shared mailboxes can sign in directly\); the setting counts once in the score\.$'
