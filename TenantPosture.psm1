@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.4
 #
 # TenantPosture.psm1  (version sourced from TenantPosture.psd1 at runtime)
 # Module loader — dot-sources all functions from Lib, Collectors, Evaluators, Publishers.
