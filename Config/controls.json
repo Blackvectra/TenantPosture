@@ -3922,7 +3922,7 @@
     {
       "ControlId": "EXO-4.4",
       "Title": "Anti-Spam Inbound Policy Properly Configured",
-      "Description": "The default inbound anti-spam policy moves spam to Junk Email or quarantines it (SpamAction), uses a bulk email threshold of 6 or lower (BulkThreshold), and has zero-hour auto purge on for spam and phishing (SpamZapEnabled, PhishZapEnabled).",
+      "Description": "Every inbound anti-spam policy in force (preset, custom and default, in Microsoft's order of precedence) moves spam to Junk Email or quarantines it (SpamAction), uses a bulk email threshold of 6 or lower (BulkThreshold), and has zero-hour auto purge on for spam and phishing (SpamZapEnabled, PhishZapEnabled).",
       "BusinessRisk": "Misconfigured inbound anti-spam allows higher volumes of spam and phishing to reach user inboxes.",
       "Severity": "Medium",
       "Workload": "EXO",
@@ -3930,7 +3930,7 @@
       "Automated": true,
       "CollectorDependency": "EXO-MailboxConfig",
       "EvaluatorFunction": "Test-TPControlEXOAntiSpamInbound",
-      "Remediation": "Set-HostedContentFilterPolicy -Identity Default -SpamAction MoveToJmf -BulkThreshold 6 -SpamZapEnabled $true -PhishZapEnabled $true",
+      "Remediation": "Set-HostedContentFilterPolicy -Identity Default -SpamAction MoveToJmf -BulkThreshold 6 -SpamZapEnabled $true -PhishZapEnabled $true, and the same on every custom anti-spam policy in force, or apply the Standard or Strict preset security policy.",
       "References": {
         "CISControls": [
           "9.7"
