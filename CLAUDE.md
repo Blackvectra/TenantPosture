@@ -35,7 +35,7 @@ The directories are the source of truth for file names; list them rather than tr
 
 `Connect-TPServices` establishes Graph (the read scopes listed in `docs/agent/collection-and-evaluation.md`) plus EXO, Teams (optional), and IPPSSession (optional). Collectors run first and populate module-scope raw data using `Set-TPRawData` with a key per workload. Each result object has `CollectorId`, `CollectedAt`, `Success`, and `Data`. Evaluators read raw data using `Get-TPRawData` and write findings using `Add-TPFinding` with states of `Satisfied`, `Gap`, `Partial`, `NotApplicable`, or `Error`. Publishers consume findings via `Get-TPFindings`, score them through `Get-TPCoverageScore` over `Get-TPScoringFindings` (one worst-state finding per control) with the maturity label from `Get-TPMaturityTier`, judge the NRG baseline through `Get-TPBaselineCompliance`, and produce the HTML report and JSON export.
 
-The raw-data key each collector sets is listed in `docs/agent/collection-and-evaluation.md`.
+In `Invoke-TPAssessment.ps1` these steps are the script-local phase functions `Invoke-TPConnectPhase`, `Invoke-TPCollectPhase`, `Invoke-TPEvaluatePhase` and `Invoke-TPPublishPhase`; each takes every input as a parameter (`TP.AssessmentPhases.Tests.ps1` fails on one read from the surrounding script). The raw-data key each collector sets is listed in `docs/agent/collection-and-evaluation.md`.
 
 ## Module State
 
