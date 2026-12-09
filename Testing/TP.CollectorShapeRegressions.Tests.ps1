@@ -51,9 +51,16 @@ Describe 'Collector shape regressions — live-tenant-confirmed omissions' {
 
     # The stubs are GLOBAL; left behind they make later suites see Exchange
     # cmdlets that "succeed" with nothing (it made SectionHonesty fail when
-    # run after this file).
+    # run after this file). The Function provider ignores a scope qualifier on
+    # Remove-Item: "function:global:<name>" names no item, so it removed nothing
+    # and, with SilentlyContinue, said nothing; every later suite saw the stubs.
+    # A plain provider path removes the nearest definition, which here is the
+    # global stub (the mocks are gone by AfterAll).
     AfterAll {
-        foreach ($cmd in $script:CreatedStubs) { Remove-Item -Path "function:global:$cmd" -ErrorAction SilentlyContinue }
+        foreach ($cmd in $script:CreatedStubs) { Remove-Item -LiteralPath "Function:\$cmd" -ErrorAction SilentlyContinue }
+        foreach ($cmd in $script:CreatedStubs) {
+            if (Get-Command $cmd -CommandType Function -ErrorAction SilentlyContinue) { throw "TP.CollectorShapeRegressions left the global stub '$cmd' behind." }
+        }
     }
 
     Context 'Invoke-TPCollectDefender — Safe Attachments / Safe Links rows omitting fields' {
