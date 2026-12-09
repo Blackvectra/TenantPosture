@@ -416,6 +416,65 @@ Describe 'AI commentary (BYOK)' {
         }
     }
 
+    # The live run on the golden file sent the sign-in consent record as a
+    # collector with Success=false and a 'collector_failed' signal, and the
+    # model went looking for a missing exception. Success=false there means
+    # the token's granted-scope list was empty: unknown, not a failed read.
+    Context 'Run records are not collectors (Graph-Consent)' {
+        BeforeAll {
+            . (Join-Path $script:Root 'Lib' 'Resolve-TPControlSelection.ps1')
+            function script:New-ConsentResults {
+                param([bool] $ConsentRead)
+                [ordered]@{
+                    Metadata = [ordered]@{ ToolVersion = '4.14.3' }
+                    Findings = @()
+                    RawData = [ordered]@{
+                        'Graph-Consent' = [ordered]@{ CollectorId = 'Graph-Consent'; CollectedAt = '2026-12-01T10:00:00Z'; Success = $ConsentRead
+                            Data = [ordered]@{ Mode = 'Delegated'; GrantedScopes = @(if ($ConsentRead) { 'User.Read.All' }); MissingScopes = @() } }
+                        'AAD-CAPolicies' = [ordered]@{ CollectorId = 'AAD-CAPolicies'; CollectedAt = '2026-12-01T10:00:01Z'; Success = $false; Data = [ordered]@{} }
+                        'AAD-Users' = [ordered]@{ CollectorId = 'AAD-Users'; CollectedAt = '2026-12-01T10:00:02Z'; Success = $true; Data = [ordered]@{} }
+                    }
+                    Coverage = [ordered]@{}
+                    Exceptions = @()
+                }
+            }
+            $script:CB = ConvertTo-TPAIPayload -Results (New-ConsentResults -ConsentRead $false) -Controls $script:Controls -Tier D
+            $script:CRow = { param($b, $k) @($b.Payload.collectors | Where-Object key -eq $k)[0] }
+            $script:CSig = { param($b, $kind, $ref) @($b.Payload.signals | Where-Object { $_.kind -eq $kind -and $ref -in $_.refs }) }
+        }
+
+        It 'allows exactly the run-provided keys Get-TPRunProvidedRawDataKeys defines' {
+            ($script:TPAIRunRecordKeys -join ',') | Should -BeExactly ((Get-TPRunProvidedRawDataKeys) -join ',')
+        }
+        It 'marks the consent record as a run record and every collector as not one' {
+            (& $script:CRow $script:CB 'Graph-Consent').runRecord | Should -BeTrue
+            (& $script:CRow $script:CB 'AAD-CAPolicies').runRecord | Should -BeFalse
+            (& $script:CRow $script:CB 'AAD-Users').runRecord | Should -BeFalse
+        }
+        It 'never calls an unread consent record a failed collector' {
+            $ref = (& $script:CRow $script:CB 'Graph-Consent').ref
+            @(& $script:CSig $script:CB 'collector_failed' $ref).Count | Should -Be 0
+            $script:CB.Evidence[$ref] | Should -Match '^Run record Graph-Consent \(written by the run, not a collector\)'
+            (@($script:CB.Payload.notes) -join ' ') | Should -Match 'runRecord true .*not a collector'
+        }
+        It 'signals that the granted Graph permissions are unknown' {
+            $ref = (& $script:CRow $script:CB 'Graph-Consent').ref
+            $sig = @(& $script:CSig $script:CB 'consent_scopes_unread' $ref)
+            $sig.Count | Should -Be 1
+            $script:CB.Evidence[$sig[0].ref] | Should -Match 'granted-scope list was empty'
+            $script:CB.Evidence[$sig[0].ref] | Should -Match 'unknown'
+        }
+        It 'still signals a collector that failed' {
+            $ref = (& $script:CRow $script:CB 'AAD-CAPolicies').ref
+            @(& $script:CSig $script:CB 'collector_failed' $ref).Count | Should -Be 1
+        }
+        It 'sends no consent signal when the scope list was read' {
+            $b = ConvertTo-TPAIPayload -Results (New-ConsentResults -ConsentRead $true) -Controls $script:Controls -Tier D
+            @($b.Payload.signals | Where-Object kind -eq 'consent_scopes_unread').Count | Should -Be 0
+            @($b.Payload.signals | Where-Object kind -eq 'collector_failed').Count | Should -Be 1
+        }
+    }
+
     Context 'The answer is validated before anything is shown' {
         BeforeAll { $script:Build = ConvertTo-TPAIPayload -Results (New-SyntheticResults) -Controls $script:Controls -Tier T }
         It 'rejects a response that is not JSON or has no items list' {

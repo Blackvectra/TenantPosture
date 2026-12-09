@@ -34,6 +34,13 @@ $script:TPAICoverageStates = @('Collected', 'Partial', 'NotCollected', 'Failed',
 # this allowlist to it. A NotRun section with no valid code is sent as
 # 'NotRecorded', never given a guessed reason.
 $script:TPAISectionNotRunReasons = @('PrerequisiteFailed', 'NoInput', 'CapReached')
+# Raw-data keys the run itself records, which are not collectors. Defined by
+# Get-TPRunProvidedRawDataKeys (Lib/Resolve-TPControlSelection.ps1);
+# TP.AIAnalysis.Tests.ps1 pins this list to it. Success=false on Graph-Consent
+# is not a failed read: Set-TPGraphConsentState (Lib/Get-TPGraphConsent.ps1)
+# sets it when the token's granted-scope list was empty, which leaves the
+# granted permissions unknown and registers no exception.
+$script:TPAIRunRecordKeys = @('Graph-Consent', 'Config-MonitoringAddresses')
 
 # Metrics this tool does not record today. Stated in every payload and every
 # report so a performance comment can never invent them.
@@ -297,7 +304,8 @@ function ConvertTo-TPAIPayload {
         if ($at) { $starts[$ref] = $at }
         $bytes = 0
         try { $bytes = [System.Text.Encoding]::UTF8.GetByteCount((ConvertTo-Json -InputObject $data -Depth 12 -Compress)) } catch { $bytes = -1 }
-        $row = [ordered]@{ ref = $ref; key = $e.Name; success = $success; sections = $sections; notRunReasons = $notRun; sectionsWithheld = $withheld; rawDataBytes = $bytes; startOffsetSec = $null }
+        $runRecord = $e.Name -cin $script:TPAIRunRecordKeys
+        $row = [ordered]@{ ref = $ref; key = $e.Name; runRecord = $runRecord; success = $success; sections = $sections; notRunReasons = $notRun; sectionsWithheld = $withheld; rawDataBytes = $bytes; startOffsetSec = $null }
         $collectors.Add($row)
         $collectorByKey[$e.Name] = $row
         $parts = [System.Collections.Generic.List[string]]::new()
@@ -305,7 +313,8 @@ function ConvertTo-TPAIPayload {
         $withheldCount = 0; foreach ($w in $withheld.Values) { $withheldCount += [int]$w }
         if ($withheldCount) { $parts.Add("$withheldCount withheld by the allowlist ($(@($withheld.GetEnumerator() | ForEach-Object { "$($_.Value) $($_.Key)" }) -join ', '))") }
         if ($unrecognized) { $parts.Add("$unrecognized with a status outside the closed set") }
-        $evidence[$ref] = "Raw-data key $($e.Name): Success=$(if ($null -eq $success) { 'unknown' } else { $success }), sections $(if ($parts.Count) { $parts -join ', ' } else { 'none recorded' })"
+        $label = if ($runRecord) { "Run record $($e.Name) (written by the run, not a collector)" } else { "Raw-data key $($e.Name)" }
+        $evidence[$ref] = "${label}: Success=$(if ($null -eq $success) { 'unknown' } else { $success }), sections $(if ($parts.Count) { $parts -join ', ' } else { 'none recorded' })"
     }
     $t0 = if ($starts.Count) { ($starts.Values | Sort-Object | Select-Object -First 1) } else { $null }
     foreach ($row in $collectors) {
@@ -347,7 +356,13 @@ function ConvertTo-TPAIPayload {
         $evidence[$ref] = $What
     }
     foreach ($row in $collectors) {
-        if ($row.success -eq $false) { & $addSignal 'collector_failed' @() @($row.ref) "Collector $($row.key) reported Success=false" }
+        if ($row.runRecord) {
+            # Not a collector, so never 'collector_failed'. An unread consent
+            # record is its own signal: the permissions are unknown, not denied.
+            if ($row.key -ceq 'Graph-Consent' -and $row.success -eq $false) {
+                & $addSignal 'consent_scopes_unread' @() @($row.ref) "Run record Graph-Consent has Success=false: the token's granted-scope list was empty, so which Graph permissions were granted is unknown. It is not a failed collector and registers no exception."
+            }
+        } elseif ($row.success -eq $false) { & $addSignal 'collector_failed' @() @($row.ref) "Collector $($row.key) reported Success=false" }
         $bad = @($row.sections.GetEnumerator() | Where-Object { $_.Value -in 'Failed', 'Truncated', 'NotRun' })
         if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { Format-TPAISectionState -Name $_.Key -State $_.Value -NotRun $row.notRunReasons }) -join ', ')" }
     }
@@ -395,6 +410,7 @@ function ConvertTo-TPAIPayload {
             'A raw-data key named in a signal but absent from collectors[] was not collected in this run. The data does not record why.'
             'notRunReasons is the reason the collector recorded for each NotRun section: PrerequisiteFailed (the read it depends on did not succeed), NoInput (there was nothing to read), CapReached (a per-run cap stopped it), NotRecorded (the collector recorded no reason, so none is known).'
             'sectionsWithheld counts, by status, sections whose names the allowlist did not send. They exist; only their names are withheld.'
+            'A collectors[] row with runRecord true is a record the run writes itself (the Graph consent read at sign-in, the configured monitoring addresses), not a collector. Its Success=false is not a failed read.'
         )
         $payload.performance = [ordered]@{
             measured = [ordered]@{
