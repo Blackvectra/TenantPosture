@@ -150,6 +150,22 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
             $o = Base; $o.Remove('Get-CsGroupPolicyAssignment'); Collect $o
             (Give).State | Should -Be 'NotApplicable'
         }
+        # Codex review on #344: an assignment one read confirms is evidence even when
+        # the other read failed; only "assigned to nobody" needs both reads.
+        It 'a direct assignment confirmed while group assignments are unread is the Gap (was: not assessed)' {
+            $o = Base; $o.Remove('Get-CsGroupPolicyAssignment'); $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User)); Collect $o
+            $f = Give
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Sales \(assigned directly to 1 user\(s\); group assignments not read\)'
+        }
+        It 'a group assignment confirmed while direct assignments are unread is the Gap' {
+            $o = Base; $o.Remove('Get-CsOnlineUser')
+            $o['Get-CsGroupPolicyAssignment'] = @([pscustomobject]@{ GroupId = [guid]::NewGuid().ToString(); PolicyType = 'TeamsMeetingPolicy'; PolicyName = 'Sales'; Rank = 1 })
+            Collect $o
+            $f = Give
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'direct assignments not read'
+        }
         It 'a policy property no user returned is unread for that type, never "nobody assigned"' {
             $o = Base; $o['Get-CsOnlineUser'] = @([pscustomobject]@{ Identity = 'a'; UserPrincipalName = 'a@contoso.com'; TeamsMessagingPolicy = $null })
             Collect $o
