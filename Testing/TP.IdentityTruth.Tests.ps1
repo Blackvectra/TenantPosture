@@ -1783,6 +1783,27 @@ Describe 'Benchmark gap fixes (AAD)' {
             $f.State | Should -Be 'NotApplicable'
             $f.Detail | Should -Match 'user type'
         }
+        # Microsoft renamed "Azure AD Joined Device Local Administrator" to "Microsoft Entra Joined
+        # Device Local Administrator" (template 9f06204d-...). Privilege is decided by template id.
+        It 'a privileged role Microsoft renamed is still privileged, and a custom role named like one is not (was: matched by display name)' {
+            Clear-TPState
+            $dla = '9f06204d-73c1-4d4c-880a-6edb90606fd8'; $custom = 'aaaaaaaa-0000-0000-0000-000000000001'
+            $script:T_Asg = @((RawAsg $dla 'dla@contoso.com' 'Member'), (RawAsg $custom 'c@contoso.com' 'Member'))
+            Set-Graph {
+                param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                if ($Uri -match '/beta/roleManagement/directory/roleDefinitions') { return @{ value = @() } }
+                if ($Uri -match 'roleDefinitions') { return @{ value = @(
+                    @{ id = '9f06204d-73c1-4d4c-880a-6edb90606fd8'; displayName = 'Microsoft Entra Joined Device Local Administrator'; isBuiltIn = $true; isEnabled = $true },
+                    @{ id = 'aaaaaaaa-0000-0000-0000-000000000001'; displayName = 'Global Administrator'; isBuiltIn = $false; isEnabled = $true }) } }
+                if ($Uri -match 'roleAssignments') { return @{ value = @($script:T_Asg) } }
+                return @{ value = @() }
+            }
+            Invoke-TPCollectAADRoles 3>$null | Out-Null
+            $r = Get-TPRawData -Key 'AAD-DirectoryRoles'
+            @($r.Data.PrivRoles | ForEach-Object { $_.RoleDefinitionId }) | Should -Be @($dla)
+            @($r.Data.PrivRoles)[0].RoleDefinitionName | Should -Be 'Microsoft Entra Joined Device Local Administrator'
+            (@($r.Data.RoleDefinitions) | Where-Object Id -eq $custom).IsPriv | Should -BeFalse
+        }
     }
 
     # AAD-10.2 (CIS 1.1.1): every role whose catalog name contains "Administrator",
