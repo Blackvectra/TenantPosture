@@ -8,8 +8,10 @@
 #          ModernGroup). It doesn't show the actual workload on which the policy is applied", and
 #          that -DistributionDetail returns "accurate values for the ... *Location properties".
 #
-# Data consumed: Purview (RetentionPolicies: Enabled, LocationsRead, Locations, AdaptiveScopes).
-# Graph scopes / cmdlets: none (Get-RetentionCompliancePolicy is read by the Purview collector).
+# Data consumed: Purview (RetentionPolicies: Enabled, LocationsRead, Locations, AdaptiveScopes;
+#                AppRetentionPolicies: Enabled, Applications).
+# Graph scopes / cmdlets: none (Get-RetentionCompliancePolicy and Get-AppRetentionCompliancePolicy
+#                are read by the Purview collector).
 
 function Get-TPRetentionPolicyLocations {
     <#
@@ -63,20 +65,37 @@ function Get-TPRetentionCoverage {
     }
 }
 
+# The day Microsoft Purview starts treating "Teams chats and Copilot interactions" policies as
+# Teams-only: from then they no longer retain or delete Microsoft 365 Copilot interactions,
+# previously retained ones included. https://learn.microsoft.com/purview/create-retention-policies
+$script:TPLegacyCopilotRetentionEnd = [datetime]::new(2027, 1, 15, 0, 0, 0, [DateTimeKind]::Utc)
+
 function Get-TPCopilotRetentionCoverage {
     <#
     .SYNOPSIS
-        'policy-defined' when an enabled retention policy, whose locations were read, includes
-        the "Teams chats and Copilot interactions" location (TeamsChatLocation); otherwise $null.
+        How Copilot interactions are retained, judged from policy locations:
+        'copilot-location'  an enabled app retention policy includes User:M365Copilot
+                            ("Microsoft Copilot experiences");
+        'policy-defined'    only an enabled policy on the older "Teams chats and Copilot
+                            interactions" location (TeamsChatLocation), before 2027-01-15;
+        'legacy-ended'      only such an older policy, on or after 2027-01-15, when it no
+                            longer covers Copilot;
+        $null               no covering policy among those read.
     .DESCRIPTION
         Judged from the location, never the policy name or Workload (Microsoft: Workload "doesn't
-        show the actual workload"). The "Microsoft Copilot experiences" location belongs to
-        Get-AppRetentionCompliancePolicy, which is not collected, so $null means "no covering
-        policy found among those read", not "none exists".
+        show the actual workload"). $null means "no covering policy found among those read", not
+        "none exists": the caller checks whether both retention sections were read.
         https://learn.microsoft.com/purview/retention-cmdlets
     #>
     [CmdletBinding()]
-    param([AllowNull()] [object[]] $Policies)
+    param([AllowNull()] [object[]] $Policies, [AllowNull()] [object[]] $AppPolicies, [datetime] $AsOf = [datetime]::UtcNow)
+    foreach ($a in @($AppPolicies)) {
+        if ($null -eq $a) { continue }
+        if ("$(Get-TPObjectField -Item $a -Key 'Enabled' -Default $null)" -ne 'True') { continue }
+        $apps = @(Get-TPObjectField -Item $a -Key 'Applications' -Default @())
+        if (@($apps | Where-Object { "$_" -match '(^|:)M365Copilot$' }).Count -gt 0) { return 'copilot-location' }
+    }
+    $legacy = $false
     foreach ($p in @($Policies)) {
         if ($null -eq $p) { continue }
         # Enabled can be a string in replayed JSON; only a positive true counts.
@@ -84,7 +103,9 @@ function Get-TPCopilotRetentionCoverage {
         if ("$(Get-TPObjectField -Item $p -Key 'LocationsRead' -Default $null)" -ne 'True') { continue }
         $loc  = Get-TPObjectField -Item $p -Key 'Locations' -Default $null
         $chat = @(Get-TPObjectField -Item $loc -Key 'TeamsChat' -Default @()) | Where-Object { "$_" -ne '' }
-        if (@($chat).Count -gt 0) { return 'policy-defined' }
+        if (@($chat).Count -gt 0) { $legacy = $true; break }
     }
-    return $null
+    if (-not $legacy) { return $null }
+    if ($AsOf.ToUniversalTime() -lt $script:TPLegacyCopilotRetentionEnd) { return 'policy-defined' }
+    return 'legacy-ended'
 }

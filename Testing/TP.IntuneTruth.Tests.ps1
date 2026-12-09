@@ -659,6 +659,14 @@ Describe 'Intune controls count what enforces something' {
         Run @{ 'managedDevices' = @($win + @{ id = 'm1'; operatingSystem = 'macOS'; complianceState = 'compliant' }) }
         (Verdict 'Test-TPControlIntuneMacEncryption' 'INT-2.4').State | Should -Be 'Gap'
     }
+    It 'INT-1.3: a compliance policy assigned to nobody is unassigned, never credited (was: counted as assigned)' {
+        # Graph returns an unassigned policy as "assignments": []. Read through
+        # Get-TPObjectField the empty array came back as $null ("not read"), and the
+        # evaluators keep every policy whose IsAssigned is not $false.
+        Run @{ 'deviceCompliancePolicies' = @(@{ '@odata.type' = '#microsoft.graph.windows10CompliancePolicy'; id = 'w'; displayName = 'Draft BitLocker'; bitLockerEnabled = $true; storageRequireEncryption = $false; assignments = @() }) }
+        @((Get-TPRawData -Key 'Intune-DeviceCompliance').Data.CompliancePolicies)[0].IsAssigned | Should -BeExactly $false
+        (Verdict 'Test-TPControlIntune' 'INT-1.3').State | Should -Not -Be 'Satisfied'
+    }
     It 'INT-1.5 does not give half credit for enrollment configurations every tenant has' {
         Run @{ 'deviceEnrollmentConfigurations' = $script:Defaults }
         (Verdict 'Test-TPControlIntune' 'INT-1.5').State | Should -Be 'Gap'

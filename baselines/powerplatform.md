@@ -336,7 +336,7 @@ Unified Audit Log ingestion is enabled and a Purview retention policy explicitly
 Without Copilot interaction logging, an insider using Copilot to extract sensitive data leaves no audit trail — the interaction is functionally invisible to security and compliance teams.
 
 **Remediation:**
-Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it.
+Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it. From 2027-01-15 a policy on the older "Teams chats and Copilot interactions" location covers Teams only and no longer retains Copilot interactions.
 
 **Framework mappings:**
 

@@ -5726,7 +5726,7 @@
       "Automated": true,
       "CollectorDependency": "M365Copilot",
       "EvaluatorFunction": "Test-TPControlAICopilotInteractionData",
-      "Remediation": "Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it.",
+      "Remediation": "Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it. From 2027-01-15 a policy on the older \"Teams chats and Copilot interactions\" location covers Teams only and no longer retains Copilot interactions.",
       "LicenseRequirement": "Included (all plans)",
       "References": {
         "CISControls": [

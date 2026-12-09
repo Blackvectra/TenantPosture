@@ -2778,6 +2778,22 @@ function Test-TPControlAADContinuousAccess {
         if ($cae -is [System.Collections.IDictionary] -or $cae -is [pscustomobject]) { $cae = Get-TPObjectField -Item $cae -Key 'Mode' -Default '' }
         $_.State -eq 'enabled' -and [string]$cae -in @('strictEnforcement','strictLocation')
     })
+    if ($caePolicies.Count -eq 0) {
+        # The mode is read from the beta policy list (v1.0 has no such session control).
+        # A failed beta read, or results from before that read (a status table without
+        # the key), leave the mode unread: not assessed, never a Gap. Results with no
+        # status table at all keep their earlier behavior.
+        $status = Get-TPObjectField -Item $ca.Data -Key 'SectionStatus' -Default $null
+        if ($null -ne $status) {
+            $caeStatus = [string](Get-TPObjectField -Item $status -Key 'ContinuousAccessEvaluation' -Default '')
+            if ($caeStatus -ne 'Collected') {
+                $why = if ($caeStatus) { "the beta Conditional Access read was $caeStatus" } else { 'these results predate reading it from the beta Conditional Access list' }
+                Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                    -Detail "Continuous access evaluation mode not read: $why. Graph v1.0 does not return the session control, so its absence there is not evidence."
+                return
+            }
+        }
+    }
     if ($caePolicies.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Continuous Access Evaluation strict mode enforced via CA policy. Session revocation propagates in near-real-time.' -CurrentValue "Strict CAE enforced by: $((@($caePolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {

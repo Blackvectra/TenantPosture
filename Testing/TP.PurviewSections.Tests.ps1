@@ -121,6 +121,26 @@ Describe 'Purview Security & Compliance sections' {
         $r.Data.InformationBarriersMode | Should -Be 'SingleSegment'
     }
 
+    It 'reads app retention policies (Microsoft Copilot experiences) with their applications; a missing property is not read' {
+        # Get-AppRetentionCompliancePolicy reads the newer locations (Learn: retention-cmdlets).
+        & $script:Mod { Set-Item -Path 'function:script:Get-AppRetentionCompliancePolicy' -Value { [CmdletBinding()] param()
+            [pscustomobject]@{ Name = 'Copilot'; Enabled = $true; Applications = @('User:M365Copilot') }
+            [pscustomobject]@{ Name = 'Shape unknown'; Enabled = 'False' } } }
+        try {
+            $r = Invoke-Purview @{}
+            $r.Data.SectionStatus['AppRetentionPolicies'] | Should -Be 'Collected'
+            $rows = @($r.Data.AppRetentionPolicies)
+            @($rows[0].Applications) | Should -Be @('User:M365Copilot')
+            $rows[0].Enabled | Should -BeExactly $true
+            $null -eq $rows[1].Applications | Should -BeTrue -Because 'an absent property is not read, never "no application"'
+            $rows[1].Enabled | Should -BeExactly $false
+            & $script:Mod { Set-Item -Path 'function:script:Get-AppRetentionCompliancePolicy' -Value { [CmdletBinding()] param() throw 'Access denied' } }
+            (Invoke-Purview @{}).Data.SectionStatus['AppRetentionPolicies'] | Should -Be 'Failed'
+        } finally {
+            & $script:Mod { Remove-Item -Path 'function:script:Get-AppRetentionCompliancePolicy' -ErrorAction SilentlyContinue }
+        }
+    }
+
     It 'a throwing query is Failed, never an empty "none configured"' {
         $c = $script:Full.Clone(); $c['Get-LabelPolicy'] = { throw 'Access denied' }
         $r = Invoke-Purview $c
