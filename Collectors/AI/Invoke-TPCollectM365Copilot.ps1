@@ -311,28 +311,12 @@ function Invoke-TPCollectM365Copilot {
             $labels = @($purview.Data.SensitivityLabels ?? @())
             $result.Data.SensitivityLabelCount = $labels.Count
             $result.Data.SensitivityLabelsEnabled = ($labels.Count -gt 0)
-        } else {
-            # Fallback to Graph endpoint (v4.6.4 EMERGENCY FIX Critical #1).
-            # PRIOR URL '/beta/security/labels/sensitivityLabels' was wrong (404).
-            # Correct surfaces:
-            #   /beta/informationProtection/policy/labels  — user-scoped labels
-            #   /v1.0/security/informationProtection/sensitivityLabels — newer
-            try {
-                $sLabels = Invoke-TPGraphRequest -Method GET `
-                    -Uri 'https://graph.microsoft.com/beta/informationProtection/policy/labels' `
-                    -ErrorAction Stop
-                $lValues = @($sLabels.value ?? @())
-                $result.Data['LabelsRead'] = $true
-                $result.Data.SensitivityLabelCount = $lValues.Count
-                $result.Data.SensitivityLabelsEnabled = ($lValues.Count -gt 0)
-            } catch {
-                $msg = "sensitivityLabels query inaccessible: $($_.Exception.Message)"
-                $result.Errors += $msg
-                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'M365Copilot-Labels' -Message $msg
-                }
-            }
         }
+        # No Graph fallback. The one this used, /beta/informationProtection/policy/labels,
+        # is deprecated and stopped returning data on 2023-01-01 (Learn, "informationProtectionLabel:
+        # listLabels (deprecated)"), and no label list says whether a policy publishes the
+        # labels. PPL-3.1 reads labels and label policies from the Purview collector's
+        # sections, and is not assessed when those did not run.
 
         # Auto-label policies — best-effort via IPPS cmdlet if available
         if (Get-Command Get-AutoSensitivityLabelPolicy -ErrorAction SilentlyContinue) {

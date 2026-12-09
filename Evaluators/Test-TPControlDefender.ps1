@@ -233,6 +233,9 @@ function Test-TPControlDefender {
     $saForce = if ($sa -and $sa.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $sa -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $sa -Key 'Rules') -RulePolicyKey 'SafeAttachmentPolicy' -PresetKind 'ATP') } else { @() }
     $slForce = if ($sl -and $sl.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $sl -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $sl -Key 'Rules') -RulePolicyKey 'SafeLinksPolicy' -PresetKind 'ATP') } else { @() }
     $apForce = if ($ap -and $ap.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP') } else { @() }
+    # The phishing threshold is a Defender for Office 365 setting: the preset whose ATP rule is on governs
+    # it, which may cover other recipients than the EOP rule (Learn, "Preset security policies").
+    $apForceAtp = if ($ap -and $ap.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP') } else { @() }
     $f = { param($p, $k, $d = $null) Get-TPObjectField -Item $p -Key $k -Default $d }
 
     # ── DEF-1.1 Safe Attachments with Block ──────────────────────────────
@@ -304,8 +307,10 @@ function Test-TPControlDefender {
             -PassDetail 'Sender DMARC p=reject / p=quarantine is honored.' -FailDetail 'Sender DMARC policies are not honored for these recipients.' -RequiredValue 'HonorDmarcPolicy = True'
     }
     if (& $apGate 'DEF-1.5') {
-        Add-TPPolicySetFinding -ControlId 'DEF-1.5' -Control (Get-TPControlById -ControlId 'DEF-1.5') -FrameworkIds (Get-TPFrameworkCitations -ControlId 'DEF-1.5') -Policies $apForce `
-            -Pass { [int](& $f $_ 'PhishThresholdLevel' 1) -ge 3 } -Value { "PhishThresholdLevel=$(& $f $_ 'PhishThresholdLevel' 1)" } `
+        Add-TPPolicySetFinding -ControlId 'DEF-1.5' -Control (Get-TPControlById -ControlId 'DEF-1.5') -FrameworkIds (Get-TPFrameworkCitations -ControlId 'DEF-1.5') -Policies $apForceAtp `
+            -Pass { $t = & $f $_ 'PhishThresholdLevel' $null; if ($null -eq $t -or "$t" -eq '') { $null } else { [int]$t -ge 3 } } `
+            -Unread { param($p) if ($null -eq (& $f $p 'PhishThresholdLevel' $null) -or "$(& $f $p 'PhishThresholdLevel' '')" -eq '') { 'PhishThresholdLevel' } } `
+            -Value { "PhishThresholdLevel=$(& $f $_ 'PhishThresholdLevel' '?')" } `
             -PassDetail 'Phishing threshold is 3 (More aggressive) or higher.' -FailDetail 'Phishing threshold is below 3 (More aggressive) for these recipients; CIS Microsoft 365 Foundations v7.0.0 2.1.7 requires at least 3, the level of Microsoft''s Standard preset (Strict uses 4).' -RequiredValue 'PhishThresholdLevel >= 3'
     }
     if (& $apGate 'DEF-1.6') {

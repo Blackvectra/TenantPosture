@@ -272,8 +272,8 @@ Describe 'Purview Security & Compliance sections' {
         BeforeAll {
             function script:Set-Pvw([hashtable] $Data) {
                 Clear-TPState
-                $base = @{ UnifiedAuditEnabled = $true; AuditConfig = @{ Source = 'ExchangeOnline' }; DLPPolicies = @(); AuditRetentionPolicies = @()
-                           SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; AuditRetentionPolicies = 'Collected' } }
+                $base = @{ UnifiedAuditEnabled = $true; AuditConfig = @{ Source = 'ExchangeOnline' }; DLPPolicies = @(); DLPRules = @(); AuditRetentionPolicies = @()
+                           SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; DLPRules = 'Collected'; AuditRetentionPolicies = 'Collected' } }
                 foreach ($k in $Data.Keys) { $base[$k] = $Data[$k] }
                 Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'Purview'; CollectedAt = '2026-09-25T00:00:00Z'; Success = $true; Data = $base })
                 Test-TPControlPurview | Out-Null
@@ -291,10 +291,24 @@ Describe 'Purview Security & Compliance sections' {
             St 'PVW-1.2' | Should -Be 'NotApplicable'
         }
         It 'PVW-1.3: an enforced DLP policy passes, test mode is part-way, none is a Gap' {
-            Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') }) }; St 'PVW-1.3' | Should -Be 'Satisfied'
+            Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') }); DLPRules = @(@{ Name = 'PII rule'; ParentPolicyName = 'PII'; Disabled = $false }) }; St 'PVW-1.3' | Should -Be 'Satisfied'
             Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $false; Mode = 'TestWithNotifications' }) };   St 'PVW-1.3' | Should -Be 'Partial'
             Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $false; Mode = 'Disable' }) };                 St 'PVW-1.3' | Should -Be 'Gap'
             Set-Pvw @{};                                                                                           St 'PVW-1.3' | Should -Be 'Gap'
+        }
+        # A DLP policy's conditions and actions are its rules: an enforced policy
+        # with no enabled rule detects and blocks nothing.
+        It 'PVW-1.3: an enforced policy with no enabled rule is a Gap, never a pass (was: Satisfied from the policy alone)' {
+            $pol = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') })
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @() };                                                                  St 'PVW-1.3' | Should -Be 'Gap'
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @(@{ Name = 'r'; ParentPolicyName = 'PII'; Disabled = $true }) };      St 'PVW-1.3' | Should -Be 'Gap'
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @(@{ Name = 'r'; ParentPolicyName = 'Other'; Disabled = $false }) };    St 'PVW-1.3' | Should -Be 'Gap'
+        }
+        It 'PVW-1.3: rules not read, or a rule whose Disabled flag was not read, is not assessed' {
+            $pol = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') })
+            Set-Pvw @{ DLPPolicies = $pol; SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; DLPRules = 'Failed'; AuditRetentionPolicies = 'Collected' } }
+            St 'PVW-1.3' | Should -Be 'NotApplicable'
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @(@{ Name = 'r'; ParentPolicyName = 'PII'; Disabled = $null }) };      St 'PVW-1.3' | Should -Be 'NotApplicable'
         }
     }
 }
@@ -472,7 +486,7 @@ Describe 'Purview and Copilot controls judge what enforces' {
             function script:Invoke-Copilot([object[]] $AutoLabel, [switch] $NoAutoCmd) {
                 & $script:Mod { param($auto, $noCmd)
                     Clear-TPState
-                    Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected' }; SensitivityLabels = @(@{ Name = 'Confidential' }) } })
+                    Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'Confidential' }); LabelPolicies = @(@{ Name = 'Global' }) } })
                     Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
                         [CmdletBinding()] param([string] $Method, [string] $Uri, $Body, $Headers)
                         if ($Uri -match 'subscribedSkus') { return [pscustomobject]@{ value = @([pscustomobject]@{ skuId = 's1'; skuPartNumber = 'Microsoft_365_Copilot'; consumedUnits = 1; prepaidUnits = [pscustomobject]@{ enabled = 10 }; servicePlans = @() }) } }
@@ -505,11 +519,37 @@ Describe 'Purview and Copilot controls judge what enforces' {
         }
         It 'a results file from before the Enabled read cannot pass on Mode alone' {
             & $script:Mod { Clear-TPState }
-            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }) } })
+            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @(@{ Name = 'Global' }) } })
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 1; AutoLabelPoliciesEnabled = $true } })
             (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'NotApplicable'
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 1; AutoLabelPoliciesEnabled = $false } })
             (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'Partial' -Because 'no Mode-Enable policy at all stays a finding whatever Enabled says'
+        }
+    }
+
+    Context 'PPL-3.1 counts only published labels, read from Purview' {
+        BeforeAll {
+            function script:Set-Copilot([hashtable] $Purview) {
+                & $script:Mod { Clear-TPState }
+                Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = $Purview })
+                Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; AutoLabelPoliciesEnabled = $false; AutoLabelPoliciesRead = $true } })
+                Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1'
+            }
+        }
+        It 'labels no policy publishes are a Gap (was: Partial "labels exist")' {
+            $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @() }
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'no label policy publishes them'
+        }
+        It 'label policies not collected is not assessed' {
+            $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Failed' }; SensitivityLabels = @(@{ Name = 'C' }) }
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'publishing policies were not collected'
+        }
+        It 'a results file with only the removed Graph fallback (LabelsRead) is not assessed' {
+            & $script:Mod { Clear-TPState }
+            Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; LabelsRead = $true; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 2; AutoLabelPoliciesEnabled = $true; AutoLabelPoliciesRead = $true } })
+            (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'NotApplicable'
         }
     }
 

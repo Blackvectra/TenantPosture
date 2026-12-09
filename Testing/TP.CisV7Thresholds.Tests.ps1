@@ -165,8 +165,10 @@ Describe 'Evaluators tightened to CIS Microsoft 365 Foundations v7.0.0' {
         BeforeAll {
             function script:Dlp([object[]] $Policies) {
                 Clear-TPState
-                Set-TPRawData -Key 'Purview' -Data (Bag @{ UnifiedAuditEnabled = $true; AuditConfig = @{ Source = 'ExchangeOnline' }; DLPPolicies = $Policies; AuditRetentionPolicies = @()
-                    SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; AuditRetentionPolicies = 'Collected' } })
+                # One enabled rule per policy: PVW-1.3 credits only a policy with an enabled rule.
+                $rules = @($Policies | ForEach-Object { @{ Name = "$($_.Name) rule"; ParentPolicyName = $_.Name; Disabled = $false } })
+                Set-TPRawData -Key 'Purview' -Data (Bag @{ UnifiedAuditEnabled = $true; AuditConfig = @{ Source = 'ExchangeOnline' }; DLPPolicies = $Policies; DLPRules = $rules; AuditRetentionPolicies = @()
+                    SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; DLPRules = 'Collected'; AuditRetentionPolicies = 'Collected' } })
                 Verdict 'Test-TPControlPurview' 'PVW-1.3'
             }
         }

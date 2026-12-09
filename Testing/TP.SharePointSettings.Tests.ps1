@@ -95,6 +95,17 @@ Describe 'SharePoint settings are read for the control that names them' {
             (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{ SharingCapability = 'externalUserSharingOnly' } @{ RequireAnonymousLinksExpireInDays = 0 }).State | Should -Be 'NotApplicable'
             (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 0 }).State | Should -Be 'Gap'
         }
+        # CISA SCuBA MS.SHAREPOINT.3.1v1: "Expiration days for Anyone links SHALL
+        # be set to 30 days or less" (mapped Equivalent in Config/scuba-alignment.json).
+        It 'SPO-2.2 passes 1 to 30 days; a longer finite expiry is Partial, never a pass (was: up to 730 passed)' {
+            (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 30 }).State | Should -Be 'Satisfied'
+            (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 7 }).State  | Should -Be 'Satisfied'
+            foreach ($d in 31, 365, 730) {
+                $f = Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = $d }
+                $f.State        | Should -Be 'Partial' -Because "$d days"
+                $f.CurrentValue | Should -Be "RequireAnonymousLinksExpireInDays = $d"
+            }
+        }
     }
 
     Context 'sync restriction and reauthentication read the switch that governs them' {

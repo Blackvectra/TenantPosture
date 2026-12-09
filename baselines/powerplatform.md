@@ -24,13 +24,13 @@ This file is generated from `Config/controls.json`, which is the single source o
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Power Platform tenant isolation restricts cross-tenant connector connections.
+Power Platform tenant isolation restricts cross-tenant connector connections, with no allow-all (*) tenant rule that reopens them.
 
 **Business risk:**
 Without isolation, Power Automate flows can connect to external tenant resources, enabling data exfiltration via legitimate connectors.
 
 **Remediation:**
-Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions.
+Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions, allowing named tenants only; remove any rule for tenant * (which allows every tenant in that direction).
 
 **Framework mappings:**
 
@@ -55,13 +55,13 @@ Power Platform Admin Center > Policies > Tenant Isolation: enable and configure 
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-A DLP policy for Power Platform classifies connectors as Business, Non-Business, or Blocked.
+A Power Platform DLP policy that applies to all environments classifies connectors as Business, Non-Business, or Blocked. A policy limited to some environments, or excluding some, leaves the others without DLP.
 
 **Business risk:**
 Without DLP, flows can move data between any connectors including personal cloud storage and social media.
 
 **Remediation:**
-Power Platform Admin Center > Policies > Data policies: create environment policy. Move business connectors to Business group, block consumer connectors.
+Power Platform Admin Center > Policies > Data policies: create a tenant policy that applies to all environments. Move business connectors to Business group, block consumer connectors.
 
 **Framework mappings:**
 
@@ -210,7 +210,7 @@ Power Platform Admin Center > Settings > Power Apps > Disable portal creation by
 **License required:** M365 Business Premium or E3+ (Copilot requires M365 Copilot add-on)
 
 **Description:**
-Sensitivity labels are published with Files & emails scope and an auto-labeling policy is active, enabling Microsoft 365 Copilot to respect data classification boundaries when grounding on tenant content.
+Sensitivity labels are published by a label policy and an auto-labeling policy is turned on (Enabled True) and enforcing (Mode Enable), enabling Microsoft 365 Copilot to respect data classification boundaries when grounding on tenant content. The labels' Files & emails scope is not checked.
 
 **Business risk:**
 Without sensitivity labels, Copilot can access and surface any data the user can reach — including HR files, financial records, and confidential strategies — with no awareness of sensitivity. Copilot dramatically amplifies over-sharing risk.

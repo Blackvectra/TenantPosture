@@ -296,10 +296,16 @@ function Test-TPControlSPOLinkExpiration {
     $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'RequireAnonymousLinksExpireInDays'
     if ($unread) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $unread; return }
     $days = [int](Get-TPObjectField -Item $sp -Key 'RequireAnonymousLinksExpireInDays' -Default -1)
-    if ($days -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Anonymous ('Anyone') sharing links expire after $days day(s)."
+    # The control, CISA SCuBA MS.SHAREPOINT.3.1v1 ("Expiration days for Anyone
+    # links SHALL be set to 30 days or less") and its Equivalent mapping in
+    # Config/scuba-alignment.json all require 30 days or less. A finite expiry
+    # above 30 is part-way: the links do expire, later than required.
+    if ($days -gt 0 -and $days -le 30) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Anonymous ('Anyone') sharing links expire after $days day(s), within the 30 days required." -CurrentValue "RequireAnonymousLinksExpireInDays = $days" -RequiredValue 'RequireAnonymousLinksExpireInDays between 1 and 30'
+    } elseif ($days -gt 30) {
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous ('Anyone') sharing links expire, but only after $days days; 30 days or less is required. A forwarded link stays live for the whole period." -CurrentValue "RequireAnonymousLinksExpireInDays = $days" -RequiredValue 'RequireAnonymousLinksExpireInDays between 1 and 30' -Remediation $ctrl.Remediation
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous ('Anyone') sharing links never expire (RequireAnonymousLinksExpireInDays = $days). Shared links remain live indefinitely and cannot be recalled once distributed." -CurrentValue "RequireAnonymousLinksExpireInDays = $days (no expiry)" -RequiredValue 'A finite expiry (e.g. 30 days)' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Anonymous ('Anyone') sharing links never expire (RequireAnonymousLinksExpireInDays = $days). Shared links remain live indefinitely and cannot be recalled once distributed." -CurrentValue "RequireAnonymousLinksExpireInDays = $days (no expiry)" -RequiredValue 'RequireAnonymousLinksExpireInDays between 1 and 30' -Remediation $ctrl.Remediation
     }
 }
 
