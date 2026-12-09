@@ -41,7 +41,7 @@ original state.
 ## 2. Run the scan and read the worksheet
 
 ```powershell
-.\Invoke-TPAssessment.ps1 -DistributionListsOnly -UserPrincipalName <scan-account> -TenantDomain <test-tenant>
+.\Invoke-TPDistributionListAssessment.ps1 -UserPrincipalName <scan-account> -TenantDomain <test-tenant>
 ```
 
 For each validation list, confirm that **State read** and **Captured value, exact (JSON)** match your independent copy.

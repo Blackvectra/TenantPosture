@@ -157,7 +157,10 @@ Describe 'Batch clients file' {
         It 'judges a product name taken from the record before connecting, and lets -RegisterApp name a file that is not there yet' {
             $script:EntrySrc | Should -Match 'Get-TPProductNamePattern'
             $script:EntrySrc | Should -Match "-not \`$RegisterApp"
-            $script:EntrySrc | Should -Match "\`$regParams\['ClientsFile'\] = \`$clientsPath"
+            # Onboarding moved to Register-TPTenant.ps1; -RegisterApp forwards there.
+            $reg = Get-Content -LiteralPath (Join-Path $script:Root 'Register-TPTenant.ps1') -Raw
+            $reg | Should -Match "\`$regParams\['ClientsFile'\] = \`$clientsPath"
+            $reg | Should -Match "if \(\`$clientLookup\.Status -eq 'Unreadable'\)"
         }
     }
 

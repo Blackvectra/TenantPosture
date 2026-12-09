@@ -46,7 +46,7 @@ Describe 'Power Platform admin API collector' {
                 foreach ($k in $script:T_Fail) { if ($Uri -match $k) { throw "403 Forbidden ($k)" } }
                 if ($Uri -match '/environments') { return @($script:T_Envs) }
                 if ($Uri -match '/v2/policies')  { return @($script:T_Dlp) }
-                if ($Uri -match 'tenantIsolationPolicy') { return ('{"properties":{"isDisabled":false,"allowedTenants":[{"tenantId":"x"}]}}' | ConvertFrom-Json) }
+                if ($Uri -match 'tenantIsolationPolicy') { if ($script:T_Iso) { return ($script:T_Iso | ConvertFrom-Json) }; return ('{"properties":{"isDisabled":false,"allowedTenants":[{"tenantId":"x"}]}}' | ConvertFrom-Json) }
                 if ($Uri -match 'listtenantsettings')    { return $script:T_Settings }
             }
         }
@@ -61,6 +61,7 @@ Describe 'Power Platform admin API collector' {
                 $script:T_Fail        = @($s['Fail'] | Where-Object { $_ })
                 $script:T_Calls       = @()
                 $script:T_TokenTenant = $null
+                $script:T_Iso         = $s['Iso']
                 $script:T_Envs = if ($s.ContainsKey('Envs')) { $s['Envs'] } else {
                     @('{"name":"Default-375e","location":"unitedstates","properties":{"displayName":"Contoso (default)","environmentSku":"Default","states":{"management":{"id":"Ready"}}}}' | ConvertFrom-Json) }
                 $script:T_Dlp = if ($s.ContainsKey('Dlp')) { $s['Dlp'] } else {
@@ -83,6 +84,66 @@ Describe 'Power Platform admin API collector' {
             Set-Item -Path 'function:script:Get-TPPowerPlatformToken' -Value $t
             Set-Item -Path 'function:script:Invoke-TPPowerPlatformApi' -Value $a
         } $script:RealToken $script:RealApi
+    }
+
+    # Learn, "Data loss prevention policies": a tenant policy can add or exclude environments and an
+    # environment policy covers one. Learn, "Cross-tenant inbound and outbound restrictions": the "*"
+    # pattern allows all tenants in a direction while isolation is on.
+    Context 'DLP scope and the allow-all tenant rule (real collector)' {
+        BeforeAll {
+            function script:Pol([string] $Type, [string] $Groups = '[{"classification":"Confidential","connectors":[{"id":"shared_office365"}]}]') {
+                $t = if ($Type) { ",`"environmentType`":`"$Type`"" } else { '' }
+                ("{`"name`":`"p-$Type`",`"displayName`":`"DLP $Type`"$t,`"connectorGroups`":$Groups}" | ConvertFrom-Json)
+            }
+        }
+        It 'a DLP policy for all environments passes PPL-1.2 and PPL-2.1' {
+            Invoke-Collector @{ Dlp = @(Pol 'AllEnvironments') } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'Satisfied'
+            (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'Satisfied'
+        }
+        It 'policies scoped to some environments are Partial, naming the scope (was: any policy passed)' {
+            foreach ($t in 'OnlyEnvironments', 'ExceptEnvironments') {
+                Invoke-Collector @{ Dlp = @(Pol $t) } | Out-Null
+                $f = Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2'
+                $f.State | Should -Be 'Partial' -Because $t
+                $f.Detail | Should -Match $t
+                (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'Partial' -Because $t
+            }
+        }
+        It 'a policy whose environment scope was not returned is not assessed' {
+            Invoke-Collector @{ Dlp = @(Pol '') } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'NotApplicable'
+            (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'NotApplicable'
+        }
+        It 'a scoped policy beside one whose scope was not returned is not assessed (was: Partial, "none applies to all environments")' {
+            # The unread policy may be the all-environments one, so no shortfall is established.
+            Invoke-Collector @{ Dlp = @((Pol 'OnlyEnvironments'), (Pol '')) } | Out-Null
+            $f = Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2'
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'not returned'
+            (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'NotApplicable'
+        }
+        It 'classification only in a scoped policy beside an unclassified all-environments policy is Partial' {
+            Invoke-Collector @{ Dlp = @((Pol 'AllEnvironments' '[]'), (Pol 'OnlyEnvironments')) } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'Satisfied'
+            (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'Partial'
+        }
+        It 'isolation on with "*" allowed inbound and outbound is a Gap (was: Satisfied)' {
+            Invoke-Collector @{ Iso = '{"properties":{"isDisabled":false,"allowedTenants":[{"tenantId":"*","direction":{"inbound":true,"outbound":true}}]}}' } | Out-Null
+            $f = Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.1'
+            $f.State | Should -Be 'Gap'
+            $f.Detail | Should -Match 'allow-all'
+        }
+        It '"*" in one direction is Partial; "*" with its direction not returned is not assessed' {
+            Invoke-Collector @{ Iso = '{"properties":{"isDisabled":false,"allowedTenants":[{"tenantId":"*","direction":{"inbound":false,"outbound":true}}]}}' } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.1').State | Should -Be 'Partial'
+            Invoke-Collector @{ Iso = '{"properties":{"isDisabled":false,"allowedTenants":[{"tenantId":"*"}]}}' } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.1').State | Should -Be 'NotApplicable'
+        }
+        It 'named tenant rules alone still pass' {
+            Invoke-Collector | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.1').State | Should -Be 'Satisfied'
+        }
     }
 
     Context 'collection' {

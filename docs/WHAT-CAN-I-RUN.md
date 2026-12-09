@@ -17,7 +17,7 @@ coming back to this after six months, start here.
 | Hand a client a NIST document | Add `-NISTMatrix` |
 | Get closer to NIST, in order | Add `-ImprovementPlan` |
 | Build a CMMC / 800-171 plan | Add `-SSP` |
-| Harden a client's distribution lists | `Invoke-TPAssessment.ps1 -DistributionListsOnly -UserPrincipalName admin@client.com -TenantDomain client.com` |
+| Harden a client's distribution lists | `Invoke-TPDistributionListAssessment.ps1 -UserPrincipalName admin@client.com -TenantDomain client.com` |
 | Find out who got phished | `Invoke-TPSignInTriage.ps1` |
 | Investigate one mailbox | `Invoke-TPEmailAssessment.ps1 -UserPrincipalName alice@client.com` |
 | Print device guidance (no scan) | `New-TPDeviceGuide.ps1` |
@@ -36,7 +36,7 @@ coming back to this after six months, start here.
 
 ### `Invoke-TPAssessment.ps1` — the main one
 
-One tenant, 254 controls, client-ready report. Everything else orbits this.
+One tenant, 256 controls, client-ready report. Everything else orbits this.
 
 ```powershell
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
@@ -67,6 +67,7 @@ Parameters worth knowing:
 | `-ProofAgainst <json>` | After the run, write a proof-of-fix certificate against that earlier run of the same tenant. |
 | `-DeviceResults <folder>` | Fold in endpoint scan results (see below). |
 | `-AllFiles` | Every sidecar deliverable, not just the two-file default. Implies `-NISTMatrix`. |
+| `-ReportView <name[]>` | The deliverables above in one list, each named after its switch: `-ReportView NISTMatrix,ImprovementPlan` is `-NISTMatrix -ImprovementPlan`, and `All` is `-AllFiles`. The switches still work. Refused with `-JsonOnly`. |
 | `-Quick` | Critical + High controls only. Faster, noisier-free. |
 | `-ControlId <pattern[]>` | A partial run: only the matching controls (`EXO-1.6`, `'AAD-*'`, `AAD-1.2,'SPO-5.*'`), their collectors and the services they need. The report says it is partial; the rest read "not selected". |
 | `-ExcludeControlId <pattern[]>` | Leave matching controls out of the run. |
@@ -75,16 +76,18 @@ Parameters worth knowing:
 | `-FailOnCritical / -FailOnHigh / -FailOnScoreBelow` | Non-zero exit for CI or Task Scheduler. |
 | `-JsonOnly` | Machine record only, no report. |
 
-### `-DistributionListsOnly` — harden the distribution lists
+### `Invoke-TPDistributionListAssessment.ps1` — harden the distribution lists
 
 DMARC judges only mail that claims your own domain, so it does not make an "all staff"
 list safe: a list can accept mail from anyone, and mail can reach it through a filtering
-bypass. This mode shows, per list, who is in it, its settings, whether mail can reach it
+bypass. This scan shows, per list, who is in it, its settings, whether mail can reach it
 from outside or through a bypass, and how that compares with a cited recommendation.
 
 ```powershell
-.\Invoke-TPAssessment.ps1 -DistributionListsOnly -UserPrincipalName admin@client.com -TenantDomain client.com
+.\Invoke-TPDistributionListAssessment.ps1 -UserPrincipalName admin@client.com -TenantDomain client.com
 ```
+
+(`Invoke-TPAssessment.ps1 -DistributionListsOnly` still forwards here for one release.)
 
 **Needs:** an Exchange Online sign-in and nothing else (no Graph, Purview, Teams or SharePoint).
 **Gives you:** `<tenant>-<timestamp>-distribution-lists.txt` and `.csv` in the output folder. For a list
@@ -392,6 +395,14 @@ The Conditional Access policies it creates are named `TP-*` (`TP-Require-MFA-All
 legacy `NRG-*` name an earlier release created, counts as already present: the run reports it
 by name and creates no duplicate.
 
+Before it changes anything it checks that Graph and Exchange are signed in to the tenant the
+findings came from: the results file's `Metadata.TenantId`, or, when findings are passed with
+`-Findings`, the tenant GUID given with `-ExpectedTenantId`. A real run with `-Findings` and no
+`-ExpectedTenantId` is refused; `-WhatIf` only warns. With `-RequireSignedCode`, every script it
+loads, the `Apply/` scripts and the `Lib/` helpers alike, must carry a valid Authenticode
+signature, or the run stops before loading it (the signature can only be checked on Windows, so
+elsewhere `-RequireSignedCode` refuses).
+
 ---
 
 ## Where things live
@@ -412,7 +423,7 @@ docs/            this file, and the policy docs
 | File | What it holds |
 |---|---|
 | `clients.json` | Your client list — TenantId, DelegatedOrg, skip flags |
-| `controls.json` | The 254 tenant controls and every framework citation |
+| `controls.json` | The 256 tenant controls and every framework citation |
 | `device-controls.json` | The 39 endpoint checks (`DEV-*`) |
 | `device-baseline.json` | The 29-item build standard |
 | `nist-physical.json` | The 31 physical / media / device controls |

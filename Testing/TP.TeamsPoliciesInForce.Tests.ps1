@@ -46,6 +46,14 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
                 TeamsMeetingPolicy = $Meeting; TeamsMessagingPolicy = $Messaging; ExternalAccessPolicy = $External; TeamsEventsPolicy = $Events
                 TeamsMeetingBroadcastPolicy = $null; SoftDeletionTimestamp = $Deleted }
         }
+        # An external access policy as Get-CsExternalAccessPolicy returns it: Microsoft's defaults
+        # (federation on, following the tenant configuration) with the given overrides.
+        function script:Ext { param([string] $Id, [hashtable] $Set = @{})
+            $h = [ordered]@{ Identity = $Id; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true
+                             CommunicationWithExternalOrgs = 'OrganizationDefault'; AllowedExternalDomains = @(); BlockedExternalDomains = @() }
+            foreach ($k in $Set.Keys) { $h[$k] = $Set[$k] }
+            [pscustomobject]$h
+        }
         # Global passes TMS-1.4; 'Tag:Sales' fails it. Nobody assigned anything.
         function script:Base {
             @{
@@ -53,7 +61,7 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
                 'Get-CsTeamsMeetingConfiguration' = [pscustomobject]@{ DisableAnonymousJoin = $false }
                 'Get-CsTeamsMeetingPolicy' = @((Meeting 'Global' $false), (Meeting 'Tag:Sales' $true))
                 'Get-CsTeamsMessagingPolicy' = @([pscustomobject]@{ Identity = 'Global'; AllowSecurityEndUserReporting = $true }, [pscustomobject]@{ Identity = 'Tag:Quiet'; AllowSecurityEndUserReporting = $false })
-                'Get-CsExternalAccessPolicy' = @([pscustomobject]@{ Identity = 'Global'; EnableTeamsConsumerInbound = $false }, [pscustomobject]@{ Identity = 'Tag:Open'; EnableTeamsConsumerInbound = $true })
+                'Get-CsExternalAccessPolicy' = @((Ext 'Global' @{ EnableTeamsConsumerInbound = $false }), (Ext 'Tag:Open' @{ EnableTeamsConsumerInbound = $true }))
                 'Get-CsTeamsEventsPolicy' = @([pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Disabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Disabled'; TownhallEventAttendeeAccess = 'Everyone' },
                                               [pscustomobject]@{ Identity = 'Tag:Marketing'; AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' })
                 'Get-CsOnlineUser' = @((User), (User))
@@ -67,6 +75,52 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
         Clear-TPState
     }
 
+    # Federation is decided per user: an external access policy can turn it off for its users,
+    # and CommunicationWithExternalOrgs follows the tenant (OrganizationDefault) or names its own
+    # rule, whose precedence over the tenant configuration Learn does not document.
+    Context 'TMS-1.1 / TMS-2.7 / TMS-4.3 judge every external access policy in force' {
+        It 'federation off in a policy does not excuse an open tenant setting (CIS 8.2.1 audits it); an assigned policy following the tenant is named' {
+            $o = Base
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global' @{ EnableFederationAccess = $false }), (Ext 'Tag:Partners'))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeams' 'TMS-1.1'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'EnableFederationAccess = False; tenant: all external domains allowed'
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            Collect $o
+            (Verdict 'Test-TPControlTeams' 'TMS-1.1').State | Should -Be 'Satisfied'
+            $o = Base
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global' @{ EnableFederationAccess = $false }), (Ext 'Tag:Partners'))
+            $o['Get-CsOnlineUser'] = @((User -External 'Partners'), (User))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsExternalChat' 'TMS-2.7'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Partners \(assigned directly to 1 user'
+        }
+        It 'an allow-list tenant with an assigned policy whose own rule allows every domain is not assessed (was: Satisfied)' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Wide' @{ CommunicationWithExternalOrgs = 'AllowAllExternalDomains' }))
+            $o['Get-CsOnlineUser'] = @((User -External 'Wide'), (User))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsFederationAllowlist' 'TMS-4.3'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'AllowAllExternalDomains would be judged Gap'
+        }
+        It 'a policy rule that agrees with the tenant passes; CommunicationWithExternalOrgs not returned is not assessed' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Two' @{ CommunicationWithExternalOrgs = 'AllowSpecificExternalDomains'; AllowedExternalDomains = @('a.com', 'b.com') }))
+            $o['Get-CsOnlineUser'] = @((User -External 'Two'), (User))
+            Collect $o
+            (Verdict 'Test-TPControlTeams' 'TMS-1.1').State | Should -Be 'Satisfied'
+            $o['Get-CsExternalAccessPolicy'] = @([pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true })
+            Collect $o
+            $f = Verdict 'Test-TPControlTeams' 'TMS-1.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'CommunicationWithExternalOrgs not returned'
+        }
+    }
     It 'collects every instance, keeps Global as the section and counts assignments per policy name' {
         $o = Base; $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User))
         Collect $o
@@ -150,6 +204,22 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
             $o = Base; $o.Remove('Get-CsGroupPolicyAssignment'); Collect $o
             (Give).State | Should -Be 'NotApplicable'
         }
+        # Codex review on #344: an assignment one read confirms is evidence even when
+        # the other read failed; only "assigned to nobody" needs both reads.
+        It 'a direct assignment confirmed while group assignments are unread is the Gap (was: not assessed)' {
+            $o = Base; $o.Remove('Get-CsGroupPolicyAssignment'); $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User)); Collect $o
+            $f = Give
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Sales \(assigned directly to 1 user\(s\); group assignments not read\)'
+        }
+        It 'a group assignment confirmed while direct assignments are unread is the Gap' {
+            $o = Base; $o.Remove('Get-CsOnlineUser')
+            $o['Get-CsGroupPolicyAssignment'] = @([pscustomobject]@{ GroupId = [guid]::NewGuid().ToString(); PolicyType = 'TeamsMeetingPolicy'; PolicyName = 'Sales'; Rank = 1 })
+            Collect $o
+            $f = Give
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'direct assignments not read'
+        }
         It 'a policy property no user returned is unread for that type, never "nobody assigned"' {
             $o = Base; $o['Get-CsOnlineUser'] = @([pscustomobject]@{ Identity = 'a'; UserPrincipalName = 'a@contoso.com'; TeamsMessagingPolicy = $null })
             Collect $o
@@ -214,5 +284,74 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
         $o['Get-CsOnlineUser'] = @((User -Meeting 'Recorders'), (User))
         Collect $o
         (Verdict 'Test-TPControlTeamsCloudRecording' 'TMS-5.5').State | Should -Be 'Satisfied'
+    }
+
+    # ── TMS-3.5: external meeting content sharing (meeting policy, per user) ──
+    # Learn, "Prevent users from sharing content in external Teams meetings":
+    # EnabledForAnyone (default) / EnabledForTrustedOrgs / Disabled.
+    It 'TMS-3.5: an assigned policy that shares with any org is the Gap even when Global is restricted' {
+        $o = Base
+        $o['Get-CsTeamsMeetingPolicy'] = @(([pscustomobject]@{ Identity = 'Global'; ContentSharingInExternalMeetings = 'EnabledForTrustedOrgs' }),
+                                           ([pscustomobject]@{ Identity = 'Tag:Sales'; ContentSharingInExternalMeetings = 'EnabledForAnyone' }))
+        $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User))
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsExternalContentSharing' 'TMS-3.5'
+        $f.State  | Should -Be 'Gap'
+        $f.Detail | Should -Match 'Sales'
+        $f.CurrentValue | Should -Match 'EnabledForAnyone'
+    }
+    It 'TMS-3.5: Disabled and EnabledForTrustedOrgs in every policy in force pass' {
+        $o = Base
+        $o['Get-CsTeamsMeetingPolicy'] = @(([pscustomobject]@{ Identity = 'Global'; ContentSharingInExternalMeetings = 'Disabled' }),
+                                           ([pscustomobject]@{ Identity = 'Tag:Sales'; ContentSharingInExternalMeetings = 'EnabledForTrustedOrgs' }))
+        $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User))
+        Collect $o
+        (Verdict 'Test-TPControlTeamsExternalContentSharing' 'TMS-3.5').State | Should -Be 'Satisfied'
+    }
+    It 'TMS-3.5: a value outside Microsoft''s documented set, or none, is not read, never a pass' {
+        foreach ($val in @('SomethingNew', $null)) {
+            $o = Base
+            $g = [pscustomobject]@{ Identity = 'Global' }
+            if ($null -ne $val) { $g | Add-Member -NotePropertyName ContentSharingInExternalMeetings -NotePropertyValue $val }
+            $o['Get-CsTeamsMeetingPolicy'] = @($g)
+            Collect $o
+            (Verdict 'Test-TPControlTeamsExternalContentSharing' 'TMS-3.5').State | Should -Be 'NotApplicable'
+        }
+    }
+
+    # ── TMS-1.7: anonymous app interaction (tenant-wide meeting configuration) ──
+    # Learn, "Manage anonymous participant access": Set-CsTeamsMeetingConfiguration
+    # -DisableAppInteractionForAnonymousUsers; anonymous users can interact by default.
+    It 'TMS-1.7: anonymous users interacting with meeting apps (the default) is a Gap' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $false; DisableAppInteractionForAnonymousUsers = $false }
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7'
+        $f.State | Should -Be 'Gap'
+        $f.CurrentValue | Should -Match 'DisableAppInteractionForAnonymousUsers = False'
+    }
+    It 'TMS-1.7: app interaction off for anonymous users passes' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $false; DisableAppInteractionForAnonymousUsers = $true }
+        Collect $o
+        (Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7').State | Should -Be 'Satisfied'
+    }
+    It 'TMS-1.7: with anonymous join off for the organization the setting has nothing to act on' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $true; DisableAppInteractionForAnonymousUsers = $false }
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'DisableAnonymousJoin = True'
+    }
+    It 'TMS-1.7: the setting not returned, a string "False", and a failed read' {
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = $false }
+        Collect $o
+        (Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7').State | Should -Be 'NotApplicable'
+        $o = Base; $o['Get-CsTeamsMeetingConfiguration'] = [pscustomobject]@{ DisableAnonymousJoin = 'False'; DisableAppInteractionForAnonymousUsers = 'False' }
+        Collect $o
+        (Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7').State | Should -Be 'Gap' -Because 'the text "False" is False, never a [bool] cast to True'
+        $o = Base; $o.Remove('Get-CsTeamsMeetingConfiguration')
+        Collect $o
+        $f = Verdict 'Test-TPControlTeamsAnonymousAppInteraction' 'TMS-1.7'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'not collected'
     }
 }

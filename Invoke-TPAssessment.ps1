@@ -47,14 +47,12 @@ param(
     # assessed.
     [switch] $ManagedIdentity,
 
-    # One-time tenant onboarding: register a read-only enterprise app + cert in
-    # the customer tenant so future scans run app-only (no device codes, no
-    # Conditional-Access flow blocks). Requires an operator who can create app
-    # registrations; you'll be connected interactively with write scopes first.
+    # DEPRECATED: run .\Register-TPTenant.ps1 -TenantDomain <domain>. One-time tenant
+    # onboarding (a read-only enterprise app and certificate, so later scans run
+    # app-only); this switch forwards there for one release.
     [switch] $RegisterApp,
 
-    # Auto-grant admin consent during -RegisterApp (operator must be Global
-    # Administrator). Omit to instead receive a consent URL for a Global Admin.
+    # DEPRECATED with -RegisterApp: passed on to Register-TPTenant.ps1 -GrantConsent.
     [switch] $GrantConsent,
 
     # Convenience: look up a previously-onboarded tenant's ClientId + cert
@@ -227,6 +225,21 @@ param(
     # Batch mode passes this for parity.
     # -JsonOnly emits only the JSON (unchanged).
     [switch] $AllFiles,
+
+    # The optional deliverables to write, in one list: each value is the name of
+    # the switch below that writes it (-ReportView NISTMatrix,SSP is the same as
+    # -NISTMatrix -SSP), and All is the same as -AllFiles. An addition: every
+    # switch still works, and a value and its switch together are the same as
+    # either alone. Refused with -JsonOnly, which writes no report. The table is
+    # Get-TPReportViewName (Lib/Resolve-TPReportView.ps1); a parameter attribute
+    # binds before any module loads, so this is a copy TP.ReportView.Tests.ps1
+    # pins equal.
+    [ValidateSet('All',
+        'AccountLifecycle', 'BOD2501', 'CAChecklist', 'ChangeImpact', 'GroupHygiene', 'HIPAA',
+        'ImprovementPlan', 'IntuneChecklist', 'ManualReviewQuestionnaire', 'MonthlyReport',
+        'NISTMatrix', 'OnboardingReport', 'PhysicalReviewQuestionnaire', 'ProspectSnapshot',
+        'SecurityReview', 'SSP', 'SSPQuestionnaire')]
+    [string[]] $ReportView,
 
     # Folder of endpoint results written by Device\Invoke-TPDeviceCompliance.ps1
     # and collected by RMM. Supplying it adds the DEV-* endpoint controls to the
@@ -479,6 +492,8 @@ param(
     })]
     [string] $ProofAgainst,
 
+    # DEPRECATED: run .\Invoke-TPDistributionListAssessment.ps1, to which this switch
+    # forwards for one release (with the parameters below that it takes).
     # The distribution-list scan. Signs in to Exchange Online ONLY (no Graph, Purview, Teams or
     # SharePoint), lists every distribution list with its members, settings and who can reach it
     # (including the tenant-wide filtering bypasses that let mail past spam filtering), compares
@@ -513,6 +528,8 @@ param(
     # Compliance and Teams sessions itself; it closes Graph after the loop.
     [switch] $KeepSession,
 
+    # DEPRECATED: run .\Start-TPViewer.ps1, to which this switch forwards for one
+    # release (-WebPort becomes its -Port).
     # Launch the local web GUI instead of running a scan in the terminal.
     # The GUI is a local Pode-backed server (loopback only, never exposed
     # to the network) that lists past runs and shows their reports in a
@@ -620,13 +637,12 @@ Write-Host ""
 # OWASP A01 / ASVS V12.3.1 — reject ..[/\\] path-traversal sequences before any
 # file operation. Also ensure the resolved path stays under the script directory
 # unless an absolute path was explicitly provided by the operator.
-if (-not $OutputPath) { $OutputPath = Join-Path $scriptDir 'output' }
-if ($OutputPath -match '\.\.[\\/]') {
-    throw "OutputPath rejected: contains '..[/\\]' traversal sequence."
-}
-if (-not (Test-Path -LiteralPath $OutputPath)) {
-    [void][System.IO.Directory]::CreateDirectory($OutputPath)
-}
+# The default, the traversal refusal and the folder creation are one definition
+# (Lib/Initialize-TPEntryScript.ps1), shared with the other single-tenant entry
+# scripts; it is dot-sourced here, before the module loads.
+. (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
+. (Join-Path $scriptDir 'Lib' 'Initialize-TPEntryScript.ps1')
+$OutputPath = Resolve-TPEntryOutputPath -ScriptDir $scriptDir -OutputPath $OutputPath
 # Resolve to absolute path. $resolvedOutput is intentionally retained as the
 # forward-declaration anchor for the security invariant in
 # Testing/TP.Security.Tests.ps1:106-110, which enforces that any future
@@ -643,20 +659,6 @@ $null = $resolvedOutput
 
 # ── Import module ─────────────────────────────────────────────────────────────
 Write-Host "[-] Loading TenantPosture module..." -ForegroundColor Cyan
-$manifestPath = Join-Path $scriptDir 'TenantPosture.psd1'
-# The profile name is resolved by the one resolver the module itself uses, BEFORE the
-# import: a name that is not a profile is fatal (exit 4), never a quiet fallback to
-# the neutral defaults, which would run a different practice than the one asked for.
-. (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
-$wantedProfile = if ($Profile) { $Profile } else { [string]$env:TP_PROFILE }
-$profileCheck = Resolve-TPProfilePath -Root $scriptDir -Name $wantedProfile
-if ($profileCheck.Status -in @('BadName', 'NotFound')) {
-    Write-Host "  [!] Profile '$wantedProfile': $($profileCheck.Message)" -ForegroundColor Red
-    exit 4
-}
-# TP_PROFILE is the module's only way to learn the profile, and the import reads it once.
-# It is set for the import and put back afterwards, so a later run in the same console
-# without -Profile does not silently keep this run's practice.
 # The clients file is checked here too, before anything connects. A file named with -ClientsFile that
 # is missing or unreadable is fatal (exit 4); the default Config/clients.json is allowed to be absent
 # (a first run has none), but one that exists and cannot be read is said so, not skipped.
@@ -677,17 +679,15 @@ if ($TenantDomain) {
         Write-Host "  [!] $($clientLookup.Message) It is ignored for this run, so no declared EDR, awareness product or other client setting in it applies." -ForegroundColor Yellow
     }
 }
-$profileEnvBefore = $env:TP_PROFILE
-if ($Profile) { $env:TP_PROFILE = $Profile }
+# The profile name is resolved by the one resolver the module itself uses, then the
+# module is imported under it (Import-TPEntryModule): a name that is not a profile is
+# fatal (exit 4), a failed import exit 1, and TP_PROFILE is put back afterwards.
+$entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile
+if ($entryImport.ExitCode -ne 0) {
+    Write-Host "  [!] $($entryImport.Message)" -ForegroundColor Red
+    exit $entryImport.ExitCode
+}
 try {
-    try {
-        Import-Module $manifestPath -Force -ErrorAction Stop
-    } finally {
-        if ($Profile) {
-            if ($null -eq $profileEnvBefore) { Remove-Item -LiteralPath Env:TP_PROFILE -ErrorAction SilentlyContinue }
-            else { $env:TP_PROFILE = $profileEnvBefore }
-        }
-    }
     Write-Host "  [+] Module loaded (v$($TPAssessmentVersion); profile $($TPBrand['ProfileName']))" -ForegroundColor Green
     # The results JSON holds tenant data and is written only where the signed-in
     # user, SYSTEM and Administrators alone can read it. A folder that cannot hold
@@ -696,6 +696,9 @@ try {
     # write, after six minutes of collection, with nothing written.
     # -RegisterApp and -WhatIfConnections write nothing under -OutputPath, so an
     # unprotectable folder must not stop onboarding or a connection diagnosis.
+    # That holds for -WhatIfConnections only because the run stops after
+    # connecting: the modes that would bypass that stop are refused with it below
+    # ("Refused combinations"), before anything signs in or is written.
     if (-not $RegisterApp -and -not $WhatIfConnections) {
         try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
         catch { Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }
@@ -714,52 +717,45 @@ try {
     exit 1
 }
 
-# ── Managed identity (-ManagedIdentity) ─────────────────────────────────────
-# One sign-in method per run. A managed identity takes no app ID, certificate,
-# account or clients.json lookup, and Exchange needs the routing domain.
-if ($ManagedIdentity) {
-    $miConflicts = @(
-        @{ On = [bool]($AppId -or $TenantId -or $CertificateThumbprint); Text = '-AppId, -TenantId and -CertificateThumbprint are certificate sign-in; a managed identity uses none of them.' }
-        @{ On = [bool]$UserPrincipalName; Text = '-UserPrincipalName is interactive sign-in; a managed identity has no account.' }
-        @{ On = [bool]$TenantDomain;      Text = '-TenantDomain looks up a certificate record in clients.json; a managed identity reaches only the tenant it lives in, so name that tenant with -OrganizationDomain.' }
-        @{ On = [bool]$RegisterApp;       Text = '-RegisterApp creates a certificate app; a managed identity needs none.' }
-        @{ On = [bool]$Web;               Text = '-Web starts the report viewer, which signs in to nothing.' }
-        @{ On = [bool]$FromResults;       Text = '-FromResults republishes an earlier run and signs in to nothing.' }
-        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly signs in on its own path, which has no managed-identity sign-in yet.' }
-        @{ On = (-not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')); Text = '-OrganizationDomain <tenant>.onmicrosoft.com is required: Exchange Online needs the routing domain to sign a managed identity in.' }
-    )
-    $miRefused = @($miConflicts | Where-Object { $_.On })
-    if ($miRefused.Count -gt 0) {
-        foreach ($c in $miRefused) { Write-Host "  [!] -ManagedIdentity: $($c.Text)" -ForegroundColor Red }
-        Write-Host "      Nothing was run." -ForegroundColor Red
-        exit 4
+# ── Refused combinations ───────────────────────────────────────────────────
+# One table (Lib/Get-TPRunConflict.ps1) holds every combination refused before
+# anything signs in or is written: the action modes (-Web, -RegisterApp,
+# -DistributionListsOnly, -FromResults) each take over the run and would
+# silently drop the others; -WhatIfConnections stops after connecting, so a mode
+# dispatched before that stop would run in full with the output-folder check
+# skipped (F301); a managed identity is one sign-in method; a control selection
+# cannot feed a whole-tenant deliverable. Every conflict is named, then exit 4.
+# -ReportView turns its switches on here, before the table is checked, so a value is
+# refused exactly where its switch is (-ReportView OnboardingReport with -ControlId,
+# like -OnboardingReport). The forwarded modes below still see only what was typed.
+$conflictBound = @{}
+foreach ($k in @($PSBoundParameters.Keys)) { $conflictBound[$k] = $PSBoundParameters[$k] }
+if ($ReportView) {
+    foreach ($viewSwitch in @(Resolve-TPReportView -View $ReportView)) {
+        # Script scope: the phase calls below pass each switch on as -<Name>:$<Name>.
+        Set-Variable -Name $viewSwitch -Value ([switch]::Present) -Scope Script
+        $conflictBound[$viewSwitch] = [switch]::Present
     }
+}
+$runConflicts = [System.Collections.Generic.List[string]]::new()
+foreach ($c in @(Get-TPRunConflict -Bound $conflictBound)) { $runConflicts.Add($c) }
+# Exchange needs the routing domain to sign a managed identity in: a requirement
+# of the mode, not a pair, so it is checked here beside the table.
+if ($ManagedIdentity -and -not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')) {
+    $runConflicts.Add('-ManagedIdentity: -OrganizationDomain <tenant>.onmicrosoft.com is required: Exchange Online needs the routing domain to sign a managed identity in.')
+}
+if ($runConflicts.Count -gt 0) {
+    foreach ($c in $runConflicts) { Write-Host "  [!] $c" -ForegroundColor Red }
+    Write-Host "      Nothing was run." -ForegroundColor Red
+    exit 4
 }
 
 # ── Control selection (-ControlId / -ExcludeControlId) ───────────────────────
 # Resolved here, after the module loads and before anything signs in: a pattern
-# that matches nothing, an empty selection or a combination that would hide
-# results stops the run with exit 4 and nothing collected.
+# that matches nothing or an empty selection stops the run with exit 4 and
+# nothing collected (combinations that would hide results are refused above).
 $controlSelection = $null
 if ($ControlId -or $ExcludeControlId) {
-    $selConflicts = @(
-        @{ On = [bool]$Quick;                 Text = '-Quick drops evaluators by severity and -ControlId selects controls by ID; choose one.' }
-        @{ On = [bool]$FromResults;           Text = '-FromResults republishes what an earlier run assessed; selecting controls there would hide results that run produced. Re-run against the tenant with -ControlId instead.' }
-        @{ On = [bool]$Web;                   Text = '-Web starts the report viewer, which assesses nothing; -ControlId applies to a command-line run.' }
-        @{ On = [bool]$RegisterApp;           Text = '-RegisterApp onboards a tenant and assesses nothing.' }
-        @{ On = [bool]$DistributionListsOnly; Text = '-DistributionListsOnly runs the distribution-list scan, which has its own DL-* checks.' }
-        @{ On = [bool]$DeviceResults;         Text = '-DeviceResults adds the DEV-* endpoint checks, which are not in Config/controls.json and cannot be selected; run the endpoint checks in a full assessment.' }
-        @{ On = [bool]$SSPQuestionnaire;      Text = '-SSPQuestionnaire would ask the client about requirements this partial run did not evidence only because their controls were not selected.' }
-        @{ On = [bool]$MonthlyReport;         Text = '-MonthlyReport is a whole-tenant client deliverable; a partial run cannot feed it.' }
-        @{ On = [bool]$OnboardingReport;      Text = '-OnboardingReport is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
-        @{ On = [bool]$ProspectSnapshot;      Text = '-ProspectSnapshot is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
-    )
-    $selRefused = @($selConflicts | Where-Object { $_.On })
-    if ($selRefused.Count -gt 0) {
-        foreach ($c in $selRefused) { Write-Host "  [!] -ControlId / -ExcludeControlId: $($c.Text)" -ForegroundColor Red }
-        Write-Host "      Nothing was run." -ForegroundColor Red
-        exit 4
-    }
     try {
         $controlSelection = Resolve-TPControlSelection -Include $ControlId -Exclude $ExcludeControlId -IncludeSharePointShell:$IncludeSharePointShell
     } catch {
@@ -806,44 +802,29 @@ if ($ProofAgainst) {
     }
 }
 
-# -Web short-circuits the terminal flow: hand control to the local Pode-backed
-# web GUI, which lists past runs and shows their reports in a browser. It
-# starts no scan. The server binds to 127.0.0.1 only —
-# never exposed to the network — and exits cleanly on Ctrl+C.
-if ($Web) {
-    Start-TPWebServer -Port $WebPort -ScriptDir $scriptDir -OutputRoot $OutputPath
-    exit 0
-}
-
-# -RegisterApp short-circuits into one-time tenant onboarding: connect
-# interactively with WRITE scopes, then create the read-only enterprise app +
-# cert in the customer tenant and record it in clients.json. After this, scans
-# of that tenant run app-only. This is a privileged, deliberate operation — it
-# never happens during a normal scan.
-if ($RegisterApp) {
-    if (-not $TenantDomain) {
-        Write-Host "  [!] -RegisterApp requires -TenantDomain (the customer's domain)." -ForegroundColor Red
-        exit 1
+# ── Modes that moved to their own scripts (deprecated switches) ──────────────
+# -Web, -RegisterApp and -DistributionListsOnly each took over the run. They are now
+# Start-TPViewer.ps1, Register-TPTenant.ps1 and Invoke-TPDistributionListAssessment.ps1;
+# the switches still work for one release by forwarding the parameters given here
+# (Get-TPForwardedParameter, Lib/Initialize-TPEntryScript.ps1) and naming any that the
+# new script does not take, then exiting with its exit code. The refused combinations
+# above still apply to them.
+$modeScripts = @(
+    @{ On = $Web;                   Switch = '-Web';                   Script = 'Start-TPViewer.ps1';                       Rename = @{ WebPort = 'Port' } }
+    @{ On = $RegisterApp;           Switch = '-RegisterApp';           Script = 'Register-TPTenant.ps1';                    Rename = @{} }
+    @{ On = $DistributionListsOnly; Switch = '-DistributionListsOnly'; Script = 'Invoke-TPDistributionListAssessment.ps1'; Rename = @{} }
+)
+foreach ($mode in $modeScripts) {
+    if (-not $mode.On) { continue }
+    $modePath = Join-Path $scriptDir $mode.Script
+    Write-Warning "$($mode.Switch) is deprecated and will be removed in the next release. Run .\$($mode.Script) instead; this run forwards to it."
+    $forward = Get-TPForwardedParameter -Bound $PSBoundParameters -TargetScript $modePath -Rename $mode.Rename -Drop @($mode.Switch.TrimStart('-'))
+    if ($forward.Ignored.Count -gt 0) {
+        Write-Host "  [!] Not used by $($mode.Script), so ignored: $($forward.Ignored -join ', ')" -ForegroundColor Yellow
     }
-    Write-Host ""
-    Write-Host "[-] Connecting to Microsoft Graph with onboarding (write) scopes..." -ForegroundColor Cyan
-    Write-Host "    A browser sign-in will open. Authorize as an admin of $TenantDomain." -ForegroundColor DarkGray
-    try {
-        Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All','Directory.Read.All' `
-                        -ContextScope Process -NoWelcome -ErrorAction Stop
-    } catch {
-        Write-Host "  [!] Graph connect failed: $($_.Exception.Message)" -ForegroundColor Red
-        exit 1
-    }
-    $regParams = @{ TenantDomain = $TenantDomain }
-    if ($GrantConsent) { $regParams['GrantConsent'] = $true }
-    if ($ClientsFile) { $regParams['ClientsFile'] = $clientsPath }
-    # Onboarding writes to the tenant, so it is not in the read-only module:
-    # load it only for this path.
-    . (Join-Path $scriptDir 'Onboard' 'Register-TPTenantApp.ps1')
-    Register-TPTenantApp @regParams
-    try { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null } catch { }
-    exit 0
+    $modeParams = $forward.Parameters
+    & $modePath @modeParams
+    exit $LASTEXITCODE
 }
 
 # -TenantDomain convenience: if the operator gave a domain but no explicit
@@ -852,19 +833,23 @@ if ($RegisterApp) {
 # app-only with zero typed GUIDs.
 $targetTenantId      = $null
 $targetDelegatedOrg  = $null
+# The tenant ID -TenantDomain names, for the -FromResults replay pin, which needs it
+# whatever credentials were passed. Resolve-TPClientTarget holds the one rule (the
+# client record's, else the one its OpenID configuration publishes); the sign-in
+# pin below calls it directly.
+$resolveRequestedTenantId = {
+    $rec = if ($clientLookup -and $clientLookup.Status -eq 'Found') { $clientLookup.Record } else { $null }
+    (Resolve-TPClientTarget -TenantDomain $TenantDomain -ClientRecord $rec).TargetTenantId
+}
 if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
     $clientRec = if ($clientLookup -and $clientLookup.Status -eq 'Found') { $clientLookup.Record } else { $null }
-    # The tenant this run must assess. Interactive sign-in otherwise lands on
-    # whatever tenant the account belongs to, and nothing checked that it was
-    # the one asked for.
-    if ($clientRec -and $clientRec.PSObject.Properties['TenantId'] -and "$($clientRec.TenantId)" -match '^[0-9a-fA-F-]{36}$') {
-        $targetTenantId = "$($clientRec.TenantId)".ToLowerInvariant()
-    } else {
-        $targetTenantId = Resolve-TPTenantId -Domain $TenantDomain
-    }
-    if ($clientRec -and $clientRec.PSObject.Properties['DelegatedOrg'] -and "$($clientRec.DelegatedOrg)" -match '\.onmicrosoft\.com$') {
-        $targetDelegatedOrg = [string]$clientRec.DelegatedOrg
-    }
+    # The tenant this run must assess and how it signs in (Lib/Resolve-TPClientTarget.ps1,
+    # shared with the distribution-list scan): the tenant ID to confirm, the GDAP routing
+    # domain, and an onboarded client's app-only credentials.
+    $clientTarget = Resolve-TPClientTarget -TenantDomain $TenantDomain -ClientRecord $clientRec -AppId $AppId -TenantId $TenantId `
+        -CertificateThumbprint $CertificateThumbprint -OrganizationDomain $OrganizationDomain
+    $targetTenantId     = $clientTarget.TargetTenantId
+    $targetDelegatedOrg = $clientTarget.TargetDelegatedOrg
     if (-not $ThirdPartyEDR -and $clientRec -and $clientRec.PSObject.Properties['ThirdPartyEDR'] -and "$($clientRec.ThirdPartyEDR)") {
         $ThirdPartyEDR = [string]$clientRec.ThirdPartyEDR
     }
@@ -895,67 +880,16 @@ if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint))
             Write-Host "  [i] SharePoint Online Management Shell enabled from clients.json (Collectors.SharePointShell)." -ForegroundColor DarkGray
         }
     }
-    $rec = if ($clientRec -and $clientRec.PSObject.Properties['ClientId'] -and $clientRec.ClientId) { $clientRec } else { $null }
-    if ($rec) {
-        $AppId                 = [string]$rec.ClientId
-        $TenantId              = [string]$rec.TenantId
-        $CertificateThumbprint = [string]$rec.CertThumbprint
-        if (-not $OrganizationDomain -and $rec.PSObject.Properties['TenantDomain']) {
-            $OrganizationDomain = [string]$rec.TenantDomain
-        }
+    if ($clientTarget.FromRecord) {
+        $AppId                 = $clientTarget.AppId
+        $TenantId              = $clientTarget.TenantId
+        $CertificateThumbprint = $clientTarget.CertificateThumbprint
+        $OrganizationDomain    = $clientTarget.OrganizationDomain
         Write-Host "  [+] Using app-only auth for $TenantDomain (ClientId $AppId)" -ForegroundColor Green
     } else {
         Write-Host "  [i] $TenantDomain is not onboarded for app-only auth. Falling back to interactive." -ForegroundColor DarkGray
-        Write-Host "      Onboard it once with:  .\Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain $TenantDomain" -ForegroundColor DarkGray
+        Write-Host "      Onboard it once with:  .\Register-TPTenant.ps1 -TenantDomain $TenantDomain" -ForegroundColor DarkGray
     }
-}
-
-# -DistributionListsOnly short-circuits the full assessment, like -Web and -RegisterApp above: it needs
-# Exchange Online and nothing else, so it skips the Graph / Teams / Purview prerequisite check and every
-# collector, evaluator and publisher the full run uses. It is READ-ONLY (Get-* cmdlets only) and says in
-# its output that every other area was not assessed.
-if ($DistributionListsOnly) {
-    # PowerShell's own support lifecycle (Get-TPPowerShellSupportStatus): a warning, never a stop.
-    $psSupport = Get-TPPowerShellSupportStatus
-    if ($psSupport.Level -eq 'Warning') { Write-Host "  [!] $($psSupport.Text)" -ForegroundColor Yellow }
-    $exoFloor = Get-TPExoModuleFloor
-    $exoModule = Get-Module -ListAvailable -Name ExchangeOnlineManagement -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
-    # One wording for the PowerShell floor, the Store build and the module's version range (Get-TPExoPreflightNotes), shared with
-    # the full run. A version this PowerShell cannot run fails INSIDE Connect-ExchangeOnline, so an error-level note stops here.
-    $exoNotes = @(Get-TPExoPreflightNotes -Floor $exoFloor -InstalledVersion $(if ($exoModule) { $exoModule.Version } else { $null }))
-    foreach ($n in $exoNotes) { Write-Host "  [!] $($n.Text)" -ForegroundColor $(if ($n.Level -eq 'Error') { 'Red' } else { 'Yellow' }) }
-    if (-not $exoModule) {
-        Write-Host "  [!] ExchangeOnlineManagement is not installed. Run .\Install-TPPrerequisites.ps1, then retry." -ForegroundColor Red
-        exit 1
-    }
-    if (@($exoNotes | Where-Object { $_.Level -eq 'Error' }).Count -gt 0) { exit 1 }
-    $dlAppOnly = [bool]($AppId -and $TenantId -and $CertificateThumbprint)
-    if (-not $TenantDomain) {
-        Write-Host "  [i] No -TenantDomain given: the tool cannot confirm WHICH tenant you signed in to. The worksheet names the connected tenant; check it before you act on it." -ForegroundColor Yellow
-    } elseif (-not $dlAppOnly -and -not $targetTenantId) {
-        # The full run refuses here too. Without the tenant id nothing checks which tenant the interactive sign-in lands in, and the
-        # worksheet would be labeled with the domain that was TYPED: a client's name on another tenant's members and settings.
-        Write-Host "  [!] Could not resolve a tenant ID for $TenantDomain, so the tenant you sign in to cannot be confirmed. Nothing was collected." -ForegroundColor Red
-        Write-Host "      Check the domain, or add the client to Config\clients.json (TenantId and DelegatedOrg)." -ForegroundColor Red
-        exit 1
-    }
-    $dlParams = @{ OutputPath = $OutputPath; MaxMembersPerList = $MaxMembersPerList; MaxLists = $MaxLists }
-    if ($TenantDomain) { $dlParams['TenantDomain'] = $TenantDomain }
-    if ($AppId -and $TenantId -and $CertificateThumbprint) {
-        $dlParams['AppId'] = $AppId; $dlParams['TenantId'] = $TenantId; $dlParams['CertificateThumbprint'] = $CertificateThumbprint
-        # Exchange wants the .onmicrosoft.com routing domain. An onboarded client's TenantDomain is its primary domain, so use the
-        # client's DelegatedOrg when the domain in hand is not a routing domain.
-        $dlOrg = $OrganizationDomain
-        if ($dlOrg -notmatch '\.onmicrosoft\.com$' -and $targetDelegatedOrg) { $dlOrg = $targetDelegatedOrg }
-        if ($dlOrg) { $dlParams['OrganizationDomain'] = $dlOrg }
-    } else {
-        if ($UserPrincipalName)  { $dlParams['UserPrincipalName']  = $UserPrincipalName }
-        if ($targetTenantId)     { $dlParams['ExpectedTenantId']   = $targetTenantId }
-        if ($targetDelegatedOrg) { $dlParams['DelegatedOrganization'] = $targetDelegatedOrg }
-    }
-    if ($KeepSession) { $dlParams['KeepSession'] = $true }
-    $dlResult = Invoke-TPDistributionListScan @dlParams
-    exit ([int]$dlResult.ExitCode)
 }
 
 # MSP-wide default: EdrStack in the active profile (Config/profiles/<name>.psd1, else
@@ -999,6 +933,1205 @@ if (-not $MonitoringAddress) {
     }
 }
 $monitoringSet = @(Set-TPMonitoringAddresses -Addresses $MonitoringAddress -Source $monitoringSource)
+
+# ── Assessment phases ────────────────────────────────────────────────────────
+# Connect, collect, evaluate and publish, each a function of what it is given:
+# every input is a parameter (Testing/TP.AssessmentPhases.Tests.ps1 fails on a
+# variable a phase reads from the script around it, or a parameter a call leaves
+# out) and every result is returned, so what each phase depends on reads at its
+# call. They are defined after the refused combinations. Connect, collect and
+# evaluate run on a live run only; publish runs on every run, -FromResults too,
+# after the views. A fatal sign-in failure still sets $script:TPFatalExitCode and
+# throws to the run's try/finally, as it did inline.
+
+function Invoke-TPConnectPhase {
+    # The NRG baseline plan (what this run expects to verify), then the sign-in to
+    # the services the run needs. Returns the connection and the plan.
+    [CmdletBinding()]
+    param(
+        [AllowNull()] $ControlSelection,
+        [string] $TargetTenantId,
+        [string] $TargetDelegatedOrg,
+        [string] $TenantDomain,
+        [string] $UserPrincipalName,
+        [string] $AppId,
+        [string] $TenantId,
+        [string] $CertificateThumbprint,
+        [string] $OrganizationDomain,
+        [switch] $ManagedIdentity,
+        [string] $BaselineTier,
+        [string] $BaselineResults,
+        [string] $ThirdPartyEDR,
+        [switch] $IncludeSharePointShell,
+        # Every -Skip flag of Get-TPWorkloadSkipMap: the plan reads them by name.
+        [switch] $SkipPurview,
+        [switch] $SkipTeams,
+        [switch] $SkipSharePoint,
+        [switch] $SkipIntune,
+        [switch] $SkipPowerPlatform,
+        [switch] $SkipDNS,
+        [switch] $SkipSignInEvidence
+    )
+    # ── Connect to services ──────────────────────────────────────────────────
+    Write-Host ""
+    # ── NRG baseline plan: what this run is expected to verify, before it runs ──
+    # Predictive, never a verdict. Licensing is unknown here unless a prior
+    # results JSON (-BaselineResults) supplies the SKUs read on that run.
+    $baselinePlan = $null
+    if (Get-Command Get-TPBaselinePlan -ErrorAction SilentlyContinue) {
+        try {
+            $planTier = if ($BaselineTier) { $BaselineTier } else { 'Standard' }
+            $planSkip = @(foreach ($sf in Get-TPWorkloadSkipMap) { if ((Get-Variable -Name $sf.Flag -Scope Local -ValueOnly -ErrorAction SilentlyContinue)) { $sf.Keys } })
+            $planLic = $null; $planLicSrc = ''
+            if ($BaselineResults -and (Test-Path -LiteralPath $BaselineResults)) {
+                try {
+                    $planPrior = Get-Content -LiteralPath $BaselineResults -Raw -Encoding utf8 | ConvertFrom-Json -Depth 20
+                    # The one reading of a results file's licensing: $null
+                    # (unknown) unless that run's inventory read succeeded.
+                    $planLic   = Get-TPLicenseProfileFromRawData -RawData (Get-TPObjectField -Item $planPrior -Key 'RawData' -Default $null)
+                    if ($null -ne $planLic) {
+                        $planAt     = Get-TPNestedProperty -Object $planPrior -Path 'Metadata.AssessmentTime' -Default '?'
+                        $planLicSrc = "prior run $(if ($planAt -is [datetime]) { $planAt.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) } else { [string]$planAt })"
+                    }
+                } catch { Write-Verbose "Prior results could not supply licensing for the plan: $($_.Exception.Message)" }
+            }
+            $baselinePlan = Get-TPBaselinePlan -TenantDomain $TenantDomain -TargetTier $planTier -ThirdPartyEDR $ThirdPartyEDR `
+                -IncludeSharePointShell:($IncludeSharePointShell -and -not $SkipSharePoint) -SkipCollectors $planSkip `
+                -LicenseProfile $planLic -LicenseSource $planLicSrc `
+                -SelectedControls $(if ($null -ne $controlSelection -and $controlSelection.Partial) { @($controlSelection.SelectedControlIds) } else { $null })
+            $ps = $baselinePlan.Summary
+            Write-Host "[-] NRG baseline plan ($($ps.TargetTier)): $($ps.RequiredControls) required — expected $($ps.Automatic) automatic, $($ps.ThirdPartyHandled) third-party handled, $($ps.Manual) manual, $($ps.OptionalCollectorRequired) optional collector, $($ps.SkippedByOperator) skipped, $(if ([int](Get-TPObjectField -Item $ps -Key 'NotSelected' -Default 0) -gt 0) { "$($ps.NotSelected) not selected, " })$($ps.LicenseBlockedExpected) license blocked, $($ps.LicensingUnknown) licensing unknown until connection; potential not verified before run: $($ps.ExpectedNotVerified)" -ForegroundColor DarkGray
+            Write-Host ""
+        } catch { Write-Warning "Baseline plan unavailable: $($_.Exception.Message)" }
+    }
+
+    Write-Host "[-] Connecting to M365 services..." -ForegroundColor Cyan
+
+    $connectParams = @{}
+    if ($ManagedIdentity) {
+        $connectParams['ManagedIdentity']    = $true
+        $connectParams['OrganizationDomain'] = $OrganizationDomain
+    } elseif ($AppId -and $TenantId -and $CertificateThumbprint) {
+        $connectParams['AppId']                  = $AppId
+        $connectParams['TenantId']               = $TenantId
+        $connectParams['CertificateThumbprint']  = $CertificateThumbprint
+        if ($OrganizationDomain) { $connectParams['OrganizationDomain'] = $OrganizationDomain }
+    } else {
+        if ($UserPrincipalName)  { $connectParams['UserPrincipalName']     = $UserPrincipalName }
+        if ($targetTenantId)     { $connectParams['ExpectedTenantId']      = $targetTenantId }
+        if ($targetDelegatedOrg) { $connectParams['DelegatedOrganization'] = $targetDelegatedOrg }
+    }
+    if ($SkipPurview) { $connectParams['SkipPurview'] = $true }
+    if ($SkipTeams)   { $connectParams['SkipTeams']   = $true }
+    # SharePoint tenant settings come from Graph; the Management Shell (a
+    # child process in PowerShell 7) only when asked for.
+    if (-not $IncludeSharePointShell -or $SkipSharePoint) { $connectParams['SkipSharePoint'] = $true }
+    # A partial run signs in only to what its selected controls read. These
+    # are not -Skip flags: nothing is recorded as skipped by the operator, the
+    # controls that would have needed the service were not selected.
+    if ($null -ne $controlSelection) {
+        if (-not $controlSelection.Services.Exchange) { $connectParams['SkipExchange'] = $true }
+        if (-not $controlSelection.Services.Purview)  { $connectParams['SkipPurview']  = $true }
+        if (-not $controlSelection.Services.Teams)    { $connectParams['SkipTeams']    = $true }
+        if (@($controlSelection.RawDataKeys) -notcontains 'SharePoint') { $connectParams['SkipSharePoint'] = $true }
+    }
+
+    $rawConn = @(Connect-TPServices @connectParams)
+    $conn = $rawConn | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1
+    if (-not $conn) {
+        $conn = @{ Graph=$false; EXO=$false; IPPSSession=$false; Teams=$false; SharePoint=$false }
+    }
+    # Exit-code spec (v4.6.3 P2): exit 1 on auth failure means no Graph/EXO
+    # at all. The downstream collectors will skip silently but the result
+    # would be useless — fail loudly here so batch runners can flag the
+    # client as auth-broken in their summary.
+    if (-not $conn.Graph -and -not $conn.EXO) {
+        Write-Host "  [!] Connect-TPServices returned no usable session (Graph and EXO both unavailable)." -ForegroundColor Red
+        $script:TPFatalExitCode = 1
+        throw [System.InvalidOperationException]::new('Authentication failure: no Graph or EXO session available.')
+    }
+    if (-not $conn.ContainsKey('SharePoint')) { $conn['SharePoint'] = $false }
+    # A run with Exchange but no Graph is valid and honest (every control that needs Graph
+    # reads "not assessed"), but it is not the assessment the operator meant to run and it can
+    # take half an hour to find that out. Say it now, before collection, not in the report.
+    if (-not $conn.Graph) {
+        Write-Host ""
+        Write-Host "  [!] Microsoft Graph is NOT connected. Identity (Entra ID), Conditional Access, Intune, users, roles and" -ForegroundColor Red
+        Write-Host "      application controls cannot be assessed in this run; they will read 'not assessed', not 'passed'." -ForegroundColor Red
+        Write-Host "      Fix the Graph error shown above and re-run if you meant a full assessment (Ctrl+C to stop now)." -ForegroundColor Red
+        Write-Host ""
+    }
+
+    # A -Skip flag is an operator choice. Recording it lets the scope section
+    # file the workload's controls as "not assessed" instead of as data that
+    # failed to collect. The keys are the CollectorDependency values the
+    # skipped controls carry in controls.json.
+    $skipFlags = @(
+        @{ On = $SkipPurview;       Flag = '-SkipPurview';       Keys = @('Purview') }
+        @{ On = $SkipTeams;         Flag = '-SkipTeams';         Keys = @('Teams') }
+        @{ On = $SkipSharePoint;    Flag = '-SkipSharePoint';    Keys = @('SharePoint') }
+        @{ On = $SkipIntune;        Flag = '-SkipIntune';        Keys = @('Intune-EndpointSecurity', 'Intune-DeviceCompliance', 'Intune-AppProtection') }
+        @{ On = $SkipPowerPlatform; Flag = '-SkipPowerPlatform'; Keys = @('PowerPlatform', 'CopilotStudio') }
+        @{ On = $SkipDNS;           Flag = '-SkipDNS';           Keys = @('DNS-EmailRecords') }
+        @{ On = $SkipSignInEvidence; Flag = '-SkipSignInEvidence'; Keys = @('AAD-SignInEvidence') }
+    )
+    foreach ($sf in $skipFlags) {
+        if (-not $sf.On) { continue }
+        foreach ($k in $sf.Keys) { Register-TPCoverage -Family $k -Status 'Skipped' -Note "Skipped for this run with $($sf.Flag)." }
+    }
+
+    # Never write a report for a tenant other than the one requested.
+    if ($TenantDomain) {
+        $mismatch = $null
+        if ($targetTenantId -and $conn.TenantId -and "$($conn.TenantId)" -ne $targetTenantId) {
+            $mismatch = "connected tenant $($conn.TenantId) is not $TenantDomain ($targetTenantId)"
+        } elseif (-not $targetTenantId) {
+            $mismatch = "could not resolve a tenant ID for $TenantDomain, so the connected tenant cannot be confirmed"
+        }
+        if ($mismatch) {
+            Write-Host "  [!] Wrong tenant: $mismatch. Nothing was collected." -ForegroundColor Red
+            Write-Host "      Sign in with an account in $TenantDomain (or with GDAP access to it and its DelegatedOrg in clients.json)." -ForegroundColor Red
+            $script:TPFatalExitCode = 1
+            throw [System.InvalidOperationException]::new("Tenant mismatch: $mismatch.")
+        }
+    }
+
+
+    return [ordered]@{ Connection = $conn; BaselinePlan = $baselinePlan }
+}
+
+function Invoke-TPCollectPhase {
+    # Runs the collectors the connection and the selection allow, one line each,
+    # into module state (Set-TPRawData, Register-TPCoverage). Returns nothing.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Connection,
+        [AllowNull()] $ControlSelection,
+        [string] $AppId,
+        [string] $TenantId,
+        [string] $CertificateThumbprint,
+        [switch] $ManagedIdentity,
+        [switch] $GroupHygiene,
+        [switch] $AllFiles,
+        [int] $SignInEvidenceBudgetMinutes,
+        [string[]] $DnsDomains,
+        [string] $DeviceResults,
+        [switch] $SkipCAWhatIf,
+        [switch] $SkipPurview,
+        [switch] $SkipTeams,
+        [switch] $SkipSharePoint,
+        [switch] $SkipIntune,
+        [switch] $SkipPowerPlatform,
+        [switch] $SkipDNS,
+        [switch] $SkipSignInEvidence
+    )
+    $conn = $Connection
+    # ── Run collectors ───────────────────────────────────────────────────────
+    Write-Host ""
+    Write-Host "[-] Running collectors..." -ForegroundColor Cyan
+
+    # One aligned line per collector: [+] collected, [!] collected with issues
+    # logged, [x] failed, [-] not available in this tenant. The status comes
+    # from what the collector itself recorded (coverage and the Exceptions
+    # array), never from the fact that it returned. Third-party warnings are
+    # captured and printed under the line rather than breaking into it.
+    $stepTally = [ordered]@{ Ok = 0; Issues = 0; Failed = 0; NotAvailable = 0 }
+    # A partial run (-ControlId) runs only the collectors its selected controls
+    # read (Resolve-TPControlSelection); $null runs every collector.
+    $selectedCollectors = if ($null -ne $controlSelection) {
+        [System.Collections.Generic.HashSet[string]]::new([string[]]@($controlSelection.Collectors), [System.StringComparer]::OrdinalIgnoreCase)
+    } else { $null }
+    function Test-TPCollectorWanted {
+        param([string[]] $Function)
+        if ($null -eq $selectedCollectors) { return $true }
+        return (@($Function | Where-Object { $selectedCollectors.Contains($_) }).Count -gt 0)
+    }
+    function Write-TPCollectorGroup {
+        param([string] $Name, [string[]] $Function = @())
+        if ($Function.Count -gt 0 -and -not (Test-TPCollectorWanted -Function $Function)) { return }
+        Write-Host "  $Name" -ForegroundColor Cyan
+    }
+    function Invoke-TPCollectorStep {
+        param([string] $Label, [string[]] $Function, [hashtable] $Params = @{})
+        $fns = @($Function | Where-Object { (Test-TPCollectorWanted -Function $_) -and (Get-Command $_ -ErrorAction SilentlyContinue) })
+        if ($fns.Count -eq 0) { return }
+        $covBefore = @{}
+        foreach ($kv in (Get-TPCoverage).GetEnumerator()) { $covBefore[$kv.Key] = "$($kv.Value.Status)|$($kv.Value.Note)" }
+        $excBefore = @(Get-TPExceptions).Count
+        $line = '  [*] {0,-50}' -f $Label
+        Write-Host $line -NoNewline -ForegroundColor DarkGray
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $threw = $null
+        $warn = [System.Collections.Generic.List[object]]::new()
+        # A collector that takes -Progress reports each step on this same line,
+        # so a long one is visibly moving. The collector never writes to the
+        # host itself; it calls this.
+        $progressLine = {
+            param([string] $Message)
+            $m = if ($Message.Length -gt 60) { $Message.Substring(0, 57) + '...' } else { $Message }
+            Write-Host (("`r  [*] {0,-50}{1,6:N0}s  {2}" -f $Label, $sw.Elapsed.TotalSeconds, $m).PadRight(130)) -NoNewline -ForegroundColor DarkGray
+        }.GetNewClosure()   # it runs from inside the module; bind $Label and $sw here
+        foreach ($fn in $fns) {
+            $callParams = @{} + $Params
+            if ((Get-Command $fn).Parameters.ContainsKey('Progress') -and -not $callParams.ContainsKey('Progress')) { $callParams['Progress'] = $progressLine }
+            try {
+                & $fn @callParams -WarningAction SilentlyContinue -WarningVariable w | Out-Null
+                foreach ($x in @($w)) { $warn.Add($x) }
+            } catch { $threw = $_.Exception.Message.Split([char]10)[0].Trim() }
+        }
+        $sw.Stop()
+        $changed = @((Get-TPCoverage).GetEnumerator() | Where-Object { $covBefore[$_.Key] -ne "$($_.Value.Status)|$($_.Value.Note)" })
+        $statuses = @($changed | ForEach-Object { $_.Value.Status })
+        $newExc = @(Get-TPExceptions).Count - $excBefore
+
+        $failNote = @($changed | Where-Object { $_.Value.Status -eq 'Failed' } | ForEach-Object { $_.Value.Note } | Where-Object { $_ }) | Select-Object -First 1
+        $okNote   = (@($changed | Where-Object { $_.Value.Status -in 'Collected', 'Partial' } | ForEach-Object { $_.Value.Note } | Where-Object { $_ }) -join '; ')
+        $naNote   = @($changed | Where-Object { $_.Value.Status -eq 'NotCollected' } | ForEach-Object { $_.Value.Note } | Where-Object { $_ }) | Select-Object -First 1
+        $okCount  = @($statuses | Where-Object { $_ -in 'Collected', 'Partial' }).Count
+
+        if ($threw -or ('Failed' -in $statuses -and $okCount -eq 0)) {
+            $mark = '[x]'; $color = 'Red'; $stepTally.Failed++
+            $detail = 'failed: ' + $(if ($threw) { $threw } elseif ($failNote) { $failNote } else { 'see Exceptions' })
+        } elseif ('Failed' -in $statuses -or 'Partial' -in $statuses -or $newExc -gt 0) {
+            $mark = '[!]'; $color = 'Yellow'; $stepTally.Issues++
+            $detail = "$(if ($okNote) { "$okNote; " })$newExc issue(s) logged"
+        } elseif ($statuses.Count -gt 0 -and $okCount -eq 0 -and 'NotCollected' -in $statuses) {
+            $mark = '[-]'; $color = 'DarkGray'; $stepTally.NotAvailable++
+            $detail = $(if ($naNote) { $naNote } else { 'not available' })
+        } else {
+            $mark = '[+]'; $color = 'Green'; $stepTally.Ok++
+            $detail = $okNote
+        }
+        if ($detail.Length -gt 70) { $detail = $detail.Substring(0, 67) + '...' }
+        Write-Host (("`r  {0} {1,-50}{2,6:N1}s  {3}" -f $mark, $Label, $sw.Elapsed.TotalSeconds, $detail).PadRight(130)) -ForegroundColor $color
+        foreach ($x in ($warn | Select-Object -Unique)) {
+            $msg = "$x".Split([char]10)[0].Trim()
+            if ($msg.Length -gt 100) { $msg = $msg.Substring(0, 97) + '...' }
+            Write-Host "        warning: $msg" -ForegroundColor DarkYellow
+        }
+    }
+
+    if ($conn.Graph) {
+        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
+        Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
+        Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
+        Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
+        Invoke-TPCollectorStep 'Directory role assignments'             'Invoke-TPCollectAADRoles'
+        Invoke-TPCollectorStep 'PIM schedules and access reviews'       'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance'
+        Invoke-TPCollectorStep 'Guests, stale accounts, OAuth, licenses' 'Invoke-TPCollectAADInventory'
+        Invoke-TPCollectorStep 'Application (app-only) permissions'     'Invoke-TPCollectAADAppPermissions'
+        Invoke-TPCollectorStep 'Group creation and device settings'     'Invoke-TPCollectAADDirectorySettings'
+        # The group list for the group hygiene view; members (a request or more
+        # per group) only when its files are asked for.
+        Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
+        # Only a budget the operator gave is passed; otherwise the collector's
+        # own default stands (one definition, in the collector).
+        $signInParams = @{}
+        if ($SignInEvidenceBudgetMinutes -gt 0) { $signInParams['TimeBudgetSeconds'] = $SignInEvidenceBudgetMinutes * 60 }
+        if (-not $SkipSignInEvidence) {
+            Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence' -Params $signInParams
+        }
+        if (-not $SkipCAWhatIf) {
+            # Microsoft's What If evaluation for a sample of users and the approved
+            # break-glass accounts (Maester MT.1033 / MT.1034). Read-only: the
+            # evaluate action changes nothing; see Lib/Invoke-TPCAWhatIf.ps1.
+            $whatIfEmergency = @()
+            try {
+                $eaRecord = Get-TPBaselineExceptions -TenantDomain ([string]$conn.TenantDomain)
+                $eaMap = Get-TPObjectField -Item $eaRecord -Key 'EmergencyAccess' -Default $null
+                if ($eaMap -is [System.Collections.IDictionary]) { $whatIfEmergency = @($eaMap.Keys | Where-Object { [string]$_ -like 'user:*' } | ForEach-Object { ([string]$_).Substring(5) }) }
+            } catch { Write-Verbose "Emergency access record not read: $($_.Exception.Message)" }
+            Invoke-TPCollectorStep 'Conditional Access What If (sample)'    'Invoke-TPCollectAADCAWhatIf' -Params @{ EmergencyAccessUserIds = $whatIfEmergency }
+        }
+
+        if (-not $SkipSharePoint) {
+            Write-TPCollectorGroup 'SharePoint and OneDrive' -Function 'Invoke-TPCollectSharePoint'
+            Invoke-TPCollectorStep 'Tenant sharing settings'            'Invoke-TPCollectSharePoint'
+        }
+        if (-not $SkipIntune) {
+            Write-TPCollectorGroup 'Intune' -Function 'Invoke-TPCollectIntuneEndpointSecurity', 'Invoke-TPCollectIntuneDeviceCompliance', 'Invoke-TPCollectIntuneAppProtection'
+            Invoke-TPCollectorStep 'Endpoint security (LAPS, ASR, AV, EDR)' 'Invoke-TPCollectIntuneEndpointSecurity'
+            Invoke-TPCollectorStep 'Compliance, enrollment, WHfB, updates'  'Invoke-TPCollectIntuneDeviceCompliance'
+            Invoke-TPCollectorStep 'App protection and configuration'       'Invoke-TPCollectIntuneAppProtection'
+        }
+        if (-not $SkipPowerPlatform -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectPowerPlatform', 'Invoke-TPCollectCopilotStudio')) {
+            Write-TPCollectorGroup 'Power Platform'
+            if (-not $ManagedIdentity -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
+                Write-Host "      A browser sign-in may open (same account). Use -SkipPowerPlatform to skip." -ForegroundColor DarkGray
+            }
+            Invoke-TPCollectorStep 'Environments, tenant isolation, DLP'    'Invoke-TPCollectPowerPlatform'
+            # After the Power Platform collector: it reuses that environment list.
+            Invoke-TPCollectorStep 'Copilot Studio agents (Dataverse)'      'Invoke-TPCollectCopilotStudio'
+        }
+    }
+
+    if ($conn.EXO) {
+        Write-TPCollectorGroup 'Exchange Online and Defender' -Function 'Invoke-TPCollectEXOMailboxConfig', 'Invoke-TPCollectEXOConnectionFilter', 'Invoke-TPCollectEXOInventory', 'Invoke-TPCollectDefender'
+        Invoke-TPCollectorStep 'Organization and transport settings'   'Invoke-TPCollectEXOMailboxConfig', 'Invoke-TPCollectEXOConnectionFilter'
+        Invoke-TPCollectorStep 'Mailboxes: forwarding, audit, SMTP AUTH' 'Invoke-TPCollectEXOInventory'
+        Invoke-TPCollectorStep 'Defender for Office 365 policies'       'Invoke-TPCollectDefender'
+    }
+
+    # DNS is public: it needs a domain list, not an Exchange session. The
+    # collector takes accepted domains from Exchange when they were collected
+    # and falls back to Graph verifiedDomains otherwise, so an Exchange
+    # connection failure must not take the DNS controls with it (it did on
+    # the first live run: three Minimum controls lost to a session error).
+    if (-not $SkipDNS -and ($conn.Graph -or $conn.EXO)) {
+        Write-TPCollectorGroup 'DNS' -Function 'Invoke-TPCollectDNSEmailRecords'
+        $dnsParams = if ($DnsDomains) { @{ Domains = $DnsDomains } } else { @{} }
+        Invoke-TPCollectorStep 'SPF, DKIM, DMARC, MTA-STS, DNSSEC, CAA' 'Invoke-TPCollectDNSEmailRecords' -Params $dnsParams
+    }
+
+    if ($conn.Teams -and -not $SkipTeams) {
+        Write-TPCollectorGroup 'Teams' -Function 'Invoke-TPCollectTeams'
+        Invoke-TPCollectorStep 'Meetings, external access, messaging'   'Invoke-TPCollectTeams'
+    }
+
+    if ($conn.IPPSSession -and -not $SkipPurview) {
+        Write-TPCollectorGroup 'Purview' -Function 'Invoke-TPCollectPurview'
+        Invoke-TPCollectorStep 'Audit, DLP, retention, labels'          'Invoke-TPCollectPurview'
+    }
+
+    # Copilot collector runs after Purview so it can reuse label/DLP/audit raw data
+    if ($conn.Graph) {
+        Write-TPCollectorGroup 'Microsoft 365 Copilot' -Function 'Invoke-TPCollectM365Copilot'
+        Invoke-TPCollectorStep 'Licensing, labels, DLP, Copilot Studio' 'Invoke-TPCollectM365Copilot'
+    }
+
+    # Endpoint compliance results. No connection required: the endpoints already
+    # ran the collector and the RMM already gathered the output. This reads
+    # files, nothing else.
+    if ($DeviceResults) {
+        Write-TPCollectorGroup 'Endpoints'
+        Invoke-TPCollectorStep 'Device compliance results'              'Invoke-TPCollectDeviceCompliance' -Params @{ ResultsPath = $DeviceResults }
+        $devRaw = Get-TPRawData -Key 'Device-Compliance'
+        if ($devRaw -and $devRaw.Success) {
+            # Counted from the devices, not as DeviceCount - ElevatedCount: a result file that did
+            # not record Elevated ($null) is not a device known to have run without administrative rights.
+            $ne = @(@($devRaw.Data.Devices) | Where-Object { (Get-TPObjectField -Item $_ -Key 'Elevated' -Default $null) -eq $false }).Count
+            if ($ne -gt 0) {
+                Write-Host "        $ne device(s) ran without administrative rights — encryption, TPM, Secure Boot and audit-policy checks are unassessed on those, not passed." -ForegroundColor DarkYellow
+            }
+        }
+    }
+
+    $t = $stepTally
+    $tallyColor = if ($t.Failed -gt 0) { 'Red' } elseif ($t.Issues -gt 0) { 'Yellow' } else { 'Green' }
+    $tallyText = "$($t.Ok) collected, $($t.Issues) with issues, $($t.Failed) failed"
+    if ($t.NotAvailable -gt 0) { $tallyText += ", $($t.NotAvailable) not available" }
+    if ($t.Issues + $t.Failed -gt 0) { $tallyText += '. Details: Exceptions array in the results JSON' }
+    Write-Host ""
+    Write-Host "  $tallyText" -ForegroundColor $tallyColor
+
+}
+
+function Invoke-TPEvaluatePhase {
+    # Runs the evaluators (all, -Quick's or the selection's), the post-evaluation
+    # passes, and builds the report metadata. Returns the findings, the metadata
+    # and the base name of the output files.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Connection,
+        [AllowNull()] $ControlSelection,
+        [switch] $Quick,
+        [string] $UserPrincipalName,
+        [string] $ThirdPartyEDR,
+        [string] $ThirdPartyAwareness,
+        [string] $ToolVersion,
+        [AllowNull()] $Brand
+    )
+    $conn = $Connection
+    # ── Run evaluators ───────────────────────────────────────────────────────
+    Write-Host ""
+    Write-Host "[-] Running evaluators..." -ForegroundColor Cyan
+
+    # Evaluator invocation is delegated to the module's Invoke-TPEvaluatorSafe,
+    # which additionally back-fills an 'Error' finding for any control an
+    # evaluator owns but fails to assess — so a single evaluator bug can never
+    # silently drop a control from the report. See Lib/Invoke-TPEvaluatorSafe.ps1.
+
+    # All evaluators discovered by name from the loaded module
+    $evaluators = @(Get-Command -Module TenantPosture -Name 'Test-TPControl*' -ErrorAction SilentlyContinue |
+                    Select-Object -ExpandProperty Name)
+
+    # ── -Quick: filter evaluators to those that handle Critical / High controls
+    # NOTE: filter is by evaluator FUNCTION name, so any workload-level function
+    # that handles BOTH Critical/High and Medium/Low controls (DEF-1.x, PVW-*,
+    # SPO-*, etc) will still emit its Low/Medium findings. The maturity badge
+    # and HTML score ring reflect the actual set, not the requested severity
+    # range. Treat -Quick as "skip the workloads that ONLY have low-severity
+    # checks" rather than "skip every Low/Medium finding."
+    if ($Quick) {
+        $highSevEvaluators = @{}
+        # Fail-closed: a corrupt controls.json must not silently produce a
+        # filter that excludes every evaluator and exits 2 ("no findings").
+        # The outer try/catch already turns this into fatal=4 with a message.
+        foreach ($ctrl in (Get-TPControlDefinitions)) {
+            if ($ctrl.Severity -in @('Critical','High') -and $ctrl.EvaluatorFunction) {
+                $highSevEvaluators[$ctrl.EvaluatorFunction] = $true
+            }
+        }
+        # Test-TPControlDevice owns the 39 DEV-* endpoint checks (3 Critical,
+        # 20 High) defined in Config/device-controls.json, NOT controls.json, so
+        # the loop above never sees it and -Quick silently dropped every
+        # endpoint finding even when -DeviceResults was supplied. Keep it in
+        # the Quick set explicitly.
+        $highSevEvaluators['Test-TPControlDevice'] = $true
+        $beforeCount = $evaluators.Count
+        $evaluators  = @($evaluators | Where-Object { $highSevEvaluators.ContainsKey($_) })
+        Write-Host "  [i] Quick mode: $($evaluators.Count) of $beforeCount evaluators (workloads with Critical+High only; lower-severity findings inside those workloads still surface)" -ForegroundColor Yellow
+    }
+
+    # A partial run (-ControlId) runs only the evaluators of the selected controls.
+    if ($null -ne $controlSelection) {
+        $beforeCount = $evaluators.Count
+        $evaluators  = @($evaluators | Where-Object { $_ -in @($controlSelection.EvaluatorFunctions) })
+        Write-Host "  [i] Partial run: $($evaluators.Count) of $beforeCount evaluators (the evaluators of the $($controlSelection.SelectedCount) selected control(s))" -ForegroundColor Yellow
+    }
+
+    foreach ($ev in $evaluators) {
+        Invoke-TPEvaluatorSafe -EvaluatorFunction $ev
+    }
+
+    # The post-evaluation passes, in their one order (Lib/Invoke-TPPostEvaluation.ps1),
+    # over the findings in module state. The approval record is the CONNECTED
+    # tenant's. On a partial run, findings a shared evaluator emitted for controls
+    # the operator did not select (Test-TPControlDefender owns six) are dropped
+    # last, after every verdict-changing step, and recorded in the metadata.
+    $postParams = @{
+        ThirdPartyEDR       = [string]$ThirdPartyEDR
+        ThirdPartyAwareness = [string]$ThirdPartyAwareness
+        TenantDomain        = [string]$conn.TenantDomain
+    }
+    if ($null -ne $controlSelection) { $postParams['SelectedControlIds'] = @($controlSelection.SelectedControlIds) }
+    $post = Invoke-TPPostEvaluation @postParams
+    $selectionDropped = @($post.SelectionDropped)
+    foreach ($line in $post.Messages) { Write-Host "  [i] $line" -ForegroundColor DarkGray }
+
+    $findings = Get-TPFindings
+    Write-Host "  [+] $($findings.Count) findings evaluated" -ForegroundColor Green
+
+    # ── Build report metadata ────────────────────────────────────────────────
+    $tenantTag = if ($conn.TenantDomain) { ($conn.TenantDomain -split '\.')[0] } else { 'tenant' }
+    # OWASP A01 — strip any non-[a-zA-Z0-9-] before using tenantTag in a file path
+    $tenantTag = $tenantTag -replace '[^a-zA-Z0-9-]', ''
+    if (-not $tenantTag) { $tenantTag = 'tenant' }
+    $baseName = "$tenantTag-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+
+    $reportMetadata = @{
+        TenantDomain   = $conn.TenantDomain
+        TenantId       = $conn.TenantId
+        # The account that actually signed in when no UPN was given (the GUI
+        # and -TenantDomain runs), so the report never names nobody.
+        Operator       = $(if ($UserPrincipalName) { $UserPrincipalName } elseif (Get-Command Get-MgContext -ErrorAction SilentlyContinue) { [string](Get-MgContext).Account } else { '' })
+        AssessmentDate = (Get-Date).ToString('MMMM dd, yyyy')
+        AssessmentTime = (Get-Date).ToString('o')
+        ToolVersion    = $ToolVersion
+        Brand          = $Brand
+        QuickScan      = [bool]$Quick
+        ThirdPartyEDR  = [string]$ThirdPartyEDR
+        ThirdPartyAwareness = [string]$ThirdPartyAwareness
+    }
+    # The selection is part of the record: a partial run's results file says it
+    # is partial, and a republish of it stays partial.
+    if ($null -ne $controlSelection) {
+        $reportMetadata['ControlSelection'] = ConvertTo-TPControlSelectionRecord -Selection $controlSelection -DroppedFindings $selectionDropped
+        Set-TPControlSelection -Selection $reportMetadata['ControlSelection']
+    }
+
+    return [ordered]@{ Findings = $findings; ReportMetadata = $reportMetadata; BaseName = $baseName }
+}
+
+
+function Invoke-TPPublishPhase {
+    # Writes the results JSON and every report the run asked for, from the findings,
+    # the metadata and the views. Returns nothing; each file is named as it is written.
+    [CmdletBinding()]
+    param(
+        [AllowNull()] $Connection,
+        [AllowNull()] $Findings,
+        [AllowNull()] $ReportMetadata,
+        [AllowNull()] $BaseName,
+        [AllowNull()] $ClientLookup,
+        [AllowNull()] $ProofBefore,
+        [AllowNull()] $BaselinePlan,
+        [AllowNull()] $BaselineCompliance,
+        [AllowNull()] $BaselineRegressions,
+        [AllowNull()] $BaselinePlanComparison,
+        [AllowNull()] $ChangeImpactView,
+        [AllowNull()] $CAChecklistView,
+        [AllowNull()] $IntuneChecklistView,
+        [AllowNull()] $AccountLifecycleView,
+        [AllowNull()] $GroupHygieneView,
+        [AllowNull()] $ScapView,
+        [string] $OutputPath,
+        [string] $TenantDomain,
+        [string] $ClientName,
+        [string] $Framework,
+        [string] $BaselineResults,
+        [string] $ScubaResultsPath,
+        [string] $SSPAnswers,
+        [string] $SSPQuestionnaireFamily,
+        [string] $ManualReviewWorkload,
+        [string] $MonthlyDeltaPath,
+        [string] $MonthlyPriorPath,
+        [switch] $JsonOnly,
+        [switch] $Pdf,
+        [switch] $SkipReportSite,
+        [switch] $AllFiles,
+        [switch] $NISTMatrix,
+        [switch] $ImprovementPlan,
+        [switch] $SecurityReview,
+        [switch] $HIPAA,
+        [switch] $BOD2501,
+        [switch] $SSP,
+        [switch] $SSPQuestionnaire,
+        [switch] $ManualReviewQuestionnaire,
+        [switch] $PhysicalReviewQuestionnaire,
+        [switch] $ChangeImpact,
+        [switch] $CAChecklist,
+        [switch] $IntuneChecklist,
+        [switch] $AccountLifecycle,
+        [switch] $GroupHygiene,
+        [switch] $OnboardingReport,
+        [switch] $ProspectSnapshot,
+        [switch] $MonthlyReport
+    )
+    $conn = $Connection
+    Write-Host ""
+    Write-Host "[-] Generating reports..." -ForegroundColor Cyan
+    # One aligned line per file, named by its leaf; the folder is printed once.
+    # A table, so the nested function below updates this phase's copy.
+    $reportFolder = @{ Shown = $false }
+    function Write-TPReportFile {
+        param([string] $Label, [string] $Path)
+        if (-not $reportFolder.Shown) {
+            Write-Host "  Folder: $(Split-Path -Path $Path -Parent)" -ForegroundColor DarkGray
+            $reportFolder.Shown = $true
+        }
+        Write-Host ('  [+] {0,-34} {1}' -f $Label, (Split-Path -Path $Path -Leaf)) -ForegroundColor Green
+    }
+
+    $jsonPath = Join-Path $OutputPath "$baseName-results.json"
+    # Capture the raw-data snapshot for drift detection on the NEXT run. The
+    # delta publisher compares this snapshot against a future run's snapshot to
+    # surface raw configuration changes (new CA policies, new admin assignments,
+    # new OAuth apps, DMARC policy regression) — not just finding state changes.
+    $rawDataSnapshot = if (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) {
+        Get-TPRawData
+    } else { @{} }
+    # TOCTOU fix (v4.6.3 P2): Set-TPSensitiveFileContent pre-creates the file
+    # and applies the ACL BEFORE any tenant data is written. Previously the
+    # file inherited the parent directory's permissions during Out-File and was
+    # only restricted afterwards via Set-Acl — on a shared MSP workstation a
+    # co-resident process polling the output dir could read tenant data in
+    # that small window.
+    $jsonPayload = @{
+        Metadata    = $reportMetadata
+        Findings    = $findings
+        RawData     = $rawDataSnapshot
+        Exceptions  = (Get-TPExceptions)
+        Coverage    = (Get-TPCoverage)
+        Connections = $conn
+        # The NRG baseline is the integration contract for whatever consumes
+        # these results later: per required control the observed state,
+        # constraint, disposition, evidence timestamp and freshness, and
+        # effectiveness, plus the regressions against the prior run.
+        BaselineCompliance  = $baselineCompliance
+        BaselineRegressions = $baselineRegressions
+        BaselinePlan        = $baselinePlan
+        BaselinePlanComparison = $baselinePlanComparison
+        # Open findings sorted by what fixing them disturbs, with the accounts the
+        # run's data shows each risky change would affect (UPN and display name only).
+        ChangeImpact        = $changeImpactView
+        # Maester's Conditional Access checks and the report-only policy bodies.
+        CAChecklist         = $caChecklistView
+        # Maester's Intune and endpoint checks.
+        IntuneChecklist     = $intuneChecklistView
+        # Leavers and direct access, naming accounts by display name and UPN.
+        AccountLifecycle    = $accountLifecycleView
+        # Group names against the client's convention and likely duplicate groups,
+        # by display name and object id (no member is named).
+        GroupHygiene        = $groupHygieneView
+        # Imported SCAP (XCCDF) endpoint results: a separate view, never scored.
+        ScapView            = $scapView
+    } | ConvertTo-Json -Depth 12
+    Set-TPSensitiveFileContent -Path $jsonPath -Content $jsonPayload
+    Write-TPReportFile 'JSON' $jsonPath
+    Write-Host "      Holds sensitive tenant inventory (CA policies, admin assignments, OAuth apps); access restricted to you and administrators." -ForegroundColor Yellow
+
+    # Proof of fix: this run against the -ProofAgainst file, read back from the
+    # results file just written so the certificate's hash is of the file on disk.
+    if ($null -ne $proofBefore) {
+        try {
+            $proofAfter = Read-TPRunRecord -Path $jsonPath -Hash
+            $proof = Get-TPRemediationProof -Before $proofBefore -After $proofAfter
+            if ($proof.Available) {
+                $proofFiles = Publish-TPRemediationProof -Proof $proof -OutputPath $OutputPath
+                Write-TPReportFile 'Proof of fix (html)' $proofFiles.Html
+                Write-TPReportFile 'Proof of fix (md)' $proofFiles.Markdown
+                Write-Host "      $($proof.Headline)." -ForegroundColor Cyan
+            } else {
+                Write-Host "  [!] Proof of fix not written: $($proof.Note)" -ForegroundColor Yellow
+            }
+        } catch { Write-Warning "Proof of fix publish failed: $($_.Exception.Message)" }
+    }
+
+    if (-not $JsonOnly) {
+        # ── Audit-finding fix (HIGH #2): every secondary report file gets the same
+        #    ACL hardening as the JSON baseline. They all contain the same tenant
+        #    inventory data (CA policies, admin UPNs, OAuth grants, DMARC records)
+        #    rendered into a different format. Inherited permissions on a shared
+        #    MSP workstation or synced OneDrive would otherwise make these world-
+        #    readable. Set-TPSensitiveFileAcl is a no-op on non-Windows.
+        # ── Build in-report downloads for the consolidated single-file report ────
+        # The default profile writes only the HTML report + JSON. So the report
+        # itself CARRIES the small text deliverables (remediation script, findings
+        # CSV) as embedded <a download> data-URI buttons instead of scattering
+        # sidecar files. Under -AllFiles these are ALSO written standalone.
+        $reportAttachments = @()
+
+        # Findings CSV — small, always embeddable.
+        try {
+            $csvText = @($findings | ForEach-Object {
+                [pscustomobject][ordered]@{
+                    ControlId = $_.ControlId
+                    Severity  = $_.Severity
+                    State     = $_.State
+                    Category  = $_.Category
+                    Title     = $_.Title
+                }
+            }) | ConvertTo-Csv -NoTypeInformation | Out-String
+            if (-not [string]::IsNullOrWhiteSpace($csvText)) {
+                $reportAttachments += @{ Label = 'Findings (CSV)'; FileName = "$baseName-findings.csv"; Mime = 'text/csv'; Content = $csvText }
+            }
+        } catch { Write-Warning "Findings CSV build failed: $($_.Exception.Message)" }
+
+        # Remediation script — generate once; embed its content, and (under
+        # -AllFiles) also leave it as a standalone .ps1. In the default profile the
+        # sidecar file is removed after its content is captured for embedding.
+        if (Get-Command Publish-TPRemediationScript -ErrorAction SilentlyContinue) {
+            $rsPath = Join-Path $OutputPath "$baseName-remediation.ps1"
+            try {
+                Publish-TPRemediationScript -Metadata $reportMetadata -Findings $findings -OutputPath $rsPath
+                $remContent = Get-Content -Raw -LiteralPath $rsPath -ErrorAction Stop
+                if (-not [string]::IsNullOrWhiteSpace($remContent)) {
+                    $reportAttachments += @{ Label = 'Remediation script (PowerShell)'; FileName = "$baseName-remediation.ps1"; Mime = 'text/plain'; Content = $remContent }
+                }
+                if ($AllFiles) {
+                    Set-TPSensitiveFileAcl -Path $rsPath -ErrorAction SilentlyContinue
+                    Write-TPReportFile 'Remediation' $rsPath
+                } else {
+                    # Consolidated profile: the content is embedded in the HTML —
+                    # don't leave the sidecar file (and don't leave tenant data on
+                    # disk unnecessarily).
+                    Remove-Item -LiteralPath $rsPath -Force -ErrorAction SilentlyContinue
+                }
+            } catch { Write-Warning "Remediation publish failed: $($_.Exception.Message)" }
+        }
+
+        # HTML report (always in a non-JsonOnly run) — carries the embedded downloads.
+        if (Get-Command Publish-TPAssessmentHTML -ErrorAction SilentlyContinue) {
+            $htmlPath = Join-Path $OutputPath "$baseName-assessment.html"
+            try {
+                $fwSelection = if ($Framework -eq 'All') { @('CIS','SCuBA','NIST','CMMC') } else { @($Framework) }
+                Publish-TPAssessmentHTML -Metadata $reportMetadata -Findings $findings -Connections $conn -OutputPath $htmlPath -Attachments $reportAttachments -Frameworks $fwSelection -BaselineRegressions $baselineRegressions -BaselinePlanComparison $baselinePlanComparison
+                Write-TPReportFile 'HTML' $htmlPath
+                Set-TPSensitiveFileAcl -Path $htmlPath -ErrorAction SilentlyContinue
+            } catch {
+                $stack = $_.ScriptStackTrace
+                Write-Warning "HTML failed: $($_.Exception.Message)"
+                Write-Warning "Stack: $stack"
+            }
+        }
+
+        # ── Standalone sidecar deliverables (only with -AllFiles) ────────────────
+        # Every file below contains the same tenant inventory (CA policies, admin
+        # UPNs, OAuth grants, DMARC records) in a different format, so each gets the
+        # same ACL hardening as the JSON baseline. Set-TPSensitiveFileAcl is a
+        # no-op on non-Windows.
+        if ($AllFiles) {
+            # Markdown summary
+            if (Get-Command Publish-TPAssessmentSummary -ErrorAction SilentlyContinue) {
+                $mdPath = Join-Path $OutputPath "$baseName-assessment.md"
+                try {
+                    Publish-TPAssessmentSummary -Metadata $reportMetadata -Findings $findings -Connections $conn -OutputPath $mdPath -BaselineRegressions $baselineRegressions -BaselinePlanComparison $baselinePlanComparison
+                    Write-TPReportFile 'Markdown' $mdPath
+                    Set-TPSensitiveFileAcl -Path $mdPath -ErrorAction SilentlyContinue
+                } catch { Write-Warning "Markdown publish failed: $($_.Exception.Message)" }
+            }
+
+            # Remediation playbook + executive summary
+            if (Get-Command Publish-TPRemediationPlaybook -ErrorAction SilentlyContinue) {
+                $pbPath     = Join-Path $OutputPath "$baseName-playbook.md"
+                $execPath   = Join-Path $OutputPath "$baseName-executive.md"
+                $pbHtmlPath = Join-Path $OutputPath "$baseName-playbook.html"
+                try {
+                    Publish-TPRemediationPlaybook `
+                        -Metadata $reportMetadata `
+                        -Findings $findings `
+                        -Connections $conn `
+                        -OutputPath $pbPath `
+                        -ExecutivePath $execPath `
+                        -HtmlOutputPath $pbHtmlPath
+                    Write-TPReportFile 'Playbook (md)' $pbPath
+                    Write-TPReportFile 'Playbook (html)' $pbHtmlPath
+                    Write-TPReportFile 'Executive' $execPath
+                    Set-TPSensitiveFileAcl -Path $pbPath     -ErrorAction SilentlyContinue
+                    Set-TPSensitiveFileAcl -Path $execPath   -ErrorAction SilentlyContinue
+                    Set-TPSensitiveFileAcl -Path $pbHtmlPath -ErrorAction SilentlyContinue
+                } catch { Write-Warning "Playbook publish failed: $($_.Exception.Message)" }
+            }
+
+            # XLSX compliance matrix
+            if (Get-Command Publish-TPComplianceMatrix -ErrorAction SilentlyContinue) {
+                $xlsxPath = Join-Path $OutputPath "$baseName-compliance-matrix.xlsx"
+                try {
+                    Publish-TPComplianceMatrix -Metadata $reportMetadata -Findings $findings -OutputPath $xlsxPath
+                    Write-TPReportFile 'XLSX matrix' $xlsxPath
+                    Set-TPSensitiveFileAcl -Path $xlsxPath -ErrorAction SilentlyContinue
+                } catch { Write-Warning "XLSX publish failed: $($_.Exception.Message)" }
+            }
+        }
+
+        # Standalone NIST 800-53 Rev 5 matrix. Separate from -AllFiles so an
+        # 800-53 client can be served without generating every other sidecar, and
+        # implied by -AllFiles so the consolidated profile stays a superset.
+        if (($NISTMatrix -or $AllFiles) -and (Get-Command Publish-TPNISTMatrix -ErrorAction SilentlyContinue)) {
+            $nistPath = Join-Path $OutputPath "$baseName-nist-800-53-matrix.md"
+            try {
+                Publish-TPNISTMatrix -Metadata $reportMetadata -Findings $findings -OutputPath $nistPath
+                Write-TPReportFile 'NIST matrix (md)' $nistPath
+                Set-TPSensitiveFileAcl -Path $nistPath -ErrorAction SilentlyContinue
+                # The HTML and XLSX sidecars carry the same findings as the
+                # Markdown and get the same file restriction.
+                foreach ($ext in '.html', '.xlsx') {
+                    $side = [System.IO.Path]::ChangeExtension($nistPath, $ext)
+                    if (Test-Path -LiteralPath $side) {
+                        Write-TPReportFile "NIST matrix ($($ext.TrimStart('.')))" $side
+                        Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                    }
+                }
+            } catch { Write-Warning "NIST matrix publish failed: $($_.Exception.Message)" }
+        }
+
+        # System Security Plan (NIST SP 800-171 Rev 2 / CMMC Level 2). Same shape as
+        # the NIST matrix above: its own switch so a defense-contractor client can
+        # be served without every other sidecar, and implied by -AllFiles.
+        if (($SSP -or $AllFiles) -and (Get-Command Publish-TPSSP -ErrorAction SilentlyContinue)) {
+            $sspPath = Join-Path $OutputPath "$baseName-ssp-800-171.md"
+            try {
+                # Prefer the operator-supplied -TenantDomain when given. Under GDAP
+                # batch mode, $reportMetadata.TenantDomain is derived by
+                # Connect-TPServices from the SIGNED-IN ACCOUNT's UPN, which is
+                # the MSP's own domain, not the client's — looking the answers
+                # file up by that value attaches the MSP's own SSP narratives to
+                # every client. -TenantDomain is the client the operator actually
+                # asked to assess and is unambiguous whenever it is supplied.
+                # NOTE: Invoke-TPBatchAssessment.ps1 does not yet pass
+                # -TenantDomain through to this orchestrator for GDAP clients, so
+                # this alone does not close the gap in batch mode — that
+                # batch-runner wiring (and correcting how Connect-TPServices
+                # derives TenantDomain) is a separate follow-up.
+                $sspClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
+                $sspAnswerSet = if ($SSPAnswers) {
+                    Get-TPSSPAnswers -Path $SSPAnswers
+                } else {
+                    Get-TPSSPAnswers -ClientName $sspClient
+                }
+                $sspPosture = Get-TPSSPPosture -Findings $findings -Answers $sspAnswerSet
+                Publish-TPSSP -Posture $sspPosture -Metadata $reportMetadata -Answers $sspAnswerSet `
+                    -OutputPath $sspPath -ClientName $sspClient
+                Write-TPReportFile 'SSP (md)' $sspPath
+                Set-TPSensitiveFileAcl -Path $sspPath -ErrorAction SilentlyContinue
+                foreach ($ext in @('.html', '.xlsx')) {
+                    $side = [System.IO.Path]::ChangeExtension($sspPath, $ext)
+                    if (Test-Path -LiteralPath $side) {
+                        Write-TPReportFile "SSP ($($ext.TrimStart('.')))" $side
+                        Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                    }
+                }
+                # The count of unanswered requirements is the number that decides
+                # whether this plan can be signed, so it is said at the console
+                # rather than left for someone to find on page forty.
+                $openCount = @($sspPosture['Requirements'] | Where-Object {
+                    $_['MappedControls'] -eq 0 -and -not $_['Narrative'] -and $_['StatusSource'] -eq 'None'
+                }).Count
+                if ($openCount -gt 0) {
+                    Write-Host "      $openCount of 110 requirements still need a written answer — see 'Still to answer'." -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "SSP publish failed: $($_.Exception.Message)" }
+        }
+
+        # HIPAA Security Rule readiness view. A view over the findings like the SSP:
+        # it creates no finding and moves no score.
+        if (($HIPAA -or $AllFiles) -and (Get-Command Publish-TPHipaaReadiness -ErrorAction SilentlyContinue)) {
+            $hipaaPath = Join-Path $OutputPath "$baseName-hipaa-readiness.md"
+            try {
+                $hipaaPosture = Get-TPHipaaReadiness -Findings $findings
+                Publish-TPHipaaReadiness -Posture $hipaaPosture -Metadata $reportMetadata -OutputPath $hipaaPath
+                if (Test-Path -LiteralPath $hipaaPath) {
+                    Write-TPReportFile 'HIPAA readiness (md)' $hipaaPath
+                    Set-TPSensitiveFileAcl -Path $hipaaPath -ErrorAction SilentlyContinue
+                    $hipaaHtml = [System.IO.Path]::ChangeExtension($hipaaPath, '.html')
+                    if (Test-Path -LiteralPath $hipaaHtml) {
+                        Write-TPReportFile 'HIPAA readiness (html)' $hipaaHtml
+                        Set-TPSensitiveFileAcl -Path $hipaaHtml -ErrorAction SilentlyContinue
+                    }
+                    $hs = $hipaaPosture['Summary']
+                    Write-Host "      $($hs['Total'] - $hs['EvidenceCollected']) of $($hs['Total']) HIPAA Security Rule items have no evidence from this run: $($hs['AttestationRequired']) have no mapped tenant check and need documents, interviews or a walkthrough; $($hs['Mapped'] - $hs['EvidenceCollected']) have mapped checks that produced none." -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "HIPAA readiness publish failed: $($_.Exception.Message)" }
+
+            # The client-facing version: the same view regrouped into what a client
+            # can act on, printable, and a PDF with -Pdf. A partial or quick run is
+            # not written, with a note.
+            if (Get-Command Publish-TPHipaaClientReport -ErrorAction SilentlyContinue) {
+                try {
+                    $hipaaClient = if ($ClientName) { $ClientName }
+                                   else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
+                    $hipaaModel = Get-TPHipaaClientReport -Findings $findings -Metadata $reportMetadata -ClientName $hipaaClient
+                    if ($hipaaModel.Available) {
+                        $hipaaFiles = Publish-TPHipaaClientReport -Model $hipaaModel -OutputPath (Join-Path $OutputPath "$baseName-hipaa-report.html") -Pdf:$Pdf
+                        Write-TPReportFile 'HIPAA client report (html)' $hipaaFiles.Html
+                        if ($hipaaFiles.Pdf) { Write-TPReportFile 'HIPAA client report (pdf)' $hipaaFiles.Pdf }
+                        elseif ($hipaaFiles.PdfNote) { Write-Host "  [!] $($hipaaFiles.PdfNote)" -ForegroundColor Yellow }
+                    } else {
+                        Write-Host "  [i] HIPAA client report not written: $($hipaaModel.Note)" -ForegroundColor DarkGray
+                    }
+                } catch { Write-Warning "HIPAA client report publish failed: $($_.Exception.Message)" }
+            }
+        }
+
+        # Client-facing security configuration review (the CA and Intune checklists
+        # in plain language). A partial or quick run is not written, with a note.
+        if (($SecurityReview -or $AllFiles) -and (Get-Command Publish-TPSecurityReviewReport -ErrorAction SilentlyContinue)) {
+            try {
+                $reviewClient = if ($ClientName) { $ClientName }
+                                else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
+                $reviewModel = Get-TPSecurityReviewReport -CAChecklist $caChecklistView -IntuneChecklist $intuneChecklistView -AccountLifecycle $accountLifecycleView -Metadata $reportMetadata -ClientName $reviewClient
+                if ($reviewModel.Available) {
+                    $reviewFiles = Publish-TPSecurityReviewReport -Model $reviewModel -OutputPath (Join-Path $OutputPath "$baseName-security-review.html") -Pdf:$Pdf
+                    Write-TPReportFile 'Security review (html)' $reviewFiles.Html
+                    if ($reviewFiles.Pdf) { Write-TPReportFile 'Security review (pdf)' $reviewFiles.Pdf }
+                    elseif ($reviewFiles.PdfNote) { Write-Host "  [!] $($reviewFiles.PdfNote)" -ForegroundColor Yellow }
+                } else {
+                    Write-Host "  [i] Security review not written: $($reviewModel.Note)" -ForegroundColor DarkGray
+                }
+            } catch { Write-Warning "Security review publish failed: $($_.Exception.Message)" }
+        }
+
+        if ($Pdf -and -not ($HIPAA -or $SecurityReview -or $AllFiles)) {
+            Write-Host "  [i] -Pdf prints the client-facing reports; add -HIPAA or -SecurityReview to write them." -ForegroundColor DarkGray
+        }
+
+        # BOD 25-01 required-configurations view. A view over the findings like the
+        # HIPAA view: it creates no finding and moves no score.
+        if (($BOD2501 -or $AllFiles) -and (Get-Command Publish-TPBod2501View -ErrorAction SilentlyContinue)) {
+            $bodPath = Join-Path $OutputPath "$baseName-bod-25-01.md"
+            try {
+                $bodArgs = @{ Findings = $findings }
+                if ($ScubaResultsPath) { $bodArgs.ScubaResultsPath = $ScubaResultsPath }
+                $bodView = Get-TPBod2501View @bodArgs
+                Publish-TPBod2501View -View $bodView -Metadata $reportMetadata -OutputPath $bodPath
+                if (Test-Path -LiteralPath $bodPath) {
+                    Write-TPReportFile 'BOD 25-01 view (md)' $bodPath
+                    Set-TPSensitiveFileAcl -Path $bodPath -ErrorAction SilentlyContinue
+                    $bodHtml = [System.IO.Path]::ChangeExtension($bodPath, '.html')
+                    if (Test-Path -LiteralPath $bodHtml) {
+                        Write-TPReportFile 'BOD 25-01 view (html)' $bodHtml
+                        Set-TPSensitiveFileAcl -Path $bodHtml -ErrorAction SilentlyContinue
+                    }
+                    $bs = $bodView['Summary']
+                    $bn = Get-TPObjectField -Item $bs -Key 'ByStatus' -Default @{}
+                    $bodCounts = (@($bn.Keys) | ForEach-Object { "$($bn[$_]) $_" }) -join '; '
+                    Write-Host "      $($bs['Total']) BOD 25-01 required configurations: $bodCounts. A technical readiness view; ScubaGear's report is what CISA expects." -ForegroundColor Yellow
+                    if ($bodView['IndependentError']) { Write-Warning "BOD 25-01 view: $($bodView['IndependentError'])" }
+                }
+            } catch { Write-Warning "BOD 25-01 view publish failed: $($_.Exception.Message)" }
+        }
+
+        # SSP questionnaire — the manual-evidence half of the SSP, as a document a
+        # client fills in and sends back. Its own opt-in switch, deliberately NOT
+        # implied by -AllFiles: unlike the SSP itself, this is a document meant to
+        # leave the building, not a routine artifact to regenerate on every run.
+        if ($SSPQuestionnaire -and (Get-Command Publish-TPSSPQuestionnaire -ErrorAction SilentlyContinue)) {
+            $sspqPath = Join-Path $OutputPath "$baseName-ssp-questionnaire.md"
+            try {
+                # Reuses the same posture/answers/client resolution as -SSP above
+                # when that switch was also passed this run; computed fresh
+                # otherwise so -SSPQuestionnaire works standalone.
+                $sspqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
+                $sspqAnswerSet = if ($SSPAnswers) {
+                    Get-TPSSPAnswers -Path $SSPAnswers
+                } else {
+                    Get-TPSSPAnswers -ClientName $sspqClient
+                }
+                $sspqPosture = Get-TPSSPPosture -Findings $findings -Answers $sspqAnswerSet
+                Publish-TPSSPQuestionnaire -Posture $sspqPosture -Metadata $reportMetadata `
+                    -OutputPath $sspqPath -ClientName $sspqClient -Family $SSPQuestionnaireFamily
+                Write-TPReportFile 'SSP questionnaire (md)' $sspqPath
+                Set-TPSensitiveFileAcl -Path $sspqPath -ErrorAction SilentlyContinue
+                foreach ($ext in @('.html', '.pdf', '.manifest.json')) {
+                    $side = [System.IO.Path]::ChangeExtension($sspqPath, $ext)
+                    if (Test-Path -LiteralPath $side) {
+                        Write-TPReportFile "SSP questionnaire ($($ext.TrimStart('.')))" $side
+                        Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                    }
+                }
+            } catch { Write-Warning "SSP questionnaire publish failed: $($_.Exception.Message)" }
+        }
+
+        # Manual-review questionnaire — the controls.json counterpart to the SSP
+        # questionnaire above, for the controls Get-TPAssessmentScope classifies
+        # as NoProgrammaticCheck or CollectionIncomplete. Same opt-in shape, same
+        # reason it is not implied by -AllFiles.
+        if ($ManualReviewQuestionnaire -and (Get-Command Publish-TPManualReviewQuestionnaire -ErrorAction SilentlyContinue)) {
+            $mrqPath = Join-Path $OutputPath "$baseName-manual-review.md"
+            try {
+                $mrqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
+                $mrqAnswerSet = Get-TPManualReviewAnswers -ClientName $mrqClient
+                $mrqScope = Get-TPAssessmentScope -Findings $findings
+                Publish-TPManualReviewQuestionnaire -Scope $mrqScope -Answers $mrqAnswerSet -Metadata $reportMetadata `
+                    -OutputPath $mrqPath -ClientName $mrqClient -Workload $ManualReviewWorkload
+                Write-TPReportFile 'Manual review questionnaire (md)' $mrqPath
+                Set-TPSensitiveFileAcl -Path $mrqPath -ErrorAction SilentlyContinue
+                foreach ($ext in @('.html', '.pdf', '.manifest.json')) {
+                    $side = [System.IO.Path]::ChangeExtension($mrqPath, $ext)
+                    if (Test-Path -LiteralPath $side) {
+                        Write-TPReportFile "Manual review questionnaire ($($ext.TrimStart('.')))" $side
+                        Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                    }
+                }
+            } catch { Write-Warning "Manual review questionnaire publish failed: $($_.Exception.Message)" }
+        }
+
+        # Physical and off-tenant review questionnaire. Opt-in like the two above.
+        if ($PhysicalReviewQuestionnaire -and (Get-Command Publish-TPPhysicalReviewQuestionnaire -ErrorAction SilentlyContinue)) {
+            $prqPath = Join-Path $OutputPath "$baseName-physical-review.md"
+            try {
+                $prqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
+                $prqAnswers = Get-TPManualReviewAnswers -ClientName $prqClient -Folder 'physical-review'
+                Publish-TPPhysicalReviewQuestionnaire -Answers $prqAnswers -OutputPath $prqPath -ClientName $prqClient
+                foreach ($ext in @('.md', '.html', '.pdf', '.manifest.json')) {
+                    $side = [System.IO.Path]::ChangeExtension($prqPath, $ext)
+                    if (Test-Path -LiteralPath $side) {
+                        Write-TPReportFile "Physical review questionnaire ($($ext.TrimStart('.')))" $side
+                        Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
+                    }
+                }
+            } catch { Write-Warning "Physical review questionnaire publish failed: $($_.Exception.Message)" }
+        }
+
+        # NIST 800-53 improvement plan. Same shape as the two above: its own switch
+        # so it can be produced without every other sidecar, implied by -AllFiles.
+        if (($ImprovementPlan -or $AllFiles) -and (Get-Command Publish-TPImprovementPlan -ErrorAction SilentlyContinue)) {
+            $planPath = Join-Path $OutputPath "$baseName-nist-improvement-plan.md"
+            try {
+                # Resolved here rather than inside the plan so a tenant whose SKU
+                # query failed is treated as "no license data" — every gated
+                # control lands in Buy first rather than being promised as a quick
+                # win the tenant cannot actually action.
+                $planLicense = if (Get-Command Get-TPTenantLicenseProfile -ErrorAction SilentlyContinue) {
+                    try { Get-TPTenantLicenseProfile } catch { $null }
+                } else { $null }
+
+                $plan = Get-TPNISTImprovementPlan -Findings $findings -LicenseProfile $planLicense
+                if ($plan['Available']) {
+                    Publish-TPImprovementPlan -Plan $plan -Metadata $reportMetadata `
+                        -OutputPath $planPath -ClientName ([string]$reportMetadata.TenantDomain)
+                    Write-TPReportFile 'NIST improvement plan (md)' $planPath
+                    Set-TPSensitiveFileAcl -Path $planPath -ErrorAction SilentlyContinue
+                    $planHtml = [System.IO.Path]::ChangeExtension($planPath, '.html')
+                    if (Test-Path -LiteralPath $planHtml) {
+                        Write-TPReportFile 'NIST improvement plan (html)' $planHtml
+                        Set-TPSensitiveFileAcl -Path $planHtml -ErrorAction SilentlyContinue
+                    }
+                    Write-Host "      NIST coverage $($plan['Baseline']['Score'])% -> $($plan['Projected']['Score'])% across $($plan['Projected']['StepCount']) steps." -ForegroundColor Cyan
+                } else {
+                    Write-Warning 'No NIST-cited findings to plan against — improvement plan skipped.'
+                }
+            } catch { Write-Warning "Improvement plan publish failed: $($_.Exception.Message)" }
+        }
+
+        # New-client onboarding report. Its own switch, implied by -AllFiles; it covers
+        # the whole tenant, so a partial or quick run is skipped with a note (an
+        # explicit -OnboardingReport with -ControlId already stopped the run).
+        if (($OnboardingReport -or $AllFiles) -and (Get-Command Publish-TPOnboardingReport -ErrorAction SilentlyContinue)) {
+            try {
+                $obLicense = try { Get-TPTenantLicenseProfile } catch { $null }
+                $obModel = Get-TPOnboardingModel -Findings $findings -Metadata $reportMetadata -LicenseProfile $obLicense
+                if ($obModel.Available) {
+                    $obFiles = Publish-TPOnboardingReport -Model $obModel -OutputPath (Join-Path $OutputPath "$baseName-onboarding.html")
+                    Write-TPReportFile 'Onboarding report (html)' $obFiles.Html
+                    Write-TPReportFile 'Onboarding report (md)' $obFiles.Markdown
+                } elseif ($OnboardingReport) {
+                    Write-Host "  [!] Onboarding report not written: $($obModel.Note)" -ForegroundColor Yellow
+                } else {
+                    Write-Host "  [i] Onboarding report not written: $($obModel.Note)" -ForegroundColor DarkGray
+                }
+            } catch { Write-Warning "Onboarding report publish failed: $($_.Exception.Message)" }
+        }
+
+        # Change impact: Implement now / Needs planning / Could break accounts, with the
+        # accounts named. Its own switch, implied by -AllFiles; a partial run is allowed
+        # and says so on the page.
+        if (($ChangeImpact -or $AllFiles) -and $null -ne $changeImpactView -and (Get-Command Publish-TPChangeImpact -ErrorAction SilentlyContinue)) {
+            try {
+                if ($changeImpactView.Available) {
+                    $ciFiles = Publish-TPChangeImpact -Model $changeImpactView -OutputPath (Join-Path $OutputPath "$baseName-change-impact.html")
+                    Write-TPReportFile 'Change impact (html)' $ciFiles.Html
+                    Write-TPReportFile 'Change impact (md)' $ciFiles.Markdown
+                } else {
+                    Write-Host "  [!] Change-impact report not written: $($changeImpactView.Note)" -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "Change-impact report publish failed: $($_.Exception.Message)" }
+        }
+
+        # Conditional Access checklist (Maester's checks) and the report-only policy
+        # files for what is missing. Its own switch, implied by -AllFiles.
+        if (($CAChecklist -or $AllFiles) -and $null -ne $caChecklistView -and (Get-Command Publish-TPCAChecklist -ErrorAction SilentlyContinue)) {
+            try {
+                if ($caChecklistView.Available) {
+                    $caFiles = Publish-TPCAChecklist -Model $caChecklistView -OutputPath (Join-Path $OutputPath "$baseName-ca-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    Write-TPReportFile 'CA checklist (html)' $caFiles.Html
+                    Write-TPReportFile 'CA checklist (md)' $caFiles.Markdown
+                    if ($caFiles.PolicyFolder) { Write-TPReportFile "CA report-only policies ($(@($caFiles.PolicyFiles).Count - 1))" $caFiles.PolicyFolder }
+                } else {
+                    Write-Host "  [!] Conditional Access checklist not written: $($caChecklistView.Note)" -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "Conditional Access checklist publish failed: $($_.Exception.Message)" }
+        }
+
+        # Intune and endpoint checklist (Maester's checks). Implied by -AllFiles.
+        if (($IntuneChecklist -or $AllFiles) -and $null -ne $intuneChecklistView -and (Get-Command Publish-TPIntuneChecklist -ErrorAction SilentlyContinue)) {
+            try {
+                if ($intuneChecklistView.Available) {
+                    $icFiles = Publish-TPIntuneChecklist -Model $intuneChecklistView -OutputPath (Join-Path $OutputPath "$baseName-intune-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    Write-TPReportFile 'Intune checklist (html)' $icFiles.Html
+                    Write-TPReportFile 'Intune checklist (md)' $icFiles.Markdown
+                } else {
+                    Write-Host "  [!] Intune checklist not written: $($intuneChecklistView.Note)" -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "Intune checklist publish failed: $($_.Exception.Message)" }
+        }
+
+        # Account lifecycle (leavers and direct access). Implied by -AllFiles.
+        if (($AccountLifecycle -or $AllFiles) -and $null -ne $accountLifecycleView -and (Get-Command Publish-TPAccountLifecycle -ErrorAction SilentlyContinue)) {
+            try {
+                if ($accountLifecycleView.Available) {
+                    $alFiles = Publish-TPAccountLifecycle -Model $accountLifecycleView -OutputPath (Join-Path $OutputPath "$baseName-account-lifecycle.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    Write-TPReportFile 'Account lifecycle (html)' $alFiles.Html
+                    Write-TPReportFile 'Account lifecycle (md)' $alFiles.Markdown
+                } else {
+                    Write-Host "  [!] Account lifecycle not written: $($accountLifecycleView.Note)" -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "Account lifecycle publish failed: $($_.Exception.Message)" }
+        }
+
+        # Prospect snapshot: one page for a prospective client. Its own switch,
+        # implied by -AllFiles; it covers the whole tenant, so a partial or quick run
+        # is skipped with a note (an explicit -ProspectSnapshot with -ControlId
+        # already stopped the run). A view: no finding, no score.
+        if (($ProspectSnapshot -or $AllFiles) -and (Get-Command Publish-TPProspectSnapshot -ErrorAction SilentlyContinue)) {
+            try {
+                $psScope = Get-Variable -Name totalsScope -ValueOnly -ErrorAction SilentlyContinue
+                $psScope = if ($null -ne $psScope -and $psScope.Available) { $psScope } else {
+                    Get-TPAssessmentScope -Findings $findings -LicenseProfile $(try { Get-TPTenantLicenseProfile } catch { $null }) `
+                        -QuickScan:([bool](Get-TPObjectField -Item $reportMetadata -Key 'QuickScan' -Default $false)) `
+                        -SelectedControls (Get-TPSelectedControlIds -Metadata $reportMetadata)
+                }
+                $psModel = Get-TPProspectSnapshot -Findings $findings -Metadata $reportMetadata -Scope $psScope `
+                    -Maturity (Get-TPObjectField -Item $reportMetadata -Key 'Maturity' -Default $null) `
+                    -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData))
+                if ($psModel.Available) {
+                    $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $OutputPath "$baseName-prospect-snapshot.html")
+                    Write-TPReportFile 'Prospect snapshot (html)' $psFiles.Html
+                    Write-TPReportFile 'Prospect snapshot (md)' $psFiles.Markdown
+                } elseif ($ProspectSnapshot) {
+                    Write-Host "  [!] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor Yellow
+                } else {
+                    Write-Host "  [i] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor DarkGray
+                }
+            } catch { Write-Warning "Prospect snapshot publish failed: $($_.Exception.Message)" }
+        }
+
+        # Group hygiene (naming convention, likely duplicates). Implied by -AllFiles.
+        if (($GroupHygiene -or $AllFiles) -and $null -ne $groupHygieneView -and (Get-Command Publish-TPGroupHygiene -ErrorAction SilentlyContinue)) {
+            try {
+                if ($groupHygieneView.Available) {
+                    $ghFiles = Publish-TPGroupHygiene -Model $groupHygieneView -OutputPath (Join-Path $OutputPath "$baseName-group-hygiene.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    Write-TPReportFile 'Group hygiene (html)' $ghFiles.Html
+                    Write-TPReportFile 'Group hygiene (md)' $ghFiles.Markdown
+                } else {
+                    Write-Host "  [!] Group hygiene not written: $($groupHygieneView.Note)" -ForegroundColor Yellow
+                }
+            } catch { Write-Warning "Group hygiene publish failed: $($_.Exception.Message)" }
+        }
+
+        # SCAP results view, written whenever -ScapResults was given.
+        if ($null -ne $scapView -and $scapView.Available -and (Get-Command Publish-TPScapView -ErrorAction SilentlyContinue)) {
+            try {
+                $scapFiles = Publish-TPScapView -Model $scapView -OutputPath (Join-Path $OutputPath "$baseName-scap.html") -ToolVersion ([string]$reportMetadata.ToolVersion)
+                Write-TPReportFile 'SCAP results (html)' $scapFiles.Html
+                Write-TPReportFile 'SCAP results (md)' $scapFiles.Markdown
+            } catch { Write-Warning "SCAP results publish failed: $($_.Exception.Message)" }
+        }
+
+        # Multi-page report site (landing page, one page per workload, ActionPlan.csv):
+        # observed configuration, the NRG baseline verdict and the independent comparison
+        # kept apart. A VIEW over the findings: it changes no verdict. Written with every
+        # run that writes reports, into its own folder beside the other files.
+        if (-not $SkipReportSite -and (Get-Command Publish-TPReportSite -ErrorAction SilentlyContinue)) {
+            $siteDir = Join-Path $OutputPath "$baseName-report"
+            try {
+                $null = Publish-TPReportSite -Metadata $reportMetadata -Findings $findings -OutputPath $siteDir `
+                    -BaselineCompliance $baselineCompliance -Coverage (Get-TPCoverage) -ScubaResultsPath $ScubaResultsPath
+                Write-TPReportFile 'Report site (index.html)' (Join-Path $siteDir 'index.html')
+                Write-TPReportFile 'Action plan (csv)' (Join-Path $siteDir 'ActionPlan.csv')
+                foreach ($f in @(Get-ChildItem -LiteralPath $siteDir -File -ErrorAction SilentlyContinue)) {
+                    Set-TPSensitiveFileAcl -Path $f.FullName -ErrorAction SilentlyContinue
+                }
+            } catch { Write-Warning "Report site publish failed: $($_.Exception.Message)" }
+        }
+
+        # Delta report (if baseline provided)
+        if ($BaselineResults -and (Test-Path -LiteralPath $BaselineResults) -and (Get-Command Publish-TPDeltaReport -ErrorAction SilentlyContinue)) {
+            $deltaPath = Join-Path $OutputPath "$baseName-delta.md"
+            try {
+                Publish-TPDeltaReport -CurrentFindings $findings -CurrentRawData $rawDataSnapshot -BaselineResultsPath $BaselineResults `
+                    -Metadata $reportMetadata -OutputPath $deltaPath
+                Write-TPReportFile 'Delta' $deltaPath
+                Set-TPSensitiveFileAcl -Path $deltaPath -ErrorAction SilentlyContinue
+            } catch { Write-Warning "Delta publish failed: $($_.Exception.Message)" }
+        }
+
+        # Monthly compliance report (v4.11.0) — recurring MSP deliverable, HIPAA-framed.
+        # Driven by an operator-maintained delta file (-MonthlyDeltaPath). The output
+        # JSON file is intended to become the next month's -MonthlyPriorPath input.
+        if ($MonthlyReport) {
+            if (-not $MonthlyDeltaPath) {
+                Write-Warning "-MonthlyReport requires -MonthlyDeltaPath <path-to-delta.psd1>; skipping monthly report."
+            }
+            elseif (Get-Command Publish-TPMonthlyReport -ErrorAction SilentlyContinue) {
+                $monthlyDir  = Join-Path $OutputPath 'monthly'
+                $deltaBase   = [IO.Path]::GetFileNameWithoutExtension($MonthlyDeltaPath)
+                $monthlyPath = Join-Path $monthlyDir "$deltaBase.html"
+                try {
+                    Publish-TPMonthlyReport `
+                        -Findings $findings `
+                        -Metadata $reportMetadata `
+                        -DeltaPath $MonthlyDeltaPath `
+                        -PriorMonthPath $MonthlyPriorPath `
+                        -OutputPath $monthlyPath | Out-Null
+                    Set-TPSensitiveFileAcl -Path $monthlyPath -ErrorAction SilentlyContinue
+                    Set-TPSensitiveFileAcl -Path ($monthlyPath -replace '\.html$', '.json') -ErrorAction SilentlyContinue
+                } catch { Write-Warning "Monthly report publish failed: $($_.Exception.Message)" }
+            }
+        }
+    }
+}
 
 # OWASP ASVS V7.3.2 — wrap the entire run in try/finally so service sessions
 # always disconnect, even if a collector / evaluator / publisher throws.
@@ -1144,6 +2277,32 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
     $reportMetadata = if ($priorMeta) { [hashtable]$priorMeta } else {
         @{ TenantDomain='Unknown'; AssessmentDate=(Get-Date -Format 'MMMM dd, yyyy'); ToolVersion=$script:TPAssessmentVersion }
     }
+    # -TenantDomain names the client this republish is for: its clients.json
+    # record (declared products, monitoring addresses, baseline tier, the client
+    # name on client-facing reports) and its answer files are applied below. A
+    # live run refuses a tenant other than the one requested (the check after
+    # the sign-in, which this path never reaches), so a results file is held to
+    # the same rule here, before anything is written: it must record the
+    # requested tenant's ID.
+    if ($TenantDomain) {
+        $fileTenantId = [string](Get-TPObjectField -Item $reportMetadata -Key 'TenantId' -Default '')
+        # Resolved here as well: explicit -AppId / -TenantId / -CertificateThumbprint
+        # skip the lookup above, and a republish keeps its pin whatever credentials
+        # the automation still passes.
+        $replayTenantId = if ($targetTenantId) { $targetTenantId } else { & $resolveRequestedTenantId }
+        $fromWhy = $null
+        if (-not $replayTenantId)                  { $fromWhy = "could not resolve a tenant ID for $TenantDomain, so the results file cannot be shown to be that tenant's" }
+        elseif (-not $fileTenantId)                { $fromWhy = "the results file records no TenantId, so it cannot be shown to be $TenantDomain's" }
+        elseif ($fileTenantId -ne $replayTenantId) { $fromWhy = "the results file is for tenant $fileTenantId, not $TenantDomain ($replayTenantId)" }
+        if ($fromWhy) {
+            Write-Host "  [!] -FromResults with -TenantDomain: $fromWhy. Nothing was written." -ForegroundColor Red
+            Write-Host "      Republish without -TenantDomain, or name the client whose run this file holds." -ForegroundColor Red
+            # Nothing signed in on this path, so the finally block has nothing to disconnect.
+            $skipCollection = $true
+            $script:TPFatalExitCode = 4
+            throw [System.InvalidOperationException]::new("Tenant mismatch on -FromResults: $fromWhy.")
+        }
+    }
     if ($Quick) {
         Write-Warning "-Quick has no effect with -FromResults: findings are loaded from the baseline JSON, not re-evaluated. To produce a Quick scan, re-run against the live tenant."
     }
@@ -1210,129 +2369,13 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
 }
 
 if (-not $skipCollection) {
-    # ── Connect to services ──────────────────────────────────────────────────
-    Write-Host ""
-    # ── NRG baseline plan: what this run is expected to verify, before it runs ──
-    # Predictive, never a verdict. Licensing is unknown here unless a prior
-    # results JSON (-BaselineResults) supplies the SKUs read on that run.
-    $baselinePlan = $null
-    if (Get-Command Get-TPBaselinePlan -ErrorAction SilentlyContinue) {
-        try {
-            $planTier = if ($BaselineTier) { $BaselineTier } else { 'Standard' }
-            $planSkip = @(foreach ($sf in Get-TPWorkloadSkipMap) { if ((Get-Variable -Name $sf.Flag -ValueOnly -ErrorAction SilentlyContinue)) { $sf.Keys } })
-            $planLic = $null; $planLicSrc = ''
-            if ($BaselineResults -and (Test-Path -LiteralPath $BaselineResults)) {
-                try {
-                    $planPrior = Get-Content -LiteralPath $BaselineResults -Raw -Encoding utf8 | ConvertFrom-Json -Depth 20
-                    # The one reading of a results file's licensing: $null
-                    # (unknown) unless that run's inventory read succeeded.
-                    $planLic   = Get-TPLicenseProfileFromRawData -RawData (Get-TPObjectField -Item $planPrior -Key 'RawData' -Default $null)
-                    if ($null -ne $planLic) {
-                        $planAt     = Get-TPNestedProperty -Object $planPrior -Path 'Metadata.AssessmentTime' -Default '?'
-                        $planLicSrc = "prior run $(if ($planAt -is [datetime]) { $planAt.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) } else { [string]$planAt })"
-                    }
-                } catch { Write-Verbose "Prior results could not supply licensing for the plan: $($_.Exception.Message)" }
-            }
-            $baselinePlan = Get-TPBaselinePlan -TenantDomain $TenantDomain -TargetTier $planTier -ThirdPartyEDR $ThirdPartyEDR `
-                -IncludeSharePointShell:($IncludeSharePointShell -and -not $SkipSharePoint) -SkipCollectors $planSkip `
-                -LicenseProfile $planLic -LicenseSource $planLicSrc `
-                -SelectedControls $(if ($null -ne $controlSelection -and $controlSelection.Partial) { @($controlSelection.SelectedControlIds) } else { $null })
-            $ps = $baselinePlan.Summary
-            Write-Host "[-] NRG baseline plan ($($ps.TargetTier)): $($ps.RequiredControls) required — expected $($ps.Automatic) automatic, $($ps.ThirdPartyHandled) third-party handled, $($ps.Manual) manual, $($ps.OptionalCollectorRequired) optional collector, $($ps.SkippedByOperator) skipped, $(if ([int](Get-TPObjectField -Item $ps -Key 'NotSelected' -Default 0) -gt 0) { "$($ps.NotSelected) not selected, " })$($ps.LicenseBlockedExpected) license blocked, $($ps.LicensingUnknown) licensing unknown until connection; potential not verified before run: $($ps.ExpectedNotVerified)" -ForegroundColor DarkGray
-            Write-Host ""
-        } catch { Write-Warning "Baseline plan unavailable: $($_.Exception.Message)" }
-    }
-
-    Write-Host "[-] Connecting to M365 services..." -ForegroundColor Cyan
-
-    $connectParams = @{}
-    if ($ManagedIdentity) {
-        $connectParams['ManagedIdentity']    = $true
-        $connectParams['OrganizationDomain'] = $OrganizationDomain
-    } elseif ($AppId -and $TenantId -and $CertificateThumbprint) {
-        $connectParams['AppId']                  = $AppId
-        $connectParams['TenantId']               = $TenantId
-        $connectParams['CertificateThumbprint']  = $CertificateThumbprint
-        if ($OrganizationDomain) { $connectParams['OrganizationDomain'] = $OrganizationDomain }
-    } else {
-        if ($UserPrincipalName)  { $connectParams['UserPrincipalName']     = $UserPrincipalName }
-        if ($targetTenantId)     { $connectParams['ExpectedTenantId']      = $targetTenantId }
-        if ($targetDelegatedOrg) { $connectParams['DelegatedOrganization'] = $targetDelegatedOrg }
-    }
-    if ($SkipPurview) { $connectParams['SkipPurview'] = $true }
-    if ($SkipTeams)   { $connectParams['SkipTeams']   = $true }
-    # SharePoint tenant settings come from Graph; the Management Shell (a
-    # child process in PowerShell 7) only when asked for.
-    if (-not $IncludeSharePointShell -or $SkipSharePoint) { $connectParams['SkipSharePoint'] = $true }
-    # A partial run signs in only to what its selected controls read. These
-    # are not -Skip flags: nothing is recorded as skipped by the operator, the
-    # controls that would have needed the service were not selected.
-    if ($null -ne $controlSelection) {
-        if (-not $controlSelection.Services.Exchange) { $connectParams['SkipExchange'] = $true }
-        if (-not $controlSelection.Services.Purview)  { $connectParams['SkipPurview']  = $true }
-        if (-not $controlSelection.Services.Teams)    { $connectParams['SkipTeams']    = $true }
-        if (@($controlSelection.RawDataKeys) -notcontains 'SharePoint') { $connectParams['SkipSharePoint'] = $true }
-    }
-
-    $rawConn = @(Connect-TPServices @connectParams)
-    $conn = $rawConn | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1
-    if (-not $conn) {
-        $conn = @{ Graph=$false; EXO=$false; IPPSSession=$false; Teams=$false; SharePoint=$false }
-    }
-    # Exit-code spec (v4.6.3 P2): exit 1 on auth failure means no Graph/EXO
-    # at all. The downstream collectors will skip silently but the result
-    # would be useless — fail loudly here so batch runners can flag the
-    # client as auth-broken in their summary.
-    if (-not $conn.Graph -and -not $conn.EXO) {
-        Write-Host "  [!] Connect-TPServices returned no usable session (Graph and EXO both unavailable)." -ForegroundColor Red
-        $script:TPFatalExitCode = 1
-        throw [System.InvalidOperationException]::new('Authentication failure: no Graph or EXO session available.')
-    }
-    if (-not $conn.ContainsKey('SharePoint')) { $conn['SharePoint'] = $false }
-    # A run with Exchange but no Graph is valid and honest (every control that needs Graph
-    # reads "not assessed"), but it is not the assessment the operator meant to run and it can
-    # take half an hour to find that out. Say it now, before collection, not in the report.
-    if (-not $conn.Graph) {
-        Write-Host ""
-        Write-Host "  [!] Microsoft Graph is NOT connected. Identity (Entra ID), Conditional Access, Intune, users, roles and" -ForegroundColor Red
-        Write-Host "      application controls cannot be assessed in this run; they will read 'not assessed', not 'passed'." -ForegroundColor Red
-        Write-Host "      Fix the Graph error shown above and re-run if you meant a full assessment (Ctrl+C to stop now)." -ForegroundColor Red
-        Write-Host ""
-    }
-
-    # A -Skip flag is an operator choice. Recording it lets the scope section
-    # file the workload's controls as "not assessed" instead of as data that
-    # failed to collect. The keys are the CollectorDependency values the
-    # skipped controls carry in controls.json.
-    $skipFlags = @(
-        @{ On = $SkipPurview;       Flag = '-SkipPurview';       Keys = @('Purview') }
-        @{ On = $SkipTeams;         Flag = '-SkipTeams';         Keys = @('Teams') }
-        @{ On = $SkipSharePoint;    Flag = '-SkipSharePoint';    Keys = @('SharePoint') }
-        @{ On = $SkipIntune;        Flag = '-SkipIntune';        Keys = @('Intune-EndpointSecurity', 'Intune-DeviceCompliance', 'Intune-AppProtection') }
-        @{ On = $SkipPowerPlatform; Flag = '-SkipPowerPlatform'; Keys = @('PowerPlatform', 'CopilotStudio') }
-        @{ On = $SkipDNS;           Flag = '-SkipDNS';           Keys = @('DNS-EmailRecords') }
-        @{ On = $SkipSignInEvidence; Flag = '-SkipSignInEvidence'; Keys = @('AAD-SignInEvidence') }
-    )
-    foreach ($sf in $skipFlags) {
-        if (-not $sf.On) { continue }
-        foreach ($k in $sf.Keys) { Register-TPCoverage -Family $k -Status 'Skipped' -Note "Skipped for this run with $($sf.Flag)." }
-    }
-
-    # Never write a report for a tenant other than the one requested.
-    if ($TenantDomain) {
-        $mismatch = $null
-        if ($targetTenantId -and $conn.TenantId -and "$($conn.TenantId)" -ne $targetTenantId) {
-            $mismatch = "connected tenant $($conn.TenantId) is not $TenantDomain ($targetTenantId)"
-        } elseif (-not $targetTenantId) {
-            $mismatch = "could not resolve a tenant ID for $TenantDomain, so the connected tenant cannot be confirmed"
-        }
-        if ($mismatch) {
-            Write-Host "  [!] Wrong tenant: $mismatch. Nothing was collected." -ForegroundColor Red
-            Write-Host "      Sign in with an account in $TenantDomain (or with GDAP access to it and its DelegatedOrg in clients.json)." -ForegroundColor Red
-            $script:TPFatalExitCode = 1
-            throw [System.InvalidOperationException]::new("Tenant mismatch: $mismatch.")
-        }
-    }
+    $connectPhase = Invoke-TPConnectPhase -ControlSelection $controlSelection -TargetTenantId $targetTenantId -TargetDelegatedOrg $targetDelegatedOrg `
+        -TenantDomain $TenantDomain -UserPrincipalName $UserPrincipalName -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
+        -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
+        -ThirdPartyEDR $ThirdPartyEDR -IncludeSharePointShell:$IncludeSharePointShell -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
+        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
+    $conn = $connectPhase.Connection
+    $baselinePlan = $connectPhase.BaselinePlan
 
     if ($WhatIfConnections) {
         Write-Host ""
@@ -1341,301 +2384,16 @@ if (-not $skipCollection) {
         return
     }
 
-    # ── Run collectors ───────────────────────────────────────────────────────
-    Write-Host ""
-    Write-Host "[-] Running collectors..." -ForegroundColor Cyan
+    Invoke-TPCollectPhase -Connection $conn -ControlSelection $controlSelection -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
+        -ManagedIdentity:$ManagedIdentity -GroupHygiene:$GroupHygiene -AllFiles:$AllFiles -SignInEvidenceBudgetMinutes $SignInEvidenceBudgetMinutes `
+        -DnsDomains $DnsDomains -DeviceResults $DeviceResults -SkipCAWhatIf:$SkipCAWhatIf -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
+        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
 
-    # One aligned line per collector: [+] collected, [!] collected with issues
-    # logged, [x] failed, [-] not available in this tenant. The status comes
-    # from what the collector itself recorded (coverage and the Exceptions
-    # array), never from the fact that it returned. Third-party warnings are
-    # captured and printed under the line rather than breaking into it.
-    $script:TPStepTally = [ordered]@{ Ok = 0; Issues = 0; Failed = 0; NotAvailable = 0 }
-    # A partial run (-ControlId) runs only the collectors its selected controls
-    # read (Resolve-TPControlSelection); $null runs every collector.
-    $script:TPSelectedCollectors = if ($null -ne $controlSelection) {
-        [System.Collections.Generic.HashSet[string]]::new([string[]]@($controlSelection.Collectors), [System.StringComparer]::OrdinalIgnoreCase)
-    } else { $null }
-    function Test-TPCollectorWanted {
-        param([string[]] $Function)
-        if ($null -eq $script:TPSelectedCollectors) { return $true }
-        return (@($Function | Where-Object { $script:TPSelectedCollectors.Contains($_) }).Count -gt 0)
-    }
-    function Write-TPCollectorGroup {
-        param([string] $Name, [string[]] $Function = @())
-        if ($Function.Count -gt 0 -and -not (Test-TPCollectorWanted -Function $Function)) { return }
-        Write-Host "  $Name" -ForegroundColor Cyan
-    }
-    function Invoke-TPCollectorStep {
-        param([string] $Label, [string[]] $Function, [hashtable] $Params = @{})
-        $fns = @($Function | Where-Object { (Test-TPCollectorWanted -Function $_) -and (Get-Command $_ -ErrorAction SilentlyContinue) })
-        if ($fns.Count -eq 0) { return }
-        $covBefore = @{}
-        foreach ($kv in (Get-TPCoverage).GetEnumerator()) { $covBefore[$kv.Key] = "$($kv.Value.Status)|$($kv.Value.Note)" }
-        $excBefore = @(Get-TPExceptions).Count
-        $line = '  [*] {0,-50}' -f $Label
-        Write-Host $line -NoNewline -ForegroundColor DarkGray
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $threw = $null
-        $warn = [System.Collections.Generic.List[object]]::new()
-        # A collector that takes -Progress reports each step on this same line,
-        # so a long one is visibly moving. The collector never writes to the
-        # host itself; it calls this.
-        $progressLine = {
-            param([string] $Message)
-            $m = if ($Message.Length -gt 60) { $Message.Substring(0, 57) + '...' } else { $Message }
-            Write-Host (("`r  [*] {0,-50}{1,6:N0}s  {2}" -f $Label, $sw.Elapsed.TotalSeconds, $m).PadRight(130)) -NoNewline -ForegroundColor DarkGray
-        }.GetNewClosure()   # it runs from inside the module; bind $Label and $sw here
-        foreach ($fn in $fns) {
-            $callParams = @{} + $Params
-            if ((Get-Command $fn).Parameters.ContainsKey('Progress') -and -not $callParams.ContainsKey('Progress')) { $callParams['Progress'] = $progressLine }
-            try {
-                & $fn @callParams -WarningAction SilentlyContinue -WarningVariable w | Out-Null
-                foreach ($x in @($w)) { $warn.Add($x) }
-            } catch { $threw = $_.Exception.Message.Split([char]10)[0].Trim() }
-        }
-        $sw.Stop()
-        $changed = @((Get-TPCoverage).GetEnumerator() | Where-Object { $covBefore[$_.Key] -ne "$($_.Value.Status)|$($_.Value.Note)" })
-        $statuses = @($changed | ForEach-Object { $_.Value.Status })
-        $newExc = @(Get-TPExceptions).Count - $excBefore
-
-        $failNote = @($changed | Where-Object { $_.Value.Status -eq 'Failed' } | ForEach-Object { $_.Value.Note } | Where-Object { $_ }) | Select-Object -First 1
-        $okNote   = (@($changed | Where-Object { $_.Value.Status -in 'Collected', 'Partial' } | ForEach-Object { $_.Value.Note } | Where-Object { $_ }) -join '; ')
-        $naNote   = @($changed | Where-Object { $_.Value.Status -eq 'NotCollected' } | ForEach-Object { $_.Value.Note } | Where-Object { $_ }) | Select-Object -First 1
-        $okCount  = @($statuses | Where-Object { $_ -in 'Collected', 'Partial' }).Count
-
-        if ($threw -or ('Failed' -in $statuses -and $okCount -eq 0)) {
-            $mark = '[x]'; $color = 'Red'; $script:TPStepTally.Failed++
-            $detail = 'failed: ' + $(if ($threw) { $threw } elseif ($failNote) { $failNote } else { 'see Exceptions' })
-        } elseif ('Failed' -in $statuses -or 'Partial' -in $statuses -or $newExc -gt 0) {
-            $mark = '[!]'; $color = 'Yellow'; $script:TPStepTally.Issues++
-            $detail = "$(if ($okNote) { "$okNote; " })$newExc issue(s) logged"
-        } elseif ($statuses.Count -gt 0 -and $okCount -eq 0 -and 'NotCollected' -in $statuses) {
-            $mark = '[-]'; $color = 'DarkGray'; $script:TPStepTally.NotAvailable++
-            $detail = $(if ($naNote) { $naNote } else { 'not available' })
-        } else {
-            $mark = '[+]'; $color = 'Green'; $script:TPStepTally.Ok++
-            $detail = $okNote
-        }
-        if ($detail.Length -gt 70) { $detail = $detail.Substring(0, 67) + '...' }
-        Write-Host (("`r  {0} {1,-50}{2,6:N1}s  {3}" -f $mark, $Label, $sw.Elapsed.TotalSeconds, $detail).PadRight(130)) -ForegroundColor $color
-        foreach ($x in ($warn | Select-Object -Unique)) {
-            $msg = "$x".Split([char]10)[0].Trim()
-            if ($msg.Length -gt 100) { $msg = $msg.Substring(0, 97) + '...' }
-            Write-Host "        warning: $msg" -ForegroundColor DarkYellow
-        }
-    }
-
-    if ($conn.Graph) {
-        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
-        Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
-        Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
-        Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
-        Invoke-TPCollectorStep 'Directory role assignments'             'Invoke-TPCollectAADRoles'
-        Invoke-TPCollectorStep 'PIM schedules and access reviews'       'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance'
-        Invoke-TPCollectorStep 'Guests, stale accounts, OAuth, licenses' 'Invoke-TPCollectAADInventory'
-        Invoke-TPCollectorStep 'Application (app-only) permissions'     'Invoke-TPCollectAADAppPermissions'
-        Invoke-TPCollectorStep 'Group creation and device settings'     'Invoke-TPCollectAADDirectorySettings'
-        # The group list for the group hygiene view; members (a request or more
-        # per group) only when its files are asked for.
-        Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
-        # Only a budget the operator gave is passed; otherwise the collector's
-        # own default stands (one definition, in the collector).
-        $signInParams = @{}
-        if ($SignInEvidenceBudgetMinutes -gt 0) { $signInParams['TimeBudgetSeconds'] = $SignInEvidenceBudgetMinutes * 60 }
-        if (-not $SkipSignInEvidence) {
-            Invoke-TPCollectorStep 'Sign-in evidence (30 days)'         'Invoke-TPCollectAADSignInEvidence' -Params $signInParams
-        }
-        if (-not $SkipCAWhatIf) {
-            # Microsoft's What If evaluation for a sample of users and the approved
-            # break-glass accounts (Maester MT.1033 / MT.1034). Read-only: the
-            # evaluate action changes nothing; see Lib/Invoke-TPCAWhatIf.ps1.
-            $whatIfEmergency = @()
-            try {
-                $eaRecord = Get-TPBaselineExceptions -TenantDomain ([string]$conn.TenantDomain)
-                $eaMap = Get-TPObjectField -Item $eaRecord -Key 'EmergencyAccess' -Default $null
-                if ($eaMap -is [System.Collections.IDictionary]) { $whatIfEmergency = @($eaMap.Keys | Where-Object { [string]$_ -like 'user:*' } | ForEach-Object { ([string]$_).Substring(5) }) }
-            } catch { Write-Verbose "Emergency access record not read: $($_.Exception.Message)" }
-            Invoke-TPCollectorStep 'Conditional Access What If (sample)'    'Invoke-TPCollectAADCAWhatIf' -Params @{ EmergencyAccessUserIds = $whatIfEmergency }
-        }
-
-        if (-not $SkipSharePoint) {
-            Write-TPCollectorGroup 'SharePoint and OneDrive' -Function 'Invoke-TPCollectSharePoint'
-            Invoke-TPCollectorStep 'Tenant sharing settings'            'Invoke-TPCollectSharePoint'
-        }
-        if (-not $SkipIntune) {
-            Write-TPCollectorGroup 'Intune' -Function 'Invoke-TPCollectIntuneEndpointSecurity', 'Invoke-TPCollectIntuneDeviceCompliance', 'Invoke-TPCollectIntuneAppProtection'
-            Invoke-TPCollectorStep 'Endpoint security (LAPS, ASR, AV, EDR)' 'Invoke-TPCollectIntuneEndpointSecurity'
-            Invoke-TPCollectorStep 'Compliance, enrollment, WHfB, updates'  'Invoke-TPCollectIntuneDeviceCompliance'
-            Invoke-TPCollectorStep 'App protection and configuration'       'Invoke-TPCollectIntuneAppProtection'
-        }
-        if (-not $SkipPowerPlatform -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectPowerPlatform', 'Invoke-TPCollectCopilotStudio')) {
-            Write-TPCollectorGroup 'Power Platform'
-            if (-not $ManagedIdentity -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
-                Write-Host "      A browser sign-in may open (same account). Use -SkipPowerPlatform to skip." -ForegroundColor DarkGray
-            }
-            Invoke-TPCollectorStep 'Environments, tenant isolation, DLP'    'Invoke-TPCollectPowerPlatform'
-            # After the Power Platform collector: it reuses that environment list.
-            Invoke-TPCollectorStep 'Copilot Studio agents (Dataverse)'      'Invoke-TPCollectCopilotStudio'
-        }
-    }
-
-    if ($conn.EXO) {
-        Write-TPCollectorGroup 'Exchange Online and Defender' -Function 'Invoke-TPCollectEXOMailboxConfig', 'Invoke-TPCollectEXOConnectionFilter', 'Invoke-TPCollectEXOInventory', 'Invoke-TPCollectDefender'
-        Invoke-TPCollectorStep 'Organization and transport settings'   'Invoke-TPCollectEXOMailboxConfig', 'Invoke-TPCollectEXOConnectionFilter'
-        Invoke-TPCollectorStep 'Mailboxes: forwarding, audit, SMTP AUTH' 'Invoke-TPCollectEXOInventory'
-        Invoke-TPCollectorStep 'Defender for Office 365 policies'       'Invoke-TPCollectDefender'
-    }
-
-    # DNS is public: it needs a domain list, not an Exchange session. The
-    # collector takes accepted domains from Exchange when they were collected
-    # and falls back to Graph verifiedDomains otherwise, so an Exchange
-    # connection failure must not take the DNS controls with it (it did on
-    # the first live run: three Minimum controls lost to a session error).
-    if (-not $SkipDNS -and ($conn.Graph -or $conn.EXO)) {
-        Write-TPCollectorGroup 'DNS' -Function 'Invoke-TPCollectDNSEmailRecords'
-        $dnsParams = if ($DnsDomains) { @{ Domains = $DnsDomains } } else { @{} }
-        Invoke-TPCollectorStep 'SPF, DKIM, DMARC, MTA-STS, DNSSEC, CAA' 'Invoke-TPCollectDNSEmailRecords' -Params $dnsParams
-    }
-
-    if ($conn.Teams -and -not $SkipTeams) {
-        Write-TPCollectorGroup 'Teams' -Function 'Invoke-TPCollectTeams'
-        Invoke-TPCollectorStep 'Meetings, external access, messaging'   'Invoke-TPCollectTeams'
-    }
-
-    if ($conn.IPPSSession -and -not $SkipPurview) {
-        Write-TPCollectorGroup 'Purview' -Function 'Invoke-TPCollectPurview'
-        Invoke-TPCollectorStep 'Audit, DLP, retention, labels'          'Invoke-TPCollectPurview'
-    }
-
-    # Copilot collector runs after Purview so it can reuse label/DLP/audit raw data
-    if ($conn.Graph) {
-        Write-TPCollectorGroup 'Microsoft 365 Copilot' -Function 'Invoke-TPCollectM365Copilot'
-        Invoke-TPCollectorStep 'Licensing, labels, DLP, Copilot Studio' 'Invoke-TPCollectM365Copilot'
-    }
-
-    # Endpoint compliance results. No connection required: the endpoints already
-    # ran the collector and the RMM already gathered the output. This reads
-    # files, nothing else.
-    if ($DeviceResults) {
-        Write-TPCollectorGroup 'Endpoints'
-        Invoke-TPCollectorStep 'Device compliance results'              'Invoke-TPCollectDeviceCompliance' -Params @{ ResultsPath = $DeviceResults }
-        $devRaw = Get-TPRawData -Key 'Device-Compliance'
-        if ($devRaw -and $devRaw.Success) {
-            # Counted from the devices, not as DeviceCount - ElevatedCount: a result file that did
-            # not record Elevated ($null) is not a device known to have run without administrative rights.
-            $ne = @(@($devRaw.Data.Devices) | Where-Object { (Get-TPObjectField -Item $_ -Key 'Elevated' -Default $null) -eq $false }).Count
-            if ($ne -gt 0) {
-                Write-Host "        $ne device(s) ran without administrative rights — encryption, TPM, Secure Boot and audit-policy checks are unassessed on those, not passed." -ForegroundColor DarkYellow
-            }
-        }
-    }
-
-    $t = $script:TPStepTally
-    $tallyColor = if ($t.Failed -gt 0) { 'Red' } elseif ($t.Issues -gt 0) { 'Yellow' } else { 'Green' }
-    $tallyText = "$($t.Ok) collected, $($t.Issues) with issues, $($t.Failed) failed"
-    if ($t.NotAvailable -gt 0) { $tallyText += ", $($t.NotAvailable) not available" }
-    if ($t.Issues + $t.Failed -gt 0) { $tallyText += '. Details: Exceptions array in the results JSON' }
-    Write-Host ""
-    Write-Host "  $tallyText" -ForegroundColor $tallyColor
-
-    # ── Run evaluators ───────────────────────────────────────────────────────
-    Write-Host ""
-    Write-Host "[-] Running evaluators..." -ForegroundColor Cyan
-
-    # Evaluator invocation is delegated to the module's Invoke-TPEvaluatorSafe,
-    # which additionally back-fills an 'Error' finding for any control an
-    # evaluator owns but fails to assess — so a single evaluator bug can never
-    # silently drop a control from the report. See Lib/Invoke-TPEvaluatorSafe.ps1.
-
-    # All evaluators discovered by name from the loaded module
-    $evaluators = @(Get-Command -Module TenantPosture -Name 'Test-TPControl*' -ErrorAction SilentlyContinue |
-                    Select-Object -ExpandProperty Name)
-
-    # ── -Quick: filter evaluators to those that handle Critical / High controls
-    # NOTE: filter is by evaluator FUNCTION name, so any workload-level function
-    # that handles BOTH Critical/High and Medium/Low controls (DEF-1.x, PVW-*,
-    # SPO-*, etc) will still emit its Low/Medium findings. The maturity badge
-    # and HTML score ring reflect the actual set, not the requested severity
-    # range. Treat -Quick as "skip the workloads that ONLY have low-severity
-    # checks" rather than "skip every Low/Medium finding."
-    if ($Quick) {
-        $highSevEvaluators = @{}
-        # Fail-closed: a corrupt controls.json must not silently produce a
-        # filter that excludes every evaluator and exits 2 ("no findings").
-        # The outer try/catch already turns this into fatal=4 with a message.
-        foreach ($ctrl in (Get-TPControlDefinitions)) {
-            if ($ctrl.Severity -in @('Critical','High') -and $ctrl.EvaluatorFunction) {
-                $highSevEvaluators[$ctrl.EvaluatorFunction] = $true
-            }
-        }
-        # Test-TPControlDevice owns the 39 DEV-* endpoint checks (3 Critical,
-        # 20 High) defined in Config/device-controls.json, NOT controls.json, so
-        # the loop above never sees it and -Quick silently dropped every
-        # endpoint finding even when -DeviceResults was supplied. Keep it in
-        # the Quick set explicitly.
-        $highSevEvaluators['Test-TPControlDevice'] = $true
-        $beforeCount = $evaluators.Count
-        $evaluators  = @($evaluators | Where-Object { $highSevEvaluators.ContainsKey($_) })
-        Write-Host "  [i] Quick mode: $($evaluators.Count) of $beforeCount evaluators (workloads with Critical+High only; lower-severity findings inside those workloads still surface)" -ForegroundColor Yellow
-    }
-
-    # A partial run (-ControlId) runs only the evaluators of the selected controls.
-    if ($null -ne $controlSelection) {
-        $beforeCount = $evaluators.Count
-        $evaluators  = @($evaluators | Where-Object { $_ -in @($controlSelection.EvaluatorFunctions) })
-        Write-Host "  [i] Partial run: $($evaluators.Count) of $beforeCount evaluators (the evaluators of the $($controlSelection.SelectedCount) selected control(s))" -ForegroundColor Yellow
-    }
-
-    foreach ($ev in $evaluators) {
-        Invoke-TPEvaluatorSafe -EvaluatorFunction $ev
-    }
-
-    # The post-evaluation passes, in their one order (Lib/Invoke-TPPostEvaluation.ps1),
-    # over the findings in module state. The approval record is the CONNECTED
-    # tenant's. On a partial run, findings a shared evaluator emitted for controls
-    # the operator did not select (Test-TPControlDefender owns six) are dropped
-    # last, after every verdict-changing step, and recorded in the metadata.
-    $postParams = @{
-        ThirdPartyEDR       = [string]$ThirdPartyEDR
-        ThirdPartyAwareness = [string]$ThirdPartyAwareness
-        TenantDomain        = [string]$conn.TenantDomain
-    }
-    if ($null -ne $controlSelection) { $postParams['SelectedControlIds'] = @($controlSelection.SelectedControlIds) }
-    $post = Invoke-TPPostEvaluation @postParams
-    $selectionDropped = @($post.SelectionDropped)
-    foreach ($line in $post.Messages) { Write-Host "  [i] $line" -ForegroundColor DarkGray }
-
-    $findings = Get-TPFindings
-    Write-Host "  [+] $($findings.Count) findings evaluated" -ForegroundColor Green
-
-    # ── Build report metadata ────────────────────────────────────────────────
-    $tenantTag = if ($conn.TenantDomain) { ($conn.TenantDomain -split '\.')[0] } else { 'tenant' }
-    # OWASP A01 — strip any non-[a-zA-Z0-9-] before using tenantTag in a file path
-    $tenantTag = $tenantTag -replace '[^a-zA-Z0-9-]', ''
-    if (-not $tenantTag) { $tenantTag = 'tenant' }
-    $baseName = "$tenantTag-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-
-    $reportMetadata = @{
-        TenantDomain   = $conn.TenantDomain
-        TenantId       = $conn.TenantId
-        # The account that actually signed in when no UPN was given (the GUI
-        # and -TenantDomain runs), so the report never names nobody.
-        Operator       = $(if ($UserPrincipalName) { $UserPrincipalName } elseif (Get-Command Get-MgContext -ErrorAction SilentlyContinue) { [string](Get-MgContext).Account } else { '' })
-        AssessmentDate = (Get-Date).ToString('MMMM dd, yyyy')
-        AssessmentTime = (Get-Date).ToString('o')
-        ToolVersion    = $TPAssessmentVersion
-        Brand          = $TPBrand
-        QuickScan      = [bool]$Quick
-        ThirdPartyEDR  = [string]$ThirdPartyEDR
-        ThirdPartyAwareness = [string]$ThirdPartyAwareness
-    }
-    # The selection is part of the record: a partial run's results file says it
-    # is partial, and a republish of it stays partial.
-    if ($null -ne $controlSelection) {
-        $reportMetadata['ControlSelection'] = ConvertTo-TPControlSelectionRecord -Selection $controlSelection -DroppedFindings $selectionDropped
-        Set-TPControlSelection -Selection $reportMetadata['ControlSelection']
-    }
+    $evaluatePhase = Invoke-TPEvaluatePhase -Connection $conn -ControlSelection $controlSelection -Quick:$Quick -UserPrincipalName $UserPrincipalName `
+        -ThirdPartyEDR $ThirdPartyEDR -ThirdPartyAwareness $ThirdPartyAwareness -ToolVersion $TPAssessmentVersion -Brand $TPBrand
+    $findings       = $evaluatePhase.Findings
+    $reportMetadata = $evaluatePhase.ReportMetadata
+    $baseName       = $evaluatePhase.BaseName
 }
 
 # ── Maturity tier (roadmap F1) ──────────────────────────────────────────────
@@ -1843,637 +2601,18 @@ if ($ScapResults -and (Get-Command Get-TPScapView -ErrorAction SilentlyContinue)
 }
 
 # ── Publish reports ──────────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "[-] Generating reports..." -ForegroundColor Cyan
-# One aligned line per file, named by its leaf; the folder is printed once.
-$script:TPReportFolderShown = $false
-function Write-TPReportFile {
-    param([string] $Label, [string] $Path)
-    if (-not $script:TPReportFolderShown) {
-        Write-Host "  Folder: $(Split-Path -Path $Path -Parent)" -ForegroundColor DarkGray
-        $script:TPReportFolderShown = $true
-    }
-    Write-Host ('  [+] {0,-34} {1}' -f $Label, (Split-Path -Path $Path -Leaf)) -ForegroundColor Green
-}
-
-$jsonPath = Join-Path $OutputPath "$baseName-results.json"
-# Capture the raw-data snapshot for drift detection on the NEXT run. The
-# delta publisher compares this snapshot against a future run's snapshot to
-# surface raw configuration changes (new CA policies, new admin assignments,
-# new OAuth apps, DMARC policy regression) — not just finding state changes.
-$rawDataSnapshot = if (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) {
-    Get-TPRawData
-} else { @{} }
-# TOCTOU fix (v4.6.3 P2): Set-TPSensitiveFileContent pre-creates the file
-# and applies the ACL BEFORE any tenant data is written. Previously the
-# file inherited the parent directory's permissions during Out-File and was
-# only restricted afterwards via Set-Acl — on a shared MSP workstation a
-# co-resident process polling the output dir could read tenant data in
-# that small window.
-$jsonPayload = @{
-    Metadata    = $reportMetadata
-    Findings    = $findings
-    RawData     = $rawDataSnapshot
-    Exceptions  = (Get-TPExceptions)
-    Coverage    = (Get-TPCoverage)
-    Connections = $conn
-    # The NRG baseline is the integration contract for whatever consumes
-    # these results later: per required control the observed state,
-    # constraint, disposition, evidence timestamp and freshness, and
-    # effectiveness, plus the regressions against the prior run.
-    BaselineCompliance  = $baselineCompliance
-    BaselineRegressions = $baselineRegressions
-    BaselinePlan        = $baselinePlan
-    BaselinePlanComparison = $baselinePlanComparison
-    # Open findings sorted by what fixing them disturbs, with the accounts the
-    # run's data shows each risky change would affect (UPN and display name only).
-    ChangeImpact        = $changeImpactView
-    # Maester's Conditional Access checks and the report-only policy bodies.
-    CAChecklist         = $caChecklistView
-    # Maester's Intune and endpoint checks.
-    IntuneChecklist     = $intuneChecklistView
-    # Leavers and direct access, naming accounts by display name and UPN.
-    AccountLifecycle    = $accountLifecycleView
-    # Group names against the client's convention and likely duplicate groups,
-    # by display name and object id (no member is named).
-    GroupHygiene        = $groupHygieneView
-    # Imported SCAP (XCCDF) endpoint results: a separate view, never scored.
-    ScapView            = $scapView
-} | ConvertTo-Json -Depth 12
-Set-TPSensitiveFileContent -Path $jsonPath -Content $jsonPayload
-Write-TPReportFile 'JSON' $jsonPath
-Write-Host "      Holds sensitive tenant inventory (CA policies, admin assignments, OAuth apps); access restricted to you and administrators." -ForegroundColor Yellow
-
-# Proof of fix: this run against the -ProofAgainst file, read back from the
-# results file just written so the certificate's hash is of the file on disk.
-if ($null -ne $proofBefore) {
-    try {
-        $proofAfter = Read-TPRunRecord -Path $jsonPath -Hash
-        $proof = Get-TPRemediationProof -Before $proofBefore -After $proofAfter
-        if ($proof.Available) {
-            $proofFiles = Publish-TPRemediationProof -Proof $proof -OutputPath $OutputPath
-            Write-TPReportFile 'Proof of fix (html)' $proofFiles.Html
-            Write-TPReportFile 'Proof of fix (md)' $proofFiles.Markdown
-            Write-Host "      $($proof.Headline)." -ForegroundColor Cyan
-        } else {
-            Write-Host "  [!] Proof of fix not written: $($proof.Note)" -ForegroundColor Yellow
-        }
-    } catch { Write-Warning "Proof of fix publish failed: $($_.Exception.Message)" }
-}
-
-if (-not $JsonOnly) {
-    # ── Audit-finding fix (HIGH #2): every secondary report file gets the same
-    #    ACL hardening as the JSON baseline. They all contain the same tenant
-    #    inventory data (CA policies, admin UPNs, OAuth grants, DMARC records)
-    #    rendered into a different format. Inherited permissions on a shared
-    #    MSP workstation or synced OneDrive would otherwise make these world-
-    #    readable. Set-TPSensitiveFileAcl is a no-op on non-Windows.
-    # ── Build in-report downloads for the consolidated single-file report ────
-    # The default profile writes only the HTML report + JSON. So the report
-    # itself CARRIES the small text deliverables (remediation script, findings
-    # CSV) as embedded <a download> data-URI buttons instead of scattering
-    # sidecar files. Under -AllFiles these are ALSO written standalone.
-    $reportAttachments = @()
-
-    # Findings CSV — small, always embeddable.
-    try {
-        $csvText = @($findings | ForEach-Object {
-            [pscustomobject][ordered]@{
-                ControlId = $_.ControlId
-                Severity  = $_.Severity
-                State     = $_.State
-                Category  = $_.Category
-                Title     = $_.Title
-            }
-        }) | ConvertTo-Csv -NoTypeInformation | Out-String
-        if (-not [string]::IsNullOrWhiteSpace($csvText)) {
-            $reportAttachments += @{ Label = 'Findings (CSV)'; FileName = "$baseName-findings.csv"; Mime = 'text/csv'; Content = $csvText }
-        }
-    } catch { Write-Warning "Findings CSV build failed: $($_.Exception.Message)" }
-
-    # Remediation script — generate once; embed its content, and (under
-    # -AllFiles) also leave it as a standalone .ps1. In the default profile the
-    # sidecar file is removed after its content is captured for embedding.
-    if (Get-Command Publish-TPRemediationScript -ErrorAction SilentlyContinue) {
-        $rsPath = Join-Path $OutputPath "$baseName-remediation.ps1"
-        try {
-            Publish-TPRemediationScript -Metadata $reportMetadata -Findings $findings -OutputPath $rsPath
-            $remContent = Get-Content -Raw -LiteralPath $rsPath -ErrorAction Stop
-            if (-not [string]::IsNullOrWhiteSpace($remContent)) {
-                $reportAttachments += @{ Label = 'Remediation script (PowerShell)'; FileName = "$baseName-remediation.ps1"; Mime = 'text/plain'; Content = $remContent }
-            }
-            if ($AllFiles) {
-                Set-TPSensitiveFileAcl -Path $rsPath -ErrorAction SilentlyContinue
-                Write-TPReportFile 'Remediation' $rsPath
-            } else {
-                # Consolidated profile: the content is embedded in the HTML —
-                # don't leave the sidecar file (and don't leave tenant data on
-                # disk unnecessarily).
-                Remove-Item -LiteralPath $rsPath -Force -ErrorAction SilentlyContinue
-            }
-        } catch { Write-Warning "Remediation publish failed: $($_.Exception.Message)" }
-    }
-
-    # HTML report (always in a non-JsonOnly run) — carries the embedded downloads.
-    if (Get-Command Publish-TPAssessmentHTML -ErrorAction SilentlyContinue) {
-        $htmlPath = Join-Path $OutputPath "$baseName-assessment.html"
-        try {
-            $fwSelection = if ($Framework -eq 'All') { @('CIS','SCuBA','NIST','CMMC') } else { @($Framework) }
-            Publish-TPAssessmentHTML -Metadata $reportMetadata -Findings $findings -Connections $conn -OutputPath $htmlPath -Attachments $reportAttachments -Frameworks $fwSelection -BaselineRegressions $baselineRegressions -BaselinePlanComparison $baselinePlanComparison
-            Write-TPReportFile 'HTML' $htmlPath
-            Set-TPSensitiveFileAcl -Path $htmlPath -ErrorAction SilentlyContinue
-        } catch {
-            $stack = $_.ScriptStackTrace
-            Write-Warning "HTML failed: $($_.Exception.Message)"
-            Write-Warning "Stack: $stack"
-        }
-    }
-
-    # ── Standalone sidecar deliverables (only with -AllFiles) ────────────────
-    # Every file below contains the same tenant inventory (CA policies, admin
-    # UPNs, OAuth grants, DMARC records) in a different format, so each gets the
-    # same ACL hardening as the JSON baseline. Set-TPSensitiveFileAcl is a
-    # no-op on non-Windows.
-    if ($AllFiles) {
-        # Markdown summary
-        if (Get-Command Publish-TPAssessmentSummary -ErrorAction SilentlyContinue) {
-            $mdPath = Join-Path $OutputPath "$baseName-assessment.md"
-            try {
-                Publish-TPAssessmentSummary -Metadata $reportMetadata -Findings $findings -Connections $conn -OutputPath $mdPath -BaselineRegressions $baselineRegressions -BaselinePlanComparison $baselinePlanComparison
-                Write-TPReportFile 'Markdown' $mdPath
-                Set-TPSensitiveFileAcl -Path $mdPath -ErrorAction SilentlyContinue
-            } catch { Write-Warning "Markdown publish failed: $($_.Exception.Message)" }
-        }
-
-        # Remediation playbook + executive summary
-        if (Get-Command Publish-TPRemediationPlaybook -ErrorAction SilentlyContinue) {
-            $pbPath     = Join-Path $OutputPath "$baseName-playbook.md"
-            $execPath   = Join-Path $OutputPath "$baseName-executive.md"
-            $pbHtmlPath = Join-Path $OutputPath "$baseName-playbook.html"
-            try {
-                Publish-TPRemediationPlaybook `
-                    -Metadata $reportMetadata `
-                    -Findings $findings `
-                    -Connections $conn `
-                    -OutputPath $pbPath `
-                    -ExecutivePath $execPath `
-                    -HtmlOutputPath $pbHtmlPath
-                Write-TPReportFile 'Playbook (md)' $pbPath
-                Write-TPReportFile 'Playbook (html)' $pbHtmlPath
-                Write-TPReportFile 'Executive' $execPath
-                Set-TPSensitiveFileAcl -Path $pbPath     -ErrorAction SilentlyContinue
-                Set-TPSensitiveFileAcl -Path $execPath   -ErrorAction SilentlyContinue
-                Set-TPSensitiveFileAcl -Path $pbHtmlPath -ErrorAction SilentlyContinue
-            } catch { Write-Warning "Playbook publish failed: $($_.Exception.Message)" }
-        }
-
-        # XLSX compliance matrix
-        if (Get-Command Publish-TPComplianceMatrix -ErrorAction SilentlyContinue) {
-            $xlsxPath = Join-Path $OutputPath "$baseName-compliance-matrix.xlsx"
-            try {
-                Publish-TPComplianceMatrix -Metadata $reportMetadata -Findings $findings -OutputPath $xlsxPath
-                Write-TPReportFile 'XLSX matrix' $xlsxPath
-                Set-TPSensitiveFileAcl -Path $xlsxPath -ErrorAction SilentlyContinue
-            } catch { Write-Warning "XLSX publish failed: $($_.Exception.Message)" }
-        }
-    }
-
-    # Standalone NIST 800-53 Rev 5 matrix. Separate from -AllFiles so an
-    # 800-53 client can be served without generating every other sidecar, and
-    # implied by -AllFiles so the consolidated profile stays a superset.
-    if (($NISTMatrix -or $AllFiles) -and (Get-Command Publish-TPNISTMatrix -ErrorAction SilentlyContinue)) {
-        $nistPath = Join-Path $OutputPath "$baseName-nist-800-53-matrix.md"
-        try {
-            Publish-TPNISTMatrix -Metadata $reportMetadata -Findings $findings -OutputPath $nistPath
-            Write-TPReportFile 'NIST matrix (md)' $nistPath
-            Set-TPSensitiveFileAcl -Path $nistPath -ErrorAction SilentlyContinue
-            # The HTML and XLSX sidecars carry the same findings as the
-            # Markdown and get the same file restriction.
-            foreach ($ext in '.html', '.xlsx') {
-                $side = [System.IO.Path]::ChangeExtension($nistPath, $ext)
-                if (Test-Path -LiteralPath $side) {
-                    Write-TPReportFile "NIST matrix ($($ext.TrimStart('.')))" $side
-                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
-                }
-            }
-        } catch { Write-Warning "NIST matrix publish failed: $($_.Exception.Message)" }
-    }
-
-    # System Security Plan (NIST SP 800-171 Rev 2 / CMMC Level 2). Same shape as
-    # the NIST matrix above: its own switch so a defense-contractor client can
-    # be served without every other sidecar, and implied by -AllFiles.
-    if (($SSP -or $AllFiles) -and (Get-Command Publish-TPSSP -ErrorAction SilentlyContinue)) {
-        $sspPath = Join-Path $OutputPath "$baseName-ssp-800-171.md"
-        try {
-            # Prefer the operator-supplied -TenantDomain when given. Under GDAP
-            # batch mode, $reportMetadata.TenantDomain is derived by
-            # Connect-TPServices from the SIGNED-IN ACCOUNT's UPN, which is
-            # the MSP's own domain, not the client's — looking the answers
-            # file up by that value attaches the MSP's own SSP narratives to
-            # every client. -TenantDomain is the client the operator actually
-            # asked to assess and is unambiguous whenever it is supplied.
-            # NOTE: Invoke-TPBatchAssessment.ps1 does not yet pass
-            # -TenantDomain through to this orchestrator for GDAP clients, so
-            # this alone does not close the gap in batch mode — that
-            # batch-runner wiring (and correcting how Connect-TPServices
-            # derives TenantDomain) is a separate follow-up.
-            $sspClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
-            $sspAnswerSet = if ($SSPAnswers) {
-                Get-TPSSPAnswers -Path $SSPAnswers
-            } else {
-                Get-TPSSPAnswers -ClientName $sspClient
-            }
-            $sspPosture = Get-TPSSPPosture -Findings $findings -Answers $sspAnswerSet
-            Publish-TPSSP -Posture $sspPosture -Metadata $reportMetadata -Answers $sspAnswerSet `
-                -OutputPath $sspPath -ClientName $sspClient
-            Write-TPReportFile 'SSP (md)' $sspPath
-            Set-TPSensitiveFileAcl -Path $sspPath -ErrorAction SilentlyContinue
-            foreach ($ext in @('.html', '.xlsx')) {
-                $side = [System.IO.Path]::ChangeExtension($sspPath, $ext)
-                if (Test-Path -LiteralPath $side) {
-                    Write-TPReportFile "SSP ($($ext.TrimStart('.')))" $side
-                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
-                }
-            }
-            # The count of unanswered requirements is the number that decides
-            # whether this plan can be signed, so it is said at the console
-            # rather than left for someone to find on page forty.
-            $openCount = @($sspPosture['Requirements'] | Where-Object {
-                $_['MappedControls'] -eq 0 -and -not $_['Narrative'] -and $_['StatusSource'] -eq 'None'
-            }).Count
-            if ($openCount -gt 0) {
-                Write-Host "      $openCount of 110 requirements still need a written answer — see 'Still to answer'." -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "SSP publish failed: $($_.Exception.Message)" }
-    }
-
-    # HIPAA Security Rule readiness view. A view over the findings like the SSP:
-    # it creates no finding and moves no score.
-    if (($HIPAA -or $AllFiles) -and (Get-Command Publish-TPHipaaReadiness -ErrorAction SilentlyContinue)) {
-        $hipaaPath = Join-Path $OutputPath "$baseName-hipaa-readiness.md"
-        try {
-            $hipaaPosture = Get-TPHipaaReadiness -Findings $findings
-            Publish-TPHipaaReadiness -Posture $hipaaPosture -Metadata $reportMetadata -OutputPath $hipaaPath
-            if (Test-Path -LiteralPath $hipaaPath) {
-                Write-TPReportFile 'HIPAA readiness (md)' $hipaaPath
-                Set-TPSensitiveFileAcl -Path $hipaaPath -ErrorAction SilentlyContinue
-                $hipaaHtml = [System.IO.Path]::ChangeExtension($hipaaPath, '.html')
-                if (Test-Path -LiteralPath $hipaaHtml) {
-                    Write-TPReportFile 'HIPAA readiness (html)' $hipaaHtml
-                    Set-TPSensitiveFileAcl -Path $hipaaHtml -ErrorAction SilentlyContinue
-                }
-                $hs = $hipaaPosture['Summary']
-                Write-Host "      $($hs['Total'] - $hs['EvidenceCollected']) of $($hs['Total']) HIPAA Security Rule items have no evidence from this run: $($hs['AttestationRequired']) have no mapped tenant check and need documents, interviews or a walkthrough; $($hs['Mapped'] - $hs['EvidenceCollected']) have mapped checks that produced none." -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "HIPAA readiness publish failed: $($_.Exception.Message)" }
-
-        # The client-facing version: the same view regrouped into what a client
-        # can act on, printable, and a PDF with -Pdf. A partial or quick run is
-        # not written, with a note.
-        if (Get-Command Publish-TPHipaaClientReport -ErrorAction SilentlyContinue) {
-            try {
-                $hipaaClient = if ($ClientName) { $ClientName }
-                               else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
-                $hipaaModel = Get-TPHipaaClientReport -Findings $findings -Metadata $reportMetadata -ClientName $hipaaClient
-                if ($hipaaModel.Available) {
-                    $hipaaFiles = Publish-TPHipaaClientReport -Model $hipaaModel -OutputPath (Join-Path $OutputPath "$baseName-hipaa-report.html") -Pdf:$Pdf
-                    Write-TPReportFile 'HIPAA client report (html)' $hipaaFiles.Html
-                    if ($hipaaFiles.Pdf) { Write-TPReportFile 'HIPAA client report (pdf)' $hipaaFiles.Pdf }
-                    elseif ($hipaaFiles.PdfNote) { Write-Host "  [!] $($hipaaFiles.PdfNote)" -ForegroundColor Yellow }
-                } else {
-                    Write-Host "  [i] HIPAA client report not written: $($hipaaModel.Note)" -ForegroundColor DarkGray
-                }
-            } catch { Write-Warning "HIPAA client report publish failed: $($_.Exception.Message)" }
-        }
-    }
-
-    # Client-facing security configuration review (the CA and Intune checklists
-    # in plain language). A partial or quick run is not written, with a note.
-    if (($SecurityReview -or $AllFiles) -and (Get-Command Publish-TPSecurityReviewReport -ErrorAction SilentlyContinue)) {
-        try {
-            $reviewClient = if ($ClientName) { $ClientName }
-                            else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
-            $reviewModel = Get-TPSecurityReviewReport -CAChecklist $caChecklistView -IntuneChecklist $intuneChecklistView -AccountLifecycle $accountLifecycleView -Metadata $reportMetadata -ClientName $reviewClient
-            if ($reviewModel.Available) {
-                $reviewFiles = Publish-TPSecurityReviewReport -Model $reviewModel -OutputPath (Join-Path $OutputPath "$baseName-security-review.html") -Pdf:$Pdf
-                Write-TPReportFile 'Security review (html)' $reviewFiles.Html
-                if ($reviewFiles.Pdf) { Write-TPReportFile 'Security review (pdf)' $reviewFiles.Pdf }
-                elseif ($reviewFiles.PdfNote) { Write-Host "  [!] $($reviewFiles.PdfNote)" -ForegroundColor Yellow }
-            } else {
-                Write-Host "  [i] Security review not written: $($reviewModel.Note)" -ForegroundColor DarkGray
-            }
-        } catch { Write-Warning "Security review publish failed: $($_.Exception.Message)" }
-    }
-
-    if ($Pdf -and -not ($HIPAA -or $SecurityReview -or $AllFiles)) {
-        Write-Host "  [i] -Pdf prints the client-facing reports; add -HIPAA or -SecurityReview to write them." -ForegroundColor DarkGray
-    }
-
-    # BOD 25-01 required-configurations view. A view over the findings like the
-    # HIPAA view: it creates no finding and moves no score.
-    if (($BOD2501 -or $AllFiles) -and (Get-Command Publish-TPBod2501View -ErrorAction SilentlyContinue)) {
-        $bodPath = Join-Path $OutputPath "$baseName-bod-25-01.md"
-        try {
-            $bodArgs = @{ Findings = $findings }
-            if ($ScubaResultsPath) { $bodArgs.ScubaResultsPath = $ScubaResultsPath }
-            $bodView = Get-TPBod2501View @bodArgs
-            Publish-TPBod2501View -View $bodView -Metadata $reportMetadata -OutputPath $bodPath
-            if (Test-Path -LiteralPath $bodPath) {
-                Write-TPReportFile 'BOD 25-01 view (md)' $bodPath
-                Set-TPSensitiveFileAcl -Path $bodPath -ErrorAction SilentlyContinue
-                $bodHtml = [System.IO.Path]::ChangeExtension($bodPath, '.html')
-                if (Test-Path -LiteralPath $bodHtml) {
-                    Write-TPReportFile 'BOD 25-01 view (html)' $bodHtml
-                    Set-TPSensitiveFileAcl -Path $bodHtml -ErrorAction SilentlyContinue
-                }
-                $bs = $bodView['Summary']
-                $bn = Get-TPObjectField -Item $bs -Key 'ByStatus' -Default @{}
-                $bodCounts = (@($bn.Keys) | ForEach-Object { "$($bn[$_]) $_" }) -join '; '
-                Write-Host "      $($bs['Total']) BOD 25-01 required configurations: $bodCounts. A technical readiness view; ScubaGear's report is what CISA expects." -ForegroundColor Yellow
-                if ($bodView['IndependentError']) { Write-Warning "BOD 25-01 view: $($bodView['IndependentError'])" }
-            }
-        } catch { Write-Warning "BOD 25-01 view publish failed: $($_.Exception.Message)" }
-    }
-
-    # SSP questionnaire — the manual-evidence half of the SSP, as a document a
-    # client fills in and sends back. Its own opt-in switch, deliberately NOT
-    # implied by -AllFiles: unlike the SSP itself, this is a document meant to
-    # leave the building, not a routine artifact to regenerate on every run.
-    if ($SSPQuestionnaire -and (Get-Command Publish-TPSSPQuestionnaire -ErrorAction SilentlyContinue)) {
-        $sspqPath = Join-Path $OutputPath "$baseName-ssp-questionnaire.md"
-        try {
-            # Reuses the same posture/answers/client resolution as -SSP above
-            # when that switch was also passed this run; computed fresh
-            # otherwise so -SSPQuestionnaire works standalone.
-            $sspqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
-            $sspqAnswerSet = if ($SSPAnswers) {
-                Get-TPSSPAnswers -Path $SSPAnswers
-            } else {
-                Get-TPSSPAnswers -ClientName $sspqClient
-            }
-            $sspqPosture = Get-TPSSPPosture -Findings $findings -Answers $sspqAnswerSet
-            Publish-TPSSPQuestionnaire -Posture $sspqPosture -Metadata $reportMetadata `
-                -OutputPath $sspqPath -ClientName $sspqClient -Family $SSPQuestionnaireFamily
-            Write-TPReportFile 'SSP questionnaire (md)' $sspqPath
-            Set-TPSensitiveFileAcl -Path $sspqPath -ErrorAction SilentlyContinue
-            foreach ($ext in @('.html', '.pdf', '.manifest.json')) {
-                $side = [System.IO.Path]::ChangeExtension($sspqPath, $ext)
-                if (Test-Path -LiteralPath $side) {
-                    Write-TPReportFile "SSP questionnaire ($($ext.TrimStart('.')))" $side
-                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
-                }
-            }
-        } catch { Write-Warning "SSP questionnaire publish failed: $($_.Exception.Message)" }
-    }
-
-    # Manual-review questionnaire — the controls.json counterpart to the SSP
-    # questionnaire above, for the controls Get-TPAssessmentScope classifies
-    # as NoProgrammaticCheck or CollectionIncomplete. Same opt-in shape, same
-    # reason it is not implied by -AllFiles.
-    if ($ManualReviewQuestionnaire -and (Get-Command Publish-TPManualReviewQuestionnaire -ErrorAction SilentlyContinue)) {
-        $mrqPath = Join-Path $OutputPath "$baseName-manual-review.md"
-        try {
-            $mrqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
-            $mrqAnswerSet = Get-TPManualReviewAnswers -ClientName $mrqClient
-            $mrqScope = Get-TPAssessmentScope -Findings $findings
-            Publish-TPManualReviewQuestionnaire -Scope $mrqScope -Answers $mrqAnswerSet -Metadata $reportMetadata `
-                -OutputPath $mrqPath -ClientName $mrqClient -Workload $ManualReviewWorkload
-            Write-TPReportFile 'Manual review questionnaire (md)' $mrqPath
-            Set-TPSensitiveFileAcl -Path $mrqPath -ErrorAction SilentlyContinue
-            foreach ($ext in @('.html', '.pdf', '.manifest.json')) {
-                $side = [System.IO.Path]::ChangeExtension($mrqPath, $ext)
-                if (Test-Path -LiteralPath $side) {
-                    Write-TPReportFile "Manual review questionnaire ($($ext.TrimStart('.')))" $side
-                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
-                }
-            }
-        } catch { Write-Warning "Manual review questionnaire publish failed: $($_.Exception.Message)" }
-    }
-
-    # Physical and off-tenant review questionnaire. Opt-in like the two above.
-    if ($PhysicalReviewQuestionnaire -and (Get-Command Publish-TPPhysicalReviewQuestionnaire -ErrorAction SilentlyContinue)) {
-        $prqPath = Join-Path $OutputPath "$baseName-physical-review.md"
-        try {
-            $prqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
-            $prqAnswers = Get-TPManualReviewAnswers -ClientName $prqClient -Folder 'physical-review'
-            Publish-TPPhysicalReviewQuestionnaire -Answers $prqAnswers -OutputPath $prqPath -ClientName $prqClient
-            foreach ($ext in @('.md', '.html', '.pdf', '.manifest.json')) {
-                $side = [System.IO.Path]::ChangeExtension($prqPath, $ext)
-                if (Test-Path -LiteralPath $side) {
-                    Write-TPReportFile "Physical review questionnaire ($($ext.TrimStart('.')))" $side
-                    Set-TPSensitiveFileAcl -Path $side -ErrorAction SilentlyContinue
-                }
-            }
-        } catch { Write-Warning "Physical review questionnaire publish failed: $($_.Exception.Message)" }
-    }
-
-    # NIST 800-53 improvement plan. Same shape as the two above: its own switch
-    # so it can be produced without every other sidecar, implied by -AllFiles.
-    if (($ImprovementPlan -or $AllFiles) -and (Get-Command Publish-TPImprovementPlan -ErrorAction SilentlyContinue)) {
-        $planPath = Join-Path $OutputPath "$baseName-nist-improvement-plan.md"
-        try {
-            # Resolved here rather than inside the plan so a tenant whose SKU
-            # query failed is treated as "no license data" — every gated
-            # control lands in Buy first rather than being promised as a quick
-            # win the tenant cannot actually action.
-            $planLicense = if (Get-Command Get-TPTenantLicenseProfile -ErrorAction SilentlyContinue) {
-                try { Get-TPTenantLicenseProfile } catch { $null }
-            } else { $null }
-
-            $plan = Get-TPNISTImprovementPlan -Findings $findings -LicenseProfile $planLicense
-            if ($plan['Available']) {
-                Publish-TPImprovementPlan -Plan $plan -Metadata $reportMetadata `
-                    -OutputPath $planPath -ClientName ([string]$reportMetadata.TenantDomain)
-                Write-TPReportFile 'NIST improvement plan (md)' $planPath
-                Set-TPSensitiveFileAcl -Path $planPath -ErrorAction SilentlyContinue
-                $planHtml = [System.IO.Path]::ChangeExtension($planPath, '.html')
-                if (Test-Path -LiteralPath $planHtml) {
-                    Write-TPReportFile 'NIST improvement plan (html)' $planHtml
-                    Set-TPSensitiveFileAcl -Path $planHtml -ErrorAction SilentlyContinue
-                }
-                Write-Host "      NIST coverage $($plan['Baseline']['Score'])% -> $($plan['Projected']['Score'])% across $($plan['Projected']['StepCount']) steps." -ForegroundColor Cyan
-            } else {
-                Write-Warning 'No NIST-cited findings to plan against — improvement plan skipped.'
-            }
-        } catch { Write-Warning "Improvement plan publish failed: $($_.Exception.Message)" }
-    }
-
-    # New-client onboarding report. Its own switch, implied by -AllFiles; it covers
-    # the whole tenant, so a partial or quick run is skipped with a note (an
-    # explicit -OnboardingReport with -ControlId already stopped the run).
-    if (($OnboardingReport -or $AllFiles) -and (Get-Command Publish-TPOnboardingReport -ErrorAction SilentlyContinue)) {
-        try {
-            $obLicense = try { Get-TPTenantLicenseProfile } catch { $null }
-            $obModel = Get-TPOnboardingModel -Findings $findings -Metadata $reportMetadata -LicenseProfile $obLicense
-            if ($obModel.Available) {
-                $obFiles = Publish-TPOnboardingReport -Model $obModel -OutputPath (Join-Path $OutputPath "$baseName-onboarding.html")
-                Write-TPReportFile 'Onboarding report (html)' $obFiles.Html
-                Write-TPReportFile 'Onboarding report (md)' $obFiles.Markdown
-            } elseif ($OnboardingReport) {
-                Write-Host "  [!] Onboarding report not written: $($obModel.Note)" -ForegroundColor Yellow
-            } else {
-                Write-Host "  [i] Onboarding report not written: $($obModel.Note)" -ForegroundColor DarkGray
-            }
-        } catch { Write-Warning "Onboarding report publish failed: $($_.Exception.Message)" }
-    }
-
-    # Change impact: Implement now / Needs planning / Could break accounts, with the
-    # accounts named. Its own switch, implied by -AllFiles; a partial run is allowed
-    # and says so on the page.
-    if (($ChangeImpact -or $AllFiles) -and $null -ne $changeImpactView -and (Get-Command Publish-TPChangeImpact -ErrorAction SilentlyContinue)) {
-        try {
-            if ($changeImpactView.Available) {
-                $ciFiles = Publish-TPChangeImpact -Model $changeImpactView -OutputPath (Join-Path $OutputPath "$baseName-change-impact.html")
-                Write-TPReportFile 'Change impact (html)' $ciFiles.Html
-                Write-TPReportFile 'Change impact (md)' $ciFiles.Markdown
-            } else {
-                Write-Host "  [!] Change-impact report not written: $($changeImpactView.Note)" -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "Change-impact report publish failed: $($_.Exception.Message)" }
-    }
-
-    # Conditional Access checklist (Maester's checks) and the report-only policy
-    # files for what is missing. Its own switch, implied by -AllFiles.
-    if (($CAChecklist -or $AllFiles) -and $null -ne $caChecklistView -and (Get-Command Publish-TPCAChecklist -ErrorAction SilentlyContinue)) {
-        try {
-            if ($caChecklistView.Available) {
-                $caFiles = Publish-TPCAChecklist -Model $caChecklistView -OutputPath (Join-Path $OutputPath "$baseName-ca-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
-                Write-TPReportFile 'CA checklist (html)' $caFiles.Html
-                Write-TPReportFile 'CA checklist (md)' $caFiles.Markdown
-                if ($caFiles.PolicyFolder) { Write-TPReportFile "CA report-only policies ($(@($caFiles.PolicyFiles).Count - 1))" $caFiles.PolicyFolder }
-            } else {
-                Write-Host "  [!] Conditional Access checklist not written: $($caChecklistView.Note)" -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "Conditional Access checklist publish failed: $($_.Exception.Message)" }
-    }
-
-    # Intune and endpoint checklist (Maester's checks). Implied by -AllFiles.
-    if (($IntuneChecklist -or $AllFiles) -and $null -ne $intuneChecklistView -and (Get-Command Publish-TPIntuneChecklist -ErrorAction SilentlyContinue)) {
-        try {
-            if ($intuneChecklistView.Available) {
-                $icFiles = Publish-TPIntuneChecklist -Model $intuneChecklistView -OutputPath (Join-Path $OutputPath "$baseName-intune-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
-                Write-TPReportFile 'Intune checklist (html)' $icFiles.Html
-                Write-TPReportFile 'Intune checklist (md)' $icFiles.Markdown
-            } else {
-                Write-Host "  [!] Intune checklist not written: $($intuneChecklistView.Note)" -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "Intune checklist publish failed: $($_.Exception.Message)" }
-    }
-
-    # Account lifecycle (leavers and direct access). Implied by -AllFiles.
-    if (($AccountLifecycle -or $AllFiles) -and $null -ne $accountLifecycleView -and (Get-Command Publish-TPAccountLifecycle -ErrorAction SilentlyContinue)) {
-        try {
-            if ($accountLifecycleView.Available) {
-                $alFiles = Publish-TPAccountLifecycle -Model $accountLifecycleView -OutputPath (Join-Path $OutputPath "$baseName-account-lifecycle.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
-                Write-TPReportFile 'Account lifecycle (html)' $alFiles.Html
-                Write-TPReportFile 'Account lifecycle (md)' $alFiles.Markdown
-            } else {
-                Write-Host "  [!] Account lifecycle not written: $($accountLifecycleView.Note)" -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "Account lifecycle publish failed: $($_.Exception.Message)" }
-    }
-
-    # Prospect snapshot: one page for a prospective client. Its own switch,
-    # implied by -AllFiles; it covers the whole tenant, so a partial or quick run
-    # is skipped with a note (an explicit -ProspectSnapshot with -ControlId
-    # already stopped the run). A view: no finding, no score.
-    if (($ProspectSnapshot -or $AllFiles) -and (Get-Command Publish-TPProspectSnapshot -ErrorAction SilentlyContinue)) {
-        try {
-            $psScope = Get-Variable -Name totalsScope -ValueOnly -ErrorAction SilentlyContinue
-            $psScope = if ($null -ne $psScope -and $psScope.Available) { $psScope } else {
-                Get-TPAssessmentScope -Findings $findings -LicenseProfile $(try { Get-TPTenantLicenseProfile } catch { $null }) `
-                    -QuickScan:([bool](Get-TPObjectField -Item $reportMetadata -Key 'QuickScan' -Default $false)) `
-                    -SelectedControls (Get-TPSelectedControlIds -Metadata $reportMetadata)
-            }
-            $psModel = Get-TPProspectSnapshot -Findings $findings -Metadata $reportMetadata -Scope $psScope `
-                -Maturity (Get-TPObjectField -Item $reportMetadata -Key 'Maturity' -Default $null) `
-                -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData))
-            if ($psModel.Available) {
-                $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $OutputPath "$baseName-prospect-snapshot.html")
-                Write-TPReportFile 'Prospect snapshot (html)' $psFiles.Html
-                Write-TPReportFile 'Prospect snapshot (md)' $psFiles.Markdown
-            } elseif ($ProspectSnapshot) {
-                Write-Host "  [!] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor Yellow
-            } else {
-                Write-Host "  [i] Prospect snapshot not written: $($psModel.Note)" -ForegroundColor DarkGray
-            }
-        } catch { Write-Warning "Prospect snapshot publish failed: $($_.Exception.Message)" }
-    }
-
-    # Group hygiene (naming convention, likely duplicates). Implied by -AllFiles.
-    if (($GroupHygiene -or $AllFiles) -and $null -ne $groupHygieneView -and (Get-Command Publish-TPGroupHygiene -ErrorAction SilentlyContinue)) {
-        try {
-            if ($groupHygieneView.Available) {
-                $ghFiles = Publish-TPGroupHygiene -Model $groupHygieneView -OutputPath (Join-Path $OutputPath "$baseName-group-hygiene.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
-                Write-TPReportFile 'Group hygiene (html)' $ghFiles.Html
-                Write-TPReportFile 'Group hygiene (md)' $ghFiles.Markdown
-            } else {
-                Write-Host "  [!] Group hygiene not written: $($groupHygieneView.Note)" -ForegroundColor Yellow
-            }
-        } catch { Write-Warning "Group hygiene publish failed: $($_.Exception.Message)" }
-    }
-
-    # SCAP results view, written whenever -ScapResults was given.
-    if ($null -ne $scapView -and $scapView.Available -and (Get-Command Publish-TPScapView -ErrorAction SilentlyContinue)) {
-        try {
-            $scapFiles = Publish-TPScapView -Model $scapView -OutputPath (Join-Path $OutputPath "$baseName-scap.html") -ToolVersion ([string]$reportMetadata.ToolVersion)
-            Write-TPReportFile 'SCAP results (html)' $scapFiles.Html
-            Write-TPReportFile 'SCAP results (md)' $scapFiles.Markdown
-        } catch { Write-Warning "SCAP results publish failed: $($_.Exception.Message)" }
-    }
-
-    # Multi-page report site (landing page, one page per workload, ActionPlan.csv):
-    # observed configuration, the NRG baseline verdict and the independent comparison
-    # kept apart. A VIEW over the findings: it changes no verdict. Written with every
-    # run that writes reports, into its own folder beside the other files.
-    if (-not $SkipReportSite -and (Get-Command Publish-TPReportSite -ErrorAction SilentlyContinue)) {
-        $siteDir = Join-Path $OutputPath "$baseName-report"
-        try {
-            $null = Publish-TPReportSite -Metadata $reportMetadata -Findings $findings -OutputPath $siteDir `
-                -BaselineCompliance $baselineCompliance -Coverage (Get-TPCoverage) -ScubaResultsPath $ScubaResultsPath
-            Write-TPReportFile 'Report site (index.html)' (Join-Path $siteDir 'index.html')
-            Write-TPReportFile 'Action plan (csv)' (Join-Path $siteDir 'ActionPlan.csv')
-            foreach ($f in @(Get-ChildItem -LiteralPath $siteDir -File -ErrorAction SilentlyContinue)) {
-                Set-TPSensitiveFileAcl -Path $f.FullName -ErrorAction SilentlyContinue
-            }
-        } catch { Write-Warning "Report site publish failed: $($_.Exception.Message)" }
-    }
-
-    # Delta report (if baseline provided)
-    if ($BaselineResults -and (Test-Path -LiteralPath $BaselineResults) -and (Get-Command Publish-TPDeltaReport -ErrorAction SilentlyContinue)) {
-        $deltaPath = Join-Path $OutputPath "$baseName-delta.md"
-        try {
-            Publish-TPDeltaReport -CurrentFindings $findings -CurrentRawData $rawDataSnapshot -BaselineResultsPath $BaselineResults `
-                -Metadata $reportMetadata -OutputPath $deltaPath
-            Write-TPReportFile 'Delta' $deltaPath
-            Set-TPSensitiveFileAcl -Path $deltaPath -ErrorAction SilentlyContinue
-        } catch { Write-Warning "Delta publish failed: $($_.Exception.Message)" }
-    }
-
-    # Monthly compliance report (v4.11.0) — recurring MSP deliverable, HIPAA-framed.
-    # Driven by an operator-maintained delta file (-MonthlyDeltaPath). The output
-    # JSON file is intended to become the next month's -MonthlyPriorPath input.
-    if ($MonthlyReport) {
-        if (-not $MonthlyDeltaPath) {
-            Write-Warning "-MonthlyReport requires -MonthlyDeltaPath <path-to-delta.psd1>; skipping monthly report."
-        }
-        elseif (Get-Command Publish-TPMonthlyReport -ErrorAction SilentlyContinue) {
-            $monthlyDir  = Join-Path $OutputPath 'monthly'
-            $deltaBase   = [IO.Path]::GetFileNameWithoutExtension($MonthlyDeltaPath)
-            $monthlyPath = Join-Path $monthlyDir "$deltaBase.html"
-            try {
-                Publish-TPMonthlyReport `
-                    -Findings $findings `
-                    -Metadata $reportMetadata `
-                    -DeltaPath $MonthlyDeltaPath `
-                    -PriorMonthPath $MonthlyPriorPath `
-                    -OutputPath $monthlyPath | Out-Null
-                Set-TPSensitiveFileAcl -Path $monthlyPath -ErrorAction SilentlyContinue
-                Set-TPSensitiveFileAcl -Path ($monthlyPath -replace '\.html$', '.json') -ErrorAction SilentlyContinue
-            } catch { Write-Warning "Monthly report publish failed: $($_.Exception.Message)" }
-        }
-    }
-}
+Invoke-TPPublishPhase -Connection $conn -Findings $findings -ReportMetadata $reportMetadata -BaseName $baseName -ClientLookup $clientLookup `
+    -ProofBefore $proofBefore -BaselinePlan $baselinePlan -BaselineCompliance $baselineCompliance -BaselineRegressions $baselineRegressions `
+    -BaselinePlanComparison $baselinePlanComparison -ChangeImpactView $changeImpactView -CAChecklistView $caChecklistView `
+    -IntuneChecklistView $intuneChecklistView -AccountLifecycleView $accountLifecycleView -GroupHygieneView $groupHygieneView -ScapView $scapView `
+    -OutputPath $OutputPath -TenantDomain $TenantDomain -ClientName $ClientName -Framework $Framework -BaselineResults $BaselineResults `
+    -ScubaResultsPath $ScubaResultsPath -SSPAnswers $SSPAnswers -SSPQuestionnaireFamily $SSPQuestionnaireFamily `
+    -ManualReviewWorkload $ManualReviewWorkload -MonthlyDeltaPath $MonthlyDeltaPath -MonthlyPriorPath $MonthlyPriorPath -JsonOnly:$JsonOnly -Pdf:$Pdf `
+    -SkipReportSite:$SkipReportSite -AllFiles:$AllFiles -NISTMatrix:$NISTMatrix -ImprovementPlan:$ImprovementPlan -SecurityReview:$SecurityReview `
+    -HIPAA:$HIPAA -BOD2501:$BOD2501 -SSP:$SSP -SSPQuestionnaire:$SSPQuestionnaire -ManualReviewQuestionnaire:$ManualReviewQuestionnaire `
+    -PhysicalReviewQuestionnaire:$PhysicalReviewQuestionnaire -ChangeImpact:$ChangeImpact -CAChecklist:$CAChecklist -IntuneChecklist:$IntuneChecklist `
+    -AccountLifecycle:$AccountLifecycle -GroupHygiene:$GroupHygiene -OnboardingReport:$OnboardingReport -ProspectSnapshot:$ProspectSnapshot `
+    -MonthlyReport:$MonthlyReport
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 # Error state is surfaced explicitly so an operator sees collector-failure

@@ -1647,31 +1647,29 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
             $code | Should -Match 'Set-TPSensitiveFileContent'
         }
 
-        It 'the entry point''s -DistributionListsOnly block signs in to nothing but Exchange and runs before the Graph prerequisite check' {
+        It 'Invoke-TPDistributionListAssessment.ps1 signs in to nothing but Exchange, and the deprecated switch forwards to it before the Graph prerequisite check' {
+            $dl = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPDistributionListAssessment.ps1') -Raw
+            $dl | Should -Match 'Invoke-TPDistributionListScan @dlParams'
+            $dl | Should -Match 'exit \(\[int\]\$dlResult\.ExitCode\)'
+            $dl | Should -Not -Match 'Connect-TPServices|Connect-MgGraph|Connect-IPPSSession|Connect-MicrosoftTeams|Connect-SPOService'
             $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
             $src | Should -Match '\[switch\]\s+\$DistributionListsOnly'
-            $start = $src.IndexOf('if ($DistributionListsOnly) {')
-            $start | Should -BeGreaterThan 0
-            $end = $src.IndexOf('exit ([int]$dlResult.ExitCode)', $start)
-            $end | Should -BeGreaterThan $start
-            $block = $src.Substring($start, $end - $start)
-            $block | Should -Match 'Invoke-TPDistributionListScan'
-            $block | Should -Not -Match 'Connect-TPServices|Connect-MgGraph|Connect-IPPSSession|Connect-MicrosoftTeams|Connect-SPOService'
-            $start | Should -BeLessThan $src.IndexOf('$moduleSpecs = @(') -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
-            $start | Should -BeGreaterThan $src.IndexOf('Start-TPWebServer')
+            $src | Should -Not -Match 'Invoke-TPDistributionListScan @' -Because 'the scan runs only in its own script'
+            $fwd = $src.IndexOf("Script = 'Invoke-TPDistributionListAssessment.ps1'")
+            $fwd | Should -BeGreaterThan 0
+            $fwd | Should -BeLessThan $src.IndexOf('$moduleSpecs = @(') -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
         }
 
-        It 'the entry point refuses an unconfirmable tenant, falls back to the routing domain for app-only, and shares the Exchange preflight wording' {
-            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
-            $start = $src.IndexOf('if ($DistributionListsOnly) {')
-            $end = $src.IndexOf('exit ([int]$dlResult.ExitCode)', $start)
-            $block = $src.Substring($start, $end - $start)
+        It 'Invoke-TPDistributionListAssessment.ps1 refuses an unconfirmable tenant, falls back to the routing domain for app-only, and shares the Exchange preflight wording' {
+            $block = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPDistributionListAssessment.ps1') -Raw
             $block | Should -Match 'Could not resolve a tenant ID for \$TenantDomain'
             $block.IndexOf('Could not resolve a tenant ID') | Should -BeLessThan $block.IndexOf('Invoke-TPDistributionListScan @dlParams') -Because 'the refusal must come before any sign-in'
             $block | Should -Match '-not \$dlAppOnly -and -not \$targetTenantId'
             $block | Should -Match '\$targetDelegatedOrg'
+            $block | Should -Match 'Resolve-TPClientTarget' -Because 'the scan confirms the same tenant the assessment does'
             $block | Should -Match 'Get-TPExoPreflightNotes'
             $block | Should -Match "Level -eq 'Error'"
+            $src = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
             $src | Should -Match 'Get-TPExoPreflightNotes -Floor \$exoFloor -InstalledVersion \$null' -Because 'the full run reads the same floor and Store-build wording'
         }
 

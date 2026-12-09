@@ -132,4 +132,46 @@ Describe 'Review 106: Conditional Access defects' {
             $v.Detail | Should -Match 'Shortfall:.*mfa-admins'
         }
     }
+    Context 'AAD-11.5 reads continuous access evaluation from the beta policy list' {
+        # Graph v1.0 conditionalAccessSessionControls has no continuousAccessEvaluation;
+        # the session control exists only in beta (Learn: continuousAccessEvaluationSessionControl).
+        # Read from the v1.0 list it was always empty, so AAD-11.5 was a Gap on every tenant.
+        BeforeAll {
+            function script:CollectCae([string] $BetaMode, [switch] $BetaFails) {
+                Clear-TPState
+                $v1   = @{ id = 'p-cae'; displayName = 'Strict CAE'; state = 'enabled'
+                           conditions = @{ clientAppTypes = @('all'); users = @{ includeUsers = @('All') }; applications = @{ includeApplications = @('All') } }
+                           grantControls = @{ operator = 'OR'; builtInControls = @('mfa') }; sessionControls = @{} }
+                $beta = @{ id = 'p-cae'; displayName = 'Strict CAE'; state = 'enabled'; conditions = $v1.conditions; grantControls = $v1.grantControls
+                           sessionControls = @{ continuousAccessEvaluation = @{ mode = $BetaMode } } }
+                $fail = [bool]$BetaFails
+                Set-Graph ({
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -match '/beta/identity/conditionalAccess/policies') { if ($fail) { throw 'Request_Forbidden' }; return @{ value = @($beta) } }
+                    if ($Uri -match '/v1.0/identity/conditionalAccess/policies') { return @{ value = @($v1) } }
+                    return @{ value = @() }
+                }.GetNewClosure())
+                Invoke-TPCollectAADCAPolicies 3>$null | Out-Null
+                V 'Test-TPControlAADContinuousAccess' 'AAD-11.5'
+            }
+        }
+        It 'strict enforcement set in beta is Satisfied (was: Gap)' {
+            (CollectCae 'strictEnforcement').State | Should -Be 'Satisfied'
+            @((Get-TPRawData -Key 'AAD-CAPolicies').Data.Policies)[0].SessionControls.ContinuousAccessEvaluation | Should -Be 'strictEnforcement'
+            (Get-TPRawData -Key 'AAD-CAPolicies').Data.SectionStatus['ContinuousAccessEvaluation'] | Should -Be 'Collected'
+        }
+        It 'a policy that disables CAE is still a Gap' {
+            (CollectCae 'disabled').State | Should -Be 'Gap'
+        }
+        It 'a failed beta read is not assessed, never a Gap' {
+            $f = CollectCae 'strictEnforcement' -BetaFails
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'not read'
+        }
+        It 'results from before the beta read (status table without the key) are not assessed' {
+            Clear-TPState
+            Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @(); SectionStatus = @{ TokenProtection = 'Collected' } })
+            (V 'Test-TPControlAADContinuousAccess' 'AAD-11.5').State | Should -Be 'NotApplicable'
+        }
+    }
 }

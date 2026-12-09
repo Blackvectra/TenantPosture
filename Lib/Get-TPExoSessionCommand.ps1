@@ -42,6 +42,7 @@ function Get-TPExoSessionCommand {
     )
     if ($Session -eq 'SecurityCompliance') {
         return [string[]]@(
+            'Get-AppRetentionCompliancePolicy'
             'Get-AutoSensitivityLabelPolicy'
             'Get-ComplianceTag'
             'Get-DlpCompliancePolicy'
@@ -95,6 +96,8 @@ function Get-TPExoSessionCommand {
         'Get-SafeLinksPolicy'
         'Get-SafeLinksRule'
         'Get-SharingPolicy'
+        'Get-TeamsProtectionPolicy'
+        'Get-TeamsProtectionPolicyRule'
         'Get-TenantAllowBlockListItems'
         'Get-TenantAllowBlockListSpoofItems'
         'Get-TransportConfig'

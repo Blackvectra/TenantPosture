@@ -417,7 +417,10 @@ foreach ($client in $clients) {
             $params = @{ OutputPath = $clientOut; TenantDomain = $client.TenantDomain; KeepSession = $true; ClientsFile = $resolvedCfg }
             # The client's own profile when its record names one (validated above); otherwise the child uses TP_PROFILE.
             if ($client.PSObject.Properties['Profile'] -and "$($client.Profile)") { $params['Profile'] = [string]$client.Profile }
-            if ($client.UserPrincipalName) { $params['UserPrincipalName'] = $client.UserPrincipalName }
+            # Optional field: read through PSObject.Properties, as Profile is above, because a
+            # plain read of a missing property throws under StrictMode and failed every record
+            # without it.
+            if ($client.PSObject.Properties['UserPrincipalName'] -and "$($client.UserPrincipalName)") { $params['UserPrincipalName'] = [string]$client.UserPrincipalName }
             if ($client.SkipPurview)       { $params['SkipPurview']       = $true }
             if ($client.SkipTeams)         { $params['SkipTeams']         = $true }
             if ($client.SkipSharePoint)    { $params['SkipSharePoint']    = $true }
@@ -474,7 +477,15 @@ foreach ($client in $clients) {
                     $collectedTid = ''
                     if ($collected.Connections -and $collected.Connections.TenantId) { $collectedTid = [string]$collected.Connections.TenantId }
                     elseif ($collected.Metadata -and $collected.Metadata.TenantId)    { $collectedTid = [string]$collected.Metadata.TenantId }
-                    if ($collectedTid -and $collectedTid -ne $client.TenantId) {
+                    if (-not $collectedTid) {
+                        # A run whose Graph session did not connect records no
+                        # tenant, though its other workloads may have collected
+                        # from some tenant. An empty value proves nothing, so it
+                        # is not reported as verified.
+                        Write-Warning "POST-RUN TENANT NOT VERIFIED for $($client.ClientName): the report records no tenant ID, so it cannot be shown to be tenant $($client.TenantId). Do NOT deliver it until checked."
+                        $status = 'TenantVerifyFailed'
+                        $errMsg = "Collected tenant not recorded; expected $($client.TenantId)"
+                    } elseif ($collectedTid -ne $client.TenantId) {
                         Write-Warning "POST-RUN TENANT MISMATCH for $($client.ClientName): report tenant $collectedTid != expected $($client.TenantId). The report may reflect the WRONG tenant — do NOT deliver it."
                         $status = 'TenantVerifyFailed'
                         $errMsg = "Collected tenant $collectedTid != expected $($client.TenantId)"

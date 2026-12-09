@@ -177,7 +177,7 @@ Describe 'Power Platform and AI: an unread boolean is unknown' {
             (Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'NotApplicable'
         }
         It 'DLPAvailable $true still scores' {
-            Set-TPRawData -Key 'PowerPlatform' -Data (Raw @{ DLPAvailable = $true; DLPPolicies = @(@{ PolicyName = 'p1'; BusinessConnectors = @('shared_office365'); BlockedConnectors = @() }); SectionStatus = @{ DLPPolicies = 'Collected' } })
+            Set-TPRawData -Key 'PowerPlatform' -Data (Raw @{ DLPAvailable = $true; DLPPolicies = @(@{ PolicyName = 'p1'; Type = 'AllEnvironments'; BusinessConnectors = @('shared_office365'); BlockedConnectors = @() }); SectionStatus = @{ DLPPolicies = 'Collected' } })
             (Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'Satisfied'
         }
     }

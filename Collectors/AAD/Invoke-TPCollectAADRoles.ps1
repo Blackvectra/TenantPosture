@@ -48,23 +48,16 @@ function Invoke-TPCollectAADRoles {
     }
 
     try {
-        # High-privilege roles to focus evaluation on
-        $privRoleNames = @(
-            'Global Administrator', 'Privileged Role Administrator',
-            'Security Administrator', 'Exchange Administrator',
-            'SharePoint Administrator', 'User Administrator',
-            'Application Administrator', 'Cloud Application Administrator',
-            'Authentication Administrator', 'Privileged Authentication Administrator',
-            'Helpdesk Administrator', 'Compliance Administrator',
-            'Billing Administrator', 'Teams Administrator',
-            'Azure AD Joined Device Local Administrator', 'Intune Administrator',
-            'Conditional Access Administrator'
-        )
-        # Built-in role TEMPLATE ids (Microsoft Entra built-in roles reference;
-        # a built-in role's roleDefinitionId equals its template id in every
-        # tenant). With the roleDefinitions read failed, names fell back to the
-        # GUID, every assignment scored IsPriv=$false, and AAD-3.2 reported
-        # "No permanent privileged role assignments" beside a permanent GA.
+        # High-privilege roles to focus evaluation on, by built-in role TEMPLATE id
+        # (Microsoft Entra built-in roles reference; a built-in role's
+        # roleDefinitionId equals its template id in every tenant). IsPriv is
+        # decided by the id, never the display name: Microsoft renames roles
+        # ("Azure AD Joined Device Local Administrator" became "Microsoft Entra
+        # Joined Device Local Administrator"), and a name match then dropped every
+        # assignment to the role from PrivRoles and AllPrivilegedAssignments. The
+        # names are only the fallback label when roleDefinitions was not read
+        # (that read failing once made every assignment IsPriv=$false and AAD-3.2
+        # report "No permanent privileged role assignments" beside a permanent GA).
         $privRoleTemplates = @{
             '62e90394-69f5-4237-9190-012177145e10' = 'Global Administrator'
             'e8611ab8-c189-46e8-94e1-60213ab1f814' = 'Privileged Role Administrator'
@@ -80,7 +73,7 @@ function Invoke-TPCollectAADRoles {
             '17315797-102d-40b4-93e0-432062caca18' = 'Compliance Administrator'
             'b0f54661-2d74-4c50-afa3-1ec803f12efe' = 'Billing Administrator'
             '69091246-20e8-4a56-aa4d-066075b2a7a8' = 'Teams Administrator'
-            '9f06204d-73c1-4d4c-880a-6edb90606fd8' = 'Azure AD Joined Device Local Administrator'
+            '9f06204d-73c1-4d4c-880a-6edb90606fd8' = 'Microsoft Entra Joined Device Local Administrator'
             '3a2c62db-5318-420d-8d74-23affee5d9d5' = 'Intune Administrator'
             'b1be1c3e-b65d-4f19-8427-f6fa0d97feb9' = 'Conditional Access Administrator'
         }
@@ -104,7 +97,7 @@ function Invoke-TPCollectAADRoles {
                     # "custom" or "enabled".
                     IsBuiltIn   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rd -Key 'isBuiltIn' -Default $null)
                     IsEnabled   = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rd -Key 'isEnabled' -Default $null)
-                    IsPriv      = ($privRoleNames -contains $dn)
+                    IsPriv      = $privRoleTemplates.ContainsKey([string](Get-TPObjectField -Item $rd -Key 'id' -Default ''))
                 }
             }
 
@@ -209,6 +202,7 @@ function Invoke-TPCollectAADRoles {
             $mkAssignment = {
                 param($a)
                 $pr = Get-TPObjectField -Item $a -Key 'principal' -Default @{}
+                $roleDefId = [string](Get-TPObjectField -Item $a -Key 'roleDefinitionId' -Default '')
                 $roleName = $roleMap[(Get-TPObjectField -Item $a -Key 'roleDefinitionId')] ?? $privRoleTemplates[[string](Get-TPObjectField -Item $a -Key 'roleDefinitionId' -Default '')] ?? (Get-TPObjectField -Item $a -Key 'roleDefinitionId' -Default '')
                 @{
                     Id                   = [string](Get-TPObjectField -Item $a -Key 'id' -Default '')
@@ -223,7 +217,7 @@ function Invoke-TPCollectAADRoles {
                     # principals, and for a user whose row omitted it.
                     PrincipalUserType    = [string](Get-TPObjectField -Item $pr -Key 'userType' -Default '')
                     DirectoryScopeId     = [string](Get-TPObjectField -Item $a -Key 'directoryScopeId' -Default '/')
-                    IsPriv               = ($privRoleNames -contains $roleName)
+                    IsPriv               = $privRoleTemplates.ContainsKey([string]$roleDefId)
                     OnPremisesSyncEnabled = (Get-TPObjectField -Item $pr -Key 'onPremisesSyncEnabled' -Default $null)
                     # $null is Graph's value for an account never synchronized and
                     # also what an absent property reads as; AAD-10.2 credits a
@@ -289,6 +283,7 @@ function Invoke-TPCollectAADRoles {
             $mkEligible = {
                 param($e)
                 $pr = Get-TPObjectField -Item $e -Key 'principal' -Default @{}
+                $roleDefId = [string](Get-TPObjectField -Item $e -Key 'roleDefinitionId' -Default '')
                 $roleName = $roleMap[(Get-TPObjectField -Item $e -Key 'roleDefinitionId')] ?? $privRoleTemplates[[string](Get-TPObjectField -Item $e -Key 'roleDefinitionId' -Default '')] ?? (Get-TPObjectField -Item $e -Key 'roleDefinitionId' -Default '')
                 @{
                     Id                   = [string](Get-TPObjectField -Item $e -Key 'id' -Default '')
@@ -300,7 +295,7 @@ function Invoke-TPCollectAADRoles {
                     PrincipalUPN         = [string](Get-TPObjectField -Item $pr -Key 'userPrincipalName' -Default '')
                     PrincipalUserType    = [string](Get-TPObjectField -Item $pr -Key 'userType' -Default '')
                     DirectoryScopeId     = [string](Get-TPObjectField -Item $e -Key 'directoryScopeId' -Default '/')
-                    IsPriv               = ($privRoleNames -contains $roleName)
+                    IsPriv               = $privRoleTemplates.ContainsKey([string]$roleDefId)
                     OnPremisesSyncEnabled= (Get-TPObjectField -Item $pr -Key 'onPremisesSyncEnabled' -Default $null)
                     OnPremisesSyncReturned = (& $hasField $pr 'onPremisesSyncEnabled')
                     StartDateTime        = [string](Get-TPNestedProperty -Object $e -Path 'scheduleInfo.startDateTime' -Default '')

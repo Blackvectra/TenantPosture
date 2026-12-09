@@ -234,7 +234,9 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                         # iOS names the lock requirement passcodeRequired, not passwordRequired.
                         PasscodeRequired        = Get-TPObjectField -Item $p -Key 'passcodeRequired' -Default $null
                         OsMinimumVersion        = [string](Get-TPObjectField -Item $p -Key 'osMinimumVersion' -Default '')
-                        IsAssigned              = $(if ($null -ne (Get-TPObjectField -Item $p -Key 'assignments' -Default $null)) { @(Get-TPObjectField -Item $p -Key 'assignments' -Default @() | Where-Object { $_ }).Count -gt 0 } else { $null })
+                        # Read off the object: Get-TPObjectField returns an empty array as
+                        # $null, which made an unassigned policy "not read" and so assigned.
+                        IsAssigned              = (Get-TPExpandedAssignmentState -Policy $p)
                         # Inclusion targets only (an exclusion assignment reaches nobody), the
                         # count Maester's compliance checks use; $null when not read.
                         InclusionAssignmentCount = (Get-TPComplianceInclusionCount -Policy $p)

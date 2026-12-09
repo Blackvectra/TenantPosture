@@ -44,6 +44,59 @@ function Get-TPTeamsFederationMode {
     return 'Open'
 }
 
+# Who can federate is decided per user. The tenant federation configuration sets the
+# organization's domains; each external access policy in force can turn federation off for its
+# users (EnableFederationAccess), and CommunicationWithExternalOrgs either follows the tenant
+# (OrganizationDefault, the default) or names its own domain rule (Learn, Set-CsExternalAccessPolicy).
+# A policy that turns federation off still carries a failing tenant verdict, because the tenant
+# configuration is what CIS 8.2.1 audits (so these controls are never looser than the benchmark).
+# Learn documents that per-policy rule but not how Teams combines it with the tenant configuration,
+# so a policy whose own rule would give another verdict than the tenant's is not assessed, never
+# credited either way. $ModeResult maps a mode (Disabled, AllowList, BlockList, Open) and its
+# domain count to @{ State; Value; Detail } for the calling control.
+function Resolve-TPTeamsFederationVerdict {
+    [CmdletBinding()]
+    param([AllowNull()] $Teams, [Parameter(Mandatory)] [scriptblock] $ModeResult)
+    $fed    = Get-TPTeamsSection -Teams $Teams -Name 'FederationConfig'
+    $mode   = Get-TPTeamsFederationMode -Federation $fed
+    $tenant = if ($mode) {
+        $n = if ($mode -eq 'AllowList') { @(Get-TPObjectField -Item $fed -Key 'AllowedDomains' -Default @() | Where-Object { $_ }).Count } elseif ($mode -eq 'BlockList') { @(Get-TPObjectField -Item $fed -Key 'BlockedDomains' -Default @() | Where-Object { $_ }).Count } else { 0 }
+        & $ModeResult $mode $n
+    } else { $null }
+    $ctx = @{ Tenant = $tenant; ModeResult = $ModeResult }
+    Resolve-TPTeamsPolicyVerdict -Teams $Teams -PolicyType 'ExternalAccessPolicy' -Context $ctx -Judge {
+        param($p, $c)
+        $on = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'EnableFederationAccess' -Default $null)
+        if ($null -eq $on) { return @{ State = 'Unread'; Value = 'EnableFederationAccess not returned' } }
+        if ($null -eq $c.Tenant) { return @{ State = 'Unread'; Value = 'tenant federation configuration (AllowFederatedUsers) not read' } }
+        # Federation off for this policy's users. The tenant configuration is still the setting
+        # the benchmark audits (CIS 8.2.1), so one that falls short keeps its verdict here.
+        if ($on -eq $false) {
+            if ($c.Tenant.State -eq 'Satisfied') { return @{ State = 'Satisfied'; Value = 'EnableFederationAccess = False'; Detail = 'Users on this policy cannot communicate with other organizations.' } }
+            return @{ State = $c.Tenant.State; Value = "EnableFederationAccess = False; tenant: $($c.Tenant.Value)"; Detail = $c.Tenant.Detail; Severity = [string](Get-TPObjectField -Item $c.Tenant -Key 'Severity' -Default '') }
+        }
+        $comm = [string](Get-TPObjectField -Item $p -Key 'CommunicationWithExternalOrgs' -Default '')
+        if (-not $comm) { return @{ State = 'Unread'; Value = 'CommunicationWithExternalOrgs not returned' } }
+        if ($comm -eq 'OrganizationDefault') {
+            $t = $c.Tenant
+            return @{ State = $t.State; Value = "CommunicationWithExternalOrgs = OrganizationDefault; tenant: $($t.Value)"; Detail = $t.Detail; Severity = [string](Get-TPObjectField -Item $t -Key 'Severity' -Default '') }
+        }
+        $allowed = @(Get-TPObjectField -Item $p -Key 'AllowedExternalDomains' -Default @() | Where-Object { $_ })
+        $blocked = @(Get-TPObjectField -Item $p -Key 'BlockedExternalDomains' -Default @() | Where-Object { $_ })
+        $own = switch ($comm) {
+            'BlockAllExternalDomains'      { @('Disabled', 0) }
+            'AllowSpecificExternalDomains' { if ($allowed.Count -gt 0) { @('AllowList', $allowed.Count) } else { @('Disabled', 0) } }
+            'BlockSpecificExternalDomains' { if ($blocked.Count -gt 0) { @('BlockList', $blocked.Count) } else { @('Open', 0) } }
+            'AllowAllExternalDomains'      { @('Open', 0) }
+            default                        { $null }
+        }
+        if ($null -eq $own) { return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm (not a documented value)" } }
+        $r = & $c.ModeResult $own[0] $own[1]
+        if ($r.State -eq $c.Tenant.State) { return @{ State = $r.State; Value = "CommunicationWithExternalOrgs = $comm ($($r.Value)); tenant: $($c.Tenant.Value)"; Detail = $r.Detail; Severity = [string](Get-TPObjectField -Item $r -Key 'Severity' -Default '') } }
+        return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm would be judged $($r.State) and the tenant configuration $($c.Tenant.State); which one applies to these users is not documented" }
+    }
+}
+
 # Teams live events were retired on June 30, 2026, but Microsoft supports events
 # scheduled before that date through February 28, 2027. A date given without a
 # time zone is honored everywhere on Earth: the window ends at the start of
@@ -95,26 +148,19 @@ function Test-TPControlTeams {
     $mcfg = Get-TPTeamsSection -Teams $raw -Name 'MeetingConfiguration'
     $cli  = Get-TPTeamsSection -Teams $raw -Name 'ClientConfiguration'
 
-    # TMS-1.1 — External federation
+    # TMS-1.1 — External federation, judged on every external access policy in force.
     $c = Get-TPControlById -ControlId 'TMS-1.1'
     if ($c) {
-        $cit  = Get-TPFrameworkCitations -ControlId 'TMS-1.1'
-        $mode = Get-TPTeamsFederationMode -Federation $fed
-        if (-not $mode) {
-            Add-TPFinding -ControlId 'TMS-1.1' -State 'NotApplicable' -Category 'Teams' -Title $c.Title -FrameworkIds $cit `
-                -Detail 'Federation configuration (AllowFederatedUsers) was not collected; not assessed.'
-        } elseif ($mode -in @('Disabled','AllowList')) {
-            $cv = if ($mode -eq 'Disabled') { 'External federation: disabled' } else { "Federation restricted to $(@($fed.AllowedDomains).Count) allowlisted domain(s)" }
-            Add-TPFinding -ControlId 'TMS-1.1' -State 'Satisfied' -Category 'Teams' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit -CurrentValue $cv
-        } elseif ($mode -eq 'BlockList') {
-            Add-TPFinding -ControlId 'TMS-1.1' -State 'Partial' -Category 'Teams' -Title $c.Title -Severity 'Medium' -FrameworkIds $cit `
-                -Detail "Federation is open to every domain except $(@($fed.BlockedDomains).Count) blocked domain(s). Any other Teams tenant can reach users in this tenant." `
-                -CurrentValue 'Blocklist mode' -RequiredValue 'Allow-list of trusted domains, or federation disabled' -Remediation $c.Remediation
-        } else {
-            Add-TPFinding -ControlId 'TMS-1.1' -State 'Gap' -Category 'Teams' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit `
-                -Detail 'Federation is enabled with no allow-list — any Teams tenant can communicate with users in this tenant.' `
-                -CurrentValue 'Allow all external domains' -RequiredValue 'Allow-list of trusted domains, or federation disabled' -Remediation $c.Remediation
+        $v = Resolve-TPTeamsFederationVerdict -Teams $raw -ModeResult {
+            param($m, $n)
+            switch ($m) {
+                'Disabled'  { @{ State = 'Satisfied'; Value = 'external federation disabled'; Detail = 'External federation is disabled.' } }
+                'AllowList' { @{ State = 'Satisfied'; Value = "allow-list of $n domain(s)"; Detail = "Federation is restricted to $n allowlisted domain(s)." } }
+                'BlockList' { @{ State = 'Partial'; Value = "blocklist of $n domain(s)"; Severity = 'Medium'; Detail = "Federation is open to every domain except $n blocked domain(s). Any other Teams tenant can reach these users." } }
+                default     { @{ State = 'Gap'; Value = 'all external domains allowed'; Detail = 'Federation is enabled with no allow-list: any Teams tenant can communicate with these users.' } }
+            }
         }
+        Add-TPTeamsPolicyFinding -ControlId 'TMS-1.1' -Control $c -Citations (Get-TPFrameworkCitations -ControlId 'TMS-1.1') -Verdict $v -RequiredValue 'Allow-list of trusted domains, or federation disabled, for every external access policy in force'
     }
 
     # TMS-1.3 — Anonymous meeting join. Blocked org-wide by
@@ -368,18 +414,16 @@ function Test-TPControlTeamsExternalChat {
     [CmdletBinding()] param()
     $cid = 'TMS-2.7'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $fed  = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'FederationConfig'
-    $mode = Get-TPTeamsFederationMode -Federation $fed
-    if (-not $mode) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Federation configuration (AllowFederatedUsers) was not collected; not assessed.'
-    } elseif ($mode -in @('Disabled','AllowList')) {
-        $d = if ($mode -eq 'Disabled') { 'External (federated) chat is disabled.' } else { "External chat is limited to $(@($fed.AllowedDomains).Count) allowlisted domain(s)." }
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail $d
-    } elseif ($mode -eq 'BlockList') {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail 'Users in any external organization except the blocked domains can start chats with internal users.' -Remediation $ctrl.Remediation
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Users in any external organization can start chats with internal users — social engineering by direct Teams message bypasses email security controls.' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsFederationVerdict -Teams (Get-TPRawData -Key 'Teams') -ModeResult {
+        param($m, $n)
+        switch ($m) {
+            'Disabled'  { @{ State = 'Satisfied'; Value = 'external federation disabled'; Detail = 'External (federated) chat is disabled.' } }
+            'AllowList' { @{ State = 'Satisfied'; Value = "allow-list of $n domain(s)"; Detail = "External chat is limited to $n allowlisted domain(s)." } }
+            'BlockList' { @{ State = 'Partial'; Value = "blocklist of $n domain(s)"; Severity = 'Medium'; Detail = 'Users in any external organization except the blocked domains can start chats with these users.' } }
+            default     { @{ State = 'Gap'; Value = 'all external domains allowed'; Detail = 'Users in any external organization can start chats with these users: social engineering by direct Teams message bypasses email security controls.' } }
+        }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'External chat limited to allowlisted domains, or disabled, for every external access policy in force'
 }
 
 # ── TMS-2.8 PSTN Dial-Out Restricted ────────────────────────────────────────
@@ -412,6 +456,63 @@ function Test-TPControlTeamsWatermarks {
         return @{ State = 'Gap'; Value = 'AllowWatermarkForScreenSharing = False'; Detail = 'Watermarking of shared content is off. A leaked screenshot of a sensitive meeting cannot be traced to the participant who took it.' }
     }
     Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'AllowWatermarkForScreenSharing = True'
+}
+
+# ── TMS-3.5 External Meeting Content Sharing Restricted ──────────────────────
+# ContentSharingInExternalMeetings (meeting policy, per user; Teams Premium).
+# Microsoft Learn, "Prevent users from sharing content in external Teams meetings":
+#   EnabledForAnyone      — share in meetings any organization hosts (default)
+#   EnabledForTrustedOrgs — only in meetings trusted orgs and guests host
+#   Disabled              — never in external meetings
+# Any other value is outside the documented set and is not read.
+function Test-TPControlTeamsExternalContentSharing {
+    [CmdletBinding()] param()
+    $cid = 'TMS-3.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
+        param($m)
+        $cs = [string](Get-TPObjectField -Item $m -Key 'ContentSharingInExternalMeetings' -Default '')
+        switch ($cs) {
+            'Disabled'              { return @{ State = 'Satisfied'; Value = 'ContentSharingInExternalMeetings = Disabled'; Detail = 'Users cannot share content in meetings other organizations host.' } }
+            'EnabledForTrustedOrgs' { return @{ State = 'Satisfied'; Value = 'ContentSharingInExternalMeetings = EnabledForTrustedOrgs'; Detail = 'Users can share content only in meetings that trusted organizations and guests host.' } }
+            'EnabledForAnyone'      { return @{ State = 'Gap'; Value = 'ContentSharingInExternalMeetings = EnabledForAnyone'; Detail = 'Users can present their screen or apps in meetings any organization hosts, including organizations the tenant does not trust.' } }
+            ''                      { return @{ State = 'Unread'; Value = 'ContentSharingInExternalMeetings not returned' } }
+            default                 { return @{ State = 'Unread'; Value = "ContentSharingInExternalMeetings = $cs (not a documented value)" } }
+        }
+    }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'ContentSharingInExternalMeetings = EnabledForTrustedOrgs or Disabled'
+}
+
+# ── TMS-1.7 Anonymous Users Cannot Interact with Meeting Apps ────────────────
+# DisableAppInteractionForAnonymousUsers is on the tenant-wide meeting
+# configuration (Set-CsTeamsMeetingConfiguration), not a policy: there is no
+# per-user assignment to resolve. Anonymous participants can interact with
+# apps by default (Microsoft Learn, "Manage anonymous participant access to
+# Teams meetings and events"). With DisableAnonymousJoin on, anonymous users
+# cannot join any meeting, so the setting has nothing to act on.
+function Test-TPControlTeamsAnonymousAppInteraction {
+    [CmdletBinding()] param()
+    $cid = 'TMS-1.7'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $mcfg = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'MeetingConfiguration'
+    if ($null -eq $mcfg) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The Teams meeting configuration (Get-CsTeamsMeetingConfiguration) was not collected; not assessed.'
+        return
+    }
+    $off      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mcfg -Key 'DisableAppInteractionForAnonymousUsers' -Default $null)
+    $noAnonym = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $mcfg -Key 'DisableAnonymousJoin' -Default $null)
+    if ($null -eq $off) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'DisableAppInteractionForAnonymousUsers was not returned by Get-CsTeamsMeetingConfiguration; not assessed.'
+    } elseif ($off -eq $true) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Anonymous meeting participants cannot interact with apps in meetings (DisableAppInteractionForAnonymousUsers = True).' `
+            -CurrentValue 'DisableAppInteractionForAnonymousUsers = True' -RequiredValue 'DisableAppInteractionForAnonymousUsers = True'
+    } elseif ($noAnonym -eq $true) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Anonymous users cannot join meetings in this organization (DisableAnonymousJoin = True), so app interaction for anonymous users has nothing to act on. DisableAppInteractionForAnonymousUsers = False would take effect if anonymous join were turned on.'
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail 'Anonymous meeting participants can interact with apps already in a meeting (the default). They inherit the Global app permission policy, so any app it allows is reachable by people who are not signed in.' `
+            -CurrentValue 'DisableAppInteractionForAnonymousUsers = False' -RequiredValue 'DisableAppInteractionForAnonymousUsers = True' -Remediation $ctrl.Remediation
+    }
 }
 
 # ── TMS-3.2 Auto-Admit Only Organization Users ────────────────────────────────
@@ -567,19 +668,16 @@ function Test-TPControlTeamsFederationAllowlist {
     [CmdletBinding()] param()
     $cid = 'TMS-4.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $fed  = Get-TPTeamsSection -Teams (Get-TPRawData -Key 'Teams') -Name 'FederationConfig'
-    $mode = Get-TPTeamsFederationMode -Federation $fed
-    if (-not $mode) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Federation configuration (AllowFederatedUsers) was not collected; not assessed.'
-    } elseif ($mode -eq 'AllowList') {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Federation is limited to $(@($fed.AllowedDomains).Count) allowlisted domain(s)."
-    } elseif ($mode -eq 'Disabled') {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Teams federation with external domains is disabled.'
-    } elseif ($mode -eq 'BlockList') {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "Federation uses a blocklist ($(@($fed.BlockedDomains).Count) domain(s)): every other external domain is allowed." -CurrentValue 'Blocklist mode' -RequiredValue 'Allowlist specific trusted domains only' -Remediation $ctrl.Remediation
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Teams federation is open to all external domains. Any Teams user at any organization can contact your users.' -CurrentValue 'Open federation — all domains allowed' -RequiredValue 'Allowlist specific trusted domains only' -Remediation $ctrl.Remediation
+    $v = Resolve-TPTeamsFederationVerdict -Teams (Get-TPRawData -Key 'Teams') -ModeResult {
+        param($m, $n)
+        switch ($m) {
+            'Disabled'  { @{ State = 'Satisfied'; Value = 'external federation disabled'; Detail = 'Teams federation with external domains is disabled.' } }
+            'AllowList' { @{ State = 'Satisfied'; Value = "allow-list of $n domain(s)"; Detail = "Federation is limited to $n allowlisted domain(s)." } }
+            'BlockList' { @{ State = 'Partial'; Value = "blocklist of $n domain(s)"; Severity = 'Medium'; Detail = "Federation uses a blocklist ($n domain(s)): every other external domain is allowed." } }
+            default     { @{ State = 'Gap'; Value = 'open federation: all domains allowed'; Detail = 'Teams federation is open to all external domains. Any Teams user at any organization can contact these users.' } }
+        }
     }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'Allowlist specific trusted domains only, for every external access policy in force'
 }
 
 # ── TMS-4.4 Public events (town halls, webinars; live events until 2027-02-28) ─

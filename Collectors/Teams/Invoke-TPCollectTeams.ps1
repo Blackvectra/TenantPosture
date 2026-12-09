@@ -138,12 +138,20 @@ function Invoke-TPCollectTeams {
 
         & $policySection 'ExternalAccessPolicy' 'Get-CsExternalAccessPolicy' {
             param($ext)
-            @{
-                Identity                   = [string](& $f $ext 'Identity')
-                EnableFederationAccess     = & $b $ext 'EnableFederationAccess'
-                EnablePublicCloudAccess    = & $b $ext 'EnablePublicCloudAccess'
-                EnableTeamsConsumerAccess  = & $b $ext 'EnableTeamsConsumerAccess'
-                EnableTeamsConsumerInbound = & $b $ext 'EnableTeamsConsumerInbound'
+            # CommunicationWithExternalOrgs: OrganizationDefault (follow the tenant federation
+            # configuration, Microsoft's default), AllowAllExternalDomains,
+            # AllowSpecificExternalDomains, BlockSpecificExternalDomains or BlockAllExternalDomains
+            # (Learn, Set-CsExternalAccessPolicy). $null when the module does not return it.
+            $comm = & $f $ext 'CommunicationWithExternalOrgs'
+            [ordered]@{
+                Identity                      = [string](& $f $ext 'Identity')
+                EnableFederationAccess        = & $b $ext 'EnableFederationAccess'
+                EnablePublicCloudAccess       = & $b $ext 'EnablePublicCloudAccess'
+                EnableTeamsConsumerAccess     = & $b $ext 'EnableTeamsConsumerAccess'
+                EnableTeamsConsumerInbound    = & $b $ext 'EnableTeamsConsumerInbound'
+                CommunicationWithExternalOrgs = $(if ($null -ne $comm -and [string]$comm -ne '') { [string]$comm } else { $null })
+                AllowedExternalDomains        = @(@(& $f $ext 'AllowedExternalDomains') | Where-Object { $_ } | ForEach-Object { [string]$_ })
+                BlockedExternalDomains        = @(@(& $f $ext 'BlockedExternalDomains') | Where-Object { $_ } | ForEach-Object { [string]$_ })
             }
         }
 
@@ -171,14 +179,22 @@ function Invoke-TPCollectTeams {
                 # TMS-5.3 (CIS 8.5.6) and TMS-5.4 (CIS 8.5.8). $null when not returned.
                 DesignatedPresenterRoleMode                = $(if ($null -ne (& $f $meet 'DesignatedPresenterRoleMode')) { [string](& $f $meet 'DesignatedPresenterRoleMode') } else { $null })
                 AllowExternalNonTrustedMeetingChat         = & $b $meet 'AllowExternalNonTrustedMeetingChat'
+                # TMS-3.5: EnabledForAnyone / EnabledForTrustedOrgs / Disabled (Teams Premium). $null when not returned.
+                ContentSharingInExternalMeetings           = $(if ($null -ne (& $f $meet 'ContentSharingInExternalMeetings')) { [string](& $f $meet 'ContentSharingInExternalMeetings') } else { $null })
             }
         }
 
         # Organization-wide meeting settings: DisableAnonymousJoin blocks
-        # anonymous join for every meeting whatever the meeting policy says.
+        # anonymous join for every meeting whatever the meeting policy says;
+        # DisableAppInteractionForAnonymousUsers (TMS-1.7) stops anonymous
+        # participants from interacting with apps in meetings. One tenant-wide
+        # configuration, no per-user assignment.
         & $section 'MeetingConfiguration' 'Get-CsTeamsMeetingConfiguration' @{} {
             param($mc)
-            @{ DisableAnonymousJoin = & $b $mc 'DisableAnonymousJoin' }
+            @{
+                DisableAnonymousJoin                   = & $b $mc 'DisableAnonymousJoin'
+                DisableAppInteractionForAnonymousUsers = & $b $mc 'DisableAppInteractionForAnonymousUsers'
+            }
         }
 
         & $policySection 'BroadcastPolicy' 'Get-CsTeamsMeetingBroadcastPolicy' {

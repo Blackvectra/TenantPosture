@@ -7,11 +7,11 @@
 
 ## Introduction
 
-This baseline lists the 28 Microsoft Teams controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
+This baseline lists the 30 Microsoft Teams controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
 
 This file is generated from `Config/controls.json`, which is the single source of truth for control IDs, titles, severities, remediation and framework citations. Do not edit it by hand — change the control definition and regenerate, or the two will disagree. `Testing/*.BaselineDocs.Tests.ps1` fails the build if they do.
 
-**Severity breakdown:** 5 High · 15 Medium · 8 Low
+**Severity breakdown:** 5 High · 15 Medium · 10 Low
 
 ---
 
@@ -199,6 +199,36 @@ Set-CsTeamsClientConfiguration -AllowGuestUser $false, or configure guest invita
 | SOC 2 | CC6.2 |
 | HIPAA | §164.308(a)(4) |
 | PCI DSS | Req 7.2.4 |
+| MITRE ATT&CK | T1078 |
+
+---
+
+### TMS-1.7 — Anonymous Users Cannot Interact with Meeting Apps
+
+**Severity:** Low  |  **Category:** Collaboration  |  **Automated:** Yes
+
+**License required:** Included (M365 Business Standard+)
+
+**Description:**
+Anonymous meeting participants cannot interact with apps in Teams meetings (DisableAppInteractionForAnonymousUsers on the tenant-wide meeting configuration).
+
+**Business risk:**
+Anonymous participants are not signed in and cannot be identified. By default they can interact with any app already in a meeting that the Global app permission policy allows, exposing app content and actions to people the organization cannot hold accountable.
+
+**Remediation:**
+Set-CsTeamsMeetingConfiguration -Identity Global -DisableAppInteractionForAnonymousUsers $true (Teams admin center: Meetings > Meeting settings > Participants > Anonymous users can interact with apps in meetings: Off).
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-3 |
+| CIS Controls v8.1 | 4.1 |
+| CMMC 2.0 | AC.L1-3.1.2 |
+| ISO/IEC 27001:2022 | A.5.15 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.312(a)(1) |
+| PCI DSS | Req 7.2.1 |
 | MITRE ATT&CK | T1078 |
 
 ---
@@ -572,6 +602,36 @@ Purview > DLP > Create policy targeting Teams with sensitive info types to restr
 | HIPAA | §164.312(e)(1), §164.502(b) |
 | PCI DSS | Req 3.4 |
 | MITRE ATT&CK | T1048 |
+
+---
+
+### TMS-3.5 — External Meeting Content Sharing Restricted
+
+**Severity:** Low  |  **Category:** Collaboration  |  **Automated:** Yes
+
+**License required:** Teams Premium (add-on)
+
+**Description:**
+Users can share content only in external meetings hosted by trusted organizations and guests, or not at all (ContentSharingInExternalMeetings = EnabledForTrustedOrgs or Disabled in every meeting policy in force).
+
+**Business risk:**
+By default users can present their screen or apps in meetings any organization hosts, so sensitive content can be shown to an untrusted organization's meeting, where it can be recorded or captured outside the tenant's control.
+
+**Remediation:**
+Set-CsTeamsMeetingPolicy -Identity <policy name> -ContentSharingInExternalMeetings EnabledForTrustedOrgs (or Disabled) on every meeting policy in force. The setting applies to users with a Teams Premium license, and does not stop a user who joins an external meeting anonymously without signing in.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-4 |
+| CIS Controls v8.1 | 3.3 |
+| CMMC 2.0 | AC.L2-3.1.3 |
+| ISO/IEC 27001:2022 | A.8.12 |
+| SOC 2 | C1.1 |
+| HIPAA | §164.312(e)(1) |
+| PCI DSS | Req 3.4 |
+| MITRE ATT&CK | T1567 |
 
 ---
 

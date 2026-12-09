@@ -126,7 +126,35 @@ function Test-TPControlPurview {
         $wlUnknown    = @($allEnforced | Where-Object { @(& $wlOf $_).Count -eq 0 })
         $otherOnly    = @($allEnforced | Where-Object { @(& $wlOf $_).Count -gt 0 -and @(& $wlOf $_ | Where-Object { $_ -in $core }).Count -eq 0 })
         $enabled = $enforcedList.Count
-        if ($enabled -eq 0 -and $wlUnknown.Count -gt 0) {
+        # A policy's conditions and actions live in its rules: an enforced policy
+        # with no enabled rule detects and blocks nothing. Credit only policies
+        # with at least one Enforcing rule (Get-TPDlpRuleStates, the rule DEF-4.2
+        # uses). Rules not read, or a rule whose state is Unknown, leave it open.
+        $ruleVerdict = $null
+        if ($enabled -gt 0) {
+            $polName = { param($p) [string](Get-TPObjectField -Item $p -Key 'Name' -Default '') }
+            if (-not (Test-TPSectionCollected $raw 'DLPRules')) {
+                $ruleVerdict = @{ State = 'NotApplicable'; Detail = "$enabled DLP policy(ies) are enforced on Exchange, SharePoint, OneDrive or Teams, but their rules were not collected, so whether any has an enabled rule is not established; not assessed." }
+            } else {
+                $ruleStates = @(Get-TPDlpRuleStates -Policies $all -Rules @($d.DLPRules))
+                $withRule   = @($ruleStates | Where-Object { $_.State -eq 'Enforcing' } | ForEach-Object { $_.Policy } | Select-Object -Unique)
+                $unknownPol = @($ruleStates | Where-Object { $_.State -eq 'Unknown' } | ForEach-Object { $_.Policy } | Select-Object -Unique)
+                $ruled = @($enforcedList | Where-Object { (& $polName $_) -in $withRule })
+                if ($ruled.Count -gt 0) {
+                    $enforcedList = $ruled; $enabled = $ruled.Count
+                } elseif (@($enforcedList | Where-Object { (& $polName $_) -in $unknownPol }).Count -gt 0) {
+                    $ruleVerdict = @{ State = 'NotApplicable'; Detail = "$enabled DLP policy(ies) are enforced on Exchange, SharePoint, OneDrive or Teams, but none has a rule confirmed enabled (a rule's Disabled flag was not read); not assessed." }
+                } else {
+                    $names = (@($enforcedList | ForEach-Object { & $polName $_ }) | Select-Object -First 5) -join ', '
+                    $ruleVerdict = @{ State = 'Gap'; Severity = $c.Severity; Remediation = $c.Remediation
+                        Detail = "$enabled DLP policy(ies) are enforced on Exchange, SharePoint, OneDrive or Teams ($names), but none has an enabled rule. A DLP policy with no enabled rule detects and blocks nothing."
+                        CurrentValue = "$enabled enforced DLP policies, 0 with an enabled rule"; RequiredValue = 'An enforced DLP policy with at least one enabled rule covering Exchange, SharePoint, OneDrive or Teams' }
+                }
+            }
+        }
+        if ($ruleVerdict) {
+            Add-TPFinding -ControlId 'PVW-1.3' -Category 'Compliance' -Title $c.Title -FrameworkIds (Get-TPFrameworkCitations -ControlId 'PVW-1.3') @ruleVerdict
+        } elseif ($enabled -eq 0 -and $wlUnknown.Count -gt 0) {
             Add-TPFinding -ControlId 'PVW-1.3' -State 'NotApplicable' `
                 -Category 'Compliance' -Title $c.Title `
                 -Detail "$($wlUnknown.Count) DLP policy(ies) are enforced, but which workloads they cover was not recorded, so whether any protects Exchange, SharePoint, OneDrive or Teams is not established; not assessed." `
