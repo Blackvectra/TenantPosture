@@ -177,14 +177,22 @@ function Invoke-TPCollectTeams {
                 # TMS-5.3 (CIS 8.5.6) and TMS-5.4 (CIS 8.5.8). $null when not returned.
                 DesignatedPresenterRoleMode                = $(if ($null -ne (& $f $meet 'DesignatedPresenterRoleMode')) { [string](& $f $meet 'DesignatedPresenterRoleMode') } else { $null })
                 AllowExternalNonTrustedMeetingChat         = & $b $meet 'AllowExternalNonTrustedMeetingChat'
+                # TMS-3.5: EnabledForAnyone / EnabledForTrustedOrgs / Disabled (Teams Premium). $null when not returned.
+                ContentSharingInExternalMeetings           = $(if ($null -ne (& $f $meet 'ContentSharingInExternalMeetings')) { [string](& $f $meet 'ContentSharingInExternalMeetings') } else { $null })
             }
         }
 
         # Organization-wide meeting settings: DisableAnonymousJoin blocks
-        # anonymous join for every meeting whatever the meeting policy says.
+        # anonymous join for every meeting whatever the meeting policy says;
+        # DisableAppInteractionForAnonymousUsers (TMS-1.7) stops anonymous
+        # participants from interacting with apps in meetings. One tenant-wide
+        # configuration, no per-user assignment.
         & $section 'MeetingConfiguration' 'Get-CsTeamsMeetingConfiguration' @{} {
             param($mc)
-            @{ DisableAnonymousJoin = & $b $mc 'DisableAnonymousJoin' }
+            @{
+                DisableAnonymousJoin                   = & $b $mc 'DisableAnonymousJoin'
+                DisableAppInteractionForAnonymousUsers = & $b $mc 'DisableAppInteractionForAnonymousUsers'
+            }
         }
 
         & $policySection 'BroadcastPolicy' 'Get-CsTeamsMeetingBroadcastPolicy' {

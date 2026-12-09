@@ -111,16 +111,22 @@ function Get-TPTeamsPoliciesInForce {
         if (-not $name -or $name -eq 'Global') { continue }
         $settings = Get-TPObjectField -Item $inst -Key 'Settings' -Default $null
         $entry = [ordered]@{ Name = $name; Global = $false; Settings = $settings; InForce = $null; Scope = 'assignment not read' }
-        if ($out.AssignmentsRead) {
-            $u = [int](Get-TPObjectField -Item $direct -Key $name -Default 0)
-            $g = [int](Get-TPObjectField -Item $groups -Key $name -Default 0)
-            $entry.InForce = ($u -gt 0 -or $g -gt 0)
-            $parts = @()
-            if ($u -gt 0) { $parts += "assigned directly to $u user(s)" }
-            # A group assignment reaches the group's direct members only, never members of
-            # nested groups (New-CsGroupPolicyAssignment, Notes); the scope says so.
-            if ($g -gt 0) { $parts += "assigned to $g group(s), direct members only" }
-            $entry.Scope = if ($parts) { $parts -join '; ' } else { 'assigned to no user or group' }
+        # An assignment found by either read puts the policy in force even when the
+        # other read failed; only both reads completing can show it assigned to nobody.
+        $u = if ($null -ne $direct) { [int](Get-TPObjectField -Item $direct -Key $name -Default 0) } else { $null }
+        $g = if ($null -ne $groups) { [int](Get-TPObjectField -Item $groups -Key $name -Default 0) } else { $null }
+        $parts = @()
+        if ($u -gt 0) { $parts += "assigned directly to $u user(s)" }
+        # A group assignment reaches the group's direct members only, never members of
+        # nested groups (New-CsGroupPolicyAssignment, Notes); the scope says so.
+        if ($g -gt 0) { $parts += "assigned to $g group(s), direct members only" }
+        if ($parts) {
+            $entry.InForce = $true
+            if (-not $out.AssignmentsRead) { $parts += $(if ($null -eq $direct) { 'direct assignments not read' } else { 'group assignments not read' }) }
+            $entry.Scope = $parts -join '; '
+        } elseif ($out.AssignmentsRead) {
+            $entry.InForce = $false
+            $entry.Scope = 'assigned to no user or group'
         }
         $list.Add($entry)
     }

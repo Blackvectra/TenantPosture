@@ -8,7 +8,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![Secret Scan](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml)
 [![Release](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml/badge.svg)](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml)
 [![PowerShell 7](https://img.shields.io/badge/PowerShell-7.4%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
-[![Controls](https://img.shields.io/badge/controls-254-0c7d8c)](Config/controls.json)
+[![Controls](https://img.shields.io/badge/controls-256-0c7d8c)](Config/controls.json)
 
 [![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF_Best_Practices-Passing_(self--assessed)-blue)](docs/OPENSSF-BEST-PRACTICES.md)
 [![SSDF](https://img.shields.io/badge/NIST_SP_800--218-self--attested-green)](docs/SECURE-DEVELOPMENT.md)
@@ -23,7 +23,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 
 > **New here, or back after a while?** [`docs/WHAT-CAN-I-RUN.md`](docs/WHAT-CAN-I-RUN.md) lists every entry point, what it needs, and what it produces — including what this tool deliberately does *not* cover. Known issues and what has not yet been run against a live tenant are in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
-Connects to a Microsoft 365 tenant via delegated auth (or GDAP for MSP batch runs), collects raw configuration data across all M365 services, evaluates **254 security controls with license-aware scoring**, and produces client-ready HTML and Markdown reports with citations into six frameworks (CIS M365, CISA SCuBA, NIST 800-53r5, CMMC 2.0, ISO 27001, MITRE ATT&CK) plus CIS Controls v8.1, and a mapping to the ASD Essential Eight that names the requirements a control partly evidences and never states a maturity level ([mapping](docs/TP-ESSENTIAL-EIGHT.md)).
+Connects to a Microsoft 365 tenant via delegated auth (or GDAP for MSP batch runs), collects raw configuration data across all M365 services, evaluates **256 security controls with license-aware scoring**, and produces client-ready HTML and Markdown reports with citations into six frameworks (CIS M365, CISA SCuBA, NIST 800-53r5, CMMC 2.0, ISO 27001, MITRE ATT&CK) plus CIS Controls v8.1, and a mapping to the ASD Essential Eight that names the requirements a control partly evidences and never states a maturity level ([mapping](docs/TP-ESSENTIAL-EIGHT.md)).
 
 **Zero writes to tenant. Read-only by design.**
 
@@ -235,7 +235,7 @@ or product name that is not valid stops the batch before any sign-in. The assess
 Three separate entry points for a *suspected account compromise* (BEC, stolen
 credentials, attacker inbox rules, mass outbound). These are distinct from the
 posture assessment above — they focus on one or more **mailboxes during an
-incident**, not the 254 tenant controls.
+incident**, not the 256 tenant controls.
 
 **1. You already know which user** — `Invoke-TPEmailAssessment.ps1`
 Runs with **the user's own credentials** (delegated sign-in, *no admin scope
@@ -432,7 +432,7 @@ New-TPPhysicalReviewQuestionnaire.ps1 ← Offline physical / off-tenant question
 Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnaire PDF into Config/physical-review (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (546 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (548 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -454,7 +454,7 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
   Test-TPControl-AAD.ps1           43 controls
   Test-TPControlEXO.ps1            27 controls
   Test-TPControlDefender.ps1       23 controls
-  Test-TPControlTeams.ps1          22 controls
+  Test-TPControlTeams.ps1          24 controls
   Test-TPControlIntune.ps1         18 controls
   Test-TPControlPurview.ps1        18 controls
   Test-TPControlSharePoint.ps1     17 controls
@@ -492,7 +492,7 @@ Publishers/                       (34 files; the main deliverables below)
   Publish-TPRemediationPlaybook.ps1 / -RemediationScript.ps1  Remediation guidance
 
 Config/
-  controls.json                   254 control definitions + framework citations
+  controls.json                   256 control definitions + framework citations
   frameworks.json                 CIS, SCuBA, NIST, CMMC, MITRE, Essential Eight metadata
   essential-eight.json            ASD Essential Eight requirements, mappings (each Partial) and coverage by strategy
   distribution-list-baseline.json Distribution-list recommendations, each with its Microsoft Learn source
@@ -514,27 +514,27 @@ Testing/                          182 Pester suites — the FULL suite gates eve
 
 ## Controls Coverage
 
-**254 controls across 9 workloads** — every count below is generated from `Config/controls.json` and schema-validated in CI.
+**256 controls across 9 workloads** — every count below is generated from `Config/controls.json` and schema-validated in CI.
 
 | Workload | Controls | Key Areas |
 |---|---|---|
 | Entra ID (AAD) | 68 | MFA, legacy auth, CA policies, PIM, guest access, app consent, risky users & workload identities, break-glass |
 | Exchange Online | 38 | Mailbox audit, SMTP auth, auto-forward, DKIM, anti-phish, priority-account protection, DMARC |
 | Defender for O365 | 28 | Safe Attachments/Links, spoof intel, ZAP, quarantine, attack-simulation training, preset policies |
-| Teams | 28 | Federation allowlists, meeting lobby, PSTN bypass, recording expiry, live events, app governance |
+| Teams | 30 | Federation allowlists, meeting lobby, PSTN bypass, recording expiry, live events, app governance |
 | Purview | 18 | Unified audit log, DLP, sensitivity labels, retention, insider risk |
 | SharePoint / OneDrive | 25 | External sharing, link expiration, email attestation, guest expiry, unmanaged sync |
 | Intune | 18 | Device compliance, BitLocker, EDR, ASR rules, MAM conditional launch |
 | Power Platform | 21 | Tenant isolation, DLP connector classification, maker governance, Copilot Studio agents (sharing, authentication, tools, ownership) |
 | DNS Email Auth | 10 | External SPF, DKIM, DMARC enforcement, MTA-STS, TLS-RPT, DNSSEC — resolved from public DNS, not just tenant config |
 
-**Severity distribution:** 13 Critical · 106 High · 94 Medium · 41 Low
+**Severity distribution:** 13 Critical · 106 High · 94 Medium · 43 Low
 
 **Framework citations per control:** CIS M365 Foundations v7.0.0 (119 controls, cited only where the check matches the recommendation's audit; [alignment](docs/TP-CIS-M365-ALIGNMENT.md)) · CISA SCuBA (ScubaGear v2.0.0 policy IDs) · NIST SP 800-53 Rev 5 · CMMC 2.0 · ISO/IEC 27001:2022 · MITRE ATT&CK — plus CIS Controls v8.1 safeguards, SOC 2, HIPAA, and PCI DSS references, and ASD Essential Eight requirement ids on the controls that partly evidence one ([mapping and coverage by strategy](docs/TP-ESSENTIAL-EIGHT.md); application control and patch applications have no coverage). Controls whose license requirement the tenant doesn't meet are routed to an Upgrade Unlocks section instead of dragging the score down.
 
 ### NIST SP 800-53 Rev 5 — family rollup
 
-All 254 controls carry an 800-53 citation, and the report rolls them up **by control family**, not only as a single aggregate percentage. Every other view in the report groups by M365 workload — the right lens for the engineer doing the remediation, the wrong one for a reader working an 800-53, FedRAMP, or CMMC assessment, whose own POA&M is organized by family.
+All 256 controls carry an 800-53 citation, and the report rolls them up **by control family**, not only as a single aggregate percentage. Every other view in the report groups by M365 workload — the right lens for the engineer doing the remediation, the wrong one for a reader working an 800-53, FedRAMP, or CMMC assessment, whose own POA&M is organized by family.
 
 The rollup covers 12 families and 63 distinct 800-53 controls, and appears in three places: a family table in the HTML report, the same table in the Markdown summary, and a dedicated `NIST Families` sheet in the XLSX matrix.
 
@@ -553,7 +553,7 @@ The active profile's `DefaultFramework` decides which framework cards the HTML r
 
 `-Framework EssentialEight` shows the Essential Eight view instead of the scored cards: for each of the eight strategies, how much of it the tool can see, the maturity-level requirements a control partly evidences, and each mapped control's state, counted as Satisfied, Partial, Gap, Error and not assessed. It has no percentage and never states a maturity level; `All` does not add it.
 
-**This narrows the report, never the assessment.** Every one of the 254 controls still carries its CIS, SCuBA, CMMC, ISO 27001, SOC 2, HIPAA, PCI DSS and MITRE citations; every framework is still scored; the results JSON and the XLSX matrix are byte-identical either way. `-Framework` decides what the HTML puts in front of the reader and nothing else — a test renders the report both ways and asserts no framework score moves.
+**This narrows the report, never the assessment.** Every one of the 256 controls still carries its CIS, SCuBA, CMMC, ISO 27001, SOC 2, HIPAA, PCI DSS and MITRE citations; every framework is still scored; the results JSON and the XLSX matrix are byte-identical either way. `-Framework` decides what the HTML puts in front of the reader and nothing else — a test renders the report both ways and asserts no framework score moves.
 
 `-NISTMatrix` additionally emits a **standalone NIST-only HTML report** alongside the Markdown and XLSX — a self-contained page with the family table, the full control matrix, the not-assessable list and the physical/device section, that names no other framework anywhere on it. That's the artifact for a client who is assessed against 800-53 and shouldn't have to read their posture out of a multi-framework document.
 
@@ -731,7 +731,7 @@ A review a client can keep: how its Microsoft 365 configuration stood in relatio
 .\New-TPAiUseReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA
 ```
 
-Five sections. **Observed AI-related configuration**: Copilot and Copilot Studio entitlement from the recorded SKUs, the Copilot seat state and every count the collector recorded (purchased seats, consumed units, distinct holders, enabled members), each shown as a complete count, a lower bound ("at least N", from a read that did not finish), not established (a partial read that found none, which is not zero) or not read; the Copilot Studio agent inventory with how many environments were read in full, in part or not at all; and PPL-3.3's seat share as an observation, never a safeguard. **Safeguards in place** and **Items needing attention**: the controls of `Config/ai-use-review.json` (43 of the 254: Copilot and agent settings, the sharing, guest, external-access and DLP settings that decide what an account, and so Copilot acting as that account, can read, the governance settings that support them, and the general application controls) by their recorded verdict, each labeled by how it relates to AI use and, for a shortfall, what changing it does to users. **Organizational decisions and evidence gaps**: five areas only the organization can decide and record (approved tools, sensitive information, human review, guidance and accountability, vendor terms), each "Not recorded in this assessment" with suggested roles; controls the assessor declared covered by a third-party product (declared, not verified); and every reviewed control without a verdict, with the reason the scope classifier gives. **Prioritized next steps** by what each needs: current capabilities, client decisions, additional collection, licensing or a separate project.
+Five sections. **Observed AI-related configuration**: Copilot and Copilot Studio entitlement from the recorded SKUs, the Copilot seat state and every count the collector recorded (purchased seats, consumed units, distinct holders, enabled members), each shown as a complete count, a lower bound ("at least N", from a read that did not finish), not established (a partial read that found none, which is not zero) or not read; the Copilot Studio agent inventory with how many environments were read in full, in part or not at all; and PPL-3.3's seat share as an observation, never a safeguard. **Safeguards in place** and **Items needing attention**: the controls of `Config/ai-use-review.json` (43 of the 256: Copilot and agent settings, the sharing, guest, external-access and DLP settings that decide what an account, and so Copilot acting as that account, can read, the governance settings that support them, and the general application controls) by their recorded verdict, each labeled by how it relates to AI use and, for a shortfall, what changing it does to users. **Organizational decisions and evidence gaps**: five areas only the organization can decide and record (approved tools, sensitive information, human review, guidance and accountability, vendor terms), each "Not recorded in this assessment" with suggested roles; controls the assessor declared covered by a third-party product (declared, not verified); and every reviewed control without a verdict, with the reason the scope classifier gives. **Prioritized next steps** by what each needs: current capabilities, client decisions, additional collection, licensing or a separate project.
 
 **Copilot deployment gate.** Above the five sections the page prints a technical gate over the controls approved as blockers in `Config/tp-standards.json` (`CopilotReadinessBlockers`; ten today: MFA for all users, legacy authentication blocked, external sharing, default sharing link, user app consent, takeover app permissions, the unified audit log, Copilot interaction auditing, and the two Copilot Studio agent access controls). One blocker recorded Gap or Partial reads **Not ready: blockers found**. A blocker with no verdict reads **Cannot be determined** and is never counted as a pass. Every applicable blocker in place reads **No blockers found in the controls checked**. Each outcome sits beside what the assessment does not read, first of all internal oversharing of sites and files, and the gate makes no safety determination. An empty list prints no verdict. The basis is Microsoft's guidance to verify each protection before assigning Copilot licenses; which controls block is the practice's own standard.
 
@@ -792,7 +792,7 @@ It writes `<tenant>-<yyyyMMdd-HHmmss>-distribution-lists.txt` (read it) and `.cs
     -SSPAnswers .\Config\ssp\example.com.psd1
 ```
 
-Every requirement is a row that answers four questions in order: **is this in place**, **what proves it**, **how do we close it**, and **what will closing it do to the business**. The last one is the reason the document exists. Every other deliverable here answers "what is wrong"; a client reading a gap list asks "if we fix that, what breaks?" — and until now the tool had no answer, so remediation got scheduled on guesswork or not scheduled at all. [`Config/operational-impact.json`](Config/operational-impact.json) holds that answer for all 254 controls and it renders beside every action, with what users notice, what it costs administrators, what actually goes wrong, and whether it can be backed out.
+Every requirement is a row that answers four questions in order: **is this in place**, **what proves it**, **how do we close it**, and **what will closing it do to the business**. The last one is the reason the document exists. Every other deliverable here answers "what is wrong"; a client reading a gap list asks "if we fix that, what breaks?" — and until now the tool had no answer, so remediation got scheduled on guesswork or not scheduled at all. [`Config/operational-impact.json`](Config/operational-impact.json) holds that answer for all 256 controls and it renders beside every action, with what users notice, what it costs administrators, what actually goes wrong, and whether it can be backed out.
 
 The join needs no mapping table: a CMMC practice ID embeds its 800-171 requirement number (`IA.L2-3.5.3` → `3.5.3`), and every control already carries a CMMC citation. The endpoint checks use the explicit `Nist171` array in `device-controls.json`.
 
@@ -1012,4 +1012,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 546 exported functions · full Pester suite (182 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 548 exported functions · full Pester suite (182 suites) gating CI*
