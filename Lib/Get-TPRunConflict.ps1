@@ -13,7 +13,10 @@
 # ---
 # Invoke-TPAssessment.ps1 has several modes that take over the run: -Web, -RegisterApp,
 # -DistributionListsOnly and -FromResults each dispatch on their own path, and
-# -WhatIfConnections stops after connecting. A mode that is dispatched first silently
+# -WhatIfConnections stops after connecting. The first three are deprecated switches that
+# forward to Start-TPViewer.ps1, Register-TPTenant.ps1 and
+# Invoke-TPDistributionListAssessment.ps1; the entry point checks this table before it
+# forwards, so their pairs are still refused for as long as the switches exist. A mode that is dispatched first silently
 # drops the others, so a combination the script does not refuse runs something the
 # operator did not ask for (attack surface analysis F301: -WhatIfConnections with
 # -FromResults wrote every report with the output-folder check skipped). Parameter sets
@@ -95,6 +98,11 @@ function Get-TPRunConflictRule {
         [ordered]@{ When = $sel; Label = $selLabel; With = @('MonthlyReport');         Text = '-MonthlyReport is a whole-tenant client deliverable; a partial run cannot feed it.' }
         [ordered]@{ When = $sel; Label = $selLabel; With = @('OnboardingReport');      Text = '-OnboardingReport is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
         [ordered]@{ When = $sel; Label = $selLabel; With = @('ProspectSnapshot');      Text = '-ProspectSnapshot is a first look at the whole tenant; a partial run cannot feed it. Run it on a full assessment.' }
+
+        # ── Report choice: -ReportView names reports, -JsonOnly writes none. (The entry
+        # point turns -ReportView's switches on before this table is checked, so each
+        # value is also refused wherever its switch is.)
+        [ordered]@{ When = @('ReportView'); Label = '-ReportView'; With = @('JsonOnly'); Text = '-JsonOnly writes only the results JSON, so none of the reports -ReportView names would be written. Drop one of them.' }
     )
 }
 

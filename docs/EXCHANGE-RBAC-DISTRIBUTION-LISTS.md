@@ -1,6 +1,6 @@
 # Exchange Online permissions for the distribution-list scan
 
-`Invoke-TPAssessment.ps1 -DistributionListsOnly` signs in to **Exchange Online only** and runs
+`Invoke-TPDistributionListAssessment.ps1` (formerly `Invoke-TPAssessment.ps1 -DistributionListsOnly`) signs in to **Exchange Online only** and runs
 `Get-*` cmdlets. It needs read access to recipients and to mail-flow and anti-spam configuration, and
 **no write role of any kind**. This page says exactly which cmdlets it calls, what Microsoft documents
 about the access they need, what Microsoft does **not** document, and how to check it in a tenant

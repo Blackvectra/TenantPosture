@@ -113,10 +113,12 @@ Describe 'One table of refused parameter combinations' {
             $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:EntryPath, [ref]$null, [ref]$null)
             $script:Calls = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
         }
-        It 'calls Get-TPRunConflict once, with its bound parameters' {
+        It 'calls Get-TPRunConflict once, with its bound parameters (plus the switches -ReportView turns on)' {
             $c = @($script:Calls | Where-Object { $_.GetCommandName() -eq 'Get-TPRunConflict' })
             $c.Count | Should -Be 1
-            $c[0].Extent.Text | Should -Match '-Bound \$PSBoundParameters'
+            $c[0].Extent.Text | Should -Match '-Bound \$conflictBound'
+            $src = Get-Content -LiteralPath $script:EntryPath -Raw
+            $src | Should -Match 'foreach \(\$k in @\(\$PSBoundParameters\.Keys\)\) \{ \$conflictBound\[\$k\] = \$PSBoundParameters\[\$k\] \}'
         }
         It 'refuses before any mode is dispatched, anything signs in or a control selection is resolved' {
             $at = @($script:Calls | Where-Object { $_.GetCommandName() -eq 'Get-TPRunConflict' })[0].Extent.StartLineNumber
