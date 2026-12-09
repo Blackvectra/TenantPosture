@@ -838,7 +838,7 @@
         "PCIDSS": "Req 5.4.1",
         "ISO27001": "A.8.7, A.8.23"
       },
-      "LicenseRequirement": "Included (EOP)"
+      "LicenseRequirement": "Defender for Office 365 Plan 1 (M365 Business Premium)"
     },
     {
       "ControlId": "DEF-1.6",
@@ -1506,7 +1506,7 @@
     {
       "ControlId": "PPL-1.1",
       "Title": "Power Platform Tenant Isolation Enabled",
-      "Description": "Power Platform tenant isolation restricts cross-tenant connector connections.",
+      "Description": "Power Platform tenant isolation restricts cross-tenant connector connections, with no allow-all (*) tenant rule that reopens them.",
       "BusinessRisk": "Without isolation, Power Automate flows can connect to external tenant resources, enabling data exfiltration via legitimate connectors.",
       "Severity": "Medium",
       "Workload": "PPL",
@@ -1514,7 +1514,7 @@
       "Automated": true,
       "CollectorDependency": "PowerPlatform",
       "EvaluatorFunction": "Test-TPControlPowerPlatform",
-      "Remediation": "Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions.",
+      "Remediation": "Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions, allowing named tenants only; remove any rule for tenant * (which allows every tenant in that direction).",
       "References": {
         "CISControls": [
           "4.1"
@@ -1537,7 +1537,7 @@
     {
       "ControlId": "PPL-1.2",
       "Title": "Power Platform DLP Policy Active",
-      "Description": "A DLP policy for Power Platform classifies connectors as Business, Non-Business, or Blocked.",
+      "Description": "A Power Platform DLP policy that applies to all environments classifies connectors as Business, Non-Business, or Blocked. A policy limited to some environments, or excluding some, leaves the others without DLP.",
       "BusinessRisk": "Without DLP, flows can move data between any connectors including personal cloud storage and social media.",
       "Severity": "High",
       "Workload": "PPL",
@@ -1545,7 +1545,7 @@
       "Automated": true,
       "CollectorDependency": "PowerPlatform",
       "EvaluatorFunction": "Test-TPControlPowerPlatform",
-      "Remediation": "Power Platform Admin Center > Policies > Data policies: create environment policy. Move business connectors to Business group, block consumer connectors.",
+      "Remediation": "Power Platform Admin Center > Policies > Data policies: create a tenant policy that applies to all environments. Move business connectors to Business group, block consumer connectors.",
       "References": {
         "CISControls": [
           "3.13"
@@ -3952,7 +3952,7 @@
     {
       "ControlId": "EXO-4.4",
       "Title": "Anti-Spam Inbound Policy Properly Configured",
-      "Description": "The default inbound anti-spam policy moves spam to Junk Email or quarantines it (SpamAction), uses a bulk email threshold of 6 or lower (BulkThreshold), and has zero-hour auto purge on for spam and phishing (SpamZapEnabled, PhishZapEnabled).",
+      "Description": "Every inbound anti-spam policy in force (preset, custom and default, in Microsoft's order of precedence) moves spam to Junk Email or quarantines it (SpamAction), uses a bulk email threshold of 6 or lower (BulkThreshold), and has zero-hour auto purge on for spam and phishing (SpamZapEnabled, PhishZapEnabled).",
       "BusinessRisk": "Misconfigured inbound anti-spam allows higher volumes of spam and phishing to reach user inboxes.",
       "Severity": "Medium",
       "Workload": "EXO",
@@ -3960,7 +3960,7 @@
       "Automated": true,
       "CollectorDependency": "EXO-MailboxConfig",
       "EvaluatorFunction": "Test-TPControlEXOAntiSpamInbound",
-      "Remediation": "Set-HostedContentFilterPolicy -Identity Default -SpamAction MoveToJmf -BulkThreshold 6 -SpamZapEnabled $true -PhishZapEnabled $true",
+      "Remediation": "Set-HostedContentFilterPolicy -Identity Default -SpamAction MoveToJmf -BulkThreshold 6 -SpamZapEnabled $true -PhishZapEnabled $true, and the same on every custom anti-spam policy in force, or apply the Standard or Strict preset security policy.",
       "References": {
         "CISControls": [
           "9.7"
@@ -5656,7 +5656,7 @@
     {
       "ControlId": "PPL-3.1",
       "Title": "M365 Copilot Sensitivity Label Enforcement",
-      "Description": "Sensitivity labels are configured and an auto-labeling policy is turned on (Enabled True) and enforcing (Mode Enable), enabling Microsoft 365 Copilot to respect data classification boundaries when grounding on tenant content. The labels' Files & emails scope is not checked.",
+      "Description": "Sensitivity labels are published by a label policy and an auto-labeling policy is turned on (Enabled True) and enforcing (Mode Enable), enabling Microsoft 365 Copilot to respect data classification boundaries when grounding on tenant content. The labels' Files & emails scope is not checked.",
       "BusinessRisk": "Without sensitivity labels, Copilot can access and surface any data the user can reach — including HR files, financial records, and confidential strategies — with no awareness of sensitivity. Copilot dramatically amplifies over-sharing risk.",
       "Severity": "High",
       "Workload": "PPL",
@@ -5786,7 +5786,7 @@
       "Automated": true,
       "CollectorDependency": "M365Copilot",
       "EvaluatorFunction": "Test-TPControlAICopilotInteractionData",
-      "Remediation": "Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it.",
+      "Remediation": "Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true). Audit > Search then shows Copilot interaction events (who, when, where, which resources); the prompt and response text is reached through eDiscovery or DSPM for AI, and a retention policy on the Microsoft Copilot experiences location keeps it. From 2027-01-15 a policy on the older \"Teams chats and Copilot interactions\" location covers Teams only and no longer retains Copilot interactions.",
       "LicenseRequirement": "Included (all plans)",
       "References": {
         "CISControls": [

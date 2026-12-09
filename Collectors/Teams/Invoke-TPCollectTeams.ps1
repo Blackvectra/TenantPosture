@@ -136,12 +136,20 @@ function Invoke-TPCollectTeams {
 
         & $policySection 'ExternalAccessPolicy' 'Get-CsExternalAccessPolicy' {
             param($ext)
-            @{
-                Identity                   = [string](& $f $ext 'Identity')
-                EnableFederationAccess     = & $b $ext 'EnableFederationAccess'
-                EnablePublicCloudAccess    = & $b $ext 'EnablePublicCloudAccess'
-                EnableTeamsConsumerAccess  = & $b $ext 'EnableTeamsConsumerAccess'
-                EnableTeamsConsumerInbound = & $b $ext 'EnableTeamsConsumerInbound'
+            # CommunicationWithExternalOrgs: OrganizationDefault (follow the tenant federation
+            # configuration, Microsoft's default), AllowAllExternalDomains,
+            # AllowSpecificExternalDomains, BlockSpecificExternalDomains or BlockAllExternalDomains
+            # (Learn, Set-CsExternalAccessPolicy). $null when the module does not return it.
+            $comm = & $f $ext 'CommunicationWithExternalOrgs'
+            [ordered]@{
+                Identity                      = [string](& $f $ext 'Identity')
+                EnableFederationAccess        = & $b $ext 'EnableFederationAccess'
+                EnablePublicCloudAccess       = & $b $ext 'EnablePublicCloudAccess'
+                EnableTeamsConsumerAccess     = & $b $ext 'EnableTeamsConsumerAccess'
+                EnableTeamsConsumerInbound    = & $b $ext 'EnableTeamsConsumerInbound'
+                CommunicationWithExternalOrgs = $(if ($null -ne $comm -and [string]$comm -ne '') { [string]$comm } else { $null })
+                AllowedExternalDomains        = @(@(& $f $ext 'AllowedExternalDomains') | Where-Object { $_ } | ForEach-Object { [string]$_ })
+                BlockedExternalDomains        = @(@(& $f $ext 'BlockedExternalDomains') | Where-Object { $_ } | ForEach-Object { [string]$_ })
             }
         }
 

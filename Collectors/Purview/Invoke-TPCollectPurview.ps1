@@ -28,6 +28,9 @@ function Invoke-TPCollectPurview {
             # it could only ever throw under StrictMode or report a false Gap.
             DLPRules            = @()
             RetentionPolicies   = @()
+            # Get-AppRetentionCompliancePolicy: the newer locations, among them
+            # "Microsoft Copilot experiences" (Applications User:M365Copilot).
+            AppRetentionPolicies = @()
             SensitivityLabels   = @()
             # Alert POLICY configuration (Get-ProtectionAlert), not fired alerts.
             # EXO-ConnectionFilter separately collects /security/alerts_v2, which
@@ -62,6 +65,7 @@ function Invoke-TPCollectPurview {
                 DLPPolicies       = 'NotRun'
                 DLPRules          = 'NotRun'
                 RetentionPolicies = 'NotRun'
+                AppRetentionPolicies = 'NotRun'
                 SensitivityLabels = 'NotRun'
                 ProtectionAlerts  = 'NotRun'
                 AuditRetentionPolicies  = 'NotRun'
@@ -216,6 +220,41 @@ function Invoke-TPCollectPurview {
                 $result.Data.SectionErrors.RetentionPolicies = [string]$_.Exception.Message
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'Purview-Retention' -Message $_.Exception.Message
+                }
+            }
+        }
+
+        # App retention policies (the newer locations). Microsoft: Copilot interactions
+        # are retained by a policy on the "Microsoft Copilot experiences" location,
+        # which only the *-AppRetentionCompliance* cmdlets read; from 2027-01-15 the
+        # older "Teams chats and Copilot interactions" policies cover Teams only.
+        # https://learn.microsoft.com/purview/retention-cmdlets
+        # https://learn.microsoft.com/purview/create-retention-policies
+        if (Get-Command Get-AppRetentionCompliancePolicy -ErrorAction SilentlyContinue) {
+            try {
+                $appRet = @(Get-AppRetentionCompliancePolicy -ErrorAction Stop)
+                $result.Data.AppRetentionPolicies = @($appRet | Where-Object { $_ } | ForEach-Object {
+                    $ap = $_
+                    $en = Get-TPObjectField -Item $ap -Key 'Enabled' -Default $null
+                    # $null when the property was not returned: not read, never "no application".
+                    # Assigned outside a subexpression so a returned empty list stays an empty
+                    # list ($(...) unrolls @() to $null, which would read as "not read").
+                    $apps = $null
+                    if (Test-TPFieldPresent -Item $ap -Key 'Applications') {
+                        $apps = @(@(Get-TPObjectField -Item $ap -Key 'Applications' -Default @()) | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { [string]$_ })
+                    }
+                    @{
+                        Name         = [string](Get-TPObjectField -Item $ap -Key 'Name' -Default '')
+                        Enabled      = $(if ($null -eq $en) { $null } else { ConvertTo-TPTriStateBool $en })
+                        Applications = $apps
+                    }
+                })
+                $result.Data.SectionStatus.AppRetentionPolicies = 'Collected'
+            } catch {
+                $result.Data.SectionStatus.AppRetentionPolicies = 'Failed'
+                $result.Data.SectionErrors.AppRetentionPolicies = [string]$_.Exception.Message
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                    Register-TPException -Source 'Purview-AppRetention' -Message $_.Exception.Message
                 }
             }
         }

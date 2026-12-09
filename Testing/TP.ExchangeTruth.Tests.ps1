@@ -1235,6 +1235,27 @@ Describe 'Exchange and Defender controls judge the settings they claim' {
             JSetSpam
             (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Satisfied'
         }
+        # Learn, "Preset security policies": Strict, then Standard, then custom and default policies.
+        It 'a weak custom policy applied by an enabled rule is judged too (was: the default alone)' {
+            $good = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'MoveToJmf'; BulkThreshold = 6; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            $weak = @{ Name = 'Sales'; IsDefault = $false; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($good, $weak)
+                AntiSpamRules = @(@{ Name = 'Sales'; HostedContentFilterPolicy = 'Sales'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); HasExceptions = $true })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected' } })
+            $f = JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4'
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Sales: BulkThreshold = 9'
+        }
+        It 'a weak default policy shadowed by a Strict preset covering every domain governs nobody' {
+            $weakDefault = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            $strict = @{ Name = 'Strict Preset Security Policy1'; RecommendedPolicyType = 'Strict'; SpamAction = 'Quarantine'; BulkThreshold = 5; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($weakDefault, $strict); AntiSpamRules = @()
+                AcceptedDomains = @(@{ DomainName = 'contoso.com' })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected'; AcceptedDomains = 'Collected' } })
+            Set-TPRawData -Key 'Defender-Policies' -Data (JRaw @{ PresetRules = @{ Available = $true; ATP = @()
+                EOP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false }) } })
+            (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Satisfied'
+        }
         It 'PhishZapEnabled off is a shortfall even when the deprecated ZapEnabled reads True (was: Satisfied)' {
             JSetSpam @{ PhishZapEnabled = $false; ZapEnabled = $true }
             $f = JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4'

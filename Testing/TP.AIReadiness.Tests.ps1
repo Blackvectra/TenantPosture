@@ -23,11 +23,11 @@ Describe 'AI readiness' {
         # A tenant with Copilot seats assigned, in the older results shape the
         # licensing gate accepts as positive evidence.
         function script:Set-CopilotTenant {
-            param([object] $Audit, [object] $Retention, [object[]] $RetentionPolicies = @())
+            param([object] $Audit, [object] $Retention, [object[]] $RetentionPolicies = @(), [string] $AppStatus = 'Collected')
             Clear-TPState
             Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'Purview'; Success = $true; Data = [ordered]@{
-                        RetentionPolicies = $RetentionPolicies
-                        SectionStatus = [ordered]@{ RetentionPolicies = 'Collected' } } })
+                        RetentionPolicies = $RetentionPolicies; AppRetentionPolicies = @()
+                        SectionStatus = [ordered]@{ RetentionPolicies = 'Collected'; AppRetentionPolicies = $AppStatus } } })
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ CollectorId = 'M365Copilot'; CollectedAt = '2026-11-01T00:00:00Z'; Success = $true; Data = @{
                         LicensedSkus = @(@{ SkuId = $script:CopilotSku; SkuPartNumber = 'M365_Copilot'; ConsumedUnits = 3 })
                         CopilotLicensedUserCount = 3; TotalUserCount = 10
@@ -62,15 +62,20 @@ Describe 'AI readiness' {
     # locations, never its name (principle 7). Microsoft: the "Teams chats and
     # Copilot interactions" location is read by Get-RetentionCompliancePolicy
     # (TeamsChatLocation); "Microsoft Copilot experiences" only by
-    # Get-AppRetentionCompliancePolicy, which is not read
-    # (https://learn.microsoft.com/purview/retention-cmdlets).
+    # Get-AppRetentionCompliancePolicy (Applications User:M365Copilot)
+    # (https://learn.microsoft.com/purview/retention-cmdlets). From 2027-01-15 the
+    # older location covers Teams only (https://learn.microsoft.com/purview/create-retention-policies).
     Context 'PPL-3.5 retention: the Copilot location, not the policy name' {
         BeforeAll {
             function script:Pol { param([string] $Name, [string[]] $Chat = @(), [string[]] $Exchange = @(), [object] $Enabled = $true, [bool] $Read = $true, [string] $Workload = '')
                 @{ Name = $Name; Enabled = $Enabled; Workloads = @(if ($Workload) { $Workload }); LocationsRead = $Read
                    Locations = [ordered]@{ Exchange = $Exchange; SharePoint = @(); OneDriveForBusiness = @(); TeamsChannel = @(); TeamsChat = $Chat; AdaptiveScopes = @() } }
             }
-            function script:Cov { param([object[]] $P) & (Get-Module TenantPosture) { param($x) Get-TPCopilotRetentionCoverage -Policies $x } $P }
+            # Before the 2027-01-15 change unless -AsOf says otherwise.
+            function script:Cov { param([object[]] $P, [object[]] $App = @(), [datetime] $AsOf = [datetime]::new(2026, 12, 1, 0, 0, 0, [DateTimeKind]::Utc))
+                & (Get-Module TenantPosture) { param($x, $a, $d) Get-TPCopilotRetentionCoverage -Policies $x -AppPolicies $a -AsOf $d } $P $App $AsOf }
+            function script:AppPol { param([string[]] $Apps, [object] $Enabled = $true) @{ Name = 'AI'; Enabled = $Enabled; Applications = $Apps } }
+            $script:After = [datetime]::new(2027, 1, 15, 0, 0, 0, [DateTimeKind]::Utc)
         }
         It 'a policy named Copilot that holds only Exchange does not cover Copilot interactions' {
             Cov @(Pol -Name 'Copilot retention' -Exchange 'All') | Should -BeNullOrEmpty
@@ -87,12 +92,68 @@ Describe 'AI readiness' {
         It 'a policy whose locations were not read is not evidence of coverage' {
             Cov @(Pol -Name 'Copilot' -Chat 'All' -Read $false) | Should -BeNullOrEmpty
         }
-        It 'without a covering policy the finding names the location and the location it could not read' {
+        It 'an enabled app retention policy on User:M365Copilot covers Copilot, before and after 2027-01-15' {
+            Cov @() -App @(AppPol @('User:M365Copilot')) | Should -Be 'copilot-location'
+            Cov @() -App @(AppPol @('User:M365Copilot')) -AsOf $script:After | Should -Be 'copilot-location'
+        }
+        It 'a disabled app policy, or one on another application, does not' {
+            Cov @() -App @(AppPol @('User:M365Copilot') -Enabled $false) | Should -BeNullOrEmpty
+            Cov @() -App @(AppPol @('User:TeamsChatUserInteractions')) | Should -BeNullOrEmpty
+        }
+        # The collector keeps Applications as $null when the cmdlet did not
+        # return the property (not read) and as an empty list when it returned
+        # none (read): only a read list can say "no Copilot location".
+        It 'an enabled app policy whose applications were not read is unread coverage, never "no policy" (was: no covering policy)' {
+            Cov @() -App @(@{ Name = 'AI'; Enabled = $true; Applications = $null }) | Should -Be 'unread'
+            Cov @() -App @(@{ Name = 'AI'; Enabled = $true }) | Should -Be 'unread'
+            Cov @() -App @(AppPol @()) | Should -BeNullOrEmpty -Because 'an empty list that was read names no application'
+        }
+        It 'an app policy on User:M365Copilot whose enabled state was not read is unread coverage, never coverage' {
+            Cov @() -App @(AppPol @('User:M365Copilot') -Enabled $null) | Should -Be 'unread'
+        }
+        It 'a positively covering policy outranks an unread one' {
+            Cov @() -App @(@{ Name = 'X'; Enabled = $true; Applications = $null }; AppPol @('User:M365Copilot')) | Should -Be 'copilot-location'
+            Cov @(Pol -Name 'Chats' -Chat 'All') -App @(@{ Name = 'X'; Enabled = $true; Applications = $null }) | Should -Be 'policy-defined'
+        }
+        It 'after 2027-01-15 an older-location policy beside an unread app policy is unread, not ended' {
+            Cov @(Pol -Name 'Chats' -Chat 'All') -App @(@{ Name = 'X'; Enabled = $true; Applications = $null }) -AsOf $script:After | Should -Be 'unread'
+        }
+        It 'unread app-policy coverage is not assessed, never Partial (was: Partial, "no policy found")' {
+            Set-CopilotTenant -Audit $true -Retention 'unread'
+            $f = Ppl35
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'Microsoft Copilot experiences'
+            $f.Detail | Should -Match 'not read'
+        }
+        It 'the older Teams chats and Copilot interactions location stops covering Copilot on 2027-01-15 (was: covered for good)' {
+            Cov @(Pol -Name 'Chats' -Chat 'All') -AsOf $script:After | Should -Be 'legacy-ended'
+        }
+        It 'without a covering policy the finding is Partial and names the Microsoft Copilot experiences location' {
             Set-CopilotTenant -Audit $true -Retention $null
             $f = Ppl35
             $f.State | Should -Be 'Partial'
-            $f.Detail | Should -Match 'Teams chats and Copilot interactions'
             $f.Detail | Should -Match 'Microsoft Copilot experiences'
+        }
+        It 'an older-location policy after 2027-01-15 is Partial and says why' {
+            Set-CopilotTenant -Audit $true -Retention 'legacy-ended'
+            $f = Ppl35
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Teams-only'
+        }
+        It 'an older-location policy before 2027-01-15 passes and warns of the change' {
+            Set-CopilotTenant -Audit $true -Retention 'policy-defined'
+            $f = Ppl35
+            $f.State  | Should -Be 'Satisfied'
+            $f.Detail | Should -Match '2027-01-15'
+        }
+        It 'a Copilot-location policy passes' {
+            (& { Set-CopilotTenant -Audit $true -Retention 'copilot-location'; Ppl35 }).State | Should -Be 'Satisfied'
+        }
+        It 'app retention policies not read: no covering policy is not assessed, never Partial (was: Partial)' {
+            Set-CopilotTenant -Audit $true -Retention $null -AppStatus 'Failed'
+            $f = Ppl35
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'Get-AppRetentionCompliancePolicy'
         }
     }
 
