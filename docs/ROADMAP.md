@@ -25,6 +25,10 @@ release plans are kept for history in the `ROADMAP-v4.x` files beside this one.
 
 ## AI and Copilot
 
+- Run diagnostics and optional AI commentary from the operator's own key,
+  in a separate process that never judges, scores or touches a tenant. The
+  decision is [ADR 0002](adr/0002-ai-commentary.md) (proposed) and the phased
+  plan is [`TP-AI-COMMENTARY-PLAN.md`](TP-AI-COMMENTARY-PLAN.md).
 - **Pending owner decision.** Which controls the Copilot deployment gate
   treats as blockers.
 - **Pending owner decision.** How the gate treats a partly met control.

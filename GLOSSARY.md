@@ -94,3 +94,17 @@ _Avoid_: theme, NRG profile
 **Evidence complete**:
 Every collector the run attempted finished its reads. A collector skipped on purpose does not count against it, nor does one that feeds a view only and is read by no control; a failed or partial one does, and the maturity label is provisional until it holds.
 _Avoid_: collection succeeded, full coverage
+
+## Runs and commentary
+
+**Run diagnostics**:
+The record of how one run went: which reads started and ended, how long they took, how often the service throttled them, and what failed. It describes the tool's work, not the tenant, and is never a verdict.
+_Avoid_: log, telemetry
+
+**AI commentary**:
+Text a language model writes about saved results or run diagnostics, at the operator's request. It is labeled as hypotheses, cites the control or event it relies on, and is never a verdict, never scored and never a finding.
+_Avoid_: AI finding, AI verdict, AI assessment, advisory (that word already names controls with no programmatic check)
+
+**Transmission allowlist**:
+The fields that may leave the operator's machine for AI commentary, by tier. Anything not on it stays local.
+_Avoid_: redaction (that is for the client copy), filter
