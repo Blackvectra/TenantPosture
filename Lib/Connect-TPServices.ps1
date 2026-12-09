@@ -49,7 +49,7 @@
 #   when pwsh is elevated. Disabling forces MSAL to use interactive browser modern-auth.
 #
 # CVE-2025-54100 (Dec 2025, CVSS 7.8): MSHTML-based Invoke-WebRequest parser injection
-# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.0+ which is
+# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.4+ which is
 # not vulnerable.
 #
 
@@ -550,6 +550,20 @@ function Connect-TPServices {
             if ($reuseExoSession) {
                 $result['EXO'] = $true
                 Write-Host "  [+] Exchange Online (reusing the caller's existing session)" -ForegroundColor Green
+                # A session this run did not open may have been opened with a narrower
+                # -CommandName (or by an older TenantPosture). Name what it lacks, so the
+                # sections that need those cmdlets fail with a reason instead of one
+                # "not recognized" each. $null means the session's cmdlets could not be read.
+                $exoMissing = Get-TPExoSessionMissingCommand -Session ExchangeOnline
+                if ($null -eq $exoMissing) {
+                    Write-Verbose 'Could not read which cmdlets the reused Exchange Online session exports.'
+                } elseif (@($exoMissing).Count -gt 0) {
+                    $exoMissingText = "The reused Exchange Online session lacks $(@($exoMissing).Count) cmdlet(s) this assessment uses: $(@($exoMissing) -join ', '). Sections that need them will not be collected. Run Disconnect-ExchangeOnline and start the run again so TenantPosture opens its own session."
+                    Write-Host "      $exoMissingText" -ForegroundColor Yellow
+                    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                        Register-TPException -Source 'Connect-EXO' -Message $exoMissingText
+                    }
+                }
             }
             elseif ($isAppOnly) {
                 $orgDomain = if ($OrganizationDomain) {
@@ -565,6 +579,8 @@ function Connect-TPServices {
                     @{ AppId = $AppId; CertificateThumbprint = $CertificateThumbprint; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
                 }
                 if ($exoDisableWam) { $exoAppParams['DisableWAM'] = $true }
+                # Only the read cmdlets the collectors use (Get-TPExoSessionCommand).
+                $exoAppParams['CommandName'] = Get-TPExoSessionCommand -Session ExchangeOnline
                 Connect-ExchangeOnline @exoAppParams | Out-Null
                 $result['EXO'] = $true
                 Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
@@ -579,6 +595,8 @@ function Connect-TPServices {
                 # GDAP: without -DelegatedOrganization Exchange connects to the
                 # signed-in operator's OWN organization, not the client's.
                 if ($DelegatedOrganization) { $exoParams['DelegatedOrganization'] = $DelegatedOrganization }
+                # Only the read cmdlets the collectors use (Get-TPExoSessionCommand).
+                $exoParams['CommandName'] = Get-TPExoSessionCommand -Session ExchangeOnline
                 Connect-ExchangeOnline @exoParams | Out-Null
                 if ($exoExpectedTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                     $exoNow = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
@@ -629,6 +647,9 @@ function Connect-TPServices {
                 # Purview/DLP control would then score the MSP's own
                 # configuration as the client's.
                 if ($DelegatedOrganization) { $ippsParams['DelegatedOrganization'] = $DelegatedOrganization }
+                # The Security & Compliance list, separate from Exchange Online's: this
+                # session loads only the Purview read cmdlets the collectors use.
+                $ippsParams['CommandName'] = Get-TPExoSessionCommand -Session SecurityCompliance
 
                 Connect-IPPSSession @ippsParams | Out-Null
 

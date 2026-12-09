@@ -412,7 +412,7 @@ function Invoke-MgGraphRequest { [CmdletBinding()] param($Uri, $Method, $OutputT
             # Any Exchange, Security & Compliance or Teams sign-in leaves a mark the test
             # reads; the stubs take the path from the environment the child inherits.
             & $stub 'ExchangeOnlineManagement' $exoVersion 'c0c0c0c0-1111-4222-8333-555555555555' (@'
-function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, $DelegatedOrganization, [switch] $SkipLoadingFormatData) Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-ExchangeOnline' }
+function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, $DelegatedOrganization, [switch] $SkipLoadingFormatData, [string[]] $CommandName) Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-ExchangeOnline' }
 function Connect-IPPSSession { Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-IPPSSession' }
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
