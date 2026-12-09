@@ -15,6 +15,8 @@
 function Invoke-TPCollectPurview {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'Purview'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             AuditConfig         = $null

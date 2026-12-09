@@ -190,6 +190,8 @@ function Invoke-TPCollectDeviceCompliance {
             $result.Data.SectionStatus.DeviceResults = 'Failed'
         } else {
             $result.Data.SectionStatus.DeviceResults = 'NotRun'
+            # Reason code (Get-TPSectionNotRunReasonCode): no result file was supplied.
+            $result.Data['SectionNotRunReason'] = [ordered]@{ DeviceResults = 'NoInput' }
         }
 
         $result.Success = $true

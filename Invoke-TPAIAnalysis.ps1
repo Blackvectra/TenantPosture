@@ -221,7 +221,7 @@ foreach ($p in $plan) {
         $check = Test-TPAIResponse -Text $res.Text -Build $p.Build -Categories $p.Categories
         if (-not $check.Valid) { $status = "rejected: $($check.Error)"; $exit = [math]::Max($exit, 3) }
     } else {
-        $status = "failed: $($res.ErrorKind)$(if ($res.HttpStatus) { " (HTTP $($res.HttpStatus))" })"
+        $status = "failed: $($res.ErrorKind)$(if ($res.HttpStatus) { " (HTTP $($res.HttpStatus)$(if ($res.ApiErrorType) { ", $($res.ApiErrorType)" }))" })"
         $exit = if ($res.ErrorKind -eq 'auth') { 1 } else { [math]::Max($exit, 3) }
     }
     # Assigned inside the branch: an if-expression would unroll @() to $null.
@@ -232,12 +232,15 @@ foreach ($p in $plan) {
     Set-TPSensitiveFileContent -Path $reportPath -Content $mdText
     $run.Requests += [ordered]@{
         Kind = $p.Kind; Tier = $p.Tier; Status = $status; HttpStatus = $res.HttpStatus; ErrorKind = $res.ErrorKind; RequestId = $res.RequestId
+        ApiErrorType = $res.ApiErrorType; ApiErrorMessage = $res.ApiErrorMessage
         ServedModel = $res.Model; StopReason = $res.StopReason; Attempts = $res.Attempts; DurationMs = $res.DurationMs
         EstimatedInputTokens = $res.EstimatedInputTokens; Usage = $res.Usage; CostUsd = $res.CostUsd
         ItemsAccepted = @($items).Count; ItemsRejected = @($rejected).Count; Rejections = @($rejected); Report = (Split-Path -Leaf $reportPath)
     }
     $color = if ($status -eq 'ok') { 'Green' } else { 'Yellow' }
     Write-Host ('[{0}] {1,-10} {2}; {3} item(s) accepted, {4} rejected; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $p.Kind, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(if ($null -ne $res.CostUsd) { 'USD {0:N4}' -f $res.CostUsd } else { 'cost unknown' })) -ForegroundColor $color
+    # The API's own message for a failed request (key removed, capped): it names the fix, such as a header the key needs.
+    if ($res.ApiErrorMessage) { Write-Host "    API message: $($res.ApiErrorMessage)" -ForegroundColor Yellow }
     if ($exit -eq 1) { break }
 }
 $key = $null

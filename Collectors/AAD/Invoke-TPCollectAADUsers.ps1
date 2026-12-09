@@ -40,6 +40,8 @@ function Invoke-TPCollectAADUsers {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-Users'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             Users             = @()

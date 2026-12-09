@@ -41,6 +41,8 @@ function Invoke-TPCollectEXOInventory {
     )
 
     $result = @{
+        CollectorId = 'EXO-Inventory'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data = @{
             ForwardingMailboxes    = @()

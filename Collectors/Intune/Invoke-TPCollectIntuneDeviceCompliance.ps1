@@ -141,6 +141,8 @@ function Get-TPDefaultPlatformRestriction {
 function Invoke-TPCollectIntuneDeviceCompliance {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'Intune-DeviceCompliance'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             CompliancePolicies     = @()

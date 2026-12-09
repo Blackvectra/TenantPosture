@@ -16,6 +16,8 @@ function Invoke-TPCollectAADIdentityGovernance {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-IdentityGovernance'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             SSPRPolicy           = $null
@@ -322,6 +324,8 @@ function Invoke-TPCollectAADIdentityGovernance {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'Failed'
             } elseif (-not ($caPolicies -and $caPolicies.Success)) {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'NotRun'
+                # Reason code (Get-TPSectionNotRunReasonCode): the CA read failed.
+                $result.Data['SectionNotRunReason'] = [ordered]@{ BreakGlassIndicators = 'PrerequisiteFailed' }
             } else {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'Collected'
             }

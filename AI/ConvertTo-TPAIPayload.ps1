@@ -29,6 +29,11 @@ $script:TPAIStates        = @('Satisfied', 'Gap', 'Partial', 'NotApplicable', 'E
 $script:TPAISeverities    = @('Critical', 'High', 'Medium', 'Low', 'Informational')
 $script:TPAISectionStates = @('NotRun', 'Collected', 'Failed', 'Truncated', 'Partial', 'Skipped', 'NotCollected')
 $script:TPAICoverageStates = @('Collected', 'Partial', 'NotCollected', 'Failed', 'Skipped')
+# The reasons a collector records for a section it deliberately left NotRun.
+# Defined by Get-TPSectionNotRunReasonCode (Lib/); TP.AIAnalysis.Tests.ps1 pins
+# this allowlist to it. A NotRun section with no valid code is sent as
+# 'NotRecorded', never given a guessed reason.
+$script:TPAISectionNotRunReasons = @('PrerequisiteFailed', 'NoInput', 'CapReached')
 
 # Metrics this tool does not record today. Stated in every payload and every
 # report so a performance comment can never invent them.
@@ -72,6 +77,10 @@ function Get-TPAIErrorClass {
         '(?i)\b429\b|throttl|TooManyRequests|rate limit'                         { return 'throttled' }
         '(?i)\b401\b|Unauthorized|InvalidAuthenticationToken|token.*expired'      { return 'unauthenticated' }
         '(?i)\b403\b|Forbidden|Authorization_RequestDenied|Insufficient privileges|Access (is )?denied' { return 'forbidden' }
+        # A cmdlet that rejects a parameter is usually a module version the tool
+        # does not expect (Connect-ExchangeOnline -CommandName on an older
+        # ExchangeOnlineManagement). Before not_found: NamedParameterNotFound.
+        '(?i)parameter cannot be found that matches parameter name|NamedParameterNotFound|ParameterBindingException|Cannot bind parameter' { return 'parameter_binding' }
         '(?i)\b404\b|NotFound|does not exist|ResourceNotFound'                  { return 'not_found' }
         '(?i)timed? ?out|TaskCanceled|deadline'                                 { return 'timeout' }
         '(?i)not recognized as (the )?name of a cmdlet|CommandNotFound'         { return 'cmdlet_missing' }
@@ -81,6 +90,15 @@ function Get-TPAIErrorClass {
         '(?i)license|not licensed|subscription'                                 { return 'licensing' }
         default                                                                 { return 'other' }
     }
+}
+
+function Format-TPAISectionState {
+    <# One section for the evidence index: 'Name=State', with the recorded reason for NotRun. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $State, [System.Collections.IDictionary] $NotRun)
+    if ($State -ceq 'NotRun' -and $NotRun -and $NotRun.Contains($Name)) { return "$Name=NotRun ($($NotRun[$Name]))" }
+    return "$Name=$State"
 }
 
 function Get-TPAIFieldValue {
@@ -252,20 +270,42 @@ function ConvertTo-TPAIPayload {
         $successRaw = Get-TPAIFieldValue -Item $e.Value -Key 'Success'
         $success = if ($successRaw -is [bool]) { $successRaw } elseif ("$successRaw" -eq 'True') { $true } elseif ("$successRaw" -eq 'False') { $false } else { $null }
         $sections = [ordered]@{}
+        $withheld = [ordered]@{}
+        $notRun = [ordered]@{}
+        $unrecognized = 0
         $data = Get-TPAIFieldValue -Item $e.Value -Key 'Data'
+        $reasons = Get-TPAIFieldValue -Item $data -Key 'SectionNotRunReason'
         foreach ($s in (Get-TPAIEntries -Item (Get-TPAIFieldValue -Item $data -Key 'SectionStatus') | Sort-Object Name)) {
-            if ((Test-TPAIToken -Value $s.Name -Pattern '\A[A-Za-z][A-Za-z0-9]{0,59}\z') -and ([string]$s.Value -cin $script:TPAISectionStates)) {
-                $sections[$s.Name] = [string]$s.Value
-            } else { $dropped++ }
+            $st = [string]$s.Value
+            if ($st -cnotin $script:TPAISectionStates) { $unrecognized++; $dropped++; continue }
+            if (Test-TPAIToken -Value $s.Name -Pattern '\A[A-Za-z][A-Za-z0-9]{0,59}\z') {
+                $sections[$s.Name] = $st
+                if ($st -ceq 'NotRun') {
+                    $why = [string](Get-TPAIFieldValue -Item $reasons -Key $s.Name)
+                    $notRun[$s.Name] = if ($why -cin $script:TPAISectionNotRunReasons) { $why } else { 'NotRecorded' }
+                }
+            } else {
+                # A name that is not a plain label is withheld (a name with
+                # spaces can carry a sentence), but its status is a closed-set
+                # value: count it by status, so a collector whose sections were
+                # all withheld never reads as one that recorded none.
+                $dropped++
+                $withheld[$st] = 1 + [int]$withheld[$st]
+            }
         }
         $at = ConvertTo-TPAIUtc (Get-TPAIFieldValue -Item $e.Value -Key 'CollectedAt')
         if ($at) { $starts[$ref] = $at }
         $bytes = 0
         try { $bytes = [System.Text.Encoding]::UTF8.GetByteCount((ConvertTo-Json -InputObject $data -Depth 12 -Compress)) } catch { $bytes = -1 }
-        $row = [ordered]@{ ref = $ref; key = $e.Name; success = $success; sections = $sections; rawDataBytes = $bytes; startOffsetSec = $null }
+        $row = [ordered]@{ ref = $ref; key = $e.Name; success = $success; sections = $sections; notRunReasons = $notRun; sectionsWithheld = $withheld; rawDataBytes = $bytes; startOffsetSec = $null }
         $collectors.Add($row)
         $collectorByKey[$e.Name] = $row
-        $evidence[$ref] = "Raw-data key $($e.Name): Success=$(if ($null -eq $success) { 'unknown' } else { $success }), sections $(if ($sections.Count) { ($sections.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ' } else { 'none recorded' })"
+        $parts = [System.Collections.Generic.List[string]]::new()
+        foreach ($p in $sections.GetEnumerator()) { $parts.Add((Format-TPAISectionState -Name $p.Key -State $p.Value -NotRun $notRun)) }
+        $withheldCount = 0; foreach ($w in $withheld.Values) { $withheldCount += [int]$w }
+        if ($withheldCount) { $parts.Add("$withheldCount withheld by the allowlist ($(@($withheld.GetEnumerator() | ForEach-Object { "$($_.Value) $($_.Key)" }) -join ', '))") }
+        if ($unrecognized) { $parts.Add("$unrecognized with a status outside the closed set") }
+        $evidence[$ref] = "Raw-data key $($e.Name): Success=$(if ($null -eq $success) { 'unknown' } else { $success }), sections $(if ($parts.Count) { $parts -join ', ' } else { 'none recorded' })"
     }
     $t0 = if ($starts.Count) { ($starts.Values | Sort-Object | Select-Object -First 1) } else { $null }
     foreach ($row in $collectors) {
@@ -309,7 +349,7 @@ function ConvertTo-TPAIPayload {
     foreach ($row in $collectors) {
         if ($row.success -eq $false) { & $addSignal 'collector_failed' @() @($row.ref) "Collector $($row.key) reported Success=false" }
         $bad = @($row.sections.GetEnumerator() | Where-Object { $_.Value -in 'Failed', 'Truncated', 'NotRun' })
-        if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')" }
+        if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { Format-TPAISectionState -Name $_.Key -State $_.Value -NotRun $row.notRunReasons }) -join ', ')" }
     }
     # A verdict on a control whose evidence collector failed or is absent.
     $verdictWithoutEvidence = @{}
@@ -350,6 +390,12 @@ function ConvertTo-TPAIPayload {
         $payload.coverage = @($coverage)
         $payload.exceptions = @($exceptions)
         $payload.signals = @($signals)
+        $payload.notes = @(
+            'Coverage status Skipped means the operator left that workload out of this run with a -Skip flag. It is not a failure, a license decision or a tier decision.'
+            'A raw-data key named in a signal but absent from collectors[] was not collected in this run. The data does not record why.'
+            'notRunReasons is the reason the collector recorded for each NotRun section: PrerequisiteFailed (the read it depends on did not succeed), NoInput (there was nothing to read), CapReached (a per-run cap stopped it), NotRecorded (the collector recorded no reason, so none is known).'
+            'sectionsWithheld counts, by status, sections whose names the allowlist did not send. They exist; only their names are withheld.'
+        )
         $payload.performance = [ordered]@{
             measured = [ordered]@{
                 collectorStartOffsetsSec = 'startOffsetSec on each collector: seconds from the first collector start to this one (CollectedAt). Starts only; a gap between starts is not a duration.'

@@ -14,7 +14,7 @@ Each run writes the following files, next to the results file or in `-OutputPath
 | `<base>-ai-developer.md` | Developer and performance commentary. Each item names the evidence it rests on, a likely cause, a next step, the missing evidence and how to validate it. A list of the metrics the run did not record follows the items. |
 | `<base>-ai-tenant.md` | Tenant and framework commentary, written only with `-IncludeTenantData`. |
 | `<base>-ai-readiness.md` | AI deployment readiness, governance and licensing commentary, written only with `-IncludeTenantData`. It opens with a "Decided by the tool" section: the gate outcome and the review's own summary, written by the tool before anything was sent. |
-| `<base>-ai-run.json` | For each request: the status, HTTP status, request id, model served, stop reason, attempts, duration, token usage, cost, and the items accepted and rejected, each rejection with its reason. |
+| `<base>-ai-run.json` | For each request: the status, HTTP status, request id, model served, stop reason, attempts, duration, token usage, cost, and the items accepted and rejected, each rejection with its reason. A failed request also keeps the API's error type (one of the documented types, else `other`) and its error message, on one line, capped at 300 characters, with the key and any `sk-ant-` string replaced by `[REDACTED]`. |
 
 `<base>` is the results file's name without `-results.json`. Each report opens with an advisory banner and a run table, and it lists the items the validator rejected and why.
 
@@ -96,11 +96,14 @@ The extract is built by `ConvertTo-TPAIPayload` (`AI/`). It is an allowlist: a f
 
 **Tier D: developer and performance.**
 - Each raw-data key with its `Success`, its section statuses (`NotRun`, `Collected`, `Failed` or `Truncated`), the serialized size of its data, and the seconds since the first collector started.
+- For each `NotRun` section, the reason the collector recorded in `Data.SectionNotRunReason`, from the closed set `Get-TPSectionNotRunReasonCode` defines (`PrerequisiteFailed`, `NoInput`, `CapReached`). A section with no recorded reason, or one outside the set, is sent as `NotRecorded`; the text itself is never sent.
+- Section names only when they match the allowlist pattern (a single identifier, no spaces). A name that does not match is withheld and counted by its status in `sectionsWithheld`, so the evidence index says "3 withheld by the allowlist (2 Collected, 1 Failed)" instead of "none recorded". A section name can carry text from outside the tool, so it is not loosened to let spaces through.
 - Each coverage family with its status.
 - Each exception's source, but only when the source is a plain label. Otherwise it becomes `unlabeled`.
-- Each exception's class (throttled, unauthenticated, forbidden, not_found, timeout, cmdlet_missing, response_shape, parse, service_error, licensing or other). The class is derived locally from the message, and **the message itself is never sent**.
+- Each exception's class (throttled, unauthenticated, forbidden, parameter_binding, not_found, timeout, cmdlet_missing, response_shape, parse, service_error, licensing or other). `parameter_binding` is a cmdlet called with a parameter its installed module version does not have ("A parameter cannot be found that matches parameter name", `NamedParameterNotFound`, `ParameterBindingException`, "Cannot bind parameter"), which usually means a module-version mismatch. The class is derived locally from the message, and **the message itself is never sent**.
 - The deterministic defect signals: collector failed, section incomplete, a verdict whose dependency did not succeed, controls not assessed because of a dependency, a scored control with no current value, and repeated exceptions of one class.
 - The names of the metrics the results file does not record.
+- Fixed notes on what the data cannot say: `Skipped` coverage means the operator left the workload out with a `-Skip` flag, and a raw-data key that a signal names but the run did not collect has no recorded reason.
 
 **Tier T: tenant and framework.** Each catalog control that is not `Satisfied`, with:
 - its worst state;
@@ -151,6 +154,7 @@ A response that is not JSON, or has no item list, is rejected whole. The report 
 
 - **Spend.** Before each request, the worst case (the estimated input plus the whole `MaxOutputTokens` allowance, at the list price in `Config/ai-models.json`) must fit within what is left of `MaxCostUsdPerRun`. If it does not, that request is not sent. With all seven categories, the worst cases of the three requests can add up to more than the default USD 1.00 (the dry run prints each one). A later request is then sent only if the earlier ones cost less than their worst case, as they usually do; raise `MaxCostUsdPerRun` to send all three regardless. A model with a second rate card for long prompts (Claude Haiku 5.5 above 100K input tokens) is priced at the long rate once the estimate, or the usage the API reports, passes the threshold. Prices are recorded with the date they were checked (`PricesAsOf`). An organization spend limit set in the Claude Console still applies on top of this cap.
 - **Rate limits and outages.** A 429 or 529 is retried up to `MaxRetries` times, honoring `retry-after`. A 429 with `enforced_spend_limit_reached` is not retried, and neither is a 401 or 403.
+- **Failed requests.** The report's status line names the failure kind, the HTTP status and the API's error type (for example `failed: invalid_request (HTTP 400, invalid_request_error)`), and the console prints the redacted API message. Both are cleared when a retry succeeds.
 - **Refusals.** With `UseRefusalFallback`, a request carries `fallbacks: "default"`, so a refusal can be retried server-side on a fallback model. A response that still ends in `refusal`, or that stops at `max_tokens`, is reported as a failure and never shown as commentary.
 - **Isolation.** A failure changes nothing outside the `ai-*` files. The results file and every report from the assessment are left as they were.
 

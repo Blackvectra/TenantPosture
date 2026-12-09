@@ -18,6 +18,8 @@ function Invoke-TPCollectDefender {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'Defender-Policies'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success    = $false
         Timestamp  = [DateTime]::UtcNow.ToString('o')
         Data       = @{}

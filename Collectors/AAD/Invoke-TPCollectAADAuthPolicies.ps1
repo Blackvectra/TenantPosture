@@ -19,6 +19,8 @@ function Invoke-TPCollectAADAuthPolicies {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-AuthPolicies'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             AuthMethodsPolicy       = $null
