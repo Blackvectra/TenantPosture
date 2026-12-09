@@ -40,7 +40,7 @@ function Get-MgContext { $null }
 function Invoke-MgGraphRequest { [CmdletBinding()] param($Uri, $Method, $OutputType, $Headers, $Body) throw 'stub refuses Graph' }
 '@
         & $newStub 'ExchangeOnlineManagement' $exoVersion 'c2c2c2c2-1111-4222-8333-555555555555' @'
-function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, [switch] $SkipLoadingFormatData, $AppId, $CertificateThumbprint, $DelegatedOrganization) throw 'stub refuses Exchange sign-in' }
+function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, [switch] $SkipLoadingFormatData, $AppId, $CertificateThumbprint, $DelegatedOrganization, [string[]] $CommandName) throw 'stub refuses Exchange sign-in' }
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
 '@
