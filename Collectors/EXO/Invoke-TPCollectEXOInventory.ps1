@@ -749,6 +749,11 @@ function Invoke-TPCollectEXOInventory {
             # Pinned to the Exchange Online session: the Security & Compliance
             # copy fails "Value cannot be null. Parameter name: exchangeConfigUnit".
             $tablCmd = (Get-TPExoCommand -Name 'Get-TenantAllowBlockListItems' -Session ExchangeOnline).Command
+            # A cmdlet missing from the session is a failed read, as in every other
+            # Exchange section: skipping it left the section 'NotRun', which coverage
+            # does not count, with no exception, so DEF-5.1 was not assessed and the
+            # run gave no reason. The throw lands in the catch below.
+            if (-not $tablCmd) { throw 'Get-TenantAllowBlockListItems is not available in the Exchange Online session.' }
             if ($tablCmd) {
                 # Track how many of the six list-type/allow combinations actually
                 # succeeded. A per-combination failure used to be logged to
@@ -835,7 +840,12 @@ function Invoke-TPCollectEXOInventory {
                             Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[Spoof] $($_.Exception.Message)"
                         }
                     }
-                } else { $tablFailures++ }
+                } else {
+                    $tablFailures++
+                    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                        Register-TPException -Source 'EXO-TenantAllowBlockList' -Message '[Spoof] Get-TenantAllowBlockListSpoofItems is not available in the Exchange Online session.'
+                    }
+                }
                 $result.Data.TenantAllowBlockList = @($tabl)
                 # Any failed read means the Allow list this section exists to
                 # surface for DEF-5.1 cannot be trusted as complete — an unread
