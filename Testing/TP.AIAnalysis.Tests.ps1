@@ -377,6 +377,31 @@ Describe 'AI commentary (BYOK)' {
             Get-TPAIErrorClass -Message 'Cannot bind parameter ''Identity''. Cannot convert value.' | Should -Be 'parameter_binding'
             Get-TPAIErrorClass -Message 'Resource does not exist' | Should -Be 'not_found'
         }
+        # A missing cmdlet reaches the exceptions in three wordings: PowerShell 7's
+        # CommandNotFoundException ("as a name of a cmdlet"), Windows PowerShell
+        # 5.1's ("as the name of a cmdlet") and the collectors' own guard after
+        # Get-Command finds nothing (Collectors/EXO, Collectors/Teams: "is not
+        # available in the Exchange Online session." / "in this session."). The
+        # cmdlet name is free text, so a name that contains another class's
+        # keyword (Throttling) must not decide the class.
+        It 'classes every missing-cmdlet wording as cmdlet_missing (was: the PowerShell 7 and collector wordings fell to other)' {
+            Get-TPAIErrorClass -Message "The term 'Get-AcceptedDomain' is not recognized as a name of a cmdlet, function, script file, or executable program.`nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again." | Should -Be 'cmdlet_missing'
+            Get-TPAIErrorClass -Message "The term 'Get-AcceptedDomain' is not recognized as the name of a cmdlet, function, script file, or operable program." | Should -Be 'cmdlet_missing'
+            Get-TPAIErrorClass -Message 'Get-HostedConnectionFilterPolicy is not available in the Exchange Online session.' | Should -Be 'cmdlet_missing'
+            Get-TPAIErrorClass -Message 'Get-InboundConnector is not available in this session.' | Should -Be 'cmdlet_missing'
+            Get-TPAIErrorClass -Message "The term 'Get-ThrottlingPolicy' is not recognized as a name of a cmdlet, function, script file, or executable program." | Should -Be 'cmdlet_missing'
+            Get-TPAIErrorClass -Message 'Value not available in collected data' | Should -Be 'other'
+        }
+        It 'classes the collectors'' own missing-cmdlet messages as cmdlet_missing, read from the source' {
+            # Every literal "<cmdlet> is not available in ... session." a collector
+            # throws, so a new wording is caught here rather than in a live run.
+            $root = Split-Path -Parent $PSScriptRoot
+            $msgs = @(Get-ChildItem -Path (Join-Path $root 'Collectors') -Recurse -Filter '*.ps1' |
+                Select-String -Pattern "throw '([A-Za-z-]+ is not available in [^']+)'" -AllMatches |
+                ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+            $msgs.Count | Should -BeGreaterThan 0
+            foreach ($m in $msgs) { Get-TPAIErrorClass -Message $m | Should -Be 'cmdlet_missing' -Because $m }
+        }
         It 'keeps the API error type and a redacted, one-line, capped message on a failed request' {
             $long = 'x' * 400
             Mock Invoke-WebRequest { New-ApiResponse -Status 400 -Content (ConvertTo-Json -Compress -InputObject ([ordered]@{ type = 'error'; error = [ordered]@{ type = 'invalid_request_error'; message = "Key k-live-123 and sk-ant-api03-AbC_d-9 need a workspace.`nsecond line $long" } })) }

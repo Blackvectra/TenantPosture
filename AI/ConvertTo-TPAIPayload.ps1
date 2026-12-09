@@ -81,6 +81,12 @@ function Get-TPAIErrorClass {
     param([AllowNull()] [AllowEmptyString()] [string] $Message)
     $m = [string]$Message
     switch -Regex ($m) {
+        # A missing cmdlet, in PowerShell 7's wording ("as a name of a cmdlet"),
+        # Windows PowerShell 5.1's ("as the name of a cmdlet") or the collectors'
+        # own guard when Get-Command finds nothing ("<cmdlet> is not available in
+        # the Exchange Online session." / "in this session."). First, because the
+        # cmdlet name inside the message is free text (Get-ThrottlingPolicy).
+        '(?i)not recognized as (the |a )?name of a cmdlet|CommandNotFound|is not available in (the Exchange Online|this) session' { return 'cmdlet_missing' }
         '(?i)\b429\b|throttl|TooManyRequests|rate limit'                         { return 'throttled' }
         '(?i)\b401\b|Unauthorized|InvalidAuthenticationToken|token.*expired'      { return 'unauthenticated' }
         '(?i)\b403\b|Forbidden|Authorization_RequestDenied|Insufficient privileges|Access (is )?denied' { return 'forbidden' }
@@ -90,7 +96,6 @@ function Get-TPAIErrorClass {
         '(?i)parameter cannot be found that matches parameter name|NamedParameterNotFound|ParameterBindingException|Cannot bind parameter' { return 'parameter_binding' }
         '(?i)\b404\b|NotFound|does not exist|ResourceNotFound'                  { return 'not_found' }
         '(?i)timed? ?out|TaskCanceled|deadline'                                 { return 'timeout' }
-        '(?i)not recognized as (the )?name of a cmdlet|CommandNotFound'         { return 'cmdlet_missing' }
         '(?i)null-valued|null reference|PropertyNotFound|cannot be found on this object|cannot index into a null' { return 'response_shape' }
         '(?i)convert|parse|JSON|deserializ|invalid cast'                        { return 'parse' }
         '(?i)\b5\d\d\b|ServiceUnavailable|BadGateway|InternalServerError'       { return 'service_error' }
