@@ -852,16 +852,23 @@ if ($RegisterApp) {
 # app-only with zero typed GUIDs.
 $targetTenantId      = $null
 $targetDelegatedOrg  = $null
+# The tenant ID -TenantDomain names: the client record's, else the one its
+# OpenID configuration publishes. One rule for the sign-in pin below and the
+# -FromResults replay pin, which needs it whatever credentials were passed.
+$resolveRequestedTenantId = {
+    $rec = if ($clientLookup -and $clientLookup.Status -eq 'Found') { $clientLookup.Record } else { $null }
+    if ($rec -and $rec.PSObject.Properties['TenantId'] -and "$($rec.TenantId)" -match '^[0-9a-fA-F-]{36}$') {
+        "$($rec.TenantId)".ToLowerInvariant()
+    } else {
+        Resolve-TPTenantId -Domain $TenantDomain
+    }
+}
 if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
     $clientRec = if ($clientLookup -and $clientLookup.Status -eq 'Found') { $clientLookup.Record } else { $null }
     # The tenant this run must assess. Interactive sign-in otherwise lands on
     # whatever tenant the account belongs to, and nothing checked that it was
     # the one asked for.
-    if ($clientRec -and $clientRec.PSObject.Properties['TenantId'] -and "$($clientRec.TenantId)" -match '^[0-9a-fA-F-]{36}$') {
-        $targetTenantId = "$($clientRec.TenantId)".ToLowerInvariant()
-    } else {
-        $targetTenantId = Resolve-TPTenantId -Domain $TenantDomain
-    }
+    $targetTenantId = & $resolveRequestedTenantId
     if ($clientRec -and $clientRec.PSObject.Properties['DelegatedOrg'] -and "$($clientRec.DelegatedOrg)" -match '\.onmicrosoft\.com$') {
         $targetDelegatedOrg = [string]$clientRec.DelegatedOrg
     }
@@ -1143,6 +1150,32 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
     $conn = if ($priorConn) { [hashtable]$priorConn } else { @{} }
     $reportMetadata = if ($priorMeta) { [hashtable]$priorMeta } else {
         @{ TenantDomain='Unknown'; AssessmentDate=(Get-Date -Format 'MMMM dd, yyyy'); ToolVersion=$script:TPAssessmentVersion }
+    }
+    # -TenantDomain names the client this republish is for: its clients.json
+    # record (declared products, monitoring addresses, baseline tier, the client
+    # name on client-facing reports) and its answer files are applied below. A
+    # live run refuses a tenant other than the one requested (the check after
+    # the sign-in, which this path never reaches), so a results file is held to
+    # the same rule here, before anything is written: it must record the
+    # requested tenant's ID.
+    if ($TenantDomain) {
+        $fileTenantId = [string](Get-TPObjectField -Item $reportMetadata -Key 'TenantId' -Default '')
+        # Resolved here as well: explicit -AppId / -TenantId / -CertificateThumbprint
+        # skip the lookup above, and a republish keeps its pin whatever credentials
+        # the automation still passes.
+        $replayTenantId = if ($targetTenantId) { $targetTenantId } else { & $resolveRequestedTenantId }
+        $fromWhy = $null
+        if (-not $replayTenantId)                  { $fromWhy = "could not resolve a tenant ID for $TenantDomain, so the results file cannot be shown to be that tenant's" }
+        elseif (-not $fileTenantId)                { $fromWhy = "the results file records no TenantId, so it cannot be shown to be $TenantDomain's" }
+        elseif ($fileTenantId -ne $replayTenantId) { $fromWhy = "the results file is for tenant $fileTenantId, not $TenantDomain ($replayTenantId)" }
+        if ($fromWhy) {
+            Write-Host "  [!] -FromResults with -TenantDomain: $fromWhy. Nothing was written." -ForegroundColor Red
+            Write-Host "      Republish without -TenantDomain, or name the client whose run this file holds." -ForegroundColor Red
+            # Nothing signed in on this path, so the finally block has nothing to disconnect.
+            $skipCollection = $true
+            $script:TPFatalExitCode = 4
+            throw [System.InvalidOperationException]::new("Tenant mismatch on -FromResults: $fromWhy.")
+        }
     }
     if ($Quick) {
         Write-Warning "-Quick has no effect with -FromResults: findings are loaded from the baseline JSON, not re-evaluated. To produce a Quick scan, re-run against the live tenant."

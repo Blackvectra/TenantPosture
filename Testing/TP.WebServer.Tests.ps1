@@ -1523,10 +1523,18 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 # NOTE: no -WindowStyle. It throws NotSupportedException on
                 # non-Windows editions, which fails the whole context in CI.
 
-                # Poll until it answers rather than sleeping a fixed amount.
+                # Poll until it answers rather than sleeping a fixed amount. Every
+                # request must carry this start's key (the launch key, F101), which
+                # the server prints in the address it starts on: read it from the
+                # log first, then probe with it.
                 $up = $false
                 foreach ($i in 1..40) {
                     Start-Sleep -Milliseconds 750
+                    if (-not $script:GuiKeys.ContainsKey([int]$Opt.Port) -and (Test-Path -LiteralPath "$boot.log")) {
+                        $printed = [regex]::Match((Get-Content -LiteralPath "$boot.log" -Raw -ErrorAction SilentlyContinue) + '', '\?key=([0-9a-f]{64})')
+                        if ($printed.Success) { $script:GuiKeys[[int]$Opt.Port] = $printed.Groups[1].Value }
+                    }
+                    if (-not $script:GuiKeys.ContainsKey([int]$Opt.Port)) { continue }
                     try {
                         $null = Invoke-WebRequest -Uri "http://127.0.0.1:$($Opt.Port)/" -TimeoutSec 3 -UseBasicParsing
                         $up = $true
@@ -1534,6 +1542,24 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                     } catch { }
                 }
                 return @{ Proc = $proc; Boot = $boot; Up = $up; Port = $Opt.Port }
+            }
+
+            # The launch key each server printed, by port. Every request below
+            # carries it as the cookie the first page sets, as the browser does;
+            # a test that must send no key passes a Cookie header of '' to Raw.
+            $script:GuiKeys = @{}
+            $script:KeyCookieFor = {
+                param([int] $Port)
+                if ($script:GuiKeys.ContainsKey($Port)) { "tp_gui_$Port=$($script:GuiKeys[$Port])" } else { '' }
+            }
+            # Invoke-WebRequest, with this server's key cookie added: the tests
+            # below use only these four parameters.
+            function Invoke-WebRequest {
+                param([string] $Uri, [int] $TimeoutSec = 8, [switch] $UseBasicParsing, [switch] $SkipHttpErrorCheck)
+                $cookie = & $script:KeyCookieFor ([uri]$Uri).Port
+                $h = @{}
+                if ($cookie) { $h['Cookie'] = $cookie }
+                Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri $Uri -TimeoutSec $TimeoutSec -UseBasicParsing:$UseBasicParsing -SkipHttpErrorCheck:$SkipHttpErrorCheck -Headers $h
             }
 
             # A raw HTTP/1.1 request. Invoke-WebRequest runs the URL through
@@ -1550,7 +1576,11 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                     $stream = $client.GetStream()
                     $stream.ReadTimeout = 8000
                     $hdr = [ordered]@{ Host = "127.0.0.1:$Port" }
+                    $cookie = & $script:KeyCookieFor $Port
+                    if ($cookie) { $hdr['Cookie'] = $cookie }
                     foreach ($k in $Headers.Keys) { $hdr[$k] = $Headers[$k] }
+                    # Cookie = '' sends no cookie at all (a caller without the key).
+                    if ($hdr.Contains('Cookie') -and -not "$($hdr['Cookie'])") { $hdr.Remove('Cookie') }
                     $payload = [System.Text.Encoding]::UTF8.GetBytes($Body)
                     if ($payload.Length -gt 0) { $hdr['Content-Length'] = $payload.Length }
                     $lines = @("$Method $Target HTTP/1.1") + @($hdr.Keys | ForEach-Object { "${_}: $($hdr[$_])" }) + 'Connection: close'
@@ -2110,6 +2140,67 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
             $r = Invoke-WebRequest -Uri "http://127.0.0.1:$($script:Port)/static/app.js" -TimeoutSec 5 -UseBasicParsing
             $r.StatusCode | Should -Be 200
         }
+
+        # F101: the loopback bind keeps the network out, not the other accounts on
+        # this computer. Without this start's key nothing is served.
+        Context 'the launch key' {
+            It 'refuses every route to a caller with no key: <Target>' -ForEach @(
+                @{ Target = '/' }
+                @{ Target = '/api/runs' }
+                @{ Target = '/static/app.js' }
+                @{ Target = '/site/_flat/NOSUCH-20261002-000000/index.html' }) {
+                (& $script:Raw $script:Port $Target 'GET' @{ Cookie = '' }).Status | Should -Be 403
+            }
+            It 'refuses a wrong key, in the cookie or in the address' {
+                $wrong = 'f' * 64
+                (& $script:Raw $script:Port '/api/runs' 'GET' @{ Cookie = "tp_gui_$($script:Port)=$wrong" }).Status | Should -Be 403
+                (& $script:Raw $script:Port "/?key=$wrong" 'GET' @{ Cookie = '' }).Status | Should -Be 403
+            }
+            It 'accepts the printed address on / only, and sets the key as an HttpOnly SameSite=Strict cookie' {
+                $key = $script:GuiKeys[[int]$script:Port]
+                $r = & $script:Raw $script:Port "/?key=$key" 'GET' @{ Cookie = '' }
+                $r.Status | Should -Be 200
+                $r.Headers['set-cookie'] | Should -Match "^tp_gui_$($script:Port)=$key; Path=/; HttpOnly; SameSite=Strict$"
+                (& $script:Raw $script:Port "/api/runs?key=$key" 'GET' @{ Cookie = '' }).Status | Should -Be 403
+            }
+            It 'does not accept one server''s key on another server' {
+                $keyA = $script:GuiKeys[[int]$script:Port]
+                (& $script:Raw $script:PortB '/api/runs' 'GET' @{ Cookie = "tp_gui_$($script:PortB)=$keyA" }).Status | Should -Be 403
+            }
+        }
+    }
+}
+
+# F101: the comparison itself, without a server (Pode not needed).
+Describe 'Test-TPWebGuiKey (launch key of the web GUI)' {
+    BeforeAll {
+        . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Test-TPWebRequestAllowed.ps1')
+        $script:Key = ('0123456789abcdef' * 4)
+    }
+    It 'accepts the right cookie on any path' {
+        $r = Test-TPWebGuiKey -CookieHeader "a=b; tp_gui_8765=$($script:Key)" -Path '/api/runs' -Expected $script:Key -CookieName 'tp_gui_8765'
+        $r.Allowed | Should -BeTrue
+        $r.FromUrl | Should -BeFalse
+    }
+    It 'accepts the key in the address on / only, and says so' {
+        (Test-TPWebGuiKey -QueryKey $script:Key -Path '/' -Expected $script:Key -CookieName 'tp_gui_8765').FromUrl | Should -BeTrue
+        (Test-TPWebGuiKey -QueryKey $script:Key -Path '/api/runs' -Expected $script:Key -CookieName 'tp_gui_8765').Allowed | Should -BeFalse
+    }
+    It 'refuses <Label>' -ForEach @(
+        @{ Label = 'no key at all';                Cookie = '';                                           Query = '' }
+        @{ Label = 'a wrong key';                  Cookie = "tp_gui_8765=$('f' * 64)";                   Query = '' }
+        @{ Label = 'the key under another name';   Cookie = "tp_gui_9999=$('0123456789abcdef' * 4)";     Query = '' }
+        @{ Label = 'the key in upper case';        Cookie = "tp_gui_8765=$(('0123456789abcdef' * 4).ToUpperInvariant())"; Query = '' }
+        @{ Label = 'a key one character short';    Cookie = "tp_gui_8765=$(('0123456789abcdef' * 4).Substring(1))"; Query = '' }
+        @{ Label = 'a key with a trailing space';  Cookie = '';                                           Query = "$('0123456789abcdef' * 4) " }) {
+        (Test-TPWebGuiKey -CookieHeader $Cookie -QueryKey $Query -Path '/' -Expected $script:Key -CookieName 'tp_gui_8765').Allowed | Should -BeFalse
+    }
+    It 'the server checks the key in the request guard, after the Host rule and before every route' {
+        $src = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Start-TPWebServer.ps1') -Raw
+        $src | Should -Match 'RandomNumberGenerator'
+        $src.IndexOf('$verdict = Test-TPWebRequestAllowed') | Should -BeGreaterThan 0
+        $src.IndexOf('$verdict = Test-TPWebRequestAllowed') | Should -BeLessThan $src.IndexOf('$key = Test-TPWebGuiKey -CookieHeader')
+        $src | Should -Match "HttpOnly; SameSite=Strict"
     }
 }
 
