@@ -2,7 +2,7 @@
 
 **GitHub:** https://github.com/Blackvectra/TenantPosture
 **Version:** 4.14.3
-**Language:** PowerShell 7.0+ (the module floor; Exchange Online and Purview sessions need 7.4 or later, see `Get-TPExoModuleFloor`)
+**Language:** PowerShell 7.4+ (the module floor, which is also the Exchange Online module's own floor; the Exchange module version that fits each PowerShell is `Get-TPExoModuleFloor`). Script files keep `#Requires -Version 7.0` as the parse floor; the manifest and `TenantPosture.psm1` enforce 7.4 at import.
 **Purpose:** Read-only Microsoft 365 security assessment framework for MSP multi-tenant environments.
 
 This file is the always-loaded core: what the tool is, the honesty principles every change must respect, the coding standards and the security rules. Topic rules live in `docs/agent/`; the topic map below says when to read each one.
