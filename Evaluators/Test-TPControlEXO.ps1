@@ -1479,9 +1479,7 @@ function Test-TPControlEXOSafeSenderOverride {
     # so this control passed on every tenant).
     # Key presence, not value: an empty list comes back from the field
     # helper as $null, indistinguishable from "not collected".
-    $unread = @($policies | Where-Object {
-        if ($_ -is [System.Collections.IDictionary]) { -not $_.Contains('AllowedSenderDomains') }
-        else { -not $_.PSObject.Properties['AllowedSenderDomains'] } })
+    $unread = @($policies | Where-Object { -not (Test-TPFieldPresent -Item $_ -Key 'AllowedSenderDomains') })
     if ($policies.Count -eq 0 -or $unread.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The allowed sender and domain lists of the anti-spam policies were not collected; not assessed.'; return
     }

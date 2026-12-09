@@ -100,14 +100,8 @@ Describe 'Get-TPObjectField' {
 Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
-        $plain = 'A plain presence check across two lines; fold into Test-TPFieldPresent.'
         $value = 'Reads the value when present and keeps an empty list apart from an absent field, which Get-TPObjectField does not (it returns @() as $null); fold with Test-TPFieldPresent plus a read that keeps @().'
         $script:Known = @{
-            "Collectors/AAD/Invoke-TPCollectAADSignInEvidence.ps1|'authenticationDetails'"          = @{ Count = 1; Reason = $plain }
-            "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1|'scheduledActionsForRule'" = @{ Count = 1; Reason = $plain }
-            "Evaluators/Test-TPControlEXO.ps1|'AllowedSenderDomains'"                                = @{ Count = 1; Reason = $plain }
-            "Lib/Get-TPChangeImpact.ps1|'NonCompliantDevices'"                                       = @{ Count = 1; Reason = $plain }
-            "Lib/Get-TPEffectiveCoverage.ps1|'ExternalTenantsMembers'"                               = @{ Count = 1; Reason = $plain }
             "Collectors/AAD/Invoke-TPCollectAADGroups.ps1|'groupTypes'"                               = @{ Count = 1; Reason = $value }
             "Lib/Get-TPGroupHygiene.ps1|'GroupTypes'"                                                = @{ Count = 2; Reason = $value }
             "Evaluators/Test-TPControl-AAD.ps1|'PermissionGrantPolicies'"                            = @{ Count = 1; Reason = $value }
