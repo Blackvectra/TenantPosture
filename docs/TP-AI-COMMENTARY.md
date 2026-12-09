@@ -21,8 +21,8 @@ Each run writes the following files, next to the results file or in `-OutputPath
 ## Setup
 
 1. Put the key where the configuration will name it, not in the configuration file:
-   - an environment variable for the session (`$env:TP_ANTHROPIC_API_KEY = '<key>'`), or
-   - a SecretManagement vault (`Set-Secret -Name TenantPostureAnthropic`), with `Microsoft.PowerShell.SecretManagement` installed.
+   - an environment variable for the session, typed at a masked prompt so the key is never on a command line or in the shell history: `$env:TP_ANTHROPIC_API_KEY = Read-Host -MaskInput 'Anthropic API key'`, removed with `Remove-Item Env:TP_ANTHROPIC_API_KEY` when you are done; or
+   - a SecretManagement vault: `Set-Secret -Name TenantPostureAnthropic` without `-Secret` prompts for the value and does not echo it. Set `KeySource` to `{ "Type": "SecretManagement", "Name": "TenantPostureAnthropic" }`. It needs `Microsoft.PowerShell.SecretManagement` and a registered vault, such as `Microsoft.PowerShell.SecretStore`.
 2. Create the configuration **outside the repository**. The default location is `<ApplicationData>/TenantPosture/ai.json`: `%APPDATA%\TenantPosture\ai.json` on Windows and `~/.config/TenantPosture/ai.json` on Linux and macOS. `-ConfigPath` or `$env:TP_AI_CONFIG` names another location.
 
 ```json
