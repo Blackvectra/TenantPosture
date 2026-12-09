@@ -3,7 +3,7 @@
 Things that are known, not hidden, and not blocking. Each says what happens, why, and what to do
 meanwhile. A fix is its own change, not part of the pull request that recorded it.
 
-## Web GUI (`-Web`)
+## Web GUI (`Start-TPViewer.ps1`, formerly `-Web`)
 
 The server shell, the run list, the report viewer and the tenant box were exercised on a real
 workstation (see CHANGELOG).
@@ -26,14 +26,14 @@ workstation (see CHANGELOG).
 - **The report site is not linked.** The GUI opens the single-page `*-assessment.html` report only.
   The multi-page report site (`<base>-report\`) is in the output folder; the GUI does not link to it.
 - **Calling `Start-TPWebServer` directly needs `-ScriptDir`.** Its default points at `Lib`, where
-  the `Web` folder does not exist. `Invoke-TPAssessment.ps1 -Web` passes the right folder, so normal
+  the `Web` folder does not exist. `Start-TPViewer.ps1` passes the right folder, so normal
   use is not affected.
 - **Pode is a separate install.** `Install-Module Pode` fails on a machine whose PowerShellGet or
   NuGet layer is broken; `Install-PSResource` or `Save-PSResource` works without NuGet.
 - **The tests that start a real server run only where Pode is installed.** CI skips them. Run
   `Testing/TP.WebServer.Tests.ps1` locally with Pode installed.
 
-## Distribution-list scan (`-DistributionListsOnly`)
+## Distribution-list scan (`Invoke-TPDistributionListAssessment.ps1`)
 
 Tested against a stubbed Exchange boundary fed raw cmdlet shapes; **not yet run against a live
 tenant**. Until it is, treat these as open:

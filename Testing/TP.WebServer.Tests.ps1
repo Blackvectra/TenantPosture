@@ -507,9 +507,14 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
                 -Because 'Operators invoke the GUI via Invoke-TPAssessment.ps1 -Web'
         }
 
-        It '-Web short-circuits to Start-TPWebServer (no scan side-effects)' {
+        It '-Web forwards to Start-TPViewer.ps1, which starts the server and nothing else (no scan side-effects)' {
             $entry = Get-Content -LiteralPath $script:EntryScript -Raw
-            $entry | Should -Match 'if \(\$Web\)\s*\{[\s\S]*Start-TPWebServer'
+            $entry | Should -Match "Switch = '-Web';\s+Script = 'Start-TPViewer\.ps1';\s+Rename = @\{ WebPort = 'Port' \}"
+            $entry.IndexOf("Script = 'Start-TPViewer.ps1'") | Should -BeLessThan $entry.IndexOf('$moduleSpecs = @(') -Because 'no prerequisite check or sign-in runs first'
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'Start-TPViewer.ps1'), [ref]$null, [ref]$null)
+            $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+            $calls | Should -Contain 'Start-TPWebServer'
+            @($calls | Where-Object { $_ -match 'Connect-|Invoke-TPAssessment|Invoke-TP.*Collect' }) | Should -BeNullOrEmpty
         }
 
         It 'Start-TPWebServer is in the manifest FunctionsToExport list' {
@@ -597,9 +602,9 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
 
         It 'keeps the explicit -ScriptDir parameter, and the entry point passes both it and its output folder' {
             $script:ScriptDirParam | Should -Not -BeNullOrEmpty
-            $entry = Get-Content -LiteralPath $script:EntryScript -Raw
-            $entry | Should -Match 'Start-TPWebServer\s+-Port\s+\$WebPort\s+-ScriptDir\s+\$scriptDir\s+-OutputRoot\s+\$OutputPath' `
-                -Because 'Invoke-TPAssessment.ps1 -OutputPath D:\reports -Web must show D:\reports'
+            $viewer = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Start-TPViewer.ps1') -Raw
+            $viewer | Should -Match 'Start-TPWebServer\s+-Port\s+\$Port\s+-ScriptDir\s+\$scriptDir\s+-OutputRoot\s+\$OutputPath' `
+                -Because 'Start-TPViewer.ps1 -OutputPath D:\reports must show D:\reports'
         }
 
         It 'reads runs from the ScriptDir output folder, where the command line writes, never from the current directory' {
@@ -610,10 +615,16 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
             $script:OutputRootParam.DefaultValue.Extent.Text | Should -Match 'Join-Path \$ScriptDir ''output'''
             $script:OutputRootParam.DefaultValue.Extent.Text | Should -Not -Match 'Get-Location|\$PWD'
             $script:Src | Should -Not -Match 'Join-Path \(Get-Location\)'
-            $entry = Get-Content -LiteralPath $script:EntryScript -Raw
-            $entry | Should -Match '\[string\]\s*\$OutputPath'
-            $entry | Should -Match 'if \(-not \$OutputPath\) \{ \$OutputPath = Join-Path \$scriptDir ''output'' \}' `
+            # One definition of the default (Resolve-TPEntryOutputPath), used by the
+            # command line and the viewer alike.
+            $init = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryScript.ps1') -Raw
+            $init | Should -Match 'if \(-not \$OutputPath\) \{ \$OutputPath = Join-Path \$ScriptDir ''output'' \}' `
                 -Because 'the two defaults must stay the same folder, or the history splits again'
+            foreach ($f in 'Invoke-TPAssessment.ps1', 'Start-TPViewer.ps1') {
+                $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
+                $src | Should -Match '\[string\]\s*\$OutputPath' -Because $f
+                $src | Should -Match '\$OutputPath = Resolve-TPEntryOutputPath -ScriptDir \$scriptDir -OutputPath \$OutputPath' -Because $f
+            }
         }
 
         It 'a relative -OutputRoot is resolved from the PowerShell location, not the process start folder' {
@@ -997,8 +1008,11 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
                 foreach ($name in $Accepted) { Test-TPWebSegment -Value $name | Should -BeTrue -Because $name }
             }
 
-            It 'the entry script''s -TenantDomain attribute is the same rule, case-sensitive, and behaves the same on every case above' -ForEach @(@{ Accepted = $script:acceptedNames; Rejected = $script:rejectedCases }) {
-                $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:EntryScript, [ref]$null, [ref]$null)
+            It 'each entry script''s -TenantDomain attribute is the same rule, case-sensitive, and behaves the same on every case above (<Script>)' -ForEach @(
+                    foreach ($scriptName in 'Invoke-TPAssessment.ps1', 'Register-TPTenant.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
+                        @{ Script = $scriptName; Accepted = $script:acceptedNames; Rejected = $script:rejectedCases }
+                    }) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot $Script), [ref]$null, [ref]$null)
                 $param = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'TenantDomain' }
                 $attr = $param.Attributes | Where-Object { $_.TypeName.Name -eq 'ValidatePattern' }
                 @($attr).Count | Should -Be 1

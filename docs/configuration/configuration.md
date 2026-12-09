@@ -18,7 +18,7 @@ The NRG Assessment Tool is configured via parameters passed to `Invoke-TPAssessm
 | `-DnsDomains` | String[] | Auto | Explicit list of DNS domains to assess. Defaults to EXO accepted domains. |
 | `-OutputPath` | String | `.\Reports\` | Directory for report output |
 | `-JsonOnly` | Switch | False | Produce JSON output only — skip HTML and Markdown publishers |
-| `-WhatIfConnections` | Switch | False | Test connections only — no data collection |
+| `-WhatIfConnections` | Switch | False | Test connections only — no data collection. Refused with `-DistributionListsOnly`, `-FromResults`, `-RegisterApp` or `-Web` (exit 4). |
 
 ---
 
