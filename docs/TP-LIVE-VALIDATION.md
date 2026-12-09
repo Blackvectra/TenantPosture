@@ -54,6 +54,8 @@ code change.
 | DNS-1.3 | Observed record stated; NRG baseline judgment; reporting address judged only against an approved NRG address | `Resolve-DnsName -Type TXT _dmarc.<domain>` |
 | AAD-11.5 | A policy with Customize continuous access evaluation = Strict enforcement is named; with none, a Gap; never a Gap when the beta read failed | Entra > Protection > Conditional Access: each policy's Session > Customize continuous access evaluation |
 | PPL-3.5 | A retention policy on Microsoft Copilot experiences is credited; confirm `Get-AppRetentionCompliancePolicy` returns `Applications` with `User:M365Copilot` | Purview > Data lifecycle management > Retention policies (Locations); `Get-AppRetentionCompliancePolicy \| Format-List Name,Enabled,Applications` |
+| PPL-1.1 | A tenant isolation rule for tenant `*` is read with its directions; confirm the admin API returns `direction.inbound` / `direction.outbound` | Power Platform admin center > Security > Identity and access > Tenant isolation |
+| PPL-1.2 | Each DLP policy's environment scope (`environmentType`) is read; confirm the v2 policies API returns `AllEnvironments` / `OnlyEnvironments` / `ExceptEnvironments` | Power Platform admin center > Security > Data and privacy > Data policies (Scope column) |
 | DEF-6.4 | Zero-hour auto purge for Teams is read (no longer "not assessed" on a live run) | Defender portal > Email & collaboration > Policies & rules > Threat policies > Teams protection |
 | DEF-2.2, DEF-2.3, EXO-1.5, INT-1.5, AAD-6.2, AAD-2.1 | Verified components kept; approved-list components not assessed until approved | The setting each Detail names |
 

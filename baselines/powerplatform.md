@@ -24,13 +24,13 @@ This file is generated from `Config/controls.json`, which is the single source o
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Power Platform tenant isolation restricts cross-tenant connector connections.
+Power Platform tenant isolation restricts cross-tenant connector connections, with no allow-all (*) tenant rule that reopens them.
 
 **Business risk:**
 Without isolation, Power Automate flows can connect to external tenant resources, enabling data exfiltration via legitimate connectors.
 
 **Remediation:**
-Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions.
+Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions, allowing named tenants only; remove any rule for tenant * (which allows every tenant in that direction).
 
 **Framework mappings:**
 
@@ -55,13 +55,13 @@ Power Platform Admin Center > Policies > Tenant Isolation: enable and configure 
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-A DLP policy for Power Platform classifies connectors as Business, Non-Business, or Blocked.
+A Power Platform DLP policy that applies to all environments classifies connectors as Business, Non-Business, or Blocked. A policy limited to some environments, or excluding some, leaves the others without DLP.
 
 **Business risk:**
 Without DLP, flows can move data between any connectors including personal cloud storage and social media.
 
 **Remediation:**
-Power Platform Admin Center > Policies > Data policies: create environment policy. Move business connectors to Business group, block consumer connectors.
+Power Platform Admin Center > Policies > Data policies: create a tenant policy that applies to all environments. Move business connectors to Business group, block consumer connectors.
 
 **Framework mappings:**
 

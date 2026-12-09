@@ -44,6 +44,29 @@ function Test-TPControlPowerPlatform {
             Add-TPFinding -ControlId 'PPL-1.1' -State 'NotApplicable' -Category 'Power Platform' -Title $c.Title -FrameworkIds $cit `
                 -Detail 'Not assessed. The tenant isolation policy was read, but it did not return isDisabled, so whether tenant isolation is on was not established. Not read: tenant isolation policy: isDisabled. Confirm in the Power Platform admin center > Security > Identity and access > Tenant isolation (Restrict cross-tenant connections).' `
                 -CurrentValue 'Tenant isolation state not read' -RequiredValue 'Tenant isolation on, with an explicit allow list'
+        } elseif ($isoDisabled -eq $false -and $null -ne ($star = Get-TPTenantIsolationAllowAll -Rules @(Get-TPObjectField -Item $iso -Key 'Rules' -Default @()))) {
+            # Learn ("Cross-tenant inbound and outbound restrictions"): the special pattern "*" allows ALL
+            # tenants in the given direction while isolation is on; "*" inbound and outbound is Microsoft's
+            # own recipe for isolation that blocks nothing.
+            $cv = "Isolation on; allow-all (*) rule: inbound=$($star.Inbound), outbound=$($star.Outbound)"
+            if ($null -eq $star.Inbound -or $null -eq $star.Outbound) {
+                Add-TPFinding -ControlId 'PPL-1.1' -State 'NotApplicable' -Category 'Power Platform' -Title $c.Title -FrameworkIds $cit `
+                    -Detail 'Not assessed. Tenant isolation is on, but an allow-all (*) tenant rule is present and its direction was not read, so whether it allows every tenant inbound, outbound or both was not established. Confirm in the Power Platform admin center > Security > Identity and access > Tenant isolation.' `
+                    -CurrentValue $cv -RequiredValue 'Tenant isolation on, with an explicit allow list and no allow-all (*) rule'
+            } elseif ($star.Inbound -and $star.Outbound) {
+                Add-TPFinding -ControlId 'PPL-1.1' -State 'Gap' -Category 'Power Platform' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit `
+                    -Detail 'Power Platform tenant isolation is switched on, but an allow-all (*) tenant rule allows every tenant inbound and outbound, so no cross-tenant connection is blocked.' `
+                    -CurrentValue $cv -RequiredValue 'Tenant isolation on, with an explicit allow list and no allow-all (*) rule' -Remediation $c.Remediation
+            } elseif ($star.Inbound -or $star.Outbound) {
+                $dir = if ($star.Inbound) { 'inbound' } else { 'outbound' }
+                Add-TPFinding -ControlId 'PPL-1.1' -State 'Partial' -Category 'Power Platform' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit `
+                    -Detail "Power Platform tenant isolation is on, but an allow-all (*) tenant rule allows every tenant $dir, so isolation applies in one direction only." `
+                    -CurrentValue $cv -RequiredValue 'Tenant isolation on, with an explicit allow list and no allow-all (*) rule' -Remediation $c.Remediation
+            } else {
+                $allowed = @(Get-TPObjectField -Item $iso -Key 'Rules' -Default @()).Count
+                Add-TPFinding -ControlId 'PPL-1.1' -State 'Satisfied' -Category 'Power Platform' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit `
+                    -Detail "Power Platform tenant isolation is on: connections to and from other tenants are blocked except $allowed allow-listed tenant rule(s); the allow-all (*) rule allows neither direction." -CurrentValue $cv
+            }
         } elseif ($isoDisabled -eq $false) {
             $allowed = @(Get-TPObjectField -Item $iso -Key 'Rules' -Default @()).Count
             Add-TPFinding -ControlId 'PPL-1.1' -State 'Satisfied' -Category 'Power Platform' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit `
@@ -63,12 +86,29 @@ function Test-TPControlPowerPlatform {
                 -Category 'Power Platform' -Title $c.Title `
                 -Detail 'Power Platform DLP policies were not collected (see Exceptions); DLP not assessed.'
         } else {
-            $count = @(Get-TPObjectField -Item $d -Key 'DLPPolicies' -Default @()).Count
-            if ($count -gt 0) {
+            $pols  = @(Get-TPObjectField -Item $d -Key 'DLPPolicies' -Default @())
+            $count = $pols.Count
+            $scope = Get-TPPowerPlatformDlpScope -Policies $pols
+            $cit12 = Get-TPFrameworkCitations -ControlId 'PPL-1.2'
+            if ($scope.TenantWide.Count -gt 0) {
                 Add-TPFinding -ControlId 'PPL-1.2' -State 'Satisfied' `
                     -Category 'Power Platform' -Title $c.Title -Severity 'Informational' `
-                    -CurrentValue "$count DLP policies active" `
-                    -FrameworkIds (Get-TPFrameworkCitations -ControlId 'PPL-1.2')
+                    -Detail "$($scope.TenantWide.Count) of $count Power Platform DLP policies apply to all environments: $((@($scope.TenantWide | ForEach-Object { & $scope.Name $_ }) | Select-Object -First 5) -join ', ')." `
+                    -CurrentValue "$($scope.TenantWide.Count) of $count DLP policies apply to all environments" `
+                    -FrameworkIds $cit12
+            } elseif ($scope.Scoped.Count -gt 0) {
+                # Learn ("Data loss prevention policies"): a tenant policy can add or exclude environments,
+                # and an environment policy covers a single environment. None covering all environments
+                # leaves at least the environments outside them, possibly the default one, without DLP.
+                Add-TPFinding -ControlId 'PPL-1.2' -State 'Partial' `
+                    -Category 'Power Platform' -Title $c.Title -Severity $c.Severity `
+                    -Detail "$count Power Platform DLP policy(ies) exist, but none applies to all environments ($((@($scope.Scoped | ForEach-Object { "$(& $scope.Name $_): $(& $scope.Type $_)" }) | Select-Object -First 5) -join '; ')). Environments outside their scope, which can include the default environment every maker uses, have no DLP." `
+                    -CurrentValue "0 of $count DLP policies apply to all environments" -RequiredValue 'A DLP policy that applies to all environments' `
+                    -Remediation $c.Remediation -FrameworkIds $cit12
+            } elseif ($count -gt 0) {
+                Add-TPFinding -ControlId 'PPL-1.2' -State 'NotApplicable' `
+                    -Category 'Power Platform' -Title $c.Title -FrameworkIds $cit12 `
+                    -Detail "$count Power Platform DLP policy(ies) exist, but which environments they apply to was not returned (environmentType), so whether any covers all environments was not established; not assessed."
             } else {
                 Add-TPFinding -ControlId 'PPL-1.2' -State 'Gap' `
                     -Category 'Power Platform' -Title $c.Title -Severity $c.Severity `
@@ -146,12 +186,26 @@ function Test-TPControlPPLConnectorClassification {
         return
     }
     $policies      = @($ppl.Data['DLPPolicies'] ?? @())
+    $classified    = { param($p) @(Get-TPObjectField -Item $p -Key 'BusinessConnectors' -Default @()).Count + @(Get-TPObjectField -Item $p -Key 'BlockedConnectors' -Default @()).Count }
     $businessConns = @($policies | ForEach-Object { @(Get-TPObjectField -Item $_ -Key 'BusinessConnectors' -Default @()).Count } | Measure-Object -Sum).Sum
     $blockedConns  = @($policies | ForEach-Object { @(Get-TPObjectField -Item $_ -Key 'BlockedConnectors'  -Default @()).Count } | Measure-Object -Sum).Sum
+    # Classification counts for everyone only in a policy that applies to all environments (PPL-1.2's rule).
+    $scope = Get-TPPowerPlatformDlpScope -Policies $policies
+    $wideClassified   = @($scope.TenantWide | Where-Object { (& $classified $_) -gt 0 })
+    $scopedClassified = @($scope.Scoped | Where-Object { (& $classified $_) -gt 0 })
+    $unknownClassified = @($scope.Unknown | Where-Object { (& $classified $_) -gt 0 })
     if ($policies.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title -FrameworkIds $cit -Detail 'No Power Platform DLP policies configured.'
-    } elseif ($businessConns -gt 0 -or $blockedConns -gt 0) {
+    } elseif ($wideClassified.Count -eq 0 -and $unknownClassified.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Connectors are classified in $($unknownClassified.Count) DLP policy(ies) whose environment scope was not returned (environmentType), so whether the classification applies to all environments was not established; not assessed."
+    } elseif ($wideClassified.Count -eq 0 -and $scopedClassified.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "Connectors are classified only in DLP policies that do not apply to all environments ($((@($scopedClassified | ForEach-Object { "$(& $scope.Name $_): $(& $scope.Type $_)" }) | Select-Object -First 5) -join '; ')). Environments outside them have every connector in one group." `
+            -CurrentValue "$businessConns business, $blockedConns blocked; none in an all-environments policy" `
+            -RequiredValue 'Connectors classified into business/blocked groups in a policy that applies to all environments' -Remediation $ctrl.Remediation
+    } elseif ($wideClassified.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
             -Detail "Power Platform DLP classifies connectors ($businessConns business, $blockedConns blocked across $($policies.Count) policy(ies))."

@@ -1476,7 +1476,7 @@
     {
       "ControlId": "PPL-1.1",
       "Title": "Power Platform Tenant Isolation Enabled",
-      "Description": "Power Platform tenant isolation restricts cross-tenant connector connections.",
+      "Description": "Power Platform tenant isolation restricts cross-tenant connector connections, with no allow-all (*) tenant rule that reopens them.",
       "BusinessRisk": "Without isolation, Power Automate flows can connect to external tenant resources, enabling data exfiltration via legitimate connectors.",
       "Severity": "Medium",
       "Workload": "PPL",
@@ -1484,7 +1484,7 @@
       "Automated": true,
       "CollectorDependency": "PowerPlatform",
       "EvaluatorFunction": "Test-TPControlPowerPlatform",
-      "Remediation": "Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions.",
+      "Remediation": "Power Platform Admin Center > Policies > Tenant Isolation: enable and configure inbound/outbound restrictions, allowing named tenants only; remove any rule for tenant * (which allows every tenant in that direction).",
       "References": {
         "CISControls": [
           "4.1"
@@ -1507,7 +1507,7 @@
     {
       "ControlId": "PPL-1.2",
       "Title": "Power Platform DLP Policy Active",
-      "Description": "A DLP policy for Power Platform classifies connectors as Business, Non-Business, or Blocked.",
+      "Description": "A Power Platform DLP policy that applies to all environments classifies connectors as Business, Non-Business, or Blocked. A policy limited to some environments, or excluding some, leaves the others without DLP.",
       "BusinessRisk": "Without DLP, flows can move data between any connectors including personal cloud storage and social media.",
       "Severity": "High",
       "Workload": "PPL",
@@ -1515,7 +1515,7 @@
       "Automated": true,
       "CollectorDependency": "PowerPlatform",
       "EvaluatorFunction": "Test-TPControlPowerPlatform",
-      "Remediation": "Power Platform Admin Center > Policies > Data policies: create environment policy. Move business connectors to Business group, block consumer connectors.",
+      "Remediation": "Power Platform Admin Center > Policies > Data policies: create a tenant policy that applies to all environments. Move business connectors to Business group, block consumer connectors.",
       "References": {
         "CISControls": [
           "3.13"
