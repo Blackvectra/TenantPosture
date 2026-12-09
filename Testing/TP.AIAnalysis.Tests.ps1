@@ -310,6 +310,34 @@ Describe 'AI commentary (BYOK)' {
             $b.Evidence[$s[0].ref] | Should -Match ([regex]::Escape($fail))
             $b.Evidence[$s[0].ref] | Should -Not -Match ([regex]::Escape($script:TwoDepKeys[1]))
         }
+        # Found by the 2026-12-09 live run: a workload left out with a -Skip flag
+        # has no collector row, so its dependency signals had no reference and
+        # read "is absent", which the model reported as a defect. The coverage
+        # status (already in the payload) says why; the note never travels.
+        It 'a dependency absent because the operator skipped it says so from its coverage status' {
+            $links = Get-TPControlLinkMap
+            $cid = [string]@($script:OneCatalog | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'CollectorDependency' -Default '') -ceq 'Teams' -and -not $links.ContainsKey([string]$_.ControlId) } | Sort-Object ControlId)[0].ControlId
+            $r = New-OneDefinitionResults
+            $r.Findings = @($r.Findings) + @([ordered]@{ ControlId = $cid; State = 'NotApplicable'; Detail = 'Teams was not collected.' })
+            $r.Coverage = [ordered]@{ Teams = [ordered]@{ Status = 'Skipped'; Note = 'Skipped for this run with -SkipTeams.' } }
+            $b = ConvertTo-TPAIPayload -Results $r -Controls $script:OneCatalog -Tier D
+            $s = @($b.Payload.signals | Where-Object { $_.kind -eq 'not_assessed_dependency' -and @($_.controlIds) -contains $cid })
+            $s.Count | Should -Be 1
+            $b.Evidence[$s[0].ref] | Should -Match 'coverage status Skipped'
+            $b.Evidence[$s[0].ref] | Should -Match '-Skip flag'
+            (@($b.Evidence.Values) -join ' ') | Should -Not -Match 'SkipTeams' -Because 'the coverage note is free text and never sent'
+        }
+        It 'a dependency absent with no coverage row says that too, never a guessed reason' {
+            $links = Get-TPControlLinkMap
+            $cid = [string]@($script:OneCatalog | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'CollectorDependency' -Default '') -ceq 'Teams' -and -not $links.ContainsKey([string]$_.ControlId) } | Sort-Object ControlId)[0].ControlId
+            $r = New-OneDefinitionResults
+            $r.Findings = @($r.Findings) + @([ordered]@{ ControlId = $cid; State = 'NotApplicable'; Detail = 'Teams was not collected.' })
+            $b = ConvertTo-TPAIPayload -Results $r -Controls $script:OneCatalog -Tier D
+            $s = @($b.Payload.signals | Where-Object { $_.kind -eq 'not_assessed_dependency' -and @($_.controlIds) -contains $cid })
+            $s.Count | Should -Be 1
+            $b.Evidence[$s[0].ref] | Should -Match 'coverage records no status'
+            $b.Evidence[$s[0].ref] | Should -Not -Match 'Skip'
+        }
         It 'Split-TPCollectorDependency is the one split: trimmed, empty entries dropped' {
             Split-TPCollectorDependency ' AAD-CAPolicies , AAD-AuthPolicies,, ' | Should -Be @('AAD-CAPolicies', 'AAD-AuthPolicies')
             @(Split-TPCollectorDependency '').Count | Should -Be 0

@@ -474,13 +474,27 @@ function ConvertTo-TPAIPayload {
             }
         }
     }
+    # A dependency with no collector row has no reference to cite, so its
+    # signal says what the coverage status (already in the payload) records
+    # for that family. A -Skip flag registers Skipped under the family it
+    # leaves out, which for the skippable workloads is the dependency key
+    # itself; the coverage note is free text and is never sent.
+    $coverageStatus = @{}
+    foreach ($c in $coverage) { $coverageStatus[$c.family] = $c.status }
+    $whyAbsent = {
+        param([string] $Dep)
+        $st = $coverageStatus[$Dep]
+        if ($st -ceq 'Skipped') { return "is absent from the raw data: coverage status Skipped, so the operator left $Dep out of this run with a -Skip flag" }
+        if ($st) { return "is absent from the raw data (coverage status $st)" }
+        return 'is absent from the raw data, and coverage records no status for it'
+    }
     foreach ($dep in ($verdictWithoutEvidence.Keys | Sort-Object)) {
         $r = if ($collectorByKey[$dep]) { @($collectorByKey[$dep].ref) } else { @() }
-        & $addSignal 'verdict_without_evidence' @($verdictWithoutEvidence[$dep]) $r "Scored verdict(s) on $(@($verdictWithoutEvidence[$dep]).Count) control(s) whose dependency $dep $(if ($r) { 'did not succeed' } else { 'is absent from the raw data' })"
+        & $addSignal 'verdict_without_evidence' @($verdictWithoutEvidence[$dep]) $r "Scored verdict(s) on $(@($verdictWithoutEvidence[$dep]).Count) control(s) whose dependency $dep $(if ($r) { 'did not succeed' } else { & $whyAbsent $dep })"
     }
     foreach ($dep in ($unreadDependency.Keys | Sort-Object)) {
         $r = if ($collectorByKey[$dep]) { @($collectorByKey[$dep].ref) } else { @() }
-        & $addSignal 'not_assessed_dependency' @($unreadDependency[$dep]) $r "$(@($unreadDependency[$dep]).Count) control(s) not assessed because dependency $dep $(if ($r) { 'did not succeed' } else { 'is absent' })"
+        & $addSignal 'not_assessed_dependency' @($unreadDependency[$dep]) $r "$(@($unreadDependency[$dep]).Count) control(s) not assessed because dependency $dep $(if ($r) { 'did not succeed' } else { & $whyAbsent $dep })"
     }
     if ($blankCurrent.Count) { & $addSignal 'blank_current_value' @($blankCurrent) @() "$(@($blankCurrent | Sort-Object -Unique).Count) scored control(s) have no CurrentValue (the evidence a reader checks)" }
     $byClass = @($exceptions | Group-Object { "$($_.source)|$($_.errorClass)" } | Where-Object Count -ge 3)
