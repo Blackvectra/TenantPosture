@@ -90,8 +90,11 @@ Describe 'Tenant onboarding is outside the read-only module' {
         }
         @($hits) | Should -BeNullOrEmpty -Because 'tenant writes belong in Onboard/ or Apply/, never in the read-only module'
     }
-    It '-RegisterApp still works: the entry script loads the onboarding file for that path' {
+    It 'Register-TPTenant.ps1 loads the onboarding file, and the deprecated -RegisterApp forwards to it' {
+        $reg = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Register-TPTenant.ps1') -Raw
+        $reg | Should -Match "\. \(Join-Path \`$scriptDir 'Onboard' 'Register-TPTenantApp\.ps1'\)"
         $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
-        $entry | Should -Match "\. \(Join-Path \`$scriptDir 'Onboard' 'Register-TPTenantApp\.ps1'\)"
+        $entry | Should -Not -Match "Register-TPTenantApp\.ps1'\)"
+        $entry | Should -Match "Switch = '-RegisterApp';\s+Script = 'Register-TPTenant\.ps1'"
     }
 }

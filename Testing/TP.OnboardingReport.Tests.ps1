@@ -240,7 +240,8 @@ Describe 'Onboarding: the entry point' {
         $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         (Get-Command (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')).Parameters.ContainsKey('OnboardingReport') | Should -BeTrue
         $src | Should -Match '\(\$OnboardingReport -or \$AllFiles\)'
-        $src | Should -Match "On = \[bool\]\`$OnboardingReport;"
+        # Refused with a control selection by the one conflict table (Lib/Get-TPRunConflict.ps1).
+        @(Get-TPRunConflict -Bound @{ ControlId = @('AAD-1.2'); OnboardingReport = [switch]::new($true) }) | Should -HaveCount 1
     }
     It 'refuses -OnboardingReport with -ControlId before anything signs in (exit 4)' {
         $mods = Join-Path $script:Tmp 'mods'

@@ -129,4 +129,93 @@ Describe 'Output folder probe: the writer is proven before any sign-in' {
             (Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw) | Should -Match '-not \$RegisterApp -and -not \$WhatIfConnections'
         }
     }
+
+    # The probe skip above is safe only because a -WhatIfConnections run stops after
+    # connecting. -DistributionListsOnly, -FromResults, -RegisterApp and -Web are
+    # dispatched before that stop, so with one of them the switch was ignored and the
+    # other mode ran in full: for the first two it wrote tenant data under -OutputPath
+    # with the probe skipped (attack surface analysis F301). The entry point now refuses
+    # each pair before anything signs in or is written. Driven through the real entry
+    # point in a child process with stub Graph and Exchange modules that leave a mark
+    # on any sign-in.
+    Context '-WhatIfConnections is refused with a mode it cannot stop' {
+        BeforeAll {
+            $script:RunTmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-wic-' + [guid]::NewGuid().ToString('N'))
+            $script:Mods = Join-Path $script:RunTmp 'mods'
+            $null = [System.IO.Directory]::CreateDirectory($script:Mods)
+            $script:Mark = Join-Path $script:RunTmp 'signin-called.txt'
+            $exoVersion = [string](& $script:Mod { Get-TPExoModuleFloor }).Min
+            $stub = {
+                param([string] $Name, [string] $Version, [string] $Guid, [string] $Body)
+                $d = Join-Path $script:Mods $Name $Version
+                $null = [System.IO.Directory]::CreateDirectory($d)
+                Set-Content -LiteralPath (Join-Path $d "$Name.psd1") -Encoding utf8 -Value "@{ RootModule = '$Name.psm1'; ModuleVersion = '$Version'; GUID = '$Guid'; FunctionsToExport = '*'; CmdletsToExport = @(); AliasesToExport = @() }"
+                Set-Content -LiteralPath (Join-Path $d "$Name.psm1") -Encoding utf8 -Value $Body
+            }
+            & $stub 'Microsoft.Graph.Authentication' '2.40.0' 'b1b1b1b1-1111-4222-8333-444444444444' @'
+function Connect-MgGraph { [CmdletBinding()] param($Scopes, $ContextScope, [switch] $NoWelcome, $TenantId, $Environment) Add-Content -LiteralPath $env:TP_WIC_SIGNIN_MARK -Value 'Connect-MgGraph' }
+function Disconnect-MgGraph { [CmdletBinding()] param() }
+function Get-MgContext { $null }
+function Invoke-MgGraphRequest { [CmdletBinding()] param($Uri, $Method, $OutputType, $Headers, $Body) @{ value = @() } }
+'@
+            & $stub 'ExchangeOnlineManagement' $exoVersion 'c1c1c1c1-1111-4222-8333-555555555555' @'
+function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, $DelegatedOrganization, [switch] $SkipLoadingFormatData, [string[]] $CommandName) Add-Content -LiteralPath $env:TP_WIC_SIGNIN_MARK -Value 'Connect-ExchangeOnline' }
+function Connect-IPPSSession { Add-Content -LiteralPath $env:TP_WIC_SIGNIN_MARK -Value 'Connect-IPPSSession' }
+function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
+function Get-ConnectionInformation { @() }
+'@
+            & $stub 'MicrosoftTeams' '5.9.0' 'd1d1d1d1-1111-4222-8333-666666666666' @'
+function Connect-MicrosoftTeams { Add-Content -LiteralPath $env:TP_WIC_SIGNIN_MARK -Value 'Connect-MicrosoftTeams' }
+function Disconnect-MicrosoftTeams { }
+'@
+            $script:Prior =Join-Path $script:RunTmp 'prior-results.json'
+            Set-Content -LiteralPath $script:Prior -Value '{"Metadata":{},"Findings":[]}' -Encoding utf8
+            $script:RunEntry = {
+                param([string] $ArgText, [string] $Out)
+                $old = $env:PSModulePath; $oldMark = $env:TP_WIC_SIGNIN_MARK
+                try {
+                    $env:TP_WIC_SIGNIN_MARK = $script:Mark
+                    $env:PSModulePath = $script:Mods + [System.IO.Path]::PathSeparator + $env:PSModulePath
+                    $cmd = "& '$(Join-Path $script:Root 'Invoke-TPAssessment.ps1')' -NonInteractive -WhatIfConnections $ArgText -OutputPath '$Out'; exit `$LASTEXITCODE"
+                    $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
+                    $code = $LASTEXITCODE
+                } finally { $env:PSModulePath = $old; $env:TP_WIC_SIGNIN_MARK = $oldMark }
+                [pscustomobject]@{ Output = ($text -replace "\e\[[0-9;]*m", ''); ExitCode = $code }
+            }
+        }
+        AfterAll { Remove-Item -LiteralPath $script:RunTmp -Recurse -Force -ErrorAction SilentlyContinue }
+        BeforeEach { Remove-Item -LiteralPath $script:Mark -Force -ErrorAction SilentlyContinue }
+
+        It 'refuses -WhatIfConnections with <Mode> before anything signs in or is written (exit 4)' -ForEach @(
+            @{ Mode = '-FromResults'; ArgText = "-FromResults '{prior}'" }
+            @{ Mode = '-DistributionListsOnly'; ArgText = '-DistributionListsOnly' }
+            @{ Mode = '-RegisterApp'; ArgText = '-RegisterApp -TenantDomain contoso.example' }
+            @{ Mode = '-Web'; ArgText = '-Web' }
+        ) {
+            $out = Join-Path $script:RunTmp ('out-' + $Mode.TrimStart('-'))
+            $r = & $script:RunEntry ($ArgText -replace '\{prior\}', $script:Prior) $out
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match ([regex]::Escape("-WhatIfConnections: $Mode"))
+            $r.Output | Should -Match 'Nothing was run'
+            Test-Path -LiteralPath $script:Mark | Should -BeFalse -Because 'nothing may sign in'
+            @(Get-ChildItem -LiteralPath $out -Recurse -File -Force -ErrorAction SilentlyContinue).Count | Should -Be 0 -Because 'nothing may be written under -OutputPath'
+        }
+
+        It 'names every conflicting mode at once' {
+            $out = Join-Path $script:RunTmp 'out-both'
+            $r = & $script:RunEntry "-FromResults '$($script:Prior)' -Web" $out
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match '-WhatIfConnections: -FromResults'
+            $r.Output | Should -Match '-WhatIfConnections: -Web'
+        }
+
+        It 'still runs the connection diagnosis on its own: it signs in, then stops with no results file (the refusal is not the cause)' {
+            $out = Join-Path $script:RunTmp 'out-alone'
+            $r = & $script:RunEntry '' $out
+            $r.ExitCode | Should -Not -Be 4 -Because $r.Output
+            $r.Output | Should -Not -Match '-WhatIfConnections:'
+            Test-Path -LiteralPath $script:Mark | Should -BeTrue -Because "the diagnosis signs in: $($r.Output)"
+            @(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*-results.json' -ErrorAction SilentlyContinue).Count | Should -Be 0
+        }
+    }
 }

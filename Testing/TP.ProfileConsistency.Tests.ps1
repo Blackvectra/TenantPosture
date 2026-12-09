@@ -68,8 +68,15 @@ Describe 'Profile consistency' {
             $hits = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include *.ps1, *.psm1 |
                 Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|output)[\\/]' } |
                 Select-String -Pattern '\[a-z0-9\]\[a-z0-9-\]\{0,31\}' -SimpleMatch:$false)
-            @($hits | ForEach-Object { $_.Path } | Sort-Object -Unique | ForEach-Object { Split-Path -Leaf $_ }) |
-                Should -Be @('Invoke-TPAssessment.ps1', 'New-TPProfile.ps1', 'Resolve-TPProfilePath.ps1') -Because 'the two parameter ValidatePattern attributes (-Profile, New-TPProfile -Name) cannot call a function; everything else asks the resolver'
+            @($hits | ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique) |
+                Should -Be @('Invoke-TPAssessment.ps1', 'Invoke-TPDistributionListAssessment.ps1', 'New-TPProfile.ps1', 'Register-TPTenant.ps1', 'Resolve-TPProfilePath.ps1', 'Start-TPViewer.ps1') -Because 'the parameter ValidatePattern attributes (each entry script''s -Profile, New-TPProfile -Name) cannot call a function; everything else asks the resolver'
+        }
+
+        It 'every entry script that takes -Profile validates it with the same attribute' {
+            $attr = '[ValidatePattern(''\A(?:|[a-z0-9][a-z0-9-]{0,31})\z'', Options = ''None'')]'
+            foreach ($f in 'Invoke-TPAssessment.ps1', 'Start-TPViewer.ps1', 'Register-TPTenant.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
+                Get-Content -LiteralPath (Join-Path $script:Root $f) -Raw | Should -Match ([regex]::Escape($attr)) -Because $f
+            }
         }
     }
 
@@ -116,9 +123,23 @@ Describe 'Profile consistency' {
         }
 
         It 'puts TP_PROFILE back after the import, so a later run in the same console does not keep this run''s practice' {
-            $script:EntrySrc | Should -Match '\$profileEnvBefore = \$env:TP_PROFILE'
-            $script:EntrySrc | Should -Match 'Remove-Item -LiteralPath Env:TP_PROFILE'
-            $script:EntrySrc | Should -Match '\$env:TP_PROFILE = \$profileEnvBefore'
+            # The import is Import-TPEntryModule (Lib/Initialize-TPEntryScript.ps1), which every
+            # entry script uses; it restores TP_PROFILE whether the import succeeds or not.
+            $script:EntrySrc | Should -Match ([regex]::Escape('Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile'))
+            $lib = (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1').Replace("'", "''")
+            $res = (Join-Path $script:Root 'Lib' 'Resolve-TPProfilePath.ps1').Replace("'", "''")
+            $root = $script:Root.Replace("'", "''")
+            $out = & $script:Pwsh -NoProfile -Command "`$env:TP_PROFILE = 'before'; . '$res'; . '$lib'; `$null = Import-TPEntryModule -ScriptDir '$root' -ProfileName example; 'AFTER=' + `$env:TP_PROFILE; Remove-Item Env:TP_PROFILE; `$null = Import-TPEntryModule -ScriptDir '$root' -ProfileName example; 'UNSET=' + [string]::IsNullOrEmpty(`$env:TP_PROFILE)" 2>&1 | Out-String
+            $out | Should -Match 'AFTER=before'
+            $out | Should -Match 'UNSET=True'
+        }
+
+        It 'the entry scripts that replaced its modes stop with exit code 4 on a profile that does not exist' {
+            foreach ($f in 'Start-TPViewer.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
+                $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) -Profile nosuchprofile -OutputPath (Join-Path $TestDrive 'out') 2>&1 | Out-String
+                $LASTEXITCODE | Should -Be 4 -Because $f
+                $out | Should -Match "Profile 'nosuchprofile'"
+            }
         }
     }
 
