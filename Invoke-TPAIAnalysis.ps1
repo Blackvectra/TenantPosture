@@ -17,7 +17,10 @@
              the code behind New-TPAiUseReview.ps1), so the Copilot deployment
              gate is the tool's own outcome; it calls no connect function. It
              never changes the results file or any deliverable, and runs
-             nothing the model suggests.
+             nothing the model suggests. The payload counts with the report's
+             own rules, dot-sourced from Lib/ (Get-TPScoringFindings and
+             Split-TPCollectorDependency), over both catalogs
+             (Config/controls.json and Config/device-controls.json).
     Data keys consumed: the results file's Metadata.ToolVersion, Findings
              (ControlId, State, presence of CurrentValue), RawData (per key:
              Success, CollectedAt, Data.SectionStatus, serialized size),
@@ -102,6 +105,12 @@ $root = $PSScriptRoot
 # the readiness categories (offline review, no connect call).
 . (Join-Path $root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
 . (Join-Path $root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+# The report's own counting rules, so the payload's counts are the report's:
+# worst state per control and per linked group, and the dependency split. Pure
+# functions over the findings and Config/; nothing here connects or writes.
+foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1') {
+    . (Join-Path $root 'Lib' $f)
+}
 foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
     . (Join-Path $root 'AI' $f)
 }
@@ -127,7 +136,7 @@ try {
     if ($item.PSIsContainer -or $item.Name -notmatch '-results\.json\z') { throw 'ResultsPath must be a *-results.json file.' }
     if ($item.Length -gt 512MB) { throw 'The results file is larger than 512 MB.' }
     $results = Get-Content -LiteralPath $full -Raw | ConvertFrom-Json -Depth 64 -ErrorAction Stop
-    $controls = @((Get-Content -LiteralPath (Join-Path $root 'Config' 'controls.json') -Raw | ConvertFrom-Json -ErrorAction Stop).controls)
+    $controls = @(Read-TPAICatalog -RepoRoot $root)
 } catch {
     Write-Host "[x] Could not read the results: $($_.Exception.Message)" -ForegroundColor Red
     exit 4

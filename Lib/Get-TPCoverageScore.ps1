@@ -220,8 +220,13 @@ function Get-TPScoringFindings {
     $out = foreach ($gid in @($byId.Keys)) {
         $rep = $byId[$gid]
         if ($ids[$gid].Count -le 1) { $rep; continue }
-        # A copy, so the member's own finding is untouched in the report.
-        $copy = if ($rep -is [System.Collections.IDictionary]) { $rep.Clone() } else { $rep.PSObject.Copy() }
+        # A copy, so the member's own finding is untouched in the report. An
+        # ordered dictionary has no Clone(), so it is copied key by key.
+        $copy = if ($rep -is [System.Collections.Specialized.OrderedDictionary]) {
+            $o = [ordered]@{}
+            foreach ($k in @($rep.Keys)) { $o[$k] = $rep[$k] }
+            $o
+        } elseif ($rep -is [System.Collections.IDictionary]) { $rep.Clone() } else { $rep.PSObject.Copy() }
         $union = [string[]]@($cites[$gid])
         $members = [string[]]@($ids[$gid])
         if ($copy -is [System.Collections.IDictionary]) {
