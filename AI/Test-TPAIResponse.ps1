@@ -33,8 +33,10 @@ function Get-TPAIClaimPattern {
     # allowed only as the tool's own scoped wording ("... in the controls checked").
     $neg = '(?<!\bnot\s)(?<!\bnever\s)(?<!\byet\s)(?<!n''t\s)'
     $deployObject = '(deploy\w*|roll\s*-?\s*out|rollout|production|go-?live|launch|adopt\w*|enable\w*|use|(Microsoft\s+(365\s+)?)?Copilot|AI|agents?)'
-    $readiness = "$neg\bready\s+(for|to)\s+$deployObject\b" +
-                 "|$neg\b(AI|Copilot)-ready\b" +
+    # Hyphen-joined forms count the same as spaced ones ("ready-to-deploy",
+    # "deployment-ready", "Copilot ready").
+    $readiness = "$neg\bready[\s-]+(for|to)[\s-]+$deployObject\b" +
+                 "|$neg\b(AI|Copilot|deployment|rollout|roll-out|production|go-?live|launch)[\s-]ready\b" +
                  "|$neg\bsafe\s+to\s+$deployObject\b" +
                  "|$neg\b(cleared|approved|green-?lit)\s+(for|to)\s+$deployObject\b" +
                  '|\bno\s+blockers\s+(were\s+|are\s+)?found\b(?!\s+in\s+the\s+(blocker\s+)?controls\s+checked)' +
@@ -94,7 +96,7 @@ function Test-TPAIResponse {
                 $v = [string]$it[$f]
                 if ([string]::IsNullOrWhiteSpace($v) -and $f -ne 'potential_root_cause') { $reason = "missing $f"; break }
                 if ($v.Length -gt 2000) { $reason = "$f is too long"; break }
-                if ($v -match $claim) { $reason = "$f makes a compliance or clean-result claim"; break }
+                if ($v -match $claim) { $reason = "$f makes a compliance, clean-result or readiness claim"; break }
                 $clean[$f] = $v
             }
         }
@@ -102,7 +104,7 @@ function Test-TPAIResponse {
             foreach ($f in $listFields) {
                 $vals = @(@($it[$f]) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
                 if ($vals.Count -gt 20 -or @($vals | Where-Object { $_.Length -gt 1000 }).Count) { $reason = "$f is too long"; break }
-                if (@($vals | Where-Object { $_ -match $claim }).Count) { $reason = "$f makes a compliance or clean-result claim"; break }
+                if (@($vals | Where-Object { $_ -match $claim }).Count) { $reason = "$f makes a compliance, clean-result or readiness claim"; break }
                 $clean[$f] = $vals
             }
         }

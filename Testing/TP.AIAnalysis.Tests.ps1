@@ -314,8 +314,8 @@ Describe 'AI commentary (BYOK)' {
             $reasons[3] | Should -Match 'evidence reference that does not exist'
             $reasons[4] | Should -Match 'cites no evidence'
             $reasons[5] | Should -Match 'not requested'
-            $reasons[6] | Should -Match 'compliance or clean-result claim'
-            $reasons[7] | Should -Match 'compliance or clean-result claim'
+            $reasons[6] | Should -Match 'compliance, clean-result or readiness claim'
+            $reasons[7] | Should -Match 'compliance, clean-result or readiness claim'
             $reasons[8] | Should -Match 'confidence'
             $reasons[9] | Should -Match 'validation_requirements makes a compliance'
         }
@@ -478,15 +478,17 @@ Describe 'AI commentary (BYOK)' {
         It 'rejects a readiness or deployment claim and keeps a restatement of the tool' {
             $b = ConvertTo-TPAIReadinessPayload -Review (Get-Review @{ BlockerControlIds = @('AAD-1.1', 'AAD-1.2') } -Path $script:RdyOkFile) -Controls $script:Controls
             $bad = @('The tenant is ready for Copilot deployment.', 'It is now safe to roll out Copilot.', 'The client is approved for deployment.',
-                     'No blockers were found.', 'The tenant is AI-ready.', 'The tenant has reached the Prepared maturity stage.', 'They are cleared to deploy agents.')
+                     'No blockers were found.', 'The tenant is AI-ready.', 'The tenant has reached the Prepared maturity stage.', 'They are cleared to deploy agents.',
+                     'The ready-to-deploy tenant has Copilot seats.', 'The tenant is deployment-ready.', 'The tenant is Copilot ready.')
             $good = @('The tool reports blockers found, so the tenant is not ready for Copilot until AAD-1.1 is closed.',
                       'No blockers were found in the blocker controls checked; the review lists what it does not check.',
-                      'Do not treat seat counts as usage; it is never safe to assume adoption.')
+                      'Do not treat seat counts as usage; it is never safe to assume adoption.',
+                      'The tenant is not deployment-ready while AAD-1.1 is open, and not ready-to-deploy by the tool''s gate.')
             $items = @(foreach ($t in @($bad) + @($good)) { New-Item1 @{ category = 'ai_readiness'; control_ids = @('AAD-1.1'); evidence_refs = @('G1'); observation = $t } })
             $v = Test-TPAIResponse -Text (ConvertTo-Json -Depth 10 -InputObject @{ items = $items }) -Build $b -Categories 'ai_readiness'
             $v.Valid | Should -BeTrue
             @($v.Rejected).Count | Should -Be $bad.Count
-            @($v.Rejected | Where-Object { $_.reason -notmatch 'compliance or clean-result claim' }) | Should -BeNullOrEmpty
+            @($v.Rejected | Where-Object { $_.reason -notmatch 'compliance, clean-result or readiness claim' }) | Should -BeNullOrEmpty
             @($v.Items).Count | Should -Be $good.Count
         }
         It 'the report opens with the tool''s gate sentences and escapes them' {

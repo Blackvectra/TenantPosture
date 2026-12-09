@@ -141,7 +141,7 @@ The response must match a JSON schema, enforced through structured outputs. `Tes
 - leaves a required field empty, or makes a field too long;
 - has a confidence other than low, medium or high;
 - claims compliance or a clean result in any field: "is compliant", "compliance achieved", "no issues found", "the tenant is secure" (or safe), "certifies that", or "meets", "satisfies" or "is aligned with" a framework such as HIPAA, CIS or NIST;
-- claims deployment readiness in any field: "ready for" or "ready to" deploy, roll out, launch, adopt, enable or use Copilot, AI or agents; "AI-ready" or "Copilot-ready"; "safe to" do any of those; "cleared", "approved" or "green-lit" for them; "no blockers were found" without "in the controls checked"; or "reached the <name> maturity stage". A negated form ("not ready for", "never safe to", "not yet ready to") is kept, so the model can restate a `BlockersFound` gate.
+- claims deployment readiness in any field: "ready for" or "ready to" (spaced or hyphen-joined, as in "ready-to-deploy") deploy, roll out, launch, adopt, enable or use Copilot, AI or agents; "AI-ready", "Copilot-ready", "deployment-ready", "rollout-ready", "production-ready", "go-live-ready" or "launch-ready" (hyphen or space); "safe to" do any of those; "cleared", "approved" or "green-lit" for them; "no blockers were found" without "in the controls checked"; or "reached the <name> maturity stage". A negated form ("not ready for", "never safe to", "not yet ready to") is kept, so the model can restate a `BlockersFound` gate.
 
 The pattern is `Get-TPAIClaimPattern`. It catches these phrasings only, so a claim worded another way still needs the reader's judgment.
 
