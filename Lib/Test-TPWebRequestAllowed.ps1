@@ -113,3 +113,62 @@ function Test-TPWebRequestAllowed {
 
     return [pscustomobject]@{ Allowed = $true; HttpStatus = 200; Reason = ''; Message = '' }
 }
+
+# The launch key of the local web GUI (Start-TPWebServer). Binding to 127.0.0.1
+# keeps the network out, but not the other accounts on this computer: any of
+# them can connect to the loopback port, send a right Host, and read every
+# report the tool otherwise writes for the operator alone
+# (Set-TPSensitiveFileAcl). The server makes one random key per start and opens
+# the browser at /?key=<key>; that answer sets the key as a cookie, and every
+# request must carry the cookie (or be that first address). This is the
+# comparison, as one pure function so it is tested without a server.
+#
+#   -CookieHeader  the Cookie header, exactly as received
+#   -QueryKey      the value of the key query parameter, when sent
+#   -Path          the request path; the query key counts on '/' only
+#   -Expected      the key this server made: 64 lower-case hex characters
+#   -CookieName    the cookie's name (it carries the port: a browser keeps
+#                  cookies apart by host, not by port)
+#
+# Returns Allowed, and FromUrl: $true when the key came in the address and not
+# in the cookie, which the server answers by setting the cookie. Never echoes
+# what was presented.
+function Test-TPWebGuiKey {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $CookieHeader,
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $QueryKey,
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Path,
+        [Parameter(Mandatory)] [ValidatePattern('\A[0-9a-f]{64}\z', Options = 'None')] [string] $Expected,
+        [Parameter(Mandatory)] [ValidatePattern('\A[A-Za-z0-9_]{1,64}\z', Options = 'None')] [string] $CookieName
+    )
+
+    Set-StrictMode -Version Latest
+
+    # Exactly the key's shape, then every character compared, with no early
+    # exit at the first difference.
+    $matches64 = {
+        param([string] $Presented)
+        if ($Presented -cnotmatch '\A[0-9a-f]{64}\z') { return $false }
+        $diff = 0
+        for ($i = 0; $i -lt 64; $i++) { $diff = $diff -bor ([int]$Presented[$i] -bxor [int]$Expected[$i]) }
+        return ($diff -eq 0)
+    }
+
+    # The cookie first: a browser that already holds it is the usual case.
+    if (-not [string]::IsNullOrEmpty($CookieHeader)) {
+        foreach ($pair in ($CookieHeader -split ';')) {
+            $kv = @($pair.Trim() -split '=', 2)
+            if ($kv.Count -eq 2 -and [string]::Equals($kv[0], $CookieName, [System.StringComparison]::Ordinal) -and (& $matches64 ([string]$kv[1]))) {
+                return [pscustomobject]@{ Allowed = $true; FromUrl = $false }
+            }
+        }
+    }
+    # Then the address the server opened. A cookie left by an earlier start on
+    # the same port holds an old key, so it never hides a right key here.
+    if ([string]::Equals($Path, '/', [System.StringComparison]::Ordinal) -and (& $matches64 ([string]$QueryKey))) {
+        return [pscustomobject]@{ Allowed = $true; FromUrl = $true }
+    }
+    return [pscustomobject]@{ Allowed = $false; FromUrl = $false }
+}

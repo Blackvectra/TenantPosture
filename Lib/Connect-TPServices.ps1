@@ -623,6 +623,15 @@ function Connect-TPServices {
         }
     }
 
+    # The tenant the Security & Compliance and Teams sessions must belong to:
+    # the one the caller named, or else the one Graph connected to (the rule
+    # Exchange follows above). Comparing with Graph's tenant alone left these
+    # two sessions unchecked whenever Graph did not connect, for instance when
+    # Graph signed in as an account other than -UserPrincipalName, although the
+    # caller had named the tenant.
+    $pinTenantId = if ($ExpectedTenantId) { [string]$ExpectedTenantId } elseif ($result['TenantId']) { [string]$result['TenantId'] } else { '' }
+    $pinWhich    = if ($ExpectedTenantId) { 'the requested tenant' } else { 'the Graph tenant' }
+
     # ── 3. Purview / Security & Compliance ───────────────────────────────────
     if (-not $SkipPurview) {
         Write-Host "  [*] Purview / Security and Compliance..." -ForegroundColor Cyan
@@ -653,15 +662,16 @@ function Connect-TPServices {
 
                 Connect-IPPSSession @ippsParams | Out-Null
 
-                # Verify the IPPS session landed on the tenant Graph connected
-                # to. A missing/mismatched -DelegatedOrganization can still
-                # silently open the session against the operator's own org.
-                if ($result['TenantId'] -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
+                # Verify the IPPS session landed on the requested tenant, or on
+                # the tenant Graph connected to when none was named. A
+                # missing/mismatched -DelegatedOrganization can still silently
+                # open the session against the operator's own org.
+                if ($pinTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                     $ippsConn = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
                         Where-Object { $_.ConnectionUri -match 'ps\.compliance' -and $_.State -eq 'Connected' })
                     $ippsTenantId = if ($ippsConn.Count -gt 0) { "$($ippsConn[0].TenantId)" } else { $null }
-                    if ($ippsTenantId -and $ippsTenantId -ne $result['TenantId']) {
-                        throw "IPPS session tenant ($ippsTenantId) does not match Graph tenant ($($result['TenantId']))."
+                    if ($ippsTenantId -and $ippsTenantId -ne $pinTenantId) {
+                        throw "IPPS session tenant ($ippsTenantId) does not match $pinWhich ($pinTenantId)."
                     }
                 }
 
@@ -718,11 +728,12 @@ function Connect-TPServices {
                     Import-Module MicrosoftTeams -Force -ErrorAction SilentlyContinue
                 }
                 # Interactive browser MFA (matches ScubaGear); no device-code flow.
-                # Pass the already-verified Graph context tenant — under GDAP
-                # Connect-MicrosoftTeams with no -TenantId authenticates to
-                # the signed-in operator's own organization, not the client's.
+                # Pass the requested tenant, or the already-verified Graph
+                # context tenant — under GDAP Connect-MicrosoftTeams with no
+                # -TenantId authenticates to the signed-in operator's own
+                # organization, not the client's.
                 $teamsParams = @{ ErrorAction = 'Stop' }
-                if ($result['TenantId']) { $teamsParams['TenantId'] = $result['TenantId'] }
+                if ($pinTenantId) { $teamsParams['TenantId'] = $pinTenantId }
                 Connect-MicrosoftTeams @teamsParams | Out-Null
             }
             # Prove the session works before reporting it: Connect can return
@@ -736,8 +747,8 @@ function Connect-TPServices {
             # operator's own organization, and every TMS-* control would
             # then score that organization's policies as the client's.
             $csTenantId = "$((Get-CsTenant -ErrorAction Stop).TenantId)"
-            if ($result['TenantId'] -and $csTenantId -ne $result['TenantId']) {
-                throw "Teams session tenant ($csTenantId) does not match Graph tenant ($($result['TenantId']))."
+            if ($pinTenantId -and $csTenantId -ne $pinTenantId) {
+                throw "Teams session tenant ($csTenantId) does not match $pinWhich ($pinTenantId)."
             }
             $result['Teams'] = $true
             Write-Host "  [+] Teams connected" -ForegroundColor Green
