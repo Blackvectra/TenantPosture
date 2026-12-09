@@ -52,7 +52,7 @@ function Test-TPHubAppCredential {
 
     # Absent is unknown, never "none": the select must have returned each property.
     foreach ($prop in 'passwordCredentials', 'keyCredentials') {
-        $has = if ($Application -is [System.Collections.IDictionary]) { $Application.Contains($prop) } else { $null -ne $Application.PSObject.Properties[$prop] }
+        $has = Test-TPFieldPresent -Item $Application -Key $prop
         if (-not $has) { $problems.Add("The app's $prop were not read, so whether it holds one is unknown."); continue }
         $list = @(Get-TPNestedProperty -Object $Application -Path $prop) | Where-Object { $null -ne $_ }
         if (@($list).Count -gt 0) {
