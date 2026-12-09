@@ -7,7 +7,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![CI](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml)
 [![Secret Scan](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml)
 [![Release](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml/badge.svg)](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml)
-[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.0%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
+[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.4%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
 [![Controls](https://img.shields.io/badge/controls-256-0c7d8c)](Config/controls.json)
 
 [![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF_Best_Practices-Passing_(self--assessed)-blue)](docs/OPENSSF-BEST-PRACTICES.md)
@@ -69,6 +69,8 @@ This installs or updates the required PowerShell modules, choosing the ExchangeO
 
 
 ### Prerequisites
+
+PowerShell 7.4 or later. The module refuses to import on an earlier version, because the Exchange Online module it needs does not run there. Microsoft's support for 7.4 and 7.5 ended on 2026-11-10, so the tool warns on them; 7.6 is the supported line.
 
 ```powershell
 # Install required modules. Versions match the manifest's ranges —
@@ -491,7 +493,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          180 Pester suites — the FULL suite gates every PR
+Testing/                          181 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -908,7 +910,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **180 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **181 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -966,7 +968,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (180 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (181 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1002,4 +1004,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 548 exported functions · full Pester suite (180 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 548 exported functions · full Pester suite (181 suites) gating CI*

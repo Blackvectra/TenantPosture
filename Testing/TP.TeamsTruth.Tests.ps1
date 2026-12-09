@@ -104,13 +104,38 @@ Describe 'Teams controls read the setting they name' {
         $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AutoAdmittedUsers = 'Everyone'; Collect $o
         (Verdict 'Test-TPControlTeams' 'TMS-1.3').State | Should -Be 'Gap'
     }
-    It 'TMS-3.3 / TMS-3.1 / TMS-2.6 are collected and scored (were: never collected, always not assessed)' {
+    It 'TMS-3.3 / TMS-3.1 are collected and scored (were: never collected, always not assessed)' {
         $o = Defaults; Collect $o
         (Verdict 'Test-TPControlTeamsMeetingChat' 'TMS-3.3').State | Should -Be 'Gap'
         (Verdict 'Test-TPControlTeamsWatermarks' 'TMS-3.1').State | Should -Be 'Gap'
-        (Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6').State | Should -Be 'Gap'
         $o['Get-CsTeamsMeetingPolicy'].MeetingChatEnabledType = 'EnabledExceptAnonymous'; Collect $o
         (Verdict 'Test-TPControlTeamsMeetingChat' 'TMS-3.3').State | Should -Be 'Satisfied'
+    }
+    # TMS-2.6: AllowChannelMeetingScheduling only decides whether a user can
+    # schedule a channel meeting (Learn, "Manage who can start instant meetings
+    # and schedule meetings"). Whether a channel meeting reaches guests depends
+    # on which teams have guest members, which is not read, so the setting
+    # alone is never a Gap and never a pass.
+    It 'TMS-2.6 with channel meeting scheduling on (the default) is advisory, never a Gap (was: Gap)' {
+        $o = Defaults; Collect $o
+        $f = Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'Manual review required'
+        $f.Detail | Should -Match 'AllowChannelMeetingScheduling = True'
+        $f.Detail | Should -Match 'guest membership .*not read'
+    }
+    It 'TMS-2.6 with channel meeting scheduling off is advisory too, never a pass (was: Satisfied)' {
+        $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AllowChannelMeetingScheduling = $false; Collect $o
+        $f = Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'Manual review required'
+        $f.Detail | Should -Match 'AllowChannelMeetingScheduling = False'
+    }
+    It 'TMS-2.6 with the setting not returned says it was not read' {
+        $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].PSObject.Properties.Remove('AllowChannelMeetingScheduling'); Collect $o
+        $f = Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'not returned'
     }
     It 'TMS-2.3 counts Egnyte (was: ignored)' {
         $o = Defaults; $c = $o['Get-CsTeamsClientConfiguration']; $c.AllowDropBox = $false; $c.AllowBox = $false; $c.AllowGoogleDrive = $false; $c.AllowShareFile = $false
@@ -357,5 +382,34 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
             $f.Detail | Should -Match 'not assessed|Not assessed'
             @($f.FrameworkIds).Count | Should -BeGreaterThan 0 -Because $p[1]
         }
+    }
+}
+
+Describe 'TMS-2.5 names the setting and control it is about' {
+    # TMS-2.5 is enforced by the platform: guests and external participants
+    # cannot start a meeting recording (Learn, "Manage Teams recording
+    # policies"). Its remediation named AllowCloudRecordingForCalls, which is
+    # the calling policy's 1:1 call switch (Set-CsTeamsCallingPolicy), not a
+    # meeting setting, and it cited AU-9 (protection of audit information),
+    # which says nothing about who may record a meeting.
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        $script:Ctl = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw | ConvertFrom-Json).controls |
+            Where-Object { $_.ControlId -eq 'TMS-2.5' })[0]
+        $script:Doc = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'baselines/teams.md') -Raw
+        $script:Section = [regex]::Match($script:Doc, '(?s)### TMS-2\.5 .*?(?=\n### |\z)').Value
+    }
+    It 'cites NIST AC-3 (access enforcement), not AU-9 (was: AU-9)' {
+        $script:Ctl.References.NIST | Should -Be 'AC-3'
+        $script:Section | Should -Match '\| NIST SP 800-53 Rev 5 \| AC-3 \|'
+    }
+    It 'remediation never names the calling policy''s AllowCloudRecordingForCalls (was: Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls)' {
+        $script:Ctl.Remediation | Should -Not -Match 'AllowCloudRecordingForCalls'
+        $script:Section        | Should -Not -Match 'AllowCloudRecordingForCalls'
+    }
+    It 'remediation says there is no tenant setting and names the meeting policy''s AllowCloudRecording' {
+        $script:Ctl.Remediation | Should -Match 'no tenant setting'
+        $script:Ctl.Remediation | Should -Match 'Set-CsTeamsMeetingPolicy -AllowCloudRecording\b'
+        $script:Section        | Should -Match 'Set-CsTeamsMeetingPolicy -AllowCloudRecording\b'
     }
 }

@@ -371,13 +371,13 @@ External participants cannot initiate or control meeting cloud recordings.
 External participants recording meetings capture confidential discussions with no internal awareness or consent controls.
 
 **Remediation:**
-Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls $false for externally-scoped policies
+None required: there is no tenant setting for this, because Teams does not let guests or external participants start a meeting recording (third-party compliance recording aside). To limit who in your organization can record meetings, set Set-CsTeamsMeetingPolicy -AllowCloudRecording $false on the policies of users who must not record.
 
 **Framework mappings:**
 
 | Framework | Reference |
 |---|---|
-| NIST SP 800-53 Rev 5 | AU-9 |
+| NIST SP 800-53 Rev 5 | AC-3 |
 | CIS Controls v8.1 | 4.1 |
 | CMMC 2.0 | AU.L2-3.3.8 |
 | ISO/IEC 27001:2022 | A.8.10, A.8.12 |
@@ -395,13 +395,13 @@ Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls $false for externally-scop
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Channel meeting scheduling that invites all channel members is restricted or requires deliberate selection.
+Advisory: a channel meeting is visible to every member of the team, guests included. The assessment reports AllowChannelMeetingScheduling in every meeting policy in force, but it does not read which teams have guest members, so it does not score this control.
 
 **Business risk:**
 Channel meetings can inadvertently include all members — including external guests — in sensitive meeting invites.
 
 **Remediation:**
-Review AllowChannelMeetingScheduling in meeting policy — restrict if channels have broad guest membership.
+Review which teams have guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Where channel meetings in a team with guests must not reach them, assign the people who schedule there a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.
 
 **Framework mappings:**
 
