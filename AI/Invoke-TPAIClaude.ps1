@@ -123,7 +123,14 @@ function Get-TPAICost {
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Prices, [string] $Model, [long] $InputTokens, [long] $OutputTokens)
     if (-not $Model -or -not $Prices.Contains($Model)) { return $null }
     $p = $Prices[$Model]
-    return [math]::Round(($InputTokens * [double]$p['InputPerMTok'] + $OutputTokens * [double]$p['OutputPerMTok']) / 1e6, 6)
+    # A model with a second rate card for long prompts (Haiku 5.5 above 100K
+    # input tokens) is priced at it once the input passes the threshold;
+    # pricing such a request at the short rate would understate the spend cap.
+    $inRate = [double]$p['InputPerMTok']; $outRate = [double]$p['OutputPerMTok']
+    if ($p.Contains('LongPromptAboveTokens') -and $InputTokens -gt [long]$p['LongPromptAboveTokens']) {
+        $inRate = [double]$p['LongInputPerMTok']; $outRate = [double]$p['LongOutputPerMTok']
+    }
+    return [math]::Round(($InputTokens * $inRate + $OutputTokens * $outRate) / 1e6, 6)
 }
 
 function Invoke-TPAIClaudeRequest {

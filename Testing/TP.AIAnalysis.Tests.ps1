@@ -230,6 +230,13 @@ Describe 'AI commentary (BYOK)' {
             $r.Model | Should -Be 'claude-unlisted-fallback'
             $r.CostUsd | Should -Be ([math]::Round((1000 * 4 + 500 * 20) / 1e6, 6))
         }
+        It 'prices a model with two rate cards by prompt length (Haiku 5.5: 0.10/0.50 up to 100K input tokens, 0.50/2.50 above)' {
+            $p = (Get-TPAISupportedModels -RepoRoot $script:Root)['Models']
+            Get-TPAICost -Prices $p -Model 'claude-haiku-5-5' -InputTokens 100000 -OutputTokens 1000 | Should -Be ([math]::Round((100000 * 0.10 + 1000 * 0.50) / 1e6, 6))
+            Get-TPAICost -Prices $p -Model 'claude-haiku-5-5' -InputTokens 100001 -OutputTokens 1000 | Should -Be ([math]::Round((100001 * 0.50 + 1000 * 2.50) / 1e6, 6))
+            # A model with one rate card is priced the same at any length.
+            Get-TPAICost -Prices $p -Model 'claude-opus-5-5' -InputTokens 300000 -OutputTokens 1000 | Should -Be ([math]::Round((300000 * 4 + 1000 * 20) / 1e6, 6))
+        }
         It 'names no served model when the request was never served' {
             Mock Invoke-WebRequest { New-ApiResponse -Status 401 -Content '{"type":"error","error":{"type":"authentication_error"}}' }
             (Invoke-TPAIClaudeRequest -Config (New-TestConfig) -Body $script:Body -ApiKey 'bad').Model | Should -BeNullOrEmpty
