@@ -522,15 +522,21 @@ Describe 'AI commentary (BYOK)' {
             Get-TPAIErrorClass -Message "The term 'Get-AcceptedDomain' is not recognized as the name of a cmdlet, function, script file, or operable program." | Should -Be 'cmdlet_missing'
             Get-TPAIErrorClass -Message 'Get-HostedConnectionFilterPolicy is not available in the Exchange Online session.' | Should -Be 'cmdlet_missing'
             Get-TPAIErrorClass -Message 'Get-InboundConnector is not available in this session.' | Should -Be 'cmdlet_missing'
+            # Found by the 2026-12-09 live run on the synthetic golden file: the
+            # admin audit log guard says "from", and Purview builds its message
+            # from parts, so the source scan below cannot see it.
+            Get-TPAIErrorClass -Message 'Get-AdminAuditLogConfig is not available from the Exchange Online session.' | Should -Be 'cmdlet_missing'
+            Get-TPAIErrorClass -Message 'Get-DlpCompliancePolicy is not available in the Security & Compliance session, so DlpPolicies was not collected.' | Should -Be 'cmdlet_missing'
             Get-TPAIErrorClass -Message "The term 'Get-ThrottlingPolicy' is not recognized as a name of a cmdlet, function, script file, or executable program." | Should -Be 'cmdlet_missing'
             Get-TPAIErrorClass -Message 'Value not available in collected data' | Should -Be 'other'
         }
         It 'classes the collectors'' own missing-cmdlet messages as cmdlet_missing, read from the source' {
-            # Every literal "<cmdlet> is not available in ... session." a collector
-            # throws, so a new wording is caught here rather than in a live run.
+            # Every literal "<cmdlet> is not available ..." a collector throws,
+            # whatever follows, so a new wording is caught here rather than in a
+            # live run (the "from" wording was not, until it was matched here).
             $root = Split-Path -Parent $PSScriptRoot
             $msgs = @(Get-ChildItem -Path (Join-Path $root 'Collectors') -Recurse -Filter '*.ps1' |
-                Select-String -Pattern "throw '([A-Za-z-]+ is not available in [^']+)'" -AllMatches |
+                Select-String -Pattern "throw '([A-Za-z-]+ is not available [^']+)'" -AllMatches |
                 ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
             $msgs.Count | Should -BeGreaterThan 0
             foreach ($m in $msgs) { Get-TPAIErrorClass -Message $m | Should -Be 'cmdlet_missing' -Because $m }

@@ -92,9 +92,11 @@ function Get-TPAIErrorClass {
         # A missing cmdlet, in PowerShell 7's wording ("as a name of a cmdlet"),
         # Windows PowerShell 5.1's ("as the name of a cmdlet") or the collectors'
         # own guard when Get-Command finds nothing ("<cmdlet> is not available in
-        # the Exchange Online session." / "in this session."). First, because the
-        # cmdlet name inside the message is free text (Get-ThrottlingPolicy).
-        '(?i)not recognized as (the |a )?name of a cmdlet|CommandNotFound|is not available in (the Exchange Online|this) session' { return 'cmdlet_missing' }
+        # the Exchange Online session.", "... from the Exchange Online session.",
+        # "... in this session.", "... in the Security & Compliance session, so
+        # <section> was not collected."). First, because the cmdlet name inside
+        # the message is free text (Get-ThrottlingPolicy).
+        '(?i)not recognized as (the |a )?name of a cmdlet|CommandNotFound|is not available (in|from) (the|this)\b[^.\n]{0,40}\bsession' { return 'cmdlet_missing' }
         '(?i)\b429\b|throttl|TooManyRequests|rate limit'                         { return 'throttled' }
         '(?i)\b401\b|Unauthorized|InvalidAuthenticationToken|token.*expired'      { return 'unauthenticated' }
         '(?i)\b403\b|Forbidden|Authorization_RequestDenied|Insufficient privileges|Access (is )?denied' { return 'forbidden' }
