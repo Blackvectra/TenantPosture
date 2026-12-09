@@ -102,11 +102,10 @@ function Invoke-TPCollectAADGroups {
         foreach ($g in @($read.Items)) {
             # groupTypes is a collection; an omitted or null one is kept as $null
             # (not read), never as an empty list, so the type is not guessed.
-            # Read by index: Get-TPObjectField returns an empty array as $null,
-            # and an empty groupTypes is the common, meaningful answer.
-            $types = $null
-            if ($g -is [System.Collections.IDictionary]) { if ($g.Contains('groupTypes')) { $types = $g['groupTypes'] } }
-            elseif ($null -ne $g -and $null -ne $g.PSObject.Properties['groupTypes']) { $types = $g.PSObject.Properties['groupTypes'].Value }
+            # Get-TPRuleList, not Get-TPObjectField: the latter returns an empty
+            # array as $null, and an empty groupTypes is the common, meaningful
+            # answer. $null still means not returned.
+            $types = Get-TPRuleList -Item $g -Key 'groupTypes'
             $typeList = $null
             if ($null -ne $types) { $typeList = [string[]]@(@($types) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ }) }
             $groups.Add([ordered]@{
