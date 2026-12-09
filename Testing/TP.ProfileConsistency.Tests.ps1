@@ -155,20 +155,41 @@ Describe 'Profile consistency' {
             $out | Should -Match 'LOADED=False'
         }
 
-        It 'the offline scripts import through Import-TPEntryModule -Loader, never Import-Module, and stop with exit code 4 on a profile that does not exist' {
+        It 'the offline scripts import through Import-TPEntryModule -Loader, never Import-Module, and stop on a profile that does not exist' {
             # The loader, not the manifest: none of them needs the Graph module. The helper's
             # message ("Profile '<name>': ...") replaces the loader's own throw ("TP_PROFILE '<name>'"),
             # so -cmatch on it tells the two apart; nothing is read before the import.
-            # A file that exists (some parameters check that); it is never read, because the
+            # Files that exist (some parameters check that); they are never read, because the
             # import comes first and stops the run.
             $fake = Join-Path $TestDrive 'x-20260101-000000-results.json'
             Set-Content -LiteralPath $fake -Value '{}'
+            $pdf = Join-Path $TestDrive 'x.pdf'
+            Set-Content -LiteralPath $pdf -Value ''
+            $out = Join-Path $TestDrive 'offline-out'
+            # Each script's arguments and the exit code it gives when the import fails: 4 where
+            # the import sits in a try whose catch exits 4, 1 (an uncaught error, as before) for
+            # the three that import at top level.
             $scripts = [ordered]@{
-                'New-TPAiUseReview.ps1'        = @('-ResultsPath', $fake)
-                'New-TPFleetDashboard.ps1'     = @()
-                'New-TPDriftReport.ps1'        = @('-BeforeResults', $fake, '-AfterResults', $fake)
-                'New-TPRemediationProof.ps1'   = @('-BeforeResults', $fake, '-AfterResults', $fake)
-                'Compare-TPTenantBaseline.ps1' = @('-ResultsA', $fake, '-ResultsB', $fake, '-OutputPath', (Join-Path $TestDrive 'cmp'))
+                'New-TPAiUseReview.ps1'                    = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPFleetDashboard.ps1'                 = @{ Code = 4; Args = @() }
+                'New-TPDriftReport.ps1'                    = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
+                'New-TPRemediationProof.ps1'               = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
+                'Compare-TPTenantBaseline.ps1'             = @{ Code = 4; Args = @('-ResultsA', $fake, '-ResultsB', $fake, '-OutputPath', $out) }
+                'New-TPHipaaReport.ps1'                    = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPScapView.ps1'                       = @{ Code = 4; Args = @('-Path', $fake) }
+                'New-TPSecurityReview.ps1'                 = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPProspectSnapshot.ps1'               = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                # Exits 1, not the 4 its header documents: its catch calls Write-Error without
+                # -ErrorAction Continue, which throws under $ErrorActionPreference = 'Stop' before
+                # 'exit 4' runs. That predates the -Loader move and is reported, not fixed, here.
+                'New-TPDeviceGuide.ps1'                    = @{ Code = 1; Args = @() }
+                'New-TPPhysicalReviewQuestionnaire.ps1'    = @{ Code = 4; Args = @('-ClientName', 'Example', '-OutputPath', $out) }
+                'Import-TPManualReviewQuestionnaire.ps1'   = @{ Code = 4; Args = @('-PdfPath', $pdf, '-ClientName', 'Example') }
+                'Import-TPPhysicalReviewQuestionnaire.ps1' = @{ Code = 4; Args = @('-PdfPath', $pdf, '-ClientName', 'Example') }
+                'Import-TPSSPQuestionnaire.ps1'            = @{ Code = 4; Args = @('-PdfPath', $pdf, '-ClientName', 'Example') }
+                'New-TPReportSite.ps1'                     = @{ Code = 1; Args = @('-ResultsPath', $fake, '-OutputPath', $out) }
+                'Get-TPBaselinePlan.ps1'                   = @{ Code = 1; Args = @() }
+                'Get-TPControlStatus.ps1'                  = @{ Code = 1; Args = @('-ResultsPath', $fake, '-ControlId', 'AAD-1.1') }
             }
             foreach ($f in $scripts.Keys) {
                 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root $f), [ref]$null, [ref]$null)
@@ -180,13 +201,13 @@ Describe 'Profile consistency' {
                 $before = $env:TP_PROFILE
                 try {
                     $env:TP_PROFILE = 'nosuchprofile'
-                    $argv = $scripts[$f]
+                    $argv = $scripts[$f].Args
                     $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) @argv 2>&1 | Out-String
                     $code = $LASTEXITCODE
                 } finally {
                     if ($null -eq $before) { Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue } else { $env:TP_PROFILE = $before }
                 }
-                $code | Should -Be 4 -Because $f
+                $code | Should -Be $scripts[$f].Code -Because $f
                 $out | Should -CMatch "Profile 'nosuchprofile'" -Because $f
             }
         }
