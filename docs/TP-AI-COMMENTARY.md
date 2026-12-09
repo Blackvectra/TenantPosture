@@ -6,7 +6,7 @@ It writes up to three reports: developer and performance diagnostics, tenant and
 
 ## What it produces
 
-Each run writes the following files, next to the results file or in `-OutputPath`. Every file is written through `Set-TPSensitiveFileContent`, so only the operator can read it.
+Each run writes the following files, next to the results file or in `-OutputPath` (a path with a `..` segment is refused, exit 4; the folder is resolved by `Resolve-TPEntryOutputPath` in `Lib/Initialize-TPEntryScript.ps1`, as for the other entry scripts). Every file is written through `Set-TPSensitiveFileContent`, so only the operator can read it.
 
 | File | Content |
 |---|---|
@@ -158,7 +158,7 @@ A response that is not JSON, or has no item list, is rejected whole. The report 
 
 - The readiness commentary explains configuration and licensing, not use. The tool collects no Copilot usage reports, no Copilot interaction audit records and no sign-in activity to AI applications, and it does not detect AI tools outside Microsoft 365. A seat count says who holds a license, not who uses Copilot.
 - As shipped, the blocker list in `Config/tp-standards.json` is proposed, not approved, so the gate is `NotConfigured` and the readiness report has no deployment verdict to explain. The gate becomes a verdict only when someone records an approval of the list (or passes `-BlockerControlIds` to `New-TPAiUseReview.ps1`, which this script does not).
-- For the readiness categories the script imports the module to compute the review offline, the same calls `New-TPAiUseReview.ps1` makes. It calls no connect function; `TP.AIAnalysis.Tests.ps1` pins the one import and the module functions the script may call.
+- For the readiness categories the script imports the module to compute the review offline, the same calls `New-TPAiUseReview.ps1` makes. It imports the loader (`TenantPosture.psm1`), as every offline script does, not the manifest through `Import-TPEntryModule`: the manifest requires the Microsoft Graph module, which a run on a saved file must not need. It calls no connect function; `TP.AIAnalysis.Tests.ps1` pins the one import and the module functions the script may call.
 
 - The developer and performance commentary can only be as good as the evidence. The results file records when each collector started, not how long it ran, how many Graph requests it made or how many 429s it met. Those metrics are named as not collected, and the run diagnostics log (Blackvectra/TenantPosture#354) is what will record them.
 - Exception classes come from keyword matches on the message. A message with no known keyword is `other`.

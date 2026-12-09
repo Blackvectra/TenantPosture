@@ -59,7 +59,8 @@
     The configuration file. Default: $env:TP_AI_CONFIG, else
     <ApplicationData>/TenantPosture/ai.json. It must be outside the repository.
 .PARAMETER OutputPath
-    Folder for the AI files. Default: the results file's folder.
+    Folder for the AI files. Default: the results file's folder. A path with a
+    '..' segment is refused (exit 4), as in the other entry scripts.
 
 .EXAMPLE
     ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json
@@ -99,9 +100,12 @@ if ($badCategory.Count -or $Category.Count -eq 0) {
 
 $root = $PSScriptRoot
 # Only these files are loaded here. The module is imported later, and only for
-# the readiness categories (offline review, no connect call).
+# the readiness categories (offline review, no connect call). The output folder
+# goes through Resolve-TPEntryOutputPath (Lib/Initialize-TPEntryScript.ps1), the
+# one definition the entry scripts share.
 . (Join-Path $root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
 . (Join-Path $root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+. (Join-Path $root 'Lib' 'Initialize-TPEntryScript.ps1')
 foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
     . (Join-Path $root 'AI' $f)
 }
@@ -157,6 +161,9 @@ if ($plan.Count -gt $cfg.MaxRequestsPerRun) {
 $review = $null
 if (@($plan | Where-Object Kind -eq 'readiness').Count) {
     try {
+        # The loader (.psm1), as every offline script imports it, not Import-TPEntryModule:
+        # that imports the manifest, whose RequiredModules (Microsoft.Graph.Authentication)
+        # an offline run on a saved file must not need.
         Import-Module (Join-Path $root 'TenantPosture.psm1') -Force -ErrorAction Stop
         $runRecord = Read-TPRunRecord -Path $full
         if ($runRecord.IsIncidentResponse) { throw 'That file is an incident-response output, not an assessment.' }
@@ -172,8 +179,15 @@ if (@($plan | Where-Object Kind -eq 'readiness').Count) {
     }
 }
 
-$outDir = if ($OutputPath) { [System.IO.Path]::GetFullPath($OutputPath) } else { Split-Path -Parent $full }
-if (-not (Test-Path -LiteralPath $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
+# The AI files go next to the results file unless -OutputPath says otherwise, so that
+# folder is passed as the value (the helper's own default, <repo>/output, does not
+# apply). The helper refuses a '..' traversal segment and creates the folder.
+try {
+    $outDir = [System.IO.Path]::GetFullPath((Resolve-TPEntryOutputPath -ScriptDir $root -OutputPath $(if ($OutputPath) { $OutputPath } else { Split-Path -Parent $full })))
+} catch {
+    Write-Host "[x] $($_.Exception.Message)" -ForegroundColor Red
+    exit 4
+}
 $base = $item.Name -replace '-results\.json\z', ''
 
 # ── Build every request and write the manifest before anything is sent ───────

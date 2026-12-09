@@ -384,6 +384,26 @@ Describe 'AI commentary (BYOK)' {
             '{ "Enabled": true, "AllowTenantTier": "true" }' | Set-Content $off
             Invoke-Entry -Config $off -Extra @{ Category = 'tenant'; IncludeTenantData = $true } | Should -Be 4
         }
+        It 'refuses an -OutputPath with a .. segment (exit 4) and writes nothing' {
+            Mock Invoke-WebRequest { throw 'must not be called' }
+            $global:LASTEXITCODE = 0
+            & $script:Entry -ResultsPath $script:ResultsFile -ConfigPath $script:Cfg -OutputPath (Join-Path $TestDrive 'a' '..' 'escaped') *>$null
+            $LASTEXITCODE | Should -Be 4
+            Test-Path (Join-Path $TestDrive 'escaped') | Should -BeFalse
+            Test-Path (Join-Path $TestDrive 'a') | Should -BeFalse
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+        It 'without -OutputPath, writes next to the results file (not the repository output folder)' {
+            Mock Invoke-WebRequest { throw 'must not be called' }
+            $dir = Join-Path $TestDrive 'beside'; $null = New-Item -ItemType Directory -Path $dir -Force
+            $file = Join-Path $dir 'synthetic-20261201-100000-results.json'
+            Copy-Item -LiteralPath $script:ResultsFile -Destination $file
+            $global:LASTEXITCODE = 0
+            & $script:Entry -ResultsPath $file -ConfigPath $script:Cfg *>$null
+            $LASTEXITCODE | Should -Be 0
+            Test-Path (Join-Path $dir 'synthetic-20261201-100000-ai-manifest.json') | Should -BeTrue
+            Test-Path (Join-Path $script:Root 'output' 'synthetic-20261201-100000-ai-manifest.json') | Should -BeFalse
+        }
         It 'with -Send and no key, exits 1 and sends nothing' {
             Mock Invoke-WebRequest { throw 'must not be called' }
             Invoke-Entry -Extra @{ Send = $true } | Should -Be 1
@@ -607,14 +627,23 @@ Describe 'AI commentary (BYOK)' {
             $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
             $cmds = @($calls | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
             $cmds | Where-Object { $_ -match '\A(Connect-|Invoke-MgGraphRequest|Get-Mg|Get-Cs|Get-EXO|Invoke-Expression|iex|Start-Process|Invoke-Command|Invoke-RestMethod|Add-Type)' } | Should -BeNullOrEmpty
+            # One import, of the loader (.psm1) as every offline script does: the manifest's
+            # RequiredModules (Graph) must not be needed to read a saved file. Not through
+            # Import-TPEntryModule, which imports the manifest.
             $imports = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' })
             $imports.Count | Should -Be 1
             $imports[0].Extent.Text | Should -Match "'TenantPosture\.psm1'"
+            @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' }) | Should -BeNullOrEmpty
+            $ifs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match "Kind -eq 'readiness'" }, $true))
+            $ifs.Count | Should -Be 1
+            $ifs[0].Extent.StartOffset | Should -BeLessThan $imports[0].Extent.StartOffset
+            $ifs[0].Extent.EndOffset | Should -BeGreaterThan $imports[0].Extent.EndOffset
+            @($calls | Where-Object { $_.GetCommandName() -eq 'Resolve-TPEntryOutputPath' }).Count | Should -Be 1
             (Get-Content $script:Entry -Raw) | Should -Not -Match 'Connect-TPServices'
             # Every TenantPosture command it runs is its own, a dot-sourced helper,
             # or one of the four offline review functions New-TPAiUseReview.ps1 uses.
             $own = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($f in @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @(Get-Item (Join-Path $script:Root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1'), (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1'))) {
+            foreach ($f in @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @(Get-Item (Join-Path $script:Root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1'), (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1'), (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1'))) {
                 $fa = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
                 foreach ($d in $fa.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$own.Add($d.Name) }
             }

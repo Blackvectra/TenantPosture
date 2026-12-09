@@ -7,6 +7,9 @@
 #          Invoke-TPAssessment.ps1, Start-TPViewer.ps1, Register-TPTenant.ps1 and
 #          Invoke-TPDistributionListAssessment.ps1 dot-source this file BEFORE the module
 #          is imported (as they do Resolve-TPProfilePath.ps1), so one definition serves all.
+#          Invoke-TPAIAnalysis.ps1 uses Resolve-TPEntryOutputPath only: it works offline on a
+#          saved file and imports the loader (.psm1), not the manifest, whose RequiredModules
+#          include the Graph module.
 #
 # Sets:     nothing (module state is untouched; the import loads the module)
 # Consumes: Lib/Resolve-TPProfilePath.ps1 (dot-sourced by the caller first)
