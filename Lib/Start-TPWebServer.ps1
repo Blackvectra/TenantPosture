@@ -169,9 +169,22 @@ function Start-TPWebServer {
     $logoOrigin = Get-TPWebLogoOrigin -ScriptDir $ScriptDir
     if ($logoOrigin) { $imgSrc += " $logoOrigin" }
 
+    # ── Launch key ───────────────────────────────────────────────────────
+    # The loopback bind keeps the network out, not the other accounts on this
+    # computer, and every report served here is one the tool writes for the
+    # operator alone. One random key per start, kept in memory only: the
+    # browser is opened at /?key=<key>, that answer sets it as a cookie, and
+    # the request guard serves nobody who holds neither (Test-TPWebGuiKey).
+    $keyBytes = [byte[]]::new(32)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($keyBytes) } finally { $rng.Dispose() }
+    $guiKey = -join @($keyBytes | ForEach-Object { $_.ToString('x2') })
+    $keyCookie = "tp_gui_$Port"
+    $openUrl = "http://127.0.0.1:$Port/?key=$guiKey"
+
     # ── Auto-open browser after a small delay so the server is listening ─
     if (-not $NoBrowser) {
-        $url = "http://127.0.0.1:$Port/"
+        $url = $openUrl
         # $using:url is idiomatic for passing a closed-over variable into
         # Start-Job. Drops the PSUseUsingScopeModifierInNewRunspaces warning
         # vs the older param()/-ArgumentList pattern.
@@ -184,7 +197,8 @@ function Start-TPWebServer {
     }
 
     Write-Host ''
-    Write-Host "  [+] TenantPosture GUI starting on http://127.0.0.1:$Port/" -ForegroundColor Green
+    Write-Host "  [+] TenantPosture GUI starting on $openUrl" -ForegroundColor Green
+    Write-Host "      Open that address (it carries this start's key); the bare address is refused." -ForegroundColor DarkGray
     Write-Host "      Press Ctrl+C to stop." -ForegroundColor DarkGray
     Write-Host ''
 
@@ -216,6 +230,8 @@ function Start-TPWebServer {
             ScriptDir   = $ScriptDir
             Port        = $Port
             Scheme      = 'http'
+            GuiKey      = $guiKey
+            KeyCookie   = $keyCookie
             ImgSrc      = $imgSrc
             # The one policy string; {0} is the img-src value, {1} the
             # frame-ancestors value and {2} the style-src value. The middleware
@@ -299,6 +315,29 @@ function Start-TPWebServer {
                     Write-PodeTextResponse -Value $verdict.Message -StatusCode $verdict.HttpStatus
                 }
                 return $false
+            }
+            # Who holds this start's key: the browser the server opened, or whoever
+            # was given the address it printed. Another account on this computer
+            # reaches the socket, not the key. After the Host rule, so a rebinding
+            # page is still refused as one; before every route.
+            $query = $WebEvent.Query
+            $queryKey = if ($query -is [System.Collections.IDictionary] -and $query.Contains('key')) { [string]$query['key'] } else { '' }
+            $key = Test-TPWebGuiKey -CookieHeader (Get-PodeHeader -Name 'Cookie') -QueryKey $queryKey `
+                -Path $WebEvent.Path -Expected $cfg.GuiKey -CookieName $cfg.KeyCookie
+            if (-not $key.Allowed) {
+                if ($WebEvent.Path -clike '/api/*') {
+                    $apiError = Get-TPWebApiError -Code Forbidden
+                    Write-PodeJsonResponse -Value $apiError.Body -StatusCode $apiError.HttpStatus
+                } else {
+                    Write-PodeTextResponse -Value 'Forbidden.' -StatusCode 403
+                }
+                return $false
+            }
+            if ($key.FromUrl) {
+                # The first page: the key becomes a cookie the browser sends with
+                # the page's own requests (HttpOnly: no script reads it;
+                # SameSite=Strict: no other site's page makes the browser send it).
+                Set-PodeHeader -Name 'Set-Cookie' -Value ('{0}={1}; Path=/; HttpOnly; SameSite=Strict' -f $cfg.KeyCookie, $cfg.GuiKey)
             }
             return $true
         }

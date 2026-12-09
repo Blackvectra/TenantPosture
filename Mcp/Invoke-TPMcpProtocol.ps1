@@ -156,7 +156,9 @@ function Invoke-TPMcpMessage {
     }
     # Notifications get no answer.
     if (-not $hasId) {
-        if ($method -eq 'notifications/initialized') { $Ctx.Initialized = $true }
+        # notifications/initialized opens nothing: the tools open when
+        # initialize is answered, and a notification sent before it is
+        # out of order, so it is ignored like any other notification.
         return $null
     }
     $params = if ($msg.ContainsKey('params')) { $msg['params'] } else { @{} }
@@ -165,11 +167,29 @@ function Invoke-TPMcpMessage {
     }
     if ($null -eq $params) { $params = @{} }
 
+    # The tools answer only after the handshake: a client that has not sent
+    # initialize reaches nothing that lists or reads a results file. ping stays
+    # open (the specification allows it before initialization), and any other
+    # method keeps its own answer.
+    # -in compares as the switch below does (case-insensitive).
+    if ($method -in @('tools/list', 'tools/call') -and $Ctx.Initialized -ne $true) {
+        return (ConvertTo-TPMcpJson -Value (New-TPMcpError -Id $id -Code -32002 -Message 'Server not initialized'))
+    }
+
     switch ($method) {
         'initialize' {
+            # initialize happens once per session. A second one would rewrite
+            # the negotiated protocol version, and with it whether later
+            # answers carry structured output, so it is refused.
+            if ($Ctx['InitializeAnswered'] -eq $true) {
+                return (ConvertTo-TPMcpJson -Value (New-TPMcpError -Id $id -Code -32600 -Message 'Already initialized'))
+            }
+            $Ctx['InitializeAnswered'] = $true
             $asked = $params['protocolVersion']
             $version = if ($asked -is [string] -and (Get-TPMcpSupportedVersions) -ccontains $asked) { $asked } else { (Get-TPMcpSupportedVersions)[0] }
             $Ctx.ProtocolVersion = $version
+            # The handshake is answered: the tools are open from here on.
+            $Ctx.Initialized = $true
             $info = [ordered]@{ name = 'tenantposture'; version = [string]$Ctx.ToolVersion }
             if (Test-TPMcpStructuredOutput -Ctx $Ctx) { $info['title'] = 'TenantPosture assessment results (read-only)' }
             return (ConvertTo-TPMcpJson -Value (New-TPMcpResult -Id $id -Result ([ordered]@{
