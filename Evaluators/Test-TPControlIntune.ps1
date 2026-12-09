@@ -1117,7 +1117,7 @@ function Test-TPControlIntuneConditionalLaunch {
             param($p) $v = Get-TPObjectField -Item $p -Key 'DeviceComplianceRequired' -Default $null
             if ($null -eq $v) { 'Unread' } elseif ($v -eq $true) { 'Met' } else { 'Short' } } }
         @{ Name = 'Min OS version set (Block access)'; Judge = {
-            param($p) if (-not ($p -is [System.Collections.IDictionary] -and $p.Contains('MinimumRequiredOsVersion')) -and $null -eq $p.PSObject.Properties['MinimumRequiredOsVersion']) { return 'Unread' }
+            param($p) if (-not (Test-TPFieldPresent -Item $p -Key 'MinimumRequiredOsVersion')) { return 'Unread' }
             if ([string](Get-TPObjectField -Item $p -Key 'MinimumRequiredOsVersion' -Default '')) { 'Met' } else { 'Short' } } }
         @{ Name = 'Max PIN attempts 5 or fewer'; Judge = {
             param($p) $v = Get-TPObjectField -Item $p -Key 'MaximumPinRetries' -Default $null
@@ -1260,8 +1260,7 @@ function Test-TPControlIntuneUpdateCompliance {
     # a device's "compliant" state says nothing about its OS version, which
     # is what was reported as "OS-version compliant" before.
     $policies = @(Select-TPAssignedPolicies @(Get-TPObjectField -Item $int.Data -Key 'CompliancePolicies' -Default @()))
-    $hasKey = { param($p) if ($p -is [System.Collections.IDictionary]) { $p.Contains('OsMinimumVersion') } else { [bool]$p.PSObject.Properties['OsMinimumVersion'] } }
-    if ($policies.Count -gt 0 -and @($policies | Where-Object { & $hasKey $_ }).Count -eq 0) {
+    if ($policies.Count -gt 0 -and @($policies | Where-Object { Test-TPFieldPresent -Item $_ -Key 'OsMinimumVersion' }).Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Minimum OS versions in compliance policies were not collected; not assessed.'; return
     }
     $withMin = @($policies | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'OsMinimumVersion' -Default '') })
