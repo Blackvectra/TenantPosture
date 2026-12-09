@@ -355,7 +355,8 @@ function Test-TPControlDefenderTenantAllowBlockList {
         return
     }
     if (-not (Test-TPSectionCollected $inv 'TenantAllowBlockList')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'Tenant Allow/Block List was not collected; not assessed.'
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail (Get-TPSectionNotCollectedDetail -Raw $inv -Section 'TenantAllowBlockList' -CollectorSource 'EXO-TenantAllowBlockList')
         return
     }
 
