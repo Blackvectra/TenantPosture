@@ -77,6 +77,46 @@ Describe 'Linked controls count once' {
         @($s[0]['FrameworkIds'] | Sort-Object) | Should -Be @('NIST:AC-20', 'NIST:SC-7')
     }
 
+    # The merged entry is a copy of the representative finding. IDictionary does
+    # not promise Clone(): an [ordered] finding threw "does not contain a method
+    # named 'Clone'" as soon as two members of a group arrived as ordered
+    # dictionaries. Every shape a caller can hand in must score the same.
+    It 'scores a linked pair the same whether findings are <Shape>' -ForEach @(
+        @{ Shape = 'ordered dictionaries'; Make = { param($i, $s, $c) [ordered]@{ ControlId = $i; State = $s; FrameworkIds = $c } } }
+        @{ Shape = 'hashtables';           Make = { param($i, $s, $c) @{ ControlId = $i; State = $s; FrameworkIds = $c } } }
+        @{ Shape = 'PSCustomObjects';      Make = { param($i, $s, $c) [pscustomobject]@{ ControlId = $i; State = $s; FrameworkIds = $c } } }
+    ) {
+        $a = & $Make 'EXO-1.1' 'NotApplicable' @('NIST:AU-2')
+        $b = & $Make 'EXO-5.1' 'Gap' @('CIS:6.1.1')
+        $u = & $Make 'EXO-1.2' 'Satisfied' @()
+
+        $s = @(Score @($a, $b))
+        $s.Count | Should -Be 1
+        $s[0].ControlId | Should -Be 'EXO-5.1'   # the worst member represents the group; the primary wins only a tie
+        $s[0].State | Should -Be 'Gap'
+        @($s[0].LinkedControls) | Should -Be @('EXO-1.1', 'EXO-5.1')
+        @($s[0].FrameworkIds | Sort-Object) | Should -Be @('CIS:6.1.1', 'NIST:AU-2')
+
+        $cov = & $script:Mod { param($f) Get-TPCoverageScore -Findings $f } @($a, $b, $u)
+        $cov.Gap | Should -Be 1
+        $cov.Satisfied | Should -Be 1
+        $cov.NA | Should -Be 0
+        $cov.Total | Should -Be 2
+
+        # The members' own findings are untouched by the merge.
+        if ($b -is [System.Collections.IDictionary]) { $b.Contains('LinkedControls') | Should -BeFalse }
+        else { $b.PSObject.Properties['LinkedControls'] | Should -BeNullOrEmpty }
+        @($b.FrameworkIds) | Should -Be @('CIS:6.1.1')
+    }
+
+    It 'the merged copy of an ordered finding stays ordered, with its keys in their original order' {
+        $b = [ordered]@{ ControlId = 'EXO-5.1'; State = 'Gap'; Title = 't'; FrameworkIds = @() }
+        $s = @(Score @([ordered]@{ ControlId = 'EXO-1.1'; State = 'NotApplicable' }, $b))
+        $s[0] | Should -BeOfType [System.Collections.Specialized.OrderedDictionary]
+        [object]::ReferenceEquals($s[0], $b) | Should -BeFalse
+        @($s[0].Keys) | Should -Be @('ControlId', 'State', 'Title', 'FrameworkIds', 'LinkedControls')
+    }
+
     It 'the finding says it is scored together, and with which control' {
         Add-TPFinding -ControlId 'EXO-6.2' -State 'Gap' -Category 'Email' -Title 't' -Detail '18 of 28 shared mailboxes have sign-in enabled.'
         @(Get-TPFindings)[0].Detail | Should -Match 'Scored together with EXO-2\.6 \(both read whether shared mailboxes can sign in directly\); the setting counts once in the score\.$'
