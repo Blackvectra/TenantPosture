@@ -73,17 +73,6 @@ function Get-TPCAChecklistStatusNames {
     }
 }
 
-# True when a hashtable or object carries the key at all (an older results
-# file lacks fields added since; absent is "not read", never "false").
-function Test-TPCAChecklistField {
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([AllowNull()] [object] $Item, [Parameter(Mandatory)] [string] $Key)
-    if ($null -eq $Item) { return $false }
-    if ($Item -is [System.Collections.IDictionary]) { return $Item.Contains($Key) }
-    return ($null -ne $Item.PSObject.Properties[$Key])
-}
-
 function Get-TPCAChecklist {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -273,7 +262,9 @@ function Get-TPCAChecklist {
         if ($kind -eq 'Presence') {
             if (-not $caRead) { $rows.Add((& $newRow $check 'NotAssessed' 'The Conditional Access policies were not read in this run.')); continue }
             $rule = $presence[$id]
-            if ($id -eq 'MT.1181' -and @($policies | Where-Object { Test-TPCAChecklistField -Item (& $field $_ 'Conditions' $null) -Key 'AgentIdRiskLevels' }).Count -eq 0 -and $policies.Count -gt 0) {
+            # Test-TPFieldPresent (Lib/Get-TPObjectField.ps1): an older results
+            # file lacks fields added since; absent is "not read", never "false".
+            if ($id -eq 'MT.1181' -and @($policies | Where-Object { Test-TPFieldPresent -Item (& $field $_ 'Conditions' $null) -Key 'AgentIdRiskLevels' }).Count -eq 0 -and $policies.Count -gt 0) {
                 $rows.Add((& $newRow $check 'NotAssessed' 'Agent identity risk levels were not read (a results file from before this check, or the beta policy list was not read).')); continue
             }
             $on = @($policies | Where-Object { (& $state $_) -eq 'enabled' -and (& $rule $_) })
@@ -427,7 +418,7 @@ function Get-TPCAChecklist {
                     else { $rows.Add((& $newRow $check 'Fail' 'These enabled policies rely on "Require approved client app", which Microsoft no longer enforces; move them to "Require app protection policy".' @($old | ForEach-Object { & $policyRef $_ }))) }
                 }
                 'MT.1184' {
-                    $filterKnown = @($policies | Where-Object { Test-TPCAChecklistField -Item (& $field $_ 'Conditions.Applications' $null) -Key 'ApplicationFilterPresent' }).Count -eq $policies.Count
+                    $filterKnown = @($policies | Where-Object { Test-TPFieldPresent -Item (& $field $_ 'Conditions.Applications' $null) -Key 'ApplicationFilterPresent' }).Count -eq $policies.Count
                     $none = @($policies | Where-Object {
                             $apps = @(& $incApps $_ | Where-Object { $_ -ne 'None' })
                             $apps.Count -eq 0 -and @(& $list $_ 'Conditions.Applications.UserActions').Count -eq 0 -and
