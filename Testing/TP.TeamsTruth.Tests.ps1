@@ -35,6 +35,7 @@ Describe 'Teams controls read the setting they name' {
                     AllowExternalParticipantGiveRequestControl = $false; AllowPSTNUsersToBypassLobby = $false; NewMeetingRecordingExpirationDays = 120; AllowChannelMeetingScheduling = $true
                     AllowWatermarkForScreenSharing = $false; MeetingChatEnabledType = 'Enabled'; AllowCloudRecording = $true }
                 'Get-CsTeamsMeetingConfiguration' = [pscustomobject]@{ DisableAnonymousJoin = $false }
+                'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true; CommunicationWithExternalOrgs = 'OrganizationDefault'; AllowedExternalDomains = @(); BlockedExternalDomains = @() }
                 'Get-CsTeamsEventsPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' }
                 'Get-CsTeamsClientConfiguration' = [pscustomobject]@{ AllowEmailIntoChannel = $true; AllowDropBox = $true; AllowBox = $true; AllowGoogleDrive = $true; AllowShareFile = $true; AllowEgnyte = $true; AllowGuestUser = $true }
             }
@@ -251,7 +252,7 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         function script:Defaults {
             @{
                 'Get-CsTenantFederationConfiguration' = [pscustomobject]@{ AllowFederatedUsers = $true; AllowTeamsConsumer = $true; AllowTeamsConsumerInbound = $true; AllowedDomains = [pscustomobject]@{}; BlockedDomains = @(); ExternalAccessWithTrialTenants = 'Blocked' }
-                'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true }
+                'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true; CommunicationWithExternalOrgs = 'OrganizationDefault'; AllowedExternalDomains = @(); BlockedExternalDomains = @() }
                 'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ Identity = 'Global'; DesignatedPresenterRoleMode = 'EveryoneUserOverride'; AllowExternalNonTrustedMeetingChat = $true; AllowCloudRecording = $true }
                 'Get-CsTeamsMessagingPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowSecurityEndUserReporting = $true }
             }

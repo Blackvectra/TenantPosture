@@ -46,6 +46,14 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
                 TeamsMeetingPolicy = $Meeting; TeamsMessagingPolicy = $Messaging; ExternalAccessPolicy = $External; TeamsEventsPolicy = $Events
                 TeamsMeetingBroadcastPolicy = $null; SoftDeletionTimestamp = $Deleted }
         }
+        # An external access policy as Get-CsExternalAccessPolicy returns it: Microsoft's defaults
+        # (federation on, following the tenant configuration) with the given overrides.
+        function script:Ext { param([string] $Id, [hashtable] $Set = @{})
+            $h = [ordered]@{ Identity = $Id; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true
+                             CommunicationWithExternalOrgs = 'OrganizationDefault'; AllowedExternalDomains = @(); BlockedExternalDomains = @() }
+            foreach ($k in $Set.Keys) { $h[$k] = $Set[$k] }
+            [pscustomobject]$h
+        }
         # Global passes TMS-1.4; 'Tag:Sales' fails it. Nobody assigned anything.
         function script:Base {
             @{
@@ -53,7 +61,7 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
                 'Get-CsTeamsMeetingConfiguration' = [pscustomobject]@{ DisableAnonymousJoin = $false }
                 'Get-CsTeamsMeetingPolicy' = @((Meeting 'Global' $false), (Meeting 'Tag:Sales' $true))
                 'Get-CsTeamsMessagingPolicy' = @([pscustomobject]@{ Identity = 'Global'; AllowSecurityEndUserReporting = $true }, [pscustomobject]@{ Identity = 'Tag:Quiet'; AllowSecurityEndUserReporting = $false })
-                'Get-CsExternalAccessPolicy' = @([pscustomobject]@{ Identity = 'Global'; EnableTeamsConsumerInbound = $false }, [pscustomobject]@{ Identity = 'Tag:Open'; EnableTeamsConsumerInbound = $true })
+                'Get-CsExternalAccessPolicy' = @((Ext 'Global' @{ EnableTeamsConsumerInbound = $false }), (Ext 'Tag:Open' @{ EnableTeamsConsumerInbound = $true }))
                 'Get-CsTeamsEventsPolicy' = @([pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Disabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Disabled'; TownhallEventAttendeeAccess = 'Everyone' },
                                               [pscustomobject]@{ Identity = 'Tag:Marketing'; AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' })
                 'Get-CsOnlineUser' = @((User), (User))
@@ -67,6 +75,52 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
         Clear-TPState
     }
 
+    # Federation is decided per user: an external access policy can turn it off for its users,
+    # and CommunicationWithExternalOrgs follows the tenant (OrganizationDefault) or names its own
+    # rule, whose precedence over the tenant configuration Learn does not document.
+    Context 'TMS-1.1 / TMS-2.7 / TMS-4.3 judge every external access policy in force' {
+        It 'federation off in a policy does not excuse an open tenant setting (CIS 8.2.1 audits it); an assigned policy following the tenant is named' {
+            $o = Base
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global' @{ EnableFederationAccess = $false }), (Ext 'Tag:Partners'))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeams' 'TMS-1.1'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'EnableFederationAccess = False; tenant: all external domains allowed'
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            Collect $o
+            (Verdict 'Test-TPControlTeams' 'TMS-1.1').State | Should -Be 'Satisfied'
+            $o = Base
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global' @{ EnableFederationAccess = $false }), (Ext 'Tag:Partners'))
+            $o['Get-CsOnlineUser'] = @((User -External 'Partners'), (User))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsExternalChat' 'TMS-2.7'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Partners \(assigned directly to 1 user'
+        }
+        It 'an allow-list tenant with an assigned policy whose own rule allows every domain is not assessed (was: Satisfied)' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Wide' @{ CommunicationWithExternalOrgs = 'AllowAllExternalDomains' }))
+            $o['Get-CsOnlineUser'] = @((User -External 'Wide'), (User))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsFederationAllowlist' 'TMS-4.3'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'AllowAllExternalDomains would be judged Gap'
+        }
+        It 'a policy rule that agrees with the tenant passes; CommunicationWithExternalOrgs not returned is not assessed' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Two' @{ CommunicationWithExternalOrgs = 'AllowSpecificExternalDomains'; AllowedExternalDomains = @('a.com', 'b.com') }))
+            $o['Get-CsOnlineUser'] = @((User -External 'Two'), (User))
+            Collect $o
+            (Verdict 'Test-TPControlTeams' 'TMS-1.1').State | Should -Be 'Satisfied'
+            $o['Get-CsExternalAccessPolicy'] = @([pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true })
+            Collect $o
+            $f = Verdict 'Test-TPControlTeams' 'TMS-1.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'CommunicationWithExternalOrgs not returned'
+        }
+    }
     It 'collects every instance, keeps Global as the section and counts assignments per policy name' {
         $o = Base; $o['Get-CsOnlineUser'] = @((User -Meeting 'Sales'), (User))
         Collect $o

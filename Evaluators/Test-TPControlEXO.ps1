@@ -381,8 +381,11 @@ function Test-TPControlEXOAntiPhish {
         Add-TPDefenderUnavailableFinding -ControlId 'EXO-1.5' -Control $control -FrameworkIds $citations -Section $ap -Feature 'Anti-phishing impersonation protection'
         return
     }
+    # Impersonation protection is a Defender for Office 365 setting: the preset that governs it is the one
+    # whose ATP protection-policy rule is on, which may cover other recipients than its EOP rule
+    # (Learn, "Preset security policies in EOP and Microsoft Defender for Office 365").
     $inForce = Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
-        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP'
+        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP'
     $f = { param($p, $k) Get-TPObjectField -Item $p -Key $k -Default $null }
     $pass = { param($p)
         (& $f $p 'EnableOrganizationDomainsProtection') -eq $true -and [string](& $f $p 'TargetedDomainProtectionAction') -notin @('','NoAction') -and
@@ -1328,39 +1331,46 @@ function Test-TPControlEXOAntiSpamInbound {
             -Detail 'AntiSpamPolicies was not collected; not assessed.'; return
     }
     $f = { param($p, $k) Get-TPObjectField -Item $p -Key $k -Default $null }
-    $policies = @(Get-TPObjectField -Item $exo.Data -Key 'AntiSpamPolicies' -Default @())
-    $default  = $policies | Where-Object { (& $f $_ 'IsDefault') -eq $true } | Select-Object -First 1
-    if (-not $default) {
+    # Every anti-spam policy in force, not the default alone: Learn ("Preset security policies") applies
+    # the Strict preset first, then Standard, then custom and default policies, so a custom policy with
+    # weak settings governs its recipients whatever the default says, and a preset covering everyone
+    # leaves the default governing nobody. Get-TPInForcePolicies is the precedence rule DEF-2.5 / 2.6 use.
+    $inForce = @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $exo.Data -Key 'AntiSpamPolicies' -Default @()) `
+        -Rules (Get-TPRuleList -Item $exo.Data -Key 'AntiSpamRules') -RulePolicyKey 'HostedContentFilterPolicy' -PresetKind 'EOP')
+    if ($inForce.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'No default anti-spam policy found'; return
+            -Detail 'No anti-spam policy applies to any recipient; not assessed.'; return
     }
     # Each setting judged only from a value Exchange returned: an absent or blank value is
     # not assessed, never a pass (a null BulkThreshold used to pass the "-gt 6" test).
-    $verified = @(); $short = @(); $unknown = @()
-    $spamAction = [string](& $f $default 'SpamAction')
-    if (-not $spamAction) { $unknown += 'SpamAction was not returned.' }
-    elseif ($spamAction -in @('MoveToJmf', 'Quarantine')) { $verified += "SpamAction = $spamAction." }
-    else { $short += "SpamAction = $spamAction (MoveToJmf or Quarantine required)." }
-    # BulkThreshold 6, not Microsoft's default of 7: Microsoft's Standard value is 6 (Strict 5),
-    # and the control's own Remediation instructs -BulkThreshold 6.
-    $bulkRaw = & $f $default 'BulkThreshold'; $bulk = 0
-    if ($null -eq $bulkRaw -or -not [int]::TryParse([string]$bulkRaw, [System.Globalization.NumberStyles]::Integer, [cultureinfo]::InvariantCulture, [ref]$bulk)) { $unknown += 'BulkThreshold was not returned.' }
-    elseif ($bulk -le 6) { $verified += "BulkThreshold = $bulk." }
-    else { $short += "BulkThreshold = $bulk (6 or lower required)." }
-    # Zero-hour auto purge: Microsoft's recommended-settings table lists SpamZapEnabled and
-    # PhishZapEnabled (Get-HostedContentFilterPolicy); ZapEnabled is the deprecated umbrella and
-    # is no longer read here (DEF-2.2 judges ZAP across every policy in force).
-    foreach ($zk in @('SpamZapEnabled', 'PhishZapEnabled')) {
-        $zv = & $f $default $zk
-        if ($null -eq $zv) { $unknown += "$zk was not returned." }
-        elseif ($zv -eq $true) { $verified += "$zk = True." }
-        else { $short += "$zk = False." }
+    $verified = @(); $short = @(); $unknown = @(); $curs = @()
+    foreach ($pol in $inForce) {
+        $pn = [string](& $f $pol 'Name'); if (-not $pn) { $pn = '(unnamed policy)' }
+        $spamAction = [string](& $f $pol 'SpamAction')
+        if (-not $spamAction) { $unknown += "${pn}: SpamAction was not returned." }
+        elseif ($spamAction -in @('MoveToJmf', 'Quarantine')) { $verified += "${pn}: SpamAction = $spamAction." }
+        else { $short += "${pn}: SpamAction = $spamAction (MoveToJmf or Quarantine required)." }
+        # BulkThreshold 6, not Microsoft's default of 7: Microsoft's Standard value is 6 (Strict 5),
+        # and the control's own Remediation instructs -BulkThreshold 6.
+        $bulkRaw = & $f $pol 'BulkThreshold'; $bulk = 0
+        if ($null -eq $bulkRaw -or -not [int]::TryParse([string]$bulkRaw, [System.Globalization.NumberStyles]::Integer, [cultureinfo]::InvariantCulture, [ref]$bulk)) { $unknown += "${pn}: BulkThreshold was not returned." }
+        elseif ($bulk -le 6) { $verified += "${pn}: BulkThreshold = $bulk." }
+        else { $short += "${pn}: BulkThreshold = $bulk (6 or lower required)." }
+        # Zero-hour auto purge: Microsoft's recommended-settings table lists SpamZapEnabled and
+        # PhishZapEnabled (Get-HostedContentFilterPolicy); ZapEnabled is the deprecated umbrella and
+        # is no longer read here (DEF-2.2 judges ZAP across every policy in force).
+        foreach ($zk in @('SpamZapEnabled', 'PhishZapEnabled')) {
+            $zv = & $f $pol $zk
+            if ($null -eq $zv) { $unknown += "${pn}: $zk was not returned." }
+            elseif ($zv -eq $true) { $verified += "${pn}: $zk = True." }
+            else { $short += "${pn}: $zk = False." }
+        }
+        $curs += "${pn}: " + (@("SpamAction=$(if ($spamAction) { $spamAction } else { '(not returned)' })", "BulkThreshold=$(if ($null -ne $bulkRaw) { $bulkRaw } else { '(not returned)' })",
+            "SpamZapEnabled=$(& $f $pol 'SpamZapEnabled')", "PhishZapEnabled=$(& $f $pol 'PhishZapEnabled')") -join ', ')
     }
-    $cur = @("SpamAction=$(if ($spamAction) { $spamAction } else { '(not returned)' })", "BulkThreshold=$(if ($null -ne $bulkRaw) { $bulkRaw } else { '(not returned)' })",
-        "SpamZapEnabled=$(& $f $default 'SpamZapEnabled')", "PhishZapEnabled=$(& $f $default 'PhishZapEnabled')") -join ', '
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown `
-        -CurrentValue "Default anti-spam policy: $cur" -RequiredValue 'Default anti-spam policy: SpamAction MoveToJmf or Quarantine, BulkThreshold 6 or lower, SpamZapEnabled True, PhishZapEnabled True'
+        -CurrentValue "Anti-spam policies in force: $($curs -join ' | ')" -RequiredValue 'Every anti-spam policy in force: SpamAction MoveToJmf or Quarantine, BulkThreshold 6 or lower, SpamZapEnabled True, PhishZapEnabled True'
 }
 
 # ── EXO-5.1 Per-User Mailbox Audit Logging Enabled ────────────────────────────
@@ -1411,8 +1421,11 @@ function Test-TPControlEXOPriorityAccountProtection {
     # Protection is real only in a policy that applies (enabled rule, enabled
     # preset, or the default), with users listed AND an action other than
     # NoAction — NoAction is Microsoft's default and detects without acting.
+    # Impersonation protection is a Defender for Office 365 setting: the preset that governs it is the one
+    # whose ATP protection-policy rule is on, which may cover other recipients than its EOP rule
+    # (Learn, "Preset security policies in EOP and Microsoft Defender for Office 365").
     $inForce = @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
-        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP')
+        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP')
     $users = { param($p) @(Get-TPObjectField -Item $p -Key 'TargetedUsersToProtect' -Default @() | Where-Object { $_ }) }
     # EnableTargetedUserProtection is tri-state: only a value read as True lists
     # users as protected; one not read is unknown and named below.

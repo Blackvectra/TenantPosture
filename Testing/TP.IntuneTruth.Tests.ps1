@@ -151,6 +151,23 @@ Describe 'Intune controls count what enforces something' {
                'configurationPolicies/p3/settings' = @(Setting 'device_vendor_msft_laps_policies_backupdirectory' 'device_vendor_msft_laps_policies_backupdirectory_1') }
         (Verdict 'Test-TPControlIntuneWindowsLAPS' 'INT-4.1').State | Should -Be 'Satisfied'
     }
+    # INT-2.1 is Windows onboarding (its remediation: "Create policy for Windows"). Learn gives the
+    # Endpoint detection and response profile to Windows, macOS and Linux under one name, so only a
+    # template-backed EDR policy whose platforms include Windows passes.
+    It 'INT-2.1 counts only a template-backed EDR policy for Windows (was: any EDR policy, any platform, or a name)' {
+        $edrTpl = @{ templateFamily = 'endpointSecurityEndpointDetectionAndResponse'; templateDisplayName = 'Endpoint detection and response' }
+        Run @{ 'configurationPolicies' = @(@{ id = 'm1'; name = 'Mac EDR'; platforms = 'macOS'; templateReference = $edrTpl; assignments = $script:Assigned }) }
+        $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+        $f.State  | Should -Be 'Gap'
+        $f.Detail | Should -Match 'Not counted \(not Windows\): Mac EDR \(macOS\)'
+        Run @{ 'configurationPolicies' = @(@{ id = 'n1'; name = 'EDR settings'; platforms = 'windows10'; assignments = $script:Assigned }) }
+        (Verdict 'Test-TPControlIntuneEDR' 'INT-2.1').State | Should -Be 'NotApplicable'
+        Run @{ 'configurationPolicies' = @(@{ id = 'w1'; name = 'Win EDR'; platforms = 'windows10'; templateReference = $edrTpl; assignments = $script:Assigned },
+                                           @{ id = 'm1'; name = 'Mac EDR'; platforms = 'macOS'; templateReference = $edrTpl; assignments = $script:Assigned }) }
+        $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+        $f.State  | Should -Be 'Satisfied'
+        $f.Detail | Should -Match 'Win EDR \(windows10\)'
+    }
     It 'INT-1.3 requires "Require BitLocker"; "Require encryption of data storage" alone is a Gap; INT-2.4 does not accept System Integrity Protection' {
         # Microsoft's Zero Trust Windows compliance settings list both rules; the second
         # alone never asks for BitLocker, and it passed this control.
@@ -570,6 +587,20 @@ Describe 'Intune controls count what enforces something' {
                'managedDevices' = @(@{ id = 'ip1'; operatingSystem = 'iOS'; complianceState = 'compliant' }) }
         (Verdict 'Test-TPControlIntuneMobilePIN' 'INT-4.4').State | Should -Be 'Satisfied'
     }
+    It 'INT-4.4 judges the platforms with enrolled devices: Android phones with no policy are not covered by an iOS policy (was: Satisfied)' {
+        $ios = @{ '@odata.type' = '#microsoft.graph.iosCompliancePolicy'; id = 'c1'; displayName = 'iOS'; passcodeRequired = $true; assignments = $script:Assigned }
+        Run @{ 'deviceCompliancePolicies' = @($ios)
+               'managedDevices' = @(@{ id = 'ip1'; operatingSystem = 'iOS'; complianceState = 'compliant' }, @{ id = 'an1'; operatingSystem = 'Android'; complianceState = 'compliant' }) }
+        $f = Verdict 'Test-TPControlIntuneMobilePIN' 'INT-4.4'
+        $f.State  | Should -Be 'Partial'
+        $f.Detail | Should -Match 'not on Android'
+    }
+    It 'INT-4.4: an Android policy without a passcode governs nobody when no Android device is enrolled (was: Partial)' {
+        $ios = @{ '@odata.type' = '#microsoft.graph.iosCompliancePolicy'; id = 'c1'; displayName = 'iOS'; passcodeRequired = $true; assignments = $script:Assigned }
+        $and = @{ '@odata.type' = '#microsoft.graph.androidCompliancePolicy'; id = 'c2'; displayName = 'Android'; passwordRequired = $false; assignments = $script:Assigned }
+        Run @{ 'deviceCompliancePolicies' = @($ios, $and); 'managedDevices' = @(@{ id = 'ip1'; operatingSystem = 'iOS'; complianceState = 'compliant' }) }
+        (Verdict 'Test-TPControlIntuneMobilePIN' 'INT-4.4').State | Should -Be 'Satisfied'
+    }
     It 'INT-4.3 is not "OS-version compliant" when no policy sets a minimum OS version' {
         Run @{ 'deviceCompliancePolicies' = @(@{ '@odata.type' = '#microsoft.graph.windows10CompliancePolicy'; id = 'w'; displayName = 'Win'; assignments = $script:Assigned })
                'managedDevices' = @(1..10 | ForEach-Object { @{ id = "$_"; operatingSystem = 'Windows'; complianceState = 'compliant' } }) }
@@ -658,6 +689,14 @@ Describe 'Intune controls count what enforces something' {
         (Verdict 'Test-TPControlIntuneMobilePIN' 'INT-4.4').State | Should -Be 'NotApplicable' -Because 'no phone is enrolled, so a phone passcode setting governs nothing'
         Run @{ 'managedDevices' = @($win + @{ id = 'm1'; operatingSystem = 'macOS'; complianceState = 'compliant' }) }
         (Verdict 'Test-TPControlIntuneMacEncryption' 'INT-2.4').State | Should -Be 'Gap'
+    }
+    It 'INT-1.3: a compliance policy assigned to nobody is unassigned, never credited (was: counted as assigned)' {
+        # Graph returns an unassigned policy as "assignments": []. Read through
+        # Get-TPObjectField the empty array came back as $null ("not read"), and the
+        # evaluators keep every policy whose IsAssigned is not $false.
+        Run @{ 'deviceCompliancePolicies' = @(@{ '@odata.type' = '#microsoft.graph.windows10CompliancePolicy'; id = 'w'; displayName = 'Draft BitLocker'; bitLockerEnabled = $true; storageRequireEncryption = $false; assignments = @() }) }
+        @((Get-TPRawData -Key 'Intune-DeviceCompliance').Data.CompliancePolicies)[0].IsAssigned | Should -BeExactly $false
+        (Verdict 'Test-TPControlIntune' 'INT-1.3').State | Should -Not -Be 'Satisfied'
     }
     It 'INT-1.5 does not give half credit for enrollment configurations every tenant has' {
         Run @{ 'deviceEnrollmentConfigurations' = $script:Defaults }

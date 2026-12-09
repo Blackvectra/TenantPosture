@@ -121,15 +121,26 @@ function Test-TPControlAICopilotSensitivityLabels {
     if ($null -eq $lic) { return }
     $licensedPhrase = Get-TPCopilotAssignedPhrase -State $lic
 
-    # Labels were read from Purview (section collected) or the Graph fallback;
-    # otherwise "no sensitivity labels" is unknown, not a Gap.
-    if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels') -and (Get-TPObjectField -Item $d -Key 'LabelsRead' -Default $false) -ne $true) {
+    # Labels and their publishing policies come from the Purview collector's sections. A label
+    # no policy publishes cannot be applied by users, so it is counted only when a label policy
+    # exists (the rule PVW-1.4 and PVW-4.3 use). Not read is not assessed, never "no labels".
+    if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "$licensedPhrase, but sensitivity labels were not collected (Purview section not read and the Graph fallback failed); not assessed."
+            -Detail "$licensedPhrase, but sensitivity labels were not collected (the Purview SensitivityLabels section did not run); not assessed."
         return
     }
-    $labelsEnabled  = [bool]($d.SensitivityLabelsEnabled ?? $false)
-    $labelCount     = [int]($d.SensitivityLabelCount ?? 0)
+    $pvwData    = (Get-TPRawData -Key 'Purview').Data
+    $labelCount = @(@(Get-TPObjectField -Item $pvwData -Key 'SensitivityLabels' -Default @()) | Where-Object { $null -ne $_ }).Count
+    $published  = $null
+    if ($labelCount -gt 0) {
+        if (-not (Test-TPCopilotPurviewSection 'LabelPolicies')) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "$labelCount sensitivity label(s) are defined, but label publishing policies were not collected, so whether users (and Copilot's label handling) can use them was not assessed."
+            return
+        }
+        $published = @(@(Get-TPObjectField -Item $pvwData -Key 'LabelPolicies' -Default @()) | Where-Object { $null -ne $_ }).Count -gt 0
+    }
+    $labelsEnabled  = ($labelCount -gt 0)
     $autoLabel      = [bool]($d.AutoLabelPoliciesEnabled ?? $false)
     # $true: the auto-labeling read happened and judged Enabled beside Mode. $false: it did not
     # happen or failed. $null: a results file from before the flag, whose AutoLabelPoliciesEnabled
@@ -141,6 +152,16 @@ function Test-TPControlAICopilotSensitivityLabels {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -RequiredValue 'Sensitivity labels published with an auto-labeling policy turned on (Enabled True) in Mode Enable' `
             -Detail "Sensitivity labels are configured ($labelCount label(s)), but $why; auto-labeling not assessed."
+        return
+    }
+
+    if ($labelsEnabled -and $published -eq $false) {
+        Add-TPFinding -ControlId $cid -State $(if ($autoLabel -and $autoRead -eq $true) { 'Partial' } else { 'Gap' }) `
+            -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -CurrentValue "Labels: $labelCount; label policies: none; Auto-label policies: $(if ($autoLabel) { 'enabled' } else { 'disabled' })" `
+            -RequiredValue 'Sensitivity labels published with an auto-labeling policy turned on (Enabled True) in Mode Enable' `
+            -Detail "$labelCount sensitivity label(s) are defined but no label policy publishes them, so users cannot apply them$(if ($autoLabel) { '; only the enforcing auto-labeling policy labels content' } else { ' and no auto-labeling policy is enforcing' }). Copilot can surface sensitive content that carries no label." `
+            -Remediation $ctrl.Remediation
         return
     }
 
@@ -418,24 +439,42 @@ function Test-TPControlAICopilotInteractionData {
             -RequiredValue 'Unified Audit Log enabled; Copilot interaction events recorded' `
             -Detail 'Copilot interaction events are not being audited: there is no record of who used Copilot, when, or which files and sites it reached, so an insider using Copilot to extract sensitive data leaves no audit trail. (Audit never holds the prompt or response text; that is reached through eDiscovery or DSPM for AI.)' `
             -Remediation $ctrl.Remediation
+    } elseif ([string]$retention -notin @('copilot-location', 'policy-defined') -and -not (Test-TPCopilotPurviewSection 'AppRetentionPolicies')) {
+        # The "Microsoft Copilot experiences" location is read only by
+        # Get-AppRetentionCompliancePolicy; unread, "no covering policy" is unknown.
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'Unified audit logging is on, but app retention policies (the "Microsoft Copilot experiences" location, Get-AppRetentionCompliancePolicy) were not read, so whether Copilot interactions are retained was not assessed.'
     } elseif (($null -eq $retention -or [string]$retention -eq '') -and -not (Test-TPCopilotPurviewSection 'RetentionPolicies')) {
         # Audit is on, but retention policies were not read: whether one
         # covers Copilot is unknown, not "none".
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail 'Unified audit logging is on, but Purview retention policies were not collected, so whether Copilot interactions are retained beyond the default was not assessed.'
-    } elseif ($null -eq $retention -or [string]$retention -eq '') {
+    } elseif ([string]$retention -eq 'unread') {
+        # An app retention policy's applications (or its enabled state) were not read, so
+        # "no policy on the Copilot location" cannot be concluded.
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'Unified audit logging is on, but at least one app retention policy was returned without its applications or enabled state, so whether a policy on the "Microsoft Copilot experiences" location (User:M365Copilot) retains Copilot interactions was not read and is not assessed. Verify in Purview > Data lifecycle management > Retention policies.'
+    } elseif ([string]$retention -notin @('copilot-location', 'policy-defined')) {
+        $legacyNote = if ([string]$retention -eq 'legacy-ended') { ' An enabled policy on the older "Teams chats and Copilot interactions" location exists, but since 2027-01-15 Microsoft Purview treats those policies as Teams-only: they no longer retain or delete Copilot interactions, previously retained ones included.' } else { '' }
         Add-TPFinding -ControlId $cid -State 'Partial' `
             -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' `
             -FrameworkIds $cit `
-            -CurrentValue 'Audit enabled; no enabled retention policy found on the Teams chats and Copilot interactions location' `
-            -RequiredValue 'Audit enabled plus a retention policy covering Copilot interactions' `
-            -Detail 'Unified audit logging is active, so Copilot interaction events are recorded, but no enabled retention policy whose locations were read includes the "Teams chats and Copilot interactions" location. App retention policies (the "Microsoft Copilot experiences" location) are not read by this assessment; confirm in Purview > Data lifecycle management whether one exists. Without retention, interaction content follows default deletion and may not meet legal-hold or regulated-industry requirements.' `
+            -CurrentValue $(if ($legacyNote) { 'Audit enabled; only a Teams chats and Copilot interactions policy, which no longer covers Copilot' } else { 'Audit enabled; no enabled retention policy found on the Microsoft Copilot experiences or Teams chats and Copilot interactions location' }) `
+            -RequiredValue 'Audit enabled plus an enabled retention policy on the Microsoft Copilot experiences location' `
+            -Detail "Unified audit logging is active, so Copilot interaction events are recorded, but no enabled app retention policy includes the `"Microsoft Copilot experiences`" location (User:M365Copilot).$legacyNote Without retention, interaction content follows default deletion and may not meet legal-hold or regulated-industry requirements." `
             -Remediation $ctrl.Remediation
+    } elseif ([string]$retention -eq 'policy-defined') {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' `
+            -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' `
+            -FrameworkIds $cit `
+            -CurrentValue 'Audit enabled; Copilot retained through the Teams chats and Copilot interactions location until 2027-01-15' `
+            -RequiredValue 'Audit enabled + retention policy covering Copilot' `
+            -Detail 'Unified audit logging is active and an enabled policy on the older "Teams chats and Copilot interactions" location retains Copilot interactions today. From 2027-01-15 Microsoft Purview treats those policies as Teams-only and they stop covering Copilot, previously retained interactions included; create a policy on the "Microsoft Copilot experiences" location before then. Audit records who used Copilot, when and which resources it reached; the prompt and response text is reached through eDiscovery or DSPM for AI.'
     } else {
         Add-TPFinding -ControlId $cid -State 'Satisfied' `
             -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' `
             -FrameworkIds $cit `
-            -CurrentValue 'Audit enabled; explicit Copilot retention policy in place' `
+            -CurrentValue 'Audit enabled; retention policy on the Microsoft Copilot experiences location' `
             -RequiredValue 'Audit enabled + retention policy covering Copilot' `
             -Detail 'Unified audit logging is active and a retention policy covers Copilot interactions. Audit records who used Copilot, when and which resources it reached; the prompt and response text is reached through eDiscovery or DSPM for AI.'
     }

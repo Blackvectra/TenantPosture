@@ -8,8 +8,10 @@
 #          ModernGroup). It doesn't show the actual workload on which the policy is applied", and
 #          that -DistributionDetail returns "accurate values for the ... *Location properties".
 #
-# Data consumed: Purview (RetentionPolicies: Enabled, LocationsRead, Locations, AdaptiveScopes).
-# Graph scopes / cmdlets: none (Get-RetentionCompliancePolicy is read by the Purview collector).
+# Data consumed: Purview (RetentionPolicies: Enabled, LocationsRead, Locations, AdaptiveScopes;
+#                AppRetentionPolicies: Enabled, Applications).
+# Graph scopes / cmdlets: none (Get-RetentionCompliancePolicy and Get-AppRetentionCompliancePolicy
+#                are read by the Purview collector).
 
 function Get-TPRetentionPolicyLocations {
     <#
@@ -63,20 +65,56 @@ function Get-TPRetentionCoverage {
     }
 }
 
+# The day Microsoft Purview starts treating "Teams chats and Copilot interactions" policies as
+# Teams-only: from then they no longer retain or delete Microsoft 365 Copilot interactions,
+# previously retained ones included. https://learn.microsoft.com/purview/create-retention-policies
+$script:TPLegacyCopilotRetentionEnd = [datetime]::new(2027, 1, 15, 0, 0, 0, [DateTimeKind]::Utc)
+
 function Get-TPCopilotRetentionCoverage {
     <#
     .SYNOPSIS
-        'policy-defined' when an enabled retention policy, whose locations were read, includes
-        the "Teams chats and Copilot interactions" location (TeamsChatLocation); otherwise $null.
+        How Copilot interactions are retained, judged from policy locations:
+        'copilot-location'  an enabled app retention policy includes User:M365Copilot
+                            ("Microsoft Copilot experiences");
+        'policy-defined'    only an enabled policy on the older "Teams chats and Copilot
+                            interactions" location (TeamsChatLocation), before 2027-01-15;
+        'legacy-ended'      only such an older policy, on or after 2027-01-15, when it no
+                            longer covers Copilot;
+        'unread'            no positive coverage, but an app retention policy that is not known
+                            to be disabled had its applications not read, or names
+                            User:M365Copilot with its enabled state not read: coverage unknown;
+        $null               no covering policy among those read.
     .DESCRIPTION
         Judged from the location, never the policy name or Workload (Microsoft: Workload "doesn't
-        show the actual workload"). The "Microsoft Copilot experiences" location belongs to
-        Get-AppRetentionCompliancePolicy, which is not collected, so $null means "no covering
-        policy found among those read", not "none exists".
+        show the actual workload"). $null means "no covering policy found among those read", not
+        "none exists": the caller checks whether both retention sections were read. An app
+        policy's Applications is $null when the cmdlet did not return it (not read) and an
+        empty list when it returned none; only a read list can rule the location out.
         https://learn.microsoft.com/purview/retention-cmdlets
     #>
     [CmdletBinding()]
-    param([AllowNull()] [object[]] $Policies)
+    param([AllowNull()] [object[]] $Policies, [AllowNull()] [object[]] $AppPolicies, [datetime] $AsOf = [datetime]::UtcNow)
+    $unread = $false
+    foreach ($a in @($AppPolicies)) {
+        if ($null -eq $a) { continue }
+        # Enabled can be a string in replayed JSON; 'True' covers, 'False' never does, anything else is unread.
+        $en = "$(Get-TPObjectField -Item $a -Key 'Enabled' -Default $null)"
+        if ($en -eq 'False') { continue }
+        # Read the field directly and assign inside each branch: a function's output, or an
+        # if-expression's, unrolls an empty list to $null.
+        $apps = $null
+        if ($a -is [System.Collections.IDictionary]) {
+            if ($a.Contains('Applications')) { $apps = $a['Applications'] }
+        } elseif ($null -ne $a.PSObject.Properties['Applications']) {
+            $apps = $a.PSObject.Properties['Applications'].Value
+        }
+        if ($null -eq $apps) { $unread = $true; continue }
+        if (@(@($apps) | Where-Object { "$_" -match '(^|:)M365Copilot$' }).Count -gt 0) {
+            if ($en -eq 'True') { return 'copilot-location' }
+            $unread = $true
+        }
+    }
+    $legacy = $false
     foreach ($p in @($Policies)) {
         if ($null -eq $p) { continue }
         # Enabled can be a string in replayed JSON; only a positive true counts.
@@ -84,7 +122,10 @@ function Get-TPCopilotRetentionCoverage {
         if ("$(Get-TPObjectField -Item $p -Key 'LocationsRead' -Default $null)" -ne 'True') { continue }
         $loc  = Get-TPObjectField -Item $p -Key 'Locations' -Default $null
         $chat = @(Get-TPObjectField -Item $loc -Key 'TeamsChat' -Default @()) | Where-Object { "$_" -ne '' }
-        if (@($chat).Count -gt 0) { return 'policy-defined' }
+        if (@($chat).Count -gt 0) { $legacy = $true; break }
     }
-    return $null
+    if ($legacy -and $AsOf.ToUniversalTime() -lt $script:TPLegacyCopilotRetentionEnd) { return 'policy-defined' }
+    if ($unread) { return 'unread' }
+    if (-not $legacy) { return $null }
+    return 'legacy-ended'
 }
