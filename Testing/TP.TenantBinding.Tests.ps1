@@ -53,7 +53,7 @@ Describe 'F302: -FromResults with -TenantDomain republishes only the named clien
                     Notes = 'test'; Active = $true }) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $script:Clients -Encoding utf8
 
         $script:Republish = {
-            param([string] $Label, $TenantId)
+            param([string] $Label, $TenantId, [string] $ExtraArgs = '')
             $meta = [ordered]@{ TenantDomain = $script:Domain; AssessmentDate = '2026-12-07'; ToolVersion = '4.14.3' }
             if ($TenantId) { $meta['TenantId'] = $TenantId }
             $results = Join-Path $script:Tmp "$Label-results.json"
@@ -65,7 +65,7 @@ Describe 'F302: -FromResults with -TenantDomain republishes only the named clien
             $old = $env:PSModulePath
             try {
                 $env:PSModulePath = $script:Mods + [IO.Path]::PathSeparator + $env:PSModulePath
-                $cmd = "& '$(Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')' -FromResults '$results' -TenantDomain '$($script:Domain)' -ClientsFile '$($script:Clients)' -NonInteractive -SkipReportSite -OutputPath '$out'; exit `$LASTEXITCODE"
+                $cmd = "& '$(Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')' -FromResults '$results' -TenantDomain '$($script:Domain)' -ClientsFile '$($script:Clients)' -NonInteractive -SkipReportSite -OutputPath '$out' $ExtraArgs; exit `$LASTEXITCODE"
                 $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
                 $code = $LASTEXITCODE
             } finally { $env:PSModulePath = $old }
@@ -90,6 +90,22 @@ Describe 'F302: -FromResults with -TenantDomain republishes only the named clien
         $r = & $script:Republish 'same' $script:ClientId.ToUpperInvariant()
         $r.Text | Should -Not -Match 'Tenant mismatch on -FromResults' -Because $r.Text
         @($r.Written | Where-Object Name -like '*-results.json').Count | Should -Be 1 -Because $r.Text
+    }
+    # Codex review on #345: automation that keeps its app-only credentials when it
+    # switches to report-only mode skipped the tenant lookup, so every replay was
+    # refused as "could not resolve a tenant ID".
+    It 'with explicit app-only credentials, republishes the named client''s file' {
+        $creds = "-AppId '22222222-3333-4444-8555-666666666666' -TenantId '$($script:ClientId)' -CertificateThumbprint '0123456789ABCDEF0123456789ABCDEF01234567'"
+        $r = & $script:Republish 'creds-same' $script:ClientId $creds
+        $r.Text | Should -Not -Match 'could not resolve a tenant ID' -Because $r.Text
+        @($r.Written | Where-Object Name -like '*-results.json').Count | Should -Be 1 -Because $r.Text
+    }
+    It 'with explicit app-only credentials, still refuses another tenant''s file' {
+        $creds = "-AppId '22222222-3333-4444-8555-666666666666' -TenantId '$($script:ClientId)' -CertificateThumbprint '0123456789ABCDEF0123456789ABCDEF01234567'"
+        $r = & $script:Republish 'creds-other' '99999999-8888-4777-8666-555555555555' $creds
+        $r.Code | Should -Be 4 -Because $r.Text
+        $r.Text | Should -Match 'is for tenant 99999999-8888-4777-8666-555555555555, not'
+        $r.Written.Count | Should -Be 0
     }
 }
 
