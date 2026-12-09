@@ -7,9 +7,10 @@
 #          Invoke-TPAssessment.ps1, Start-TPViewer.ps1, Register-TPTenant.ps1 and
 #          Invoke-TPDistributionListAssessment.ps1 dot-source this file BEFORE the module
 #          is imported (as they do Resolve-TPProfilePath.ps1), so one definition serves all.
-#          Invoke-TPAIAnalysis.ps1 uses both, with Import-TPEntryModule -Loader, and the offline
-#          scripts New-TPAiUseReview.ps1, New-TPFleetDashboard.ps1, New-TPDriftReport.ps1,
-#          New-TPRemediationProof.ps1 and Compare-TPTenantBaseline.ps1 import through
+#          Invoke-TPAIAnalysis.ps1 uses both, with Import-TPEntryModule -Loader, and every
+#          offline script (the New-TP*.ps1 views and reports, Compare-TPTenantBaseline.ps1,
+#          Get-TPBaselinePlan.ps1, Get-TPControlStatus.ps1 and the Import-TP*Questionnaire.ps1
+#          scripts; TP.ProfileConsistency.Tests.ps1 lists them) imports through
 #          Import-TPEntryModule -Loader: they work on saved files, so they import the loader
 #          (.psm1), not the manifest, whose RequiredModules include the Graph module.
 #
