@@ -42,6 +42,7 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 | `New-TPDriftReport.ps1` | **Offline, internal.** Drift for scheduled monitoring: the controls that got worse since the previous run of one tenant, then the controls that stopped being assessed (kept apart from regressions), then improvements. HTML and Markdown, a result object with `-PassThru`, and an exit code a scheduler can act on (5 regressions, 6 newly not assessed, 4 could not compare). See [Scheduled drift monitoring](#scheduled-drift-monitoring) |
 | `New-TPHipaaReport.ps1` | **Offline, client-facing.** The HIPAA Security Rule report as HTML and PDF from a saved full-run results file: what was verified in Microsoft 365, what needs attention, what could not be checked, and the documentation checklist. `-ClientName`, `-PreparedBy`, `-Profile`, `-NoPdf`. See [Client-facing HIPAA report](#client-facing-hipaa-report-pdf) |
 | `New-TPAiUseReview.ps1` | **Offline, client-facing.** The AI use readiness review as HTML (and PDF with `-Pdf`) from a saved full-run results file: what the assessment observed about Microsoft Copilot seats and Copilot Studio agents, which recorded settings support AI use of the tenant's data, which need attention, what the organization itself has to decide and record, and the next steps by what each needs. A Copilot deployment gate over the approved blocker controls (not ready / no blockers found in the controls checked / cannot be determined), and with `-User` what each named account still needs. No score. `-ClientName`, `-PreparedBy`, `-Profile`, `-HIPAA` (ePHI wording only), `-User`, `-Pdf`. See [AI use readiness review](#ai-use-readiness-review-client-facing), [`docs/TP-AI-USE-REVIEW.md`](docs/TP-AI-USE-REVIEW.md) and, for government-cloud clients, [`docs/TP-COPILOT-VENDOR-EVIDENCE.md`](docs/TP-COPILOT-VENDOR-EVIDENCE.md) |
+| `Invoke-TPAIAnalysis.ps1` | **Offline, optional, off by default.** AI commentary on a saved `-results.json` with the operator's own Anthropic API key (ADR 0002): developer and performance commentary from run evidence, and with `-IncludeTenantData` tenant and framework commentary from control states and an explanation of the AI use review's Copilot deployment gate (the gate is the tool's outcome, never the model's). Sends an allowlisted extract with no tenant or user identifiers and no free text, writes the exact request as a manifest first, is a dry run without `-Send`, and never changes a finding, score or report. See [`docs/TP-AI-COMMENTARY.md`](docs/TP-AI-COMMENTARY.md) |
 | `Compare-TPTenantBaseline.ps1` | **Offline, internal.** Compares two tenants (a prospect and an existing client, say) against the NRG Security Baseline from two `-results.json` files. Any tier; only controls required at both are compared. Markdown, HTML and CSV; `-Anonymize` labels the tenants A and B. See [`docs/TP-TENANT-COMPARISON.md`](docs/TP-TENANT-COMPARISON.md) |
 
 ---
@@ -423,6 +424,7 @@ New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness revi
 New-TPPhysicalReviewQuestionnaire.ps1 ← Offline physical / off-tenant questionnaire for one client (connects to nothing)
 Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnaire PDF into Config/physical-review (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
+Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
 TenantPosture.psd1               ← Module manifest (546 exports, dependency declarations)
 
@@ -473,6 +475,8 @@ Mcp/                              Local MCP server (stdio JSON-RPC, tools, reade
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
 
+AI/      (6 files)                Optional AI commentary: allowlisted payloads (run evidence, control states, AI readiness review), configuration and key, Claude request, answer validation, reports; NOT loaded by the module
+
 Publishers/                       (34 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
@@ -493,7 +497,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          181 Pester suites — the FULL suite gates every PR
+Testing/                          182 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -910,7 +914,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **181 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **182 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -968,7 +972,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (181 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (182 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1004,4 +1008,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 546 exported functions · full Pester suite (181 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 546 exported functions · full Pester suite (182 suites) gating CI*

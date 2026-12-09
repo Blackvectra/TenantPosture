@@ -1,0 +1,12 @@
+{
+  "Comment": "Models the AI commentary (Invoke-TPAIAnalysis.ps1) may call, with Anthropic first-party list prices in USD per million tokens. Used only to cap and record spend; your invoice is the authority. Update PricesAsOf when you change a price.",
+  "PricesAsOf": "2026-11-03",
+  "PriceSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "DefaultModel": "claude-opus-5-5",
+  "Models": {
+    "claude-opus-5-5":   { "InputPerMTok": 4.00, "OutputPerMTok": 20.00 },
+    "claude-sonnet-5-5": { "InputPerMTok": 2.00, "OutputPerMTok": 10.00 },
+    "claude-haiku-5-5":  { "InputPerMTok": 0.10, "OutputPerMTok": 0.50 },
+    "claude-opus-4-8":   { "InputPerMTok": 5.00, "OutputPerMTok": 25.00 }
+  }
+}
