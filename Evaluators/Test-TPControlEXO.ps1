@@ -381,8 +381,11 @@ function Test-TPControlEXOAntiPhish {
         Add-TPDefenderUnavailableFinding -ControlId 'EXO-1.5' -Control $control -FrameworkIds $citations -Section $ap -Feature 'Anti-phishing impersonation protection'
         return
     }
+    # Impersonation protection is a Defender for Office 365 setting: the preset that governs it is the one
+    # whose ATP protection-policy rule is on, which may cover other recipients than its EOP rule
+    # (Learn, "Preset security policies in EOP and Microsoft Defender for Office 365").
     $inForce = Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
-        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP'
+        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP'
     $f = { param($p, $k) Get-TPObjectField -Item $p -Key $k -Default $null }
     $pass = { param($p)
         (& $f $p 'EnableOrganizationDomainsProtection') -eq $true -and [string](& $f $p 'TargetedDomainProtectionAction') -notin @('','NoAction') -and
@@ -1411,8 +1414,11 @@ function Test-TPControlEXOPriorityAccountProtection {
     # Protection is real only in a policy that applies (enabled rule, enabled
     # preset, or the default), with users listed AND an action other than
     # NoAction — NoAction is Microsoft's default and detects without acting.
+    # Impersonation protection is a Defender for Office 365 setting: the preset that governs it is the one
+    # whose ATP protection-policy rule is on, which may cover other recipients than its EOP rule
+    # (Learn, "Preset security policies in EOP and Microsoft Defender for Office 365").
     $inForce = @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
-        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP')
+        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP')
     $users = { param($p) @(Get-TPObjectField -Item $p -Key 'TargetedUsersToProtect' -Default @() | Where-Object { $_ }) }
     # EnableTargetedUserProtection is tri-state: only a value read as True lists
     # users as protected; one not read is unknown and named below.

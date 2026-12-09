@@ -272,8 +272,8 @@ Describe 'Purview Security & Compliance sections' {
         BeforeAll {
             function script:Set-Pvw([hashtable] $Data) {
                 Clear-TPState
-                $base = @{ UnifiedAuditEnabled = $true; AuditConfig = @{ Source = 'ExchangeOnline' }; DLPPolicies = @(); AuditRetentionPolicies = @()
-                           SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; AuditRetentionPolicies = 'Collected' } }
+                $base = @{ UnifiedAuditEnabled = $true; AuditConfig = @{ Source = 'ExchangeOnline' }; DLPPolicies = @(); DLPRules = @(); AuditRetentionPolicies = @()
+                           SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; DLPRules = 'Collected'; AuditRetentionPolicies = 'Collected' } }
                 foreach ($k in $Data.Keys) { $base[$k] = $Data[$k] }
                 Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'Purview'; CollectedAt = '2026-09-25T00:00:00Z'; Success = $true; Data = $base })
                 Test-TPControlPurview | Out-Null
@@ -291,10 +291,24 @@ Describe 'Purview Security & Compliance sections' {
             St 'PVW-1.2' | Should -Be 'NotApplicable'
         }
         It 'PVW-1.3: an enforced DLP policy passes, test mode is part-way, none is a Gap' {
-            Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') }) }; St 'PVW-1.3' | Should -Be 'Satisfied'
+            Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') }); DLPRules = @(@{ Name = 'PII rule'; ParentPolicyName = 'PII'; Disabled = $false }) }; St 'PVW-1.3' | Should -Be 'Satisfied'
             Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $false; Mode = 'TestWithNotifications' }) };   St 'PVW-1.3' | Should -Be 'Partial'
             Set-Pvw @{ DLPPolicies = @(@{ Name = 'PII'; Enabled = $false; Mode = 'Disable' }) };                 St 'PVW-1.3' | Should -Be 'Gap'
             Set-Pvw @{};                                                                                           St 'PVW-1.3' | Should -Be 'Gap'
+        }
+        # A DLP policy's conditions and actions are its rules: an enforced policy
+        # with no enabled rule detects and blocks nothing.
+        It 'PVW-1.3: an enforced policy with no enabled rule is a Gap, never a pass (was: Satisfied from the policy alone)' {
+            $pol = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') })
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @() };                                                                  St 'PVW-1.3' | Should -Be 'Gap'
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @(@{ Name = 'r'; ParentPolicyName = 'PII'; Disabled = $true }) };      St 'PVW-1.3' | Should -Be 'Gap'
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @(@{ Name = 'r'; ParentPolicyName = 'Other'; Disabled = $false }) };    St 'PVW-1.3' | Should -Be 'Gap'
+        }
+        It 'PVW-1.3: rules not read, or a rule whose Disabled flag was not read, is not assessed' {
+            $pol = @(@{ Name = 'PII'; Enabled = $true; Mode = 'Enable'; Workloads = @('Exchange') })
+            Set-Pvw @{ DLPPolicies = $pol; SectionStatus = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; DLPRules = 'Failed'; AuditRetentionPolicies = 'Collected' } }
+            St 'PVW-1.3' | Should -Be 'NotApplicable'
+            Set-Pvw @{ DLPPolicies = $pol; DLPRules = @(@{ Name = 'r'; ParentPolicyName = 'PII'; Disabled = $null }) };      St 'PVW-1.3' | Should -Be 'NotApplicable'
         }
     }
 }

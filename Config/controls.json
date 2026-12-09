@@ -838,7 +838,7 @@
         "PCIDSS": "Req 5.4.1",
         "ISO27001": "A.8.7, A.8.23"
       },
-      "LicenseRequirement": "Included (EOP)"
+      "LicenseRequirement": "Defender for Office 365 Plan 1 (M365 Business Premium)"
     },
     {
       "ControlId": "DEF-1.6",
