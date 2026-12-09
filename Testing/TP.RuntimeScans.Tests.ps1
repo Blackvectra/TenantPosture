@@ -77,7 +77,7 @@ Describe 'Runtime scans: the dynamic scan of the web GUI and the image scan' {
             # Without -silent, zap-baseline.py downloads rule add-ons at start and the
             # rules that judge a pull request are whatever was published that day,
             # not what the pinned image ships.
-            $script:Dast | Should -Match 'zap-baseline\.py[^\n]* -z "-silent"'
+            $script:Dast | Should -Match 'zap-baseline\.py[^\n]* -z "-silent[ "]'
             $script:Dast | Should -Match 'cp \.zap/rules\.tsv zap-wrk/rules\.tsv'
             # The container must reach the loopback server and send the Host header
             # the request policy requires; only host networking gives it both.
@@ -98,7 +98,13 @@ Describe 'Runtime scans: the dynamic scan of the web GUI and the image scan' {
         It 'starts the real server headless over the fixture and proves the run index lists it before scanning' {
             $script:Dast | Should -Match '\. \./Lib/Start-TPWebServer\.ps1; Start-TPWebServer -Port 8765 -ScriptDir \(Get-Location\)\.Path -OutputRoot \$env:TP_SCAN_OUTPUT -NoBrowser'
             $script:Dast | Should -Match '\./tools/New-TPWebScanFixture\.ps1 -Path'
-            $script:Dast | Should -Match 'curl -fsS http://127\.0\.0\.1:8765/api/runs \| grep -q SCANTENANT'
+            $script:Dast | Should -Match 'curl -fsS -H "Cookie: tp_gui_8765=\$\{key\}" http://127\.0\.0\.1:8765/api/runs \| grep -q SCANTENANT'
+            # The launch key (F101): the scan reads it from the server's log, masks it,
+            # checks that a request without it is refused, and has ZAP send it.
+            $script:Dast | Should -Match 'grep -oE ''\\\?key=\[0-9a-f\]\{64\}'''
+            $script:Dast | Should -Match '::add-mask::\$\{key\}'
+            $script:Dast | Should -Match '!= "403"'
+            $script:Dast | Should -Match 'replacer\.full_list\(0\)\.replacement=tp_gui_8765=\$\{TP_GUI_KEY\}'
             $script:Dast | Should -Match 'Install-TPPinnedModule\.ps1 -Name Pode'
         }
 
@@ -135,7 +141,7 @@ Describe 'Runtime scans: the dynamic scan of the web GUI and the image scan' {
 
         It 'runs the plan in the pinned image on host networking, silently, and judges the report with the gate script' {
             $script:Dast | Should -Match '(?m)^  zap-active:'
-            $script:Dast | Should -Match 'docker run --rm --network host -e TP_ZAP_OUT=/zap/wrk [^\n]*"\$\{image\}" \\\s+zap\.sh -cmd -silent -autorun /zap/wrk/active-scan\.yaml'
+            $script:Dast | Should -Match 'docker run --rm --network host -e TP_ZAP_OUT=/zap/wrk [^\n]*"\$\{image\}" \\\s+zap\.sh -cmd -silent \$\{replacer\} -autorun /zap/wrk/active-scan\.yaml'
             $script:Dast | Should -Match '\./tools/Test-TPZapActiveScan\.ps1 -ReportPath zap-active/zap-active-report\.json'
             $script:Dast | Should -Match "if: always\(\) && hashFiles\('zap-active/zap-active-report\.\*'\) != ''"
         }

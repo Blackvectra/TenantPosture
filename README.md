@@ -188,7 +188,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-DistributionListsOnly` | The distribution-list scan: signs in to Exchange Online only and writes `<tenant>-<time>-distribution-lists.txt` and `.csv` (members, settings, who can reach each list, the recommendation). Read-only; every other area is not assessed. See [Distribution-list scan](#distribution-list-scan--distributionlistsonly). Not part of `-AllFiles`. |
 | `-MaxMembersPerList`, `-MaxLists` | Bounds for the distribution-list scan: members read per list (default 500) and lists read per run (default 5000). A larger list or tenant is reported as truncated, never as complete. |
 | `-MonthlyReport`, `-MonthlyDeltaPath`, `-MonthlyPriorPath` | Monthly MSP report. Work state comes from the delta `.psd1`, the trend from last month's JSON. |
-| `-FromResults` | Republish every report from a saved results JSON, without signing in. |
+| `-FromResults` | Republish every report from a saved results JSON, without signing in. With `-TenantDomain`, the file must record that client's tenant ID; a file for another tenant, or one that records none, is refused (exit 4) before anything is written. |
 | `-BaselineResults` | Compare with a prior results JSON (delta report). |
 | `-ScubaResultsPath` | A ScubaGear `ScubaResults.csv` or `ScubaResults_<id>.json` (one file, not the folder). A file that is not a ScubaGear result is reported and skipped; the site is still built. The report site shows each mapped result beside the NRG control as an independent comparison (a separate standard, never a score). |
 | `-SkipReportSite` | The multi-page report site (`<base>-report/`: landing page, one page per workload, `ActionPlan.csv`) is written automatically with every run that writes reports and with `-FromResults`; this turns it off. |
@@ -291,6 +291,14 @@ login via GDAP — the same multi-tenant model as the batch assessment.
 terminal flow. It is a Pode-backed loopback server on `127.0.0.1:8765`; it never
 exposes itself to the network and never sends tenant data anywhere. It lists the
 runs already in the output folder and shows each one's HTML report inline.
+
+Only the browser it opens can use it. Each start makes a new random launch key; the
+address it opens (and prints) carries it once, `http://127.0.0.1:8765/?key=...`, and the
+server answers that with a cookie that only this browser sends back to this port. Any
+request without the key or that cookie is refused with 403, so another program or user on
+the same machine cannot read the reports. If the browser does not open, copy the printed
+address. Restarting the viewer makes a new key; an old tab then gets 403 until it is
+reopened from the new address.
 
 It is a viewer only. It starts no assessment, signs in to nothing and accepts no
 request that changes anything: every route is a GET. Run an assessment from the
@@ -493,7 +501,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          181 Pester suites — the FULL suite gates every PR
+Testing/                          182 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -910,7 +918,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **181 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **182 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -968,7 +976,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (181 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (182 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1004,4 +1012,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 546 exported functions · full Pester suite (181 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 546 exported functions · full Pester suite (182 suites) gating CI*
