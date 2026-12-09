@@ -134,6 +134,27 @@ Describe 'Profile consistency' {
             $out | Should -Match 'UNSET=True'
         }
 
+        It 'Import-TPEntryModule -Loader imports the loader (.psm1) under the same profile rules' {
+            # The offline AI commentary needs this: the manifest's RequiredModules (the Graph
+            # module) must not be needed to read a saved file. A good name imports the loader;
+            # a bad one is refused with exit code 4 before anything loads; TP_PROFILE is put back.
+            $lib = (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1').Replace("'", "''")
+            $res = (Join-Path $script:Root 'Lib' 'Resolve-TPProfilePath.ps1').Replace("'", "''")
+            $root = $script:Root.Replace("'", "''")
+            $cmd = "`$env:TP_PROFILE = 'before'; . '$res'; . '$lib'; " +
+                "`$r = Import-TPEntryModule -ScriptDir '$root' -ProfileName example -Loader; 'OK=' + `$r.ExitCode; " +
+                "'PATH=' + (Get-Module TenantPosture).Path; 'AFTER=' + `$env:TP_PROFILE; " +
+                "Remove-Module TenantPosture -Force; `$b = Import-TPEntryModule -ScriptDir '$root' -ProfileName nosuchprofile -Loader; " +
+                "'BAD=' + `$b.ExitCode; 'BADMSG=' + `$b.Message; 'LOADED=' + [bool](Get-Module TenantPosture)"
+            $out = & $script:Pwsh -NoProfile -Command $cmd 2>&1 | Out-String
+            $out | Should -Match 'OK=0'
+            $out | Should -Match 'PATH=.*TenantPosture\.psm1'
+            $out | Should -Match 'AFTER=before'
+            $out | Should -Match 'BAD=4'
+            $out | Should -Match "BADMSG=Profile 'nosuchprofile'"
+            $out | Should -Match 'LOADED=False'
+        }
+
         It 'the entry scripts that replaced its modes stop with exit code 4 on a profile that does not exist' {
             foreach ($f in 'Start-TPViewer.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
                 $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) -Profile nosuchprofile -OutputPath (Join-Path $TestDrive 'out') 2>&1 | Out-String

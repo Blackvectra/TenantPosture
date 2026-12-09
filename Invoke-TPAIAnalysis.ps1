@@ -104,10 +104,11 @@ if ($badCategory.Count -or $Category.Count -eq 0) {
 $root = $PSScriptRoot
 # Only these files are loaded here. The module is imported later, and only for
 # the readiness categories (offline review, no connect call). The output folder
-# goes through Resolve-TPEntryOutputPath (Lib/Initialize-TPEntryScript.ps1), the
-# one definition the entry scripts share.
+# and that import go through Lib/Initialize-TPEntryScript.ps1, the one definition
+# the entry scripts share.
 . (Join-Path $root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
 . (Join-Path $root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+. (Join-Path $root 'Lib' 'Resolve-TPProfilePath.ps1')
 . (Join-Path $root 'Lib' 'Initialize-TPEntryScript.ps1')
 # The report's own counting rules, so the payload's counts are the report's:
 # worst state per control and per linked group, and the dependency split. Pure
@@ -169,11 +170,17 @@ if ($plan.Count -gt $cfg.MaxRequestsPerRun) {
 # makes); nothing here connects to a tenant.
 $review = $null
 if (@($plan | Where-Object Kind -eq 'readiness').Count) {
+    # -Loader imports TenantPosture.psm1, not the manifest, whose RequiredModules
+    # (Microsoft.Graph.Authentication) an offline run on a saved file must not need. The
+    # helper refuses a TP_PROFILE that names no profile and puts TP_PROFILE back. Its own
+    # codes (1 load failure, 4 bad profile) are not this script's: here exit 1 means the
+    # API key, so any failure to import is fatal (4).
+    $entryImport = Import-TPEntryModule -ScriptDir $root -ProfileName '' -Loader
+    if ($entryImport.ExitCode -ne 0) {
+        Write-Host "[x] The AI use review could not be computed: $($entryImport.Message)" -ForegroundColor Red
+        exit 4
+    }
     try {
-        # The loader (.psm1), as every offline script imports it, not Import-TPEntryModule:
-        # that imports the manifest, whose RequiredModules (Microsoft.Graph.Authentication)
-        # an offline run on a saved file must not need.
-        Import-Module (Join-Path $root 'TenantPosture.psm1') -Force -ErrorAction Stop
         $runRecord = Read-TPRunRecord -Path $full
         if ($runRecord.IsIncidentResponse) { throw 'That file is an incident-response output, not an assessment.' }
         $reviewScope = Get-TPAiUseReviewScope -Path $full

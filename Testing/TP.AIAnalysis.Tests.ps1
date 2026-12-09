@@ -945,6 +945,18 @@ Describe 'AI commentary (BYOK)' {
             Test-Path $script:ROut | Should -BeFalse
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
+        It 'a TP_PROFILE that names no profile stops the readiness run (exit 4) before anything is written' {
+            Mock Invoke-WebRequest { throw 'must not be called' }
+            $before = $env:TP_PROFILE
+            try {
+                $env:TP_PROFILE = 'no-such-profile-tp'
+                Invoke-REntry @{ Category = 'ai_readiness'; IncludeTenantData = $true } | Should -Be 4
+            } finally {
+                if ($null -eq $before) { Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue } else { $env:TP_PROFILE = $before }
+            }
+            Test-Path $script:ROut | Should -BeFalse
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
         It 'a dry run puts one readiness request in the manifest, with no identifiers' {
             Mock Invoke-WebRequest { throw 'must not be called' }
             Invoke-REntry @{ Category = 'ai_readiness,governance,licensing'; IncludeTenantData = $true; Sector = 'healthcare' } | Should -Be 0
@@ -1006,13 +1018,13 @@ Describe 'AI commentary (BYOK)' {
             $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
             $cmds = @($calls | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
             $cmds | Where-Object { $_ -match '\A(Connect-|Invoke-MgGraphRequest|Get-Mg|Get-Cs|Get-EXO|Invoke-Expression|iex|Start-Process|Invoke-Command|Invoke-RestMethod|Add-Type)' } | Should -BeNullOrEmpty
-            # One import, of the loader (.psm1) as every offline script does: the manifest's
-            # RequiredModules (Graph) must not be needed to read a saved file. Not through
-            # Import-TPEntryModule, which imports the manifest.
-            $imports = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' })
+            # One import, through the shared entry helper with -Loader (TenantPosture.psm1):
+            # the manifest's RequiredModules (Graph) must not be needed to read a saved file.
+            # The script itself never calls Import-Module.
+            @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' }) | Should -BeNullOrEmpty
+            $imports = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' })
             $imports.Count | Should -Be 1
-            $imports[0].Extent.Text | Should -Match "'TenantPosture\.psm1'"
-            @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' }) | Should -BeNullOrEmpty
+            $imports[0].Extent.Text | Should -Match '-Loader\b'
             $ifs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match "Kind -eq 'readiness'" }, $true))
             $ifs.Count | Should -Be 1
             $ifs[0].Extent.StartOffset | Should -BeLessThan $imports[0].Extent.StartOffset
@@ -1020,10 +1032,11 @@ Describe 'AI commentary (BYOK)' {
             @($calls | Where-Object { $_.GetCommandName() -eq 'Resolve-TPEntryOutputPath' }).Count | Should -Be 1
             (Get-Content $script:Entry -Raw) | Should -Not -Match 'Connect-TPServices'
             # It dot-sources exactly these Lib helpers: escaping, the file
-            # writer, the entry scripts' output-folder rule, and the report's
+            # writer, the profile path Import-TPEntryModule reads, the entry
+            # scripts' output-folder and import rules, and the report's
             # counting rules (field read, link map, scoring, dependency split). Any other Lib file is a change
             # to this boundary and is named here first.
-            $libHelpers = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Initialize-TPEntryScript.ps1', 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1')
+            $libHelpers = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Resolve-TPProfilePath.ps1', 'Initialize-TPEntryScript.ps1', 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1')
             $libNames = @(Get-ChildItem (Join-Path $script:Root 'Lib') -Filter *.ps1 -Recurse | ForEach-Object Name)
             $named = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value | Where-Object { $_ -in $libNames } | Sort-Object -Unique)
             $named | Should -Be @($libHelpers | Sort-Object)
