@@ -249,6 +249,33 @@ Describe 'MCP server: protocol over a real child process' {
         $script:Default.Err | Should -Match 'tenantposture-mcp'
     }
 
+    # F102 / F203: the tools open only once initialize is answered, initialize
+    # happens once, and the initialized notification opens nothing by itself.
+    It 'refuses tools/list and tools/call before initialize, and answers ping' {
+        $r = & $script:Serve @(
+            (& $script:Request 1 'ping' $null)
+            (& $script:Request 2 'tools/list' $null)
+            (& $script:Call 3 'tenantposture_list_runs'))
+        $r.ById[1].ContainsKey('result') | Should -BeTrue
+        $r.ById[2]['error']['code'] | Should -Be -32002
+        $r.ById[3]['error']['code'] | Should -Be -32002
+    }
+    It 'the initialized notification before initialize opens nothing' {
+        $r = & $script:Serve @(
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            (& $script:Request 2 'tools/list' $null))
+        $r.ById[2]['error']['code'] | Should -Be -32002
+    }
+    It 'refuses a second initialize and keeps the version first negotiated' {
+        $r = & $script:Serve (@(& $script:Init '2025-11-25') + @(
+            (& $script:Request 5 'initialize' ([ordered]@{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'pester'; version = '1' } }))
+            (& $script:Request 6 'tools/list' $null)))
+        $r.ById[0]['result']['protocolVersion'] | Should -Be '2025-11-25'
+        $r.ById[5]['error']['code'] | Should -Be -32600
+        $r.ById[5]['error']['message'] | Should -Be 'Already initialized'
+        $r.ById[6]['result']['tools'] | Should -Not -BeNullOrEmpty
+    }
+
     It 'initialize echoes a supported version and announces tools' {
         $r = $script:Default.ById[0]['result']
         $r['protocolVersion'] | Should -Be '2025-11-25'
