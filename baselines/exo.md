@@ -617,13 +617,13 @@ Defender portal > Policies > Safe Attachments > Global settings > Enable Defende
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Default inbound anti-spam policy has appropriate action settings for spam, phish, and bulk mail.
+Every inbound anti-spam policy in force (preset, custom and default, in Microsoft's order of precedence) moves spam to Junk Email or quarantines it (SpamAction), uses a bulk email threshold of 6 or lower (BulkThreshold), and has zero-hour auto purge on for spam and phishing (SpamZapEnabled, PhishZapEnabled).
 
 **Business risk:**
 Misconfigured inbound anti-spam allows higher volumes of spam and phishing to reach user inboxes.
 
 **Remediation:**
-Set-HostedContentFilterPolicy -Identity Default -SpamAction MoveToJmf -BulkThreshold 6 -ZapEnabled $true
+Set-HostedContentFilterPolicy -Identity Default -SpamAction MoveToJmf -BulkThreshold 6 -SpamZapEnabled $true -PhishZapEnabled $true, and the same on every custom anti-spam policy in force, or apply the Standard or Strict preset security policy.
 
 **Framework mappings:**
 

@@ -46,7 +46,11 @@ Describe 'The Exchange session command lists match the cmdlets the code calls' {
             # Microsoft.PowerShell.SecretManagement: the AI commentary reads the operator's API key from a vault.
             'Get-Secret'
         )
-        $otherModulePattern = '-(Mg|Cs[A-Z]|Team|SPO|PnP|Az[A-Z]|Pode|Entra|EXO[A-Z])'
+        # '-Team' is the Microsoft Teams module (Get-Team, Get-TeamUser, Get-TeamsApp), but
+        # Get-TeamsProtectionPolicy and Get-TeamsProtectionPolicyRule are Exchange Online
+        # cmdlets (Defender for Office 365, DEF-6.4). A bare '-Team' prefix once hid them,
+        # so they were left off the session list and DEF-6.4 was never collected.
+        $otherModulePattern = '-(Mg|Cs[A-Z]|Team(?!sProtectionPolicy)|SPO|PnP|Az[A-Z]|Pode|Entra|EXO[A-Z])'
         $verbNoun = '^(Get|Set|New|Remove|Enable|Disable|Search|Export|Start|Add|Update|Test|Connect|Disconnect|Invoke)-[A-Za-z][A-Za-z0-9]+$'
         # Strings are read only for the read verbs a session list can hold, case-sensitively,
         # so exception labels ('Connect-EXO') and prose fragments are not taken for cmdlets.

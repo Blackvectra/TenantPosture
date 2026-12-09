@@ -56,10 +56,29 @@ Describe 'Defender, Purview and Power Platform verdicts' {
             Def @{ AntiPhishing = @{ Available = $true; Rules = @()
                     Policies = @(@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true; PhishThresholdLevel = 1 },
                                  @{ Name = 'Strict Preset Security Policy1'; RecommendedPolicyType = 'Strict'; PhishThresholdLevel = 4 }) }
-                   PresetRules = @{ Available = $true; ATP = @()
+                   PresetRules = @{ Available = $true; ATPRead = $true
+                    ATP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false })
                     EOP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false }) } }
             Set-TPRawData -Key 'EXO-MailboxConfig' -Data (Bag @{ AcceptedDomains = @(@{ DomainName = 'contoso.com' }); SectionStatus = @{ AcceptedDomains = 'Collected' } })
             (V 'Test-TPControlDefender' 'DEF-1.5').State | Should -Be 'Satisfied'
+        }
+        # The phishing threshold is a Defender for Office 365 protection, which a preset applies through
+        # its ATP rule (Get-ATPProtectionPolicyRule); its EOP rule may cover other recipients (Learn,
+        # "Preset security policies in EOP and Microsoft Defender for Office 365").
+        It 'DEF-1.5 follows the preset''s Defender for Office 365 rule, not its EOP rule (was: the EOP rule)' {
+            $all = @{ RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false }
+            $ap = @{ Available = $true; Rules = @()
+                     Policies = @(@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true; PhishThresholdLevel = 1 },
+                                  @{ Name = 'Strict Preset Security Policy1'; RecommendedPolicyType = 'Strict'; PhishThresholdLevel = 4 }) }
+            Def @{ AntiPhishing = $ap; PresetRules = @{ Available = $true; ATPRead = $true
+                    ATP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Disabled' } + $all)
+                    EOP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled' } + $all) } }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (Bag @{ AcceptedDomains = @(@{ DomainName = 'contoso.com' }); SectionStatus = @{ AcceptedDomains = 'Collected' } })
+            (V 'Test-TPControlDefender' 'DEF-1.5').State | Should -Be 'Gap' -Because 'the Strict preset''s Defender for Office 365 protections are off; the default policy (threshold 1) applies'
+        }
+        It 'DEF-1.5 with the threshold not returned is not assessed, never "1"' {
+            Def @{ AntiPhishing = @{ Available = $true; Rules = @(); Policies = @(@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true }) } }
+            (V 'Test-TPControlDefender' 'DEF-1.5').State | Should -Be 'NotApplicable'
         }
         It 'DEF-2.1 needs an ENABLED preset rule, not a policy named "Standard"' {
             Def @{ AntiPhishing = @{ Available = $true; Rules = @(); Policies = @(@{ Name = 'Standard users - anti-phish' }) } }

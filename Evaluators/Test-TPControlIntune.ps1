@@ -419,8 +419,26 @@ function Test-TPControlIntuneEDR {
         return
     }
     $st = Get-TPIntuneBucketState -Raw $int -Section 'EndpointDetectionPolicies'
-    if ($st.Assigned.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($st.Assigned.Count) assigned Microsoft Defender for Endpoint onboarding (EDR) policy(ies) deployed via Intune.$($st.Note)"
+    # The control is Windows onboarding (its remediation: "Create policy for Windows"). Learn ("Endpoint
+    # security policies") gives the Endpoint detection and response profile to Windows, macOS and Linux
+    # under one name, so only a policy from the EDR template (template name or family) whose platforms
+    # include Windows is evidence. A policy bucketed by its admin-chosen name alone (a settings-catalog
+    # policy with no template, or a legacy intent) proves neither the template nor the platform.
+    $fld = { param($p, $k) [string](Get-TPObjectField -Item $p -Key $k -Default '') }
+    $fromTemplate = { param($p) (& $fld $p 'TemplateDisplayName') -match 'Endpoint Detection' -or (& $fld $p 'TemplateFamily') -eq 'endpointSecurityEndpointDetectionAndResponse' }
+    $windows    = @($st.Assigned | Where-Object { (& $fromTemplate $_) -and (& $fld $_ 'Platforms') -match 'windows' })
+    $otherOs    = @($st.Assigned | Where-Object { (& $fromTemplate $_) -and (& $fld $_ 'Platforms') -and (& $fld $_ 'Platforms') -notmatch 'windows' })
+    $unverified = @($st.Assigned | Where-Object { -not (& $fromTemplate $_) -or -not (& $fld $_ 'Platforms') })
+    $nm = { param($l) (@($l) | ForEach-Object { $n = & $fld $_ 'DisplayName'; $pl = & $fld $_ 'Platforms'; if ($pl) { "$n ($pl)" } else { $n } }) -join ', ' }
+    $otherNote = if ($otherOs.Count -gt 0) { " Not counted (not Windows): $(& $nm $otherOs)." } else { '' }
+    if ($windows.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($windows.Count) assigned Microsoft Defender for Endpoint onboarding (EDR) policy(ies) for Windows deployed via Intune: $(& $nm $windows).$($st.Note)$otherNote"
+        return
+    }
+    if ($unverified.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. $($unverified.Count) assigned policy(ies) look like EDR onboarding by name only ($(& $nm $unverified)); whether they are from the Endpoint detection and response template and target Windows was not established.$otherNote Confirm in Intune > Endpoint security > Endpoint detection and response." `
+            -CurrentValue "No template-backed Windows EDR policy; $($unverified.Count) named like EDR" -RequiredValue 'An assigned Endpoint detection and response policy for Windows'
         return
     }
 
@@ -434,7 +452,7 @@ function Test-TPControlIntuneEDR {
     # when nothing was declared.
     Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
         -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-        -Detail 'No Microsoft Defender for Endpoint onboarding policy is deployed via Intune. If this client runs a third-party EDR instead (Cortex XDR, CrowdStrike, SentinelOne, ...), declare it with -ThirdPartyEDR or ThirdPartyEDR in clients.json: the check is then reported as covered by that product (declared, not verified) and not scored.' `
+        -Detail "No Microsoft Defender for Endpoint onboarding policy for Windows is deployed via Intune.$otherNote If this client runs a third-party EDR instead (Cortex XDR, CrowdStrike, SentinelOne, ...), declare it with -ThirdPartyEDR or ThirdPartyEDR in clients.json: the check is then reported as covered by that product (declared, not verified) and not scored." `
         -CurrentValue 'No Intune-managed Defender for Endpoint onboarding policy' `
         -RequiredValue 'EDR onboarding deployed to every managed endpoint' `
         -Remediation $ctrl.Remediation
@@ -1296,12 +1314,30 @@ function Test-TPControlIntuneMobilePIN {
     # iOS names it passcodeRequired; Android passwordRequired. Reading only
     # passwordRequired failed every iOS-only fleet.
     $req = { param($p) (Get-TPObjectField -Item $p -Key 'PasscodeRequired' -Default $null) -eq $true -or (Get-TPObjectField -Item $p -Key 'PasswordRequired' -Default $null) -eq $true }
-    $platforms = @($mobile | ForEach-Object { if ((Get-TPObjectField -Item $_ -Key 'Platform') -match 'ios') { 'iOS' } else { 'Android' } } | Sort-Object -Unique)
-    $covered = @($platforms | Where-Object { $pl = $_; @($mobile | Where-Object { ((Get-TPObjectField -Item $_ -Key 'Platform') -match ($(if ($pl -eq 'iOS') { 'ios' } else { 'android' }))) -and (& $req $_) }).Count -gt 0 })
+    $hasReq = { param($pl) @($mobile | Where-Object { ((Get-TPObjectField -Item $_ -Key 'Platform') -match ($(if ($pl -eq 'iOS') { 'ios' } else { 'android' }))) -and (& $req $_) }).Count -gt 0 }
+    # The platforms judged are the ones with enrolled devices, not the ones that happen to have a policy:
+    # an iOS policy with a passcode says nothing about enrolled Android devices with no policy, and an
+    # Android policy without one governs nobody when no Android device is enrolled.
+    $iosN = Get-TPEnrolledPlatformCount -Raw $int -Pattern '^(iOS|iPadOS)'
+    $andN = Get-TPEnrolledPlatformCount -Raw $int -Pattern '^Android'
+    if ($null -eq $iosN -or $null -eq $andN) {
+        $polPlatforms = @($mobile | ForEach-Object { if ((Get-TPObjectField -Item $_ -Key 'Platform') -match 'ios') { 'iOS' } else { 'Android' } } | Sort-Object -Unique)
+        $polCovered = @($polPlatforms | Where-Object { & $hasReq $_ })
+        if ($polCovered.Count -lt $polPlatforms.Count) {
+            $cv = "Passcode required on: $(if ($polCovered.Count -gt 0) { $polCovered -join ', ' } else { 'none' }); not required on: $(@($polPlatforms | Where-Object { $_ -notin $polCovered }) -join ', '); enrolled platforms: not read"
+            Add-TPFinding -ControlId $cid -State $(if ($polCovered.Count -gt 0) { 'Partial' } else { 'Gap' }) -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -CurrentValue $cv -Detail "Mobile compliance policies do not require a device passcode on $(@($polPlatforms | Where-Object { $_ -notin $polCovered }) -join ', '). The managed-device inventory was not read, so which platforms have enrolled devices is unknown." -Remediation $ctrl.Remediation
+        } else {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Mobile compliance policies require a device passcode on $($polPlatforms -join ' and '), but the managed-device inventory was not read, so whether enrolled devices on another mobile platform have no policy is unknown. Not assessed."
+        }
+        return
+    }
+    $platforms = @(@(if ($iosN -gt 0) { 'iOS' }) + @(if ($andN -gt 0) { 'Android' }))
+    $covered = @($platforms | Where-Object { & $hasReq $_ })
     if ($covered.Count -eq $platforms.Count) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Mobile compliance policies require a device passcode on $($platforms -join ' and ')."
     } elseif ($covered.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "A passcode is required on $($covered -join ', ') but not on $(@($platforms | Where-Object { $_ -notin $covered }) -join ', ')." -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "A passcode is required on $($covered -join ', ') but not on $(@($platforms | Where-Object { $_ -notin $covered }) -join ', '), which has enrolled devices (enrolled: $(Get-TPEnrolledPlatformSummary -Raw $int))." -Remediation $ctrl.Remediation
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Mobile compliance policies do not require a device passcode. A lost or stolen unlocked device exposes corporate data.' -Remediation $ctrl.Remediation
     }

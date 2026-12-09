@@ -175,6 +175,9 @@ function Invoke-TPCollectAADCAPolicies {
                                 AuthenticationType = [string](& $g 'sessionControls.signInFrequency.authenticationType' '')
                             }
                         } else { $null }
+                        # Beta only: v1.0 conditionalAccessSessionControls has no
+                        # continuousAccessEvaluation, so the v1.0 row is always empty here.
+                        # The beta read below fills it (section ContinuousAccessEvaluation).
                         ContinuousAccessEvaluation = [string](& $g 'sessionControls.continuousAccessEvaluation.mode' '')
                         # $null when the policy sets no app-enforced restriction.
                         ApplicationEnforcedRestrictions = (& $g 'sessionControls.applicationEnforcedRestrictions.isEnabled' $null)
@@ -197,6 +200,7 @@ function Invoke-TPCollectAADCAPolicies {
             # control reports not assessed instead of a gap.
             $result.Data.SectionStatus['TokenProtection'] = 'NotRun'
             $result.Data.SectionStatus['PolicyCompleteness'] = 'NotRun'
+            $result.Data.SectionStatus['ContinuousAccessEvaluation'] = 'NotRun'
             try {
                 # The v1.0 list withholds some policies. On the first full run it returned 15 policies where
                 # ScubaGear's beta read returned 17: the two missing were user-risk (risk remediation) policies,
@@ -207,6 +211,7 @@ function Invoke-TPCollectAADCAPolicies {
                     -Headers @{ Prefer = 'include-unknown-enum-members' })
                 $byId = @{}
                 $agentRisk = @{}
+                $caeMode = @{}
                 $agentInc = @{}; $agentExc = @{}
                 $knownIds = @{}
                 foreach ($pol in $result.Data.Policies) { $knownIds[[string]$pol['Id']] = $true }
@@ -215,6 +220,7 @@ function Invoke-TPCollectAADCAPolicies {
                     $id  = [string](Get-TPObjectField -Item $bp -Key 'id' -Default '')
                     $ssi = Get-TPNestedProperty -Object $bp -Path 'sessionControls.secureSignInSession.isEnabled' -Default $null
                     if ($id) { $byId[$id] = $ssi }
+                    if ($id) { $caeMode[$id] = [string](Get-TPNestedProperty -Object $bp -Path 'sessionControls.continuousAccessEvaluation.mode' -Default '') }
                     if ($id) { $agentRisk[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.agentIdRiskLevels' -Default @() | Where-Object { $_ }) }
                     if ($id) {
                         $agentInc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.includeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
@@ -233,6 +239,7 @@ function Invoke-TPCollectAADCAPolicies {
                 foreach ($pol in $result.Data.Policies) {
                     $polId = [string]$pol['Id']
                     if ($byId.ContainsKey($polId) -and $null -ne $byId[$polId]) { $pol['SessionControls']['SecureSignInSession'] = [bool]$byId[$polId] }
+                    if ($caeMode.ContainsKey($polId)) { $pol['SessionControls']['ContinuousAccessEvaluation'] = $caeMode[$polId] }
                     if ($agentRisk.ContainsKey($polId)) { $pol['Conditions']['AgentIdRiskLevels'] = @($agentRisk[$polId]) }
                     if ($agentInc.ContainsKey($polId)) {
                         $pol['Conditions']['ClientApplications']['IncludeAgentIdServicePrincipals'] = @($agentInc[$polId])
@@ -240,8 +247,10 @@ function Invoke-TPCollectAADCAPolicies {
                     }
                 }
                 $result.Data.SectionStatus['TokenProtection'] = 'Collected'
+                $result.Data.SectionStatus['ContinuousAccessEvaluation'] = 'Collected'
             } catch {
                 $result.Data.SectionStatus['TokenProtection'] = 'Failed'
+                $result.Data.SectionStatus['ContinuousAccessEvaluation'] = 'Failed'
                 $result.Data.SectionStatus['PolicyCompleteness'] = 'Failed'
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'AAD-CAPolicies-TokenProtection' -Message $_.Exception.Message
