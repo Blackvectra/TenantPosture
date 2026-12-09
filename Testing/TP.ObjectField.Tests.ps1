@@ -113,3 +113,40 @@ Describe 'Get-TPObjectField' {
         }
     }
 }
+
+# Test-TPFieldPresent is the one definition of "is this field present at all"
+# (CLAUDE.md honesty principle 10). The inline form,
+#   if ($x -is [System.Collections.IDictionary]) { $x.Contains($k) } else { $null -ne $x.PSObject.Properties[$k] }
+# was copied into collectors, evaluators and Lib helpers; each copy called
+# Contains directly, which a generic Dictionary cannot answer. This guard fails
+# when a production script writes that form again on one line. A copy split
+# across lines is not caught here.
+Describe 'Test-TPFieldPresent has no inline copy' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        # The same pattern as: git grep -nE '<pattern>' -- '*.ps1' ':!Testing'
+        $script:CopyPattern = '\.Contains\(.*PSObject\.Properties\[|PSObject\.Properties\[.*\.Contains\('
+        $script:Production = @(& git -C $script:RepoRoot ls-files -- '*.ps1' 2>$null |
+            Where-Object { $_ -notmatch '^Testing/' -and $_ -ne 'Lib/Get-TPObjectField.ps1' })
+    }
+
+    It 'reads the tracked production scripts (an empty list would pass on nothing)' {
+        $LASTEXITCODE | Should -Be 0
+        $script:Production.Count | Should -BeGreaterThan 50
+        $script:Production | Should -Contain 'Lib/Test-TPHubAppCredential.ps1'
+    }
+
+    It 'matches the inline form it guards against' {
+        'if ($o -is [System.Collections.IDictionary]) { $o.Contains($k) } else { $null -ne $o.PSObject.Properties[$k] }' |
+            Should -Match $script:CopyPattern
+        'Test-TPFieldPresent -Item $o -Key $k' | Should -Not -Match $script:CopyPattern
+    }
+
+    It 'finds no production script outside Lib/Get-TPObjectField.ps1 that re-implements it' {
+        $hits = @(foreach ($rel in $script:Production) {
+            Select-String -LiteralPath (Join-Path $script:RepoRoot $rel) -Pattern $script:CopyPattern |
+                ForEach-Object { "${rel}:$($_.LineNumber): $($_.Line.Trim())" }
+        })
+        $hits | Should -BeNullOrEmpty -Because 'call Test-TPFieldPresent (Lib/Get-TPObjectField.ps1) instead of an inline IDictionary/PSObject presence check'
+    }
+}
