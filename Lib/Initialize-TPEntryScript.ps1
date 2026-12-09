@@ -7,9 +7,9 @@
 #          Invoke-TPAssessment.ps1, Start-TPViewer.ps1, Register-TPTenant.ps1 and
 #          Invoke-TPDistributionListAssessment.ps1 dot-source this file BEFORE the module
 #          is imported (as they do Resolve-TPProfilePath.ps1), so one definition serves all.
-#          Invoke-TPAIAnalysis.ps1 uses Resolve-TPEntryOutputPath only: it works offline on a
-#          saved file and imports the loader (.psm1), not the manifest, whose RequiredModules
-#          include the Graph module.
+#          Invoke-TPAIAnalysis.ps1 uses both, with Import-TPEntryModule -Loader: it works
+#          offline on a saved file, so it imports the loader (.psm1), not the manifest, whose
+#          RequiredModules include the Graph module.
 #
 # Sets:     nothing (module state is untouched; the import loads the module)
 # Consumes: Lib/Resolve-TPProfilePath.ps1 (dot-sourced by the caller first)
@@ -44,11 +44,15 @@ function Resolve-TPEntryOutputPath {
 # afterwards: a later run in the same console without -Profile does not keep this one's.
 # Returns ExitCode 0 on success, 4 for a bad profile name, 1 when the import fails, with
 # the line to print.
+# -Loader imports TenantPosture.psm1 instead of the manifest: an offline script that reads
+# a saved file must not need the manifest's RequiredModules (Microsoft.Graph.Authentication).
+# The profile handling is the same either way (the loader reads TP_PROFILE itself).
 function Import-TPEntryModule {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $ScriptDir,
-        [AllowEmptyString()] [string] $ProfileName
+        [AllowEmptyString()] [string] $ProfileName,
+        [switch] $Loader
     )
     $wanted = if ($ProfileName) { $ProfileName } else { [string]$env:TP_PROFILE }
     $check = Resolve-TPProfilePath -Root $ScriptDir -Name $wanted
@@ -58,7 +62,8 @@ function Import-TPEntryModule {
     $before = $env:TP_PROFILE
     if ($ProfileName) { $env:TP_PROFILE = $ProfileName }
     try {
-        Import-Module (Join-Path $ScriptDir 'TenantPosture.psd1') -Force -ErrorAction Stop
+        $file = if ($Loader) { 'TenantPosture.psm1' } else { 'TenantPosture.psd1' }
+        Import-Module (Join-Path $ScriptDir $file) -Force -ErrorAction Stop
     } catch {
         return [ordered]@{ ExitCode = 1; Message = "Module load failed: $($_.Exception.Message)" }
     } finally {

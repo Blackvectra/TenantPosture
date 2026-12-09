@@ -566,6 +566,18 @@ Describe 'AI commentary (BYOK)' {
             Test-Path $script:ROut | Should -BeFalse
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
+        It 'a TP_PROFILE that names no profile stops the readiness run (exit 4) before anything is written' {
+            Mock Invoke-WebRequest { throw 'must not be called' }
+            $before = $env:TP_PROFILE
+            try {
+                $env:TP_PROFILE = 'no-such-profile-tp'
+                Invoke-REntry @{ Category = 'ai_readiness'; IncludeTenantData = $true } | Should -Be 4
+            } finally {
+                if ($null -eq $before) { Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue } else { $env:TP_PROFILE = $before }
+            }
+            Test-Path $script:ROut | Should -BeFalse
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
         It 'a dry run puts one readiness request in the manifest, with no identifiers' {
             Mock Invoke-WebRequest { throw 'must not be called' }
             Invoke-REntry @{ Category = 'ai_readiness,governance,licensing'; IncludeTenantData = $true; Sector = 'healthcare' } | Should -Be 0
@@ -627,13 +639,13 @@ Describe 'AI commentary (BYOK)' {
             $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
             $cmds = @($calls | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
             $cmds | Where-Object { $_ -match '\A(Connect-|Invoke-MgGraphRequest|Get-Mg|Get-Cs|Get-EXO|Invoke-Expression|iex|Start-Process|Invoke-Command|Invoke-RestMethod|Add-Type)' } | Should -BeNullOrEmpty
-            # One import, of the loader (.psm1) as every offline script does: the manifest's
-            # RequiredModules (Graph) must not be needed to read a saved file. Not through
-            # Import-TPEntryModule, which imports the manifest.
-            $imports = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' })
+            # One import, through the shared entry helper with -Loader (TenantPosture.psm1):
+            # the manifest's RequiredModules (Graph) must not be needed to read a saved file.
+            # The script itself never calls Import-Module.
+            @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' }) | Should -BeNullOrEmpty
+            $imports = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' })
             $imports.Count | Should -Be 1
-            $imports[0].Extent.Text | Should -Match "'TenantPosture\.psm1'"
-            @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' }) | Should -BeNullOrEmpty
+            $imports[0].Extent.Text | Should -Match '-Loader\b'
             $ifs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match "Kind -eq 'readiness'" }, $true))
             $ifs.Count | Should -Be 1
             $ifs[0].Extent.StartOffset | Should -BeLessThan $imports[0].Extent.StartOffset
@@ -643,7 +655,7 @@ Describe 'AI commentary (BYOK)' {
             # Every TenantPosture command it runs is its own, a dot-sourced helper,
             # or one of the four offline review functions New-TPAiUseReview.ps1 uses.
             $own = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($f in @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @(Get-Item (Join-Path $script:Root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1'), (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1'), (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1'))) {
+            foreach ($f in @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @(Get-Item (Join-Path $script:Root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1'), (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1'), (Join-Path $script:Root 'Lib' 'Resolve-TPProfilePath.ps1'), (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1'))) {
                 $fa = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
                 foreach ($d in $fa.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$own.Add($d.Name) }
             }
