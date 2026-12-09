@@ -1324,7 +1324,8 @@ function Test-TPControlIntuneMobilePIN {
         $polPlatforms = @($mobile | ForEach-Object { if ((Get-TPObjectField -Item $_ -Key 'Platform') -match 'ios') { 'iOS' } else { 'Android' } } | Sort-Object -Unique)
         $polCovered = @($polPlatforms | Where-Object { & $hasReq $_ })
         if ($polCovered.Count -lt $polPlatforms.Count) {
-            Add-TPFinding -ControlId $cid -State $(if ($polCovered.Count -gt 0) { 'Partial' } else { 'Gap' }) -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Mobile compliance policies do not require a device passcode on $(@($polPlatforms | Where-Object { $_ -notin $polCovered }) -join ', '). The managed-device inventory was not read, so which platforms have enrolled devices is unknown." -Remediation $ctrl.Remediation
+            $cv = "Passcode required on: $(if ($polCovered.Count -gt 0) { $polCovered -join ', ' } else { 'none' }); not required on: $(@($polPlatforms | Where-Object { $_ -notin $polCovered }) -join ', '); enrolled platforms: not read"
+            Add-TPFinding -ControlId $cid -State $(if ($polCovered.Count -gt 0) { 'Partial' } else { 'Gap' }) -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -CurrentValue $cv -Detail "Mobile compliance policies do not require a device passcode on $(@($polPlatforms | Where-Object { $_ -notin $polCovered }) -join ', '). The managed-device inventory was not read, so which platforms have enrolled devices is unknown." -Remediation $ctrl.Remediation
         } else {
             Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
                 -Detail "Mobile compliance policies require a device passcode on $($polPlatforms -join ' and '), but the managed-device inventory was not read, so whether enrolled devices on another mobile platform have no policy is unknown. Not assessed."
