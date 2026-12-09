@@ -220,6 +220,56 @@ function Register-TPCoverage {
     $script:TPCoverage[$Family] = "$Status|$Note"
 }
 
+function Get-TPSectionCoverageStatus {
+    <#
+    .SYNOPSIS
+        The coverage status a collector registers, derived from its sections.
+    .DESCRIPTION
+        One rule for a collector whose reads are independent sections
+        (Data.SectionStatus, or a record kept the same way), so coverage never
+        says Collected for a run in which the reads failed:
+          Collected    every section that ran was Collected.
+          Partial      some sections were read and some were not.
+          Failed       none was read (no section Collected or Truncated).
+          NotCollected no section ran (all NotRun, or none listed).
+        Failed and Truncated are incomplete, as Get-TPMaturityTier reads them.
+        NotRun is a section that had nothing to read or whose prerequisite
+        failed (the prerequisite carries that failure), so it is not counted.
+        A state outside that set is unknown, never a pass: it counts as not
+        completed. Returns Status and Note: the -Note given, then the sections
+        not completed in ordinal order, so the note does not change between
+        identical runs.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [AllowNull()] [System.Collections.IDictionary] $SectionStatus,
+        [AllowNull()] [AllowEmptyString()] [string] $Note = ''
+    )
+    $names = [System.Collections.Generic.List[string]]::new()
+    if ($null -ne $SectionStatus) { foreach ($k in $SectionStatus.Keys) { $names.Add([string]$k) } }
+    $names.Sort([System.StringComparer]::Ordinal)
+    $incomplete = [System.Collections.Generic.List[string]]::new()
+    $ran = 0; $read = 0
+    foreach ($name in $names) {
+        $state = [string]$SectionStatus[$name]
+        if ($state -ceq 'NotRun') { continue }
+        $ran++
+        if ($state -ceq 'Collected') { $read++; continue }
+        if ($state -ceq 'Truncated') { $read++ }
+        $incomplete.Add("$name ($(if ($state) { $state } else { 'not recorded' }))")
+    }
+    $status = if ($ran -eq 0) { 'NotCollected' }
+              elseif ($incomplete.Count -eq 0) { 'Collected' }
+              elseif ($read -eq 0) { 'Failed' }
+              else { 'Partial' }
+    $parts = [System.Collections.Generic.List[string]]::new()
+    if ($Note) { $parts.Add($Note) }
+    if ($ran -eq 0) { $parts.Add('no section ran') }
+    elseif ($incomplete.Count -gt 0) { $parts.Add("not completed: $($incomplete -join ', ')") }
+    return [ordered]@{ Status = $status; Note = ($parts -join '; ') }
+}
+
 function Get-TPCoverage {
     [CmdletBinding()] param()
     Initialize-TPState
