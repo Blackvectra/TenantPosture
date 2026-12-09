@@ -96,20 +96,21 @@ The extract is built by `ConvertTo-TPAIPayload` (`AI/`). It is an allowlist: a f
 
 **Tier D: developer and performance.**
 - Each raw-data key with its `Success`, its section statuses (`NotRun`, `Collected`, `Failed` or `Truncated`), the serialized size of its data, and the seconds since the first collector started.
+- Whether the key is a run record rather than a collector (`runRecord`): the keys `Get-TPRunProvidedRawDataKeys` defines, which are the Graph consent read at sign-in (`Graph-Consent`) and the configured monitoring addresses (`Config-MonitoringAddresses`). A run record never gets the collector-failed signal. `Graph-Consent` with `Success=false` means the token's granted-scope list was empty, so the granted permissions are unknown; it gets its own signal and registers no exception.
 - For each `NotRun` section, the reason the collector recorded in `Data.SectionNotRunReason`, from the closed set `Get-TPSectionNotRunReasonCode` defines (`PrerequisiteFailed`, `NoInput`, `CapReached`). A section with no recorded reason, or one outside the set, is sent as `NotRecorded`; the text itself is never sent.
 - Section names only when they match the allowlist pattern (a single identifier, no spaces). A name that does not match is withheld and counted by its status in `sectionsWithheld`, so the evidence index says "3 withheld by the allowlist (2 Collected, 1 Failed)" instead of "none recorded". A section name can carry text from outside the tool, so it is not loosened to let spaces through.
 - Each coverage family with its status.
 - Each exception's source, but only when the source is a plain label. Otherwise it becomes `unlabeled`.
-- Each exception's class (throttled, unauthenticated, forbidden, parameter_binding, not_found, timeout, cmdlet_missing, response_shape, parse, service_error, licensing or other). `parameter_binding` is a cmdlet called with a parameter its installed module version does not have ("A parameter cannot be found that matches parameter name", `NamedParameterNotFound`, `ParameterBindingException`, "Cannot bind parameter"), which usually means a module-version mismatch. The class is derived locally from the message, and **the message itself is never sent**.
-- The deterministic defect signals: collector failed, section incomplete, a verdict whose dependency did not succeed, controls not assessed because of a dependency, a scored control with no current value, and repeated exceptions of one class.
+- Each exception's class (throttled, unauthenticated, forbidden, parameter_binding, not_found, timeout, cmdlet_missing, response_shape, parse, service_error, licensing or other). `parameter_binding` is a cmdlet called with a parameter its installed module version does not have ("A parameter cannot be found that matches parameter name", `NamedParameterNotFound`, `ParameterBindingException`, "Cannot bind parameter"), which usually means a module-version mismatch. `cmdlet_missing` is a cmdlet the session does not have, in any of the three wordings that reach the exceptions: PowerShell 7's "is not recognized as a name of a cmdlet", Windows PowerShell 5.1's "as the name of a cmdlet", and a collector's own "<cmdlet> is not available in the Exchange Online session" or "in this session"; it is checked first, because the cmdlet name inside the message is free text. The class is derived locally from the message, and **the message itself is never sent**.
+- The deterministic defect signals: collector failed, Graph consent scopes unread, section incomplete, a verdict whose dependency did not succeed, controls not assessed because of a dependency, a scored control with no current value, and repeated exceptions of one class. A control can depend on several collectors (`AAD-CAPolicies,AAD-AuthPolicies`): each is split out with `Split-TPCollectorDependency`, the rule the assessment scope uses, and judged on its own, so a signal names only the collector that did not succeed.
 - The names of the metrics the results file does not record.
-- Fixed notes on what the data cannot say: `Skipped` coverage means the operator left the workload out with a `-Skip` flag, and a raw-data key that a signal names but the run did not collect has no recorded reason.
+- Fixed notes on what the data cannot say: `Skipped` coverage means the operator left the workload out with a `-Skip` flag, a raw-data key that a signal names but the run did not collect has no recorded reason, and a run record's `Success=false` is not a failed read.
 
-**Tier T: tenant and framework.** Each catalog control that is not `Satisfied`, with:
-- its worst state;
-- its severity, workload, category, title and license requirement, all from `Config/controls.json`;
-- whether its evidence was collected;
-- its CIS, NIST, HIPAA, SCuBA and CMMC citations as the catalog maps them.
+**Tier T: tenant and framework.** The catalog is `Config/controls.json` and the endpoint checks in `Config/device-controls.json` (`Read-TPAICatalog`). The states are counted with the report's own rules, dot-sourced from `Lib/`: `Get-TPScoringFindings` takes the worst state of each control and counts controls that read the same setting (`Config/control-links.json`) once, so `stateCounts` equals the report's score counts. Each counted control that is not `Satisfied` is sent with:
+- its worst state, and the other controls counted with it (`linkedControls`), which may be cited;
+- its severity, workload, category, title and license requirement, all from the catalog (an endpoint check has workload `DEV` and no category or license requirement);
+- whether its evidence was collected: true when every collector it depends on succeeded, false when any did not, and null when one is absent from the run;
+- its CIS, NIST, HIPAA, SCuBA and CMMC citations as the catalog maps them, for every control counted with it (an endpoint check's NIST citations are its `Nist` list).
 
 Tier T also sends the IDs of the `Satisfied` controls and the coverage statuses. With `-PriorityFramework`, only that framework's citations are sent. With `-Sector` or `-PriorityFramework`, the request carries the chosen values and a fixed sentence that they establish nothing about the client.
 
@@ -139,7 +140,7 @@ The data goes inside `<assessment_data>` tags, and the system prompt tells the m
 The response must match a JSON schema, enforced through structured outputs. `Test-TPAIResponse` then checks each item. An item is rejected, and listed with the reason, when it:
 
 - has a category that was not requested;
-- cites a control ID that is not in `Config/controls.json`, or that was not in the data sent;
+- cites a control ID that is not in the catalog (`Config/controls.json` or `Config/device-controls.json`), or that was not in the data sent (a control counted with another is in the data sent);
 - cites an evidence reference that does not exist, or cites no evidence;
 - leaves a required field empty, or makes a field too long;
 - has a confidence other than low, medium or high;

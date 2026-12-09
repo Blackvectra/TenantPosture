@@ -344,7 +344,7 @@ function Resolve-TPControlSelection {
     $undetermined = [System.Collections.Generic.List[object]]::new()
     $null = $need.Add('AAD-Inventory')
     foreach ($c in $selected) {
-        foreach ($k in @(([string](Get-TPObjectField -Item $c -Key 'CollectorDependency' -Default '')) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { $null = $need.Add($k) }
+        foreach ($k in @(Split-TPCollectorDependency ([string](Get-TPObjectField -Item $c -Key 'CollectorDependency' -Default '')))) { $null = $need.Add($k) }
     }
     $index = if ($null -ne $ReadIndex) { $ReadIndex } else { Get-TPRawDataReadIndex }
     foreach ($fn in $evaluators) {
