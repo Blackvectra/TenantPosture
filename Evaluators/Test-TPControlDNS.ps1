@@ -11,7 +11,7 @@
 # Sets:         findings only (Add-TPFinding)
 # Cmdlets:      none (no Graph / EXO)
 # Dependencies: Get-TPRawData, Get-TPControlDefinitions, Get-TPFrameworkCitations,
-#               Get-TPObjectField, Test-TPDnsLookupSucceeded, Add-TPFinding
+#               Get-TPObjectField, Get-TPRuleList, Test-TPFieldPresent, Test-TPDnsLookupSucceeded, Add-TPFinding
 #
 # NIST SP 800-53: SI-8, SC-8, SC-12, SC-13, SC-17, AU-6, CM-7
 # MITRE ATT&CK:   T1566, T1036.005, T1557, T1600.001, T1583.001
@@ -904,15 +904,11 @@ function Test-TPControlDNSTLSCertExpiry {
             $certDays     = $null
             $certHost     = $null
 
-            if ($cert -is [System.Collections.IDictionary]) {
-                if ($cert.Contains('Error')) { $certError = $cert['Error']; $certHasError = [bool]$certError }
-                if ($cert.Contains('DaysUntilExpiry')) { $certDays = $cert['DaysUntilExpiry'] }
-                if ($cert.Contains('Hostname'))        { $certHost = $cert['Hostname'] }
-            } else {
-                if ($cert.PSObject.Properties['Error'])           { $certError = $cert.Error; $certHasError = [bool]$certError }
-                if ($cert.PSObject.Properties['DaysUntilExpiry']) { $certDays = $cert.DaysUntilExpiry }
-                if ($cert.PSObject.Properties['Hostname'])        { $certHost = $cert.Hostname }
-            }
+            # An absent field reads as $null, as it did when each was copied only if present.
+            $certError    = Get-TPObjectField -Item $cert -Key 'Error' -Default $null
+            $certHasError = [bool]$certError
+            $certDays     = Get-TPObjectField -Item $cert -Key 'DaysUntilExpiry' -Default $null
+            $certHost     = Get-TPObjectField -Item $cert -Key 'Hostname' -Default $null
 
             if ($certHasError) {
                 $errorCount++
@@ -1041,17 +1037,12 @@ function Test-TPControlDNSCertTransparency {
         $issuers    = @()
         $issuersAll = @()
         $hasCurrent = $false
-        if ($ct -is [System.Collections.IDictionary]) {
-            if ($ct.Contains('QueryError')) { $queryError = $ct['QueryError'] }
-            if ($ct.Contains('TotalCerts')) { $totalCerts = [int]($ct['TotalCerts'] ?? 0) }
-            if ($ct.Contains('Issuers'))    { $issuersAll = @($ct['Issuers'] ?? @()) }
-            if ($ct.Contains('IssuersCurrent')) { $hasCurrent = $true; $issuers = @($ct['IssuersCurrent'] ?? @()) }
-        } else {
-            if ($ct.PSObject.Properties['QueryError']) { $queryError = $ct.QueryError }
-            if ($ct.PSObject.Properties['TotalCerts']) { $totalCerts = [int]($ct.TotalCerts ?? 0) }
-            if ($ct.PSObject.Properties['Issuers'])    { $issuersAll = @($ct.Issuers ?? @()) }
-            if ($ct.PSObject.Properties['IssuersCurrent']) { $hasCurrent = $true; $issuers = @($ct.IssuersCurrent ?? @()) }
-        }
+        # Absent and $null read alike here (0 certificates, no issuers); only
+        # IssuersCurrent's presence matters on its own, so it is tested apart.
+        $queryError = Get-TPObjectField -Item $ct -Key 'QueryError' -Default $null
+        $totalCerts = [int]((Get-TPObjectField -Item $ct -Key 'TotalCerts' -Default $null) ?? 0)
+        $issuersAll = @((Get-TPRuleList -Item $ct -Key 'Issuers') ?? @())
+        if (Test-TPFieldPresent -Item $ct -Key 'IssuersCurrent') { $hasCurrent = $true; $issuers = @((Get-TPRuleList -Item $ct -Key 'IssuersCurrent') ?? @()) }
         # A collector that recorded the issuers of certificates still valid is judged on
         # those: CT logs hold every certificate ever issued, and a CA that stopped
         # existing a decade ago is history, not an issuance to confirm. An older

@@ -85,62 +85,91 @@ Describe 'Get-TPObjectField' {
 }
 
 # One definition of "is this field present" (CLAUDE.md principle 10):
-# Test-TPFieldPresent. Production code kept 21 private copies of the
-# two-shape check (IDictionary.Contains, else PSObject.Properties[...]),
-# so a fix to the shared function (a generic Dictionary, whose Contains
-# PowerShell cannot call directly) reached none of them. The copies were
-# folded into Test-TPFieldPresent; this keeps new ones out.
+# Test-TPFieldPresent, with its readers Get-TPObjectField and Get-TPRuleList
+# (Lib/Get-TPObjectField.ps1). Production code kept private copies of the
+# two-shape check (IDictionary.Contains, else PSObject.Properties[...]), so a
+# fix to the shared functions (a generic Dictionary, whose Contains PowerShell
+# cannot call directly) reached none of them. The copies were folded; this
+# keeps new ones out.
 #
-# It flags a line that tests IDictionary and, on that line or the next,
-# calls .Contains( and reads PSObject.Properties[. A known site is listed
-# below by file and the argument of its Contains call (line numbers move),
-# with how many times it appears and why it is not folded yet. The test
-# fails on any site not listed, on more occurrences than listed, and on a
-# listed site that no longer exists, so the list can only shrink.
+# The detector parses each script and flags the smallest if statement or
+# -and/-or expression that tests IDictionary, calls .Contains( and reads
+# PSObject.Properties[ anywhere inside it, so a copy is caught on one line, on
+# an if/elseif pair or spread over a block. A known site is listed below by
+# file and the argument of its first Contains call (line numbers move), with
+# how many times it appears and why it is not folded. The test fails on any
+# site not listed, on more occurrences than listed, and on a listed site that
+# no longer exists, so the list can only shrink.
 Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
-        $plain = 'A plain presence check across two lines; fold into Test-TPFieldPresent.'
-        $value = 'Reads the value when present and keeps an empty list apart from an absent field, which Get-TPObjectField does not (it returns @() as $null); fold with Test-TPFieldPresent plus a read that keeps @().'
+        $dnsNull = 'Reads a value off a domain entry that is not null-checked: the inline form throws on a $null entry, where the shared reader would return $null and the evaluator would go on to judge the record absent (a Gap), so folding it changes a malformed-input verdict. Fold together with an explicit null-entry guard.'
         $script:Known = @{
-            "Collectors/AAD/Invoke-TPCollectAADSignInEvidence.ps1|'authenticationDetails'"          = @{ Count = 1; Reason = $plain }
-            "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1|'scheduledActionsForRule'" = @{ Count = 1; Reason = $plain }
-            "Evaluators/Test-TPControlEXO.ps1|'AllowedSenderDomains'"                                = @{ Count = 1; Reason = $plain }
-            "Lib/Get-TPChangeImpact.ps1|'NonCompliantDevices'"                                       = @{ Count = 1; Reason = $plain }
-            "Lib/Get-TPEffectiveCoverage.ps1|'ExternalTenantsMembers'"                               = @{ Count = 1; Reason = $plain }
-            "Collectors/AAD/Invoke-TPCollectAADGroups.ps1|'groupTypes'"                               = @{ Count = 1; Reason = $value }
-            "Lib/Get-TPGroupHygiene.ps1|'GroupTypes'"                                                = @{ Count = 2; Reason = $value }
-            "Evaluators/Test-TPControl-AAD.ps1|'PermissionGrantPolicies'"                            = @{ Count = 1; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'CAA'"                                                 = @{ Count = 1; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'TLSCerts'"                                            = @{ Count = 1; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'Errors'"                                              = @{ Count = 2; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'CTLog'"                                               = @{ Count = 1; Reason = $value }
+            "Evaluators/Test-TPControlDNS.ps1|'CAA'"      = @{ Count = 1; Reason = $dnsNull }
+            "Evaluators/Test-TPControlDNS.ps1|'TLSCerts'" = @{ Count = 1; Reason = $dnsNull }
+            "Evaluators/Test-TPControlDNS.ps1|'Errors'"   = @{ Count = 2; Reason = $dnsNull }
+            "Evaluators/Test-TPControlDNS.ps1|'CTLog'"    = @{ Count = 1; Reason = $dnsNull }
+            "Lib/Add-TPFinding.ps1|`$segment"             = @{ Count = 1; Reason = 'Get-TPNestedProperty: the one definition of the dotted-path reader, a sibling of Get-TPObjectField (it returns the default on a failed read, which Test-TPFieldPresent does not).' }
+            "Lib/Test-TPSectionCollected.ps1|`$Section"   = @{ Count = 1; Reason = 'Test-TPSectionCollected: the one definition of "this section was read" (present and not $null). Get-TPRuleList would answer it but copies the whole section list on every call, and this runs once per section per evaluator.' }
         }
+
+        # The smallest if statement or binary expression holding all three parts.
+        $script:FindCopies = {
+            param([System.Management.Automation.Language.Ast] $Ast)
+            $dict = '-is(not)?\s+\[(System\.Collections\.)?IDictionary\]'
+            $cands = @($Ast.FindAll({
+                        param($n)
+                        ($n -is [System.Management.Automation.Language.IfStatementAst] -or
+                            $n -is [System.Management.Automation.Language.BinaryExpressionAst]) -and
+                        $n.Extent.Text -match $dict -and
+                        $n.Extent.Text -match '\.Contains\(' -and
+                        $n.Extent.Text -match 'PSObject\.Properties\['
+                    }, $true))
+            foreach ($c in $cands) {
+                $inner = @($cands | Where-Object {
+                        -not [object]::ReferenceEquals($_, $c) -and
+                        $_.Extent.StartOffset -ge $c.Extent.StartOffset -and $_.Extent.EndOffset -le $c.Extent.EndOffset })
+                if ($inner.Count -gt 0) { continue }
+                $call = $c.Find({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                        $n.Member.Extent.Text -eq 'Contains' -and @($n.Arguments).Count -gt 0
+                    }, $true)
+                [pscustomobject]@{
+                    Arg  = $(if ($call) { $call.Arguments[0].Extent.Text } else { '' })
+                    Line = $c.Extent.StartLineNumber
+                }
+            }
+        }
+
         # Every tracked PowerShell file outside the tests, except the one definition.
         $script:Found = @{}
+        $script:ParseErrors = [System.Collections.Generic.List[string]]::new()
         $files = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include '*.ps1', '*.psm1' |
             Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|node_modules)[\\/]' })
+        $script:FileCount = $files.Count
         foreach ($file in $files) {
             $rel = [System.IO.Path]::GetRelativePath($script:Root, $file.FullName) -replace '\\', '/'
             if ($rel -eq 'Lib/Get-TPObjectField.ps1') { continue }
-            $lines = @(Get-Content -LiteralPath $file.FullName)
-            for ($i = 0; $i -lt $lines.Count; $i++) {
-                if ($lines[$i] -notmatch 'IDictionary') { continue }
-                $w = $lines[$i] + "`n" + $(if ($i + 1 -lt $lines.Count) { $lines[$i + 1] } else { '' })
-                if ($w -notmatch '\.Contains\(([^)]*)\)' ) { continue }
-                $arg = $Matches[1]
-                if ($w -notmatch 'PSObject\.Properties\[') { continue }
-                $key = "$rel|$arg"
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if (@($errors).Count -gt 0) { $script:ParseErrors.Add($rel) }
+            foreach ($hit in @(& $script:FindCopies $ast)) {
+                $key = "$rel|$($hit.Arg)"
                 if (-not $script:Found.ContainsKey($key)) { $script:Found[$key] = [System.Collections.Generic.List[int]]::new() }
-                $script:Found[$key].Add($i + 1)
+                $script:Found[$key].Add($hit.Line)
             }
         }
     }
 
+    It 'parses the production scripts it searches (a scan of nothing would pass)' {
+        $script:FileCount | Should -BeGreaterThan 50
+        ($script:ParseErrors -join ', ') | Should -BeNullOrEmpty
+    }
     It 'no file re-implements the check outside the listed sites' {
         $new = @($script:Found.Keys | Where-Object { -not $script:Known.ContainsKey($_) } | Sort-Object |
             ForEach-Object { "$_ (line $($script:Found[$_] -join ', '))" })
-        $new -join '; ' | Should -BeNullOrEmpty -Because 'a field-presence check is Test-TPFieldPresent (Lib/Get-TPObjectField.ps1); call it instead of re-implementing it'
+        $new -join '; ' | Should -BeNullOrEmpty -Because 'a field-presence check is Test-TPFieldPresent, and a read that keeps an empty list apart from an absent field is Get-TPRuleList (Lib/Get-TPObjectField.ps1); call them instead of re-implementing them'
     }
     It 'a listed site does not grow' {
         $grown = @($script:Known.Keys | Where-Object { $script:Found.ContainsKey($_) -and $script:Found[$_].Count -gt $script:Known[$_].Count } | Sort-Object |
@@ -152,14 +181,22 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
             ForEach-Object { "$_ ($(if ($script:Found.ContainsKey($_)) { $script:Found[$_].Count } else { 0 }) found, $($script:Known[$_].Count) listed)" })
         $stale -join '; ' | Should -BeNullOrEmpty -Because 'a folded site comes off the list (or its count goes down) in the same change'
     }
-    It 'finds the copies it is meant to find' {
-        # The detector itself: both forms it guards against are seen.
-        $one = '$p = if ($x -is [System.Collections.IDictionary]) { $x.Contains(''k'') } else { $null -ne $x.PSObject.Properties[''k''] }'
-        $two = @('if ($x -is [System.Collections.IDictionary]) { $h = $x.Contains(''k'') }', 'else { $h = $null -ne $x.PSObject.Properties[''k''] }')
-        foreach ($case in @(, @($one)), @(, $two)) {
-            $lines = @($case)
-            $w = $lines[0] + "`n" + $(if ($lines.Count -gt 1) { $lines[1] } else { '' })
-            ($lines[0] -match 'IDictionary' -and $w -match '\.Contains\(' -and $w -match 'PSObject\.Properties\[') | Should -BeTrue
-        }
+    It 'finds the copies it is meant to find: <Name>' -TestCases @(
+        @{ Name = 'one line'; Code = '$p = if ($x -is [System.Collections.IDictionary]) { $x.Contains(''k'') } else { $null -ne $x.PSObject.Properties[''k''] }' }
+        @{ Name = 'if/elseif pair'; Code = "if (`$x -is [System.Collections.IDictionary]) { `$h = `$x.Contains('k') }`nelseif (`$null -ne `$x) { `$h = `$null -ne `$x.PSObject.Properties['k'] }" }
+        @{ Name = 'block'; Code = "if (`$x -is [System.Collections.IDictionary]) {`n    if (-not `$x.Contains('k')) { return `$null }`n    `$v = `$x['k']`n} else {`n    `$p = `$x.PSObject.Properties['k']`n    if (`$null -eq `$p) { return `$null }`n    `$v = `$p.Value`n}" }
+        @{ Name = '-or across lines'; Code = "`$h = (`$x -is [System.Collections.IDictionary] -and `$x.Contains('k')) -or`n     (`$x -isnot [System.Collections.IDictionary] -and `$null -ne `$x.PSObject.Properties['k'])" }
+        @{ Name = 'inside a Where-Object block'; Code = "`$u = @(`$xs | Where-Object {`n    if (`$_ -is [System.Collections.IDictionary]) { -not `$_.Contains('k') }`n    else { -not `$_.PSObject.Properties['k'] } })" }
+    ) {
+        param($Name, $Code)
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($Code, [ref]$null, [ref]$null)
+        $hits = @(& $script:FindCopies $ast)
+        $hits.Count | Should -Be 1 -Because "the $Name form is a copy"
+        $hits[0].Arg | Should -Be "'k'"
+    }
+    It 'does not flag a call to the shared functions' {
+        $code = "if (`$x -is [System.Collections.IDictionary]) { `$n = `$x.Count }`n`$h = Test-TPFieldPresent -Item `$x -Key 'k'`n`$v = Get-TPRuleList -Item `$x -Key 'k'"
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$null)
+        @(& $script:FindCopies $ast).Count | Should -Be 0
     }
 }

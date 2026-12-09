@@ -109,10 +109,8 @@ function Invoke-TPCollectAADAuthPolicies {
             $permGrant = $null
             foreach ($holder in @((Get-TPNestedProperty -Object $authPol -Path 'defaultUserRolePermissions' -Default $null), $authPol)) {
                 if ($null -eq $holder) { continue }
-                if ($holder -is [System.Collections.IDictionary]) {
-                    if ($holder.Contains('permissionGrantPoliciesAssigned')) { $permGrant = [string[]]@($holder['permissionGrantPoliciesAssigned'] | Where-Object { $_ }); break }
-                } elseif ($holder.PSObject.Properties['permissionGrantPoliciesAssigned']) {
-                    $permGrant = [string[]]@($holder.permissionGrantPoliciesAssigned | Where-Object { $_ }); break
+                if (Test-TPFieldPresent -Item $holder -Key 'permissionGrantPoliciesAssigned') {
+                    $permGrant = [string[]]@(Get-TPObjectField -Item $holder -Key 'permissionGrantPoliciesAssigned' -Default $null | Where-Object { $_ }); break
                 }
             }
             if ($authPol) {
