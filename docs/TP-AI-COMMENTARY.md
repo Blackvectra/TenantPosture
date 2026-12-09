@@ -106,11 +106,13 @@ The extract is built by `ConvertTo-TPAIPayload` (`AI/`). It is an allowlist: a f
 - The names of the metrics the results file does not record.
 - Fixed notes on what the data cannot say: `Skipped` coverage means the operator left the workload out with a `-Skip` flag, a raw-data key that a signal names but the run did not collect has no recorded reason, and a run record's `Success=false` is not a failed read.
 
-**Tier T: tenant and framework.** Each catalog control that is not `Satisfied`, with:
+**Tier T: tenant and framework.** Each scored control that is not `Satisfied`, with:
 - its worst state;
-- its severity, workload, category, title and license requirement, all from `Config/controls.json`;
+- its severity, workload, category, title and license requirement, all from the catalog (`Config/controls.json`, and `Config/device-controls.json` for the endpoint `DEV-*` checks, which have no category, license requirement or citation there);
 - whether its evidence was collected;
 - its CIS, NIST, HIPAA, SCuBA and CMMC citations as the catalog maps them.
+
+The controls are counted exactly as the report's score counts them, with the score's own helpers (`Get-TPControlWorstFindings`, `Get-TPScoringFindings`), not a copy. Several findings for one control (one per domain) give its worst state. Controls that read the same setting (`Config/control-links.json`) are one entry under the member with the worst state, and `linkedControls` names the others; the model may cite any of them. So `stateCounts` equal the score's counts.
 
 Tier T also sends the IDs of the `Satisfied` controls and the coverage statuses. With `-PriorityFramework`, only that framework's citations are sent. With `-Sector` or `-PriorityFramework`, the request carries the chosen values and a fixed sentence that they establish nothing about the client.
 

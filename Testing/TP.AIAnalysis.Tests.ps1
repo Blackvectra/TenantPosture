@@ -20,10 +20,15 @@ Describe 'AI commentary (BYOK)' {
         $script:Root = Split-Path -Parent $PSScriptRoot
         . (Join-Path $script:Root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
         . (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+        # The score's helpers, as the entry script loads them for the extract.
+        foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPCoverageScore.ps1', 'Get-TPControlLinks.ps1') {
+            . (Join-Path $script:Root 'Lib' $f)
+        }
         foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
             . (Join-Path $script:Root 'AI' $f)
         }
         $script:Controls = @((Get-Content (Join-Path $script:Root 'Config' 'controls.json') -Raw | ConvertFrom-Json).controls)
+        $script:DeviceControls = @((Get-Content (Join-Path $script:Root 'Config' 'device-controls.json') -Raw | ConvertFrom-Json).controls)
         $script:Entry = Join-Path $script:Root 'Invoke-TPAIAnalysis.ps1'
 
         # Values that must never leave the machine. Each is seeded somewhere in
@@ -472,6 +477,82 @@ Describe 'AI commentary (BYOK)' {
             $b = ConvertTo-TPAIPayload -Results (New-ConsentResults -ConsentRead $true) -Controls $script:Controls -Tier D
             @($b.Payload.signals | Where-Object kind -eq 'consent_scopes_unread').Count | Should -Be 0
             @($b.Payload.signals | Where-Object kind -eq 'collector_failed').Count | Should -Be 1
+        }
+    }
+
+    # The live run's tenant request said 236 controls were NotApplicable while the
+    # report's score counted 263: the extract had its own worst-state loop, counted
+    # each linked control separately and dropped every DEV-* endpoint finding as an
+    # unknown ID. It now counts with the score's own helpers.
+    Context 'Tier T counts controls exactly as the report''s score does' {
+        BeforeAll {
+            function script:New-CountResults {
+                [ordered]@{
+                    Metadata = [ordered]@{ ToolVersion = '4.14.3' }
+                    Findings = @(
+                        # A linked pair (Config/control-links.json: EXO-1.1 with EXO-5.1).
+                        [ordered]@{ ControlId = 'EXO-1.1'; State = 'NotApplicable' }
+                        [ordered]@{ ControlId = 'EXO-5.1'; State = 'Gap'; CurrentValue = 'x' }
+                        # One control, one finding per domain.
+                        [ordered]@{ ControlId = 'DNS-1.1'; State = 'Satisfied'; CurrentValue = 'x' }
+                        [ordered]@{ ControlId = 'DNS-1.1'; State = 'Gap'; CurrentValue = 'x' }
+                        [ordered]@{ ControlId = 'AAD-1.2'; State = 'Satisfied'; CurrentValue = 'x' }
+                        [ordered]@{ ControlId = 'AAD-1.3'; State = 'Partial'; CurrentValue = 'x' }
+                        [ordered]@{ ControlId = 'DEV-1.1'; State = 'NotApplicable' }
+                        [ordered]@{ ControlId = 'EVIL-1.1'; State = 'Gap' }
+                    )
+                    RawData = [ordered]@{}; Coverage = [ordered]@{}; Exceptions = @()
+                }
+            }
+            $script:AllControls = @($script:Controls) + @($script:DeviceControls)
+            $script:CT = ConvertTo-TPAIPayload -Results (New-CountResults) -Controls $script:AllControls -Tier T
+        }
+        It 'sends stateCounts equal to Get-TPCoverageScore over the same findings' {
+            # As the assessment holds them (PSCustomObject), not the fixture's ordered dictionaries.
+            $score = Get-TPCoverageScore -Findings @((New-CountResults).Findings | Where-Object { $_.ControlId -ne 'EVIL-1.1' } | ForEach-Object { [pscustomobject]$_ })
+            $c = $script:CT.Payload.stateCounts
+            $c.Satisfied | Should -Be $score.Satisfied
+            $c.Gap | Should -Be $score.Gap
+            $c.Partial | Should -Be $score.Partial
+            $c.NotApplicable | Should -Be $score.NA
+            $c.Error | Should -Be $score.Error
+            ($c.Satisfied + $c.Gap + $c.Partial + $c.NotApplicable + $c.Error) | Should -Be $score.Total
+        }
+        It 'sends a linked group as one row under the worst member, naming the other, and lets the model cite both' {
+            $ids = @($script:CT.Payload.controls.id)
+            $ids | Should -Contain 'EXO-5.1'
+            $ids | Should -Not -Contain 'EXO-1.1'
+            $row = @($script:CT.Payload.controls | Where-Object id -eq 'EXO-5.1')[0]
+            $row.state | Should -Be 'Gap'
+            @($row.linkedControls) | Should -Be @('EXO-1.1')
+            $script:CT.ControlIds.Contains('EXO-1.1') | Should -BeTrue
+            $script:CT.Evidence['EXO-5.1'] | Should -Match 'scored once with EXO-1\.1'
+            (@($script:CT.Payload.notes) -join ' ') | Should -Match 'linkedControls'
+        }
+        It 'takes the worst state across one control''s findings, as the score does' {
+            @($script:CT.Payload.controls | Where-Object id -eq 'DNS-1.1')[0].state | Should -Be 'Gap'
+            @($script:CT.Payload.satisfiedControlIds) | Should -Be @('AAD-1.2')
+        }
+        It 'sends an endpoint (DEV) control from the device catalog instead of dropping it' {
+            $dev = @($script:CT.Payload.controls | Where-Object id -eq 'DEV-1.1')[0]
+            $dev.workload | Should -Be 'DEV'
+            $dev.title | Should -Be (@($script:DeviceControls | Where-Object ControlId -eq 'DEV-1.1')[0].Title)
+            $dev.evidenceCollected | Should -BeNullOrEmpty
+            $script:CT.Dropped | Should -Be 1
+            (@($script:CT.Payload.notes) -join ' ') | Should -Match 'workload DEV'
+        }
+        It 'still drops a DEV finding when the device catalog is not supplied' {
+            (ConvertTo-TPAIPayload -Results (New-CountResults) -Controls $script:Controls -Tier T).Dropped | Should -Be 2
+        }
+        It 'refuses to build without the score''s helpers rather than count another way' {
+            $payloadFile = Join-Path $script:Root 'AI' 'ConvertTo-TPAIPayload.ps1'
+            $out = & pwsh -NoProfile -NonInteractive -Command ". '$($payloadFile -replace "'", "''")'; try { ConvertTo-TPAIPayload -Results @{} -Controls @() -Tier T; 'built' } catch { `$_.Exception.Message }" 2>&1
+            ($out -join ' ') | Should -Match "needs the score's helpers \(Get-TPObjectField, Get-TPControlWorstFindings, Get-TPScoringFindings, Get-TPControlLinkMap\)"
+        }
+        It 'the entry script loads the score''s helpers and the device catalog' {
+            $entry = Get-Content $script:Entry -Raw
+            $entry | Should -Match "'Get-TPObjectField\.ps1', 'Get-TPCoverageScore\.ps1', 'Get-TPControlLinks\.ps1'"
+            $entry | Should -Match "'device-controls\.json'"
         }
     }
 

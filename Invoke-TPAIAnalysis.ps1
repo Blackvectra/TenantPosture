@@ -102,6 +102,11 @@ $root = $PSScriptRoot
 # the readiness categories (offline review, no connect call).
 . (Join-Path $root 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
 . (Join-Path $root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+# The score's own worst-state order and linked-control grouping, so the
+# extract counts controls exactly as the report's score does.
+foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPCoverageScore.ps1', 'Get-TPControlLinks.ps1') {
+    . (Join-Path $root 'Lib' $f)
+}
 foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
     . (Join-Path $root 'AI' $f)
 }
@@ -128,6 +133,13 @@ try {
     if ($item.Length -gt 512MB) { throw 'The results file is larger than 512 MB.' }
     $results = Get-Content -LiteralPath $full -Raw | ConvertFrom-Json -Depth 64 -ErrorAction Stop
     $controls = @((Get-Content -LiteralPath (Join-Path $root 'Config' 'controls.json') -Raw | ConvertFrom-Json -ErrorAction Stop).controls)
+    # The endpoint (DEV-*) checks are scored like any control but catalogued
+    # apart; without them their findings were dropped as unknown IDs. An absent
+    # file means no endpoint controls, as it does for the assessment.
+    $devPath = Join-Path $root 'Config' 'device-controls.json'
+    if (Test-Path -LiteralPath $devPath) {
+        $controls += @((Get-Content -LiteralPath $devPath -Raw | ConvertFrom-Json -ErrorAction Stop).controls)
+    }
 } catch {
     Write-Host "[x] Could not read the results: $($_.Exception.Message)" -ForegroundColor Red
     exit 4
