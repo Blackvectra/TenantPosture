@@ -486,7 +486,7 @@ Describe 'Purview and Copilot controls judge what enforces' {
             function script:Invoke-Copilot([object[]] $AutoLabel, [switch] $NoAutoCmd) {
                 & $script:Mod { param($auto, $noCmd)
                     Clear-TPState
-                    Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected' }; SensitivityLabels = @(@{ Name = 'Confidential' }) } })
+                    Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'Confidential' }); LabelPolicies = @(@{ Name = 'Global' }) } })
                     Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
                         [CmdletBinding()] param([string] $Method, [string] $Uri, $Body, $Headers)
                         if ($Uri -match 'subscribedSkus') { return [pscustomobject]@{ value = @([pscustomobject]@{ skuId = 's1'; skuPartNumber = 'Microsoft_365_Copilot'; consumedUnits = 1; prepaidUnits = [pscustomobject]@{ enabled = 10 }; servicePlans = @() }) } }
@@ -519,11 +519,37 @@ Describe 'Purview and Copilot controls judge what enforces' {
         }
         It 'a results file from before the Enabled read cannot pass on Mode alone' {
             & $script:Mod { Clear-TPState }
-            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }) } })
+            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @(@{ Name = 'Global' }) } })
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 1; AutoLabelPoliciesEnabled = $true } })
             (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'NotApplicable'
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 1; AutoLabelPoliciesEnabled = $false } })
             (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'Partial' -Because 'no Mode-Enable policy at all stays a finding whatever Enabled says'
+        }
+    }
+
+    Context 'PPL-3.1 counts only published labels, read from Purview' {
+        BeforeAll {
+            function script:Set-Copilot([hashtable] $Purview) {
+                & $script:Mod { Clear-TPState }
+                Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = $Purview })
+                Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; AutoLabelPoliciesEnabled = $false; AutoLabelPoliciesRead = $true } })
+                Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1'
+            }
+        }
+        It 'labels no policy publishes are a Gap (was: Partial "labels exist")' {
+            $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @() }
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'no label policy publishes them'
+        }
+        It 'label policies not collected is not assessed' {
+            $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Failed' }; SensitivityLabels = @(@{ Name = 'C' }) }
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'publishing policies were not collected'
+        }
+        It 'a results file with only the removed Graph fallback (LabelsRead) is not assessed' {
+            & $script:Mod { Clear-TPState }
+            Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; LabelsRead = $true; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 2; AutoLabelPoliciesEnabled = $true; AutoLabelPoliciesRead = $true } })
+            (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'NotApplicable'
         }
     }
 

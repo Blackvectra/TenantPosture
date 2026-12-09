@@ -210,7 +210,7 @@ Power Platform Admin Center > Settings > Power Apps > Disable portal creation by
 **License required:** M365 Business Premium or E3+ (Copilot requires M365 Copilot add-on)
 
 **Description:**
-Sensitivity labels are published with Files & emails scope and an auto-labeling policy is active, enabling Microsoft 365 Copilot to respect data classification boundaries when grounding on tenant content.
+Sensitivity labels are published by a label policy and an auto-labeling policy is turned on (Enabled True) and enforcing (Mode Enable), enabling Microsoft 365 Copilot to respect data classification boundaries when grounding on tenant content. The labels' Files & emails scope is not checked.
 
 **Business risk:**
 Without sensitivity labels, Copilot can access and surface any data the user can reach — including HR files, financial records, and confidential strategies — with no awareness of sensitivity. Copilot dramatically amplifies over-sharing risk.
