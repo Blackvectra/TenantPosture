@@ -398,6 +398,72 @@ Describe 'Exchange controls read the setting they name' {
         }
     }
 
+    # A Tenant Allow/Block List cmdlet missing from the Exchange Online session
+    # (not in the session's -CommandName list, or an older module) used to leave
+    # the section 'NotRun': no exception was registered, coverage does not count
+    # NotRun, so EXO-Inventory reported Collected while DEF-5.1 was not assessed
+    # with no reason given. Every other section here is stubbed to read cleanly,
+    # so the coverage status turns on the Tenant Allow/Block List alone.
+    Context 'Collector: DEF-5.1 when a Tenant Allow/Block List cmdlet is absent from the session' {
+        BeforeAll {
+            Inject 'Get-AcceptedDomain' '[pscustomobject]@{ DomainName = "contoso.com" }'
+            Inject 'Get-OrganizationConfig' '[pscustomobject]@{ InPlaceHolds = @() }'
+            Inject 'Get-Mailbox' '@([pscustomobject]@{ UserPrincipalName = "a@contoso.com"; PrimarySmtpAddress = "a@contoso.com"; Guid = "mbx-a"; DisplayName = "A"; RecipientTypeDetails = "UserMailbox"; LitigationHoldEnabled = $false; InPlaceHolds = @(); RetentionPolicy = "Default MRM Policy"; RetainDeletedItemsFor = "14.00:00:00" })'
+            Inject 'Get-InboxRule' '@()'
+            Inject 'Get-MailboxAuditBypassAssociation' '@()'
+            Inject 'Get-CASMailbox' '@()'
+            Inject 'Get-InboundConnector' '@()'
+            Inject 'Get-OutboundConnector' '@()'
+            Inject 'Get-TransportRule' '@()'
+        }
+        AfterAll {
+            foreach ($n in @('Get-AcceptedDomain', 'Get-OrganizationConfig', 'Get-Mailbox', 'Get-InboxRule', 'Get-MailboxAuditBypassAssociation', 'Get-CASMailbox', 'Get-InboundConnector', 'Get-OutboundConnector', 'Get-TransportRule')) { Remove $n }
+        }
+
+        It 'with every section stubbed and both list cmdlets present, coverage is Collected (the baseline the next cases differ from)' {
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -MockWith { [pscustomobject]@{ Command = $null; Source = 'ExchangeOnline' } }
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -ParameterFilter { $Name -eq 'Get-TenantAllowBlockListItems' } -MockWith {
+                [pscustomobject]@{ Command = { param($ListType, [switch]$Allow, [switch]$Block, [switch]$NoExpiration) @() }; Source = 'ExchangeOnline' } }
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -ParameterFilter { $Name -eq 'Get-TenantAllowBlockListSpoofItems' } -MockWith { [pscustomobject]@{ Command = { @() }; Source = 'ExchangeOnline' } }
+            $r = Invoke-TPCollectEXOInventory
+            $r.Data.SectionStatus.TenantAllowBlockList | Should -Be 'Collected'
+            (Get-TPCoverage)['EXO-Inventory'].Status | Should -Be 'Collected'
+        }
+        It 'Get-TenantAllowBlockListItems absent: the section is Failed, the reason is registered and coverage is Partial (was: NotRun, no reason, Collected)' {
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -MockWith { [pscustomobject]@{ Command = $null; Source = 'ExchangeOnline' } }
+            $r = Invoke-TPCollectEXOInventory
+            $r.Data.SectionStatus.TenantAllowBlockList | Should -Be 'Failed'
+            $why = @(Get-TPExceptions | Where-Object { $_.Source -eq 'EXO-TenantAllowBlockList' })
+            $why.Count | Should -Be 1
+            $why[0].Message | Should -Be 'Get-TenantAllowBlockListItems is not available in the Exchange Online session.'
+            $cov = (Get-TPCoverage)['EXO-Inventory']
+            $cov.Status | Should -Be 'Partial'
+            $cov.Note   | Should -Match 'TenantAllowBlockList \(Failed\)'
+            # The finding states the reason the collector registered, and keeps its citations.
+            Set-TPRawData -Key 'EXO-Inventory' -Data $r
+            $f = Verdict 'Test-TPControlDefenderTenantAllowBlockList' 'DEF-5.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match '^TenantAllowBlockList was not collected; not assessed\.'
+            $f.Detail | Should -Match 'Get-TenantAllowBlockListItems is not available in the Exchange Online session'
+            @($f.FrameworkIds).Count | Should -BeGreaterThan 0 -Because 'an uncited NotApplicable vanishes from the NIST rollup'
+        }
+        It 'Get-TenantAllowBlockListSpoofItems absent: the section is Failed and the reason is registered (was: Failed with no reason)' {
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -MockWith { [pscustomobject]@{ Command = $null; Source = 'ExchangeOnline' } }
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -ParameterFilter { $Name -eq 'Get-TenantAllowBlockListItems' } -MockWith {
+                [pscustomobject]@{ Command = { param($ListType, [switch]$Allow, [switch]$Block, [switch]$NoExpiration) @() }; Source = 'ExchangeOnline' } }
+            $r = Invoke-TPCollectEXOInventory
+            $r.Data.SectionStatus.TenantAllowBlockList | Should -Be 'Failed'
+            $why = @(Get-TPExceptions | Where-Object { $_.Source -eq 'EXO-TenantAllowBlockList' })
+            $why.Count | Should -Be 1
+            $why[0].Message | Should -Be '[Spoof] Get-TenantAllowBlockListSpoofItems is not available in the Exchange Online session.'
+            (Get-TPCoverage)['EXO-Inventory'].Status | Should -Be 'Partial'
+            Set-TPRawData -Key 'EXO-Inventory' -Data $r
+            $f = Verdict 'Test-TPControlDefenderTenantAllowBlockList' 'DEF-5.1'
+            $f.State  | Should -Be 'NotApplicable' -Because 'the spoofed-sender allows, which never expire, were not read'
+            $f.Detail | Should -Match 'Get-TenantAllowBlockListSpoofItems is not available'
+        }
+    }
+
     Context 'Identity inventory' {
         It 'AAD-12.4: a tenant-wide grant of sign-in scopes only exposes no one''s data (was: Gap, HIGH RISK)' {
             Set-TPRawData -Key 'AAD-Inventory' -Data (Raw @{ SectionStatus = @{ OAuthGrantedApps = 'Collected' }
