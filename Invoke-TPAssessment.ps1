@@ -226,6 +226,21 @@ param(
     # -JsonOnly emits only the JSON (unchanged).
     [switch] $AllFiles,
 
+    # The optional deliverables to write, in one list: each value is the name of
+    # the switch below that writes it (-ReportView NISTMatrix,SSP is the same as
+    # -NISTMatrix -SSP), and All is the same as -AllFiles. An addition: every
+    # switch still works, and a value and its switch together are the same as
+    # either alone. Refused with -JsonOnly, which writes no report. The table is
+    # Get-TPReportViewName (Lib/Resolve-TPReportView.ps1); a parameter attribute
+    # binds before any module loads, so this is a copy TP.ReportView.Tests.ps1
+    # pins equal.
+    [ValidateSet('All',
+        'AccountLifecycle', 'BOD2501', 'CAChecklist', 'ChangeImpact', 'GroupHygiene', 'HIPAA',
+        'ImprovementPlan', 'IntuneChecklist', 'ManualReviewQuestionnaire', 'MonthlyReport',
+        'NISTMatrix', 'OnboardingReport', 'PhysicalReviewQuestionnaire', 'ProspectSnapshot',
+        'SecurityReview', 'SSP', 'SSPQuestionnaire')]
+    [string[]] $ReportView,
+
     # Folder of endpoint results written by Device\Invoke-TPDeviceCompliance.ps1
     # and collected by RMM. Supplying it adds the DEV-* endpoint controls to the
     # same report and the same NIST matrix. Omit it and every DEV control
@@ -710,8 +725,20 @@ try {
 # dispatched before that stop would run in full with the output-folder check
 # skipped (F301); a managed identity is one sign-in method; a control selection
 # cannot feed a whole-tenant deliverable. Every conflict is named, then exit 4.
+# -ReportView turns its switches on here, before the table is checked, so a value is
+# refused exactly where its switch is (-ReportView OnboardingReport with -ControlId,
+# like -OnboardingReport). The forwarded modes below still see only what was typed.
+$conflictBound = @{}
+foreach ($k in @($PSBoundParameters.Keys)) { $conflictBound[$k] = $PSBoundParameters[$k] }
+if ($ReportView) {
+    foreach ($viewSwitch in @(Resolve-TPReportView -View $ReportView)) {
+        # Script scope: the phase calls below pass each switch on as -<Name>:$<Name>.
+        Set-Variable -Name $viewSwitch -Value ([switch]::Present) -Scope Script
+        $conflictBound[$viewSwitch] = [switch]::Present
+    }
+}
 $runConflicts = [System.Collections.Generic.List[string]]::new()
-foreach ($c in @(Get-TPRunConflict -Bound $PSBoundParameters)) { $runConflicts.Add($c) }
+foreach ($c in @(Get-TPRunConflict -Bound $conflictBound)) { $runConflicts.Add($c) }
 # Exchange needs the routing domain to sign a managed identity in: a requirement
 # of the mode, not a pair, so it is checked here beside the table.
 if ($ManagedIdentity -and -not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')) {

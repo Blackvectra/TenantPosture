@@ -158,7 +158,8 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-ExcludeControlId` | Leave these controls out, by the same wildcard rule; alone, everything else is assessed. |
 | `-OutputPath` | Output folder. Default `.\output`. Must be on a volume that can hold file permissions (NTFS or ReFS): the results JSON is written only where the signed-in user, SYSTEM and Administrators alone can read it, so a folder on an exFAT or FAT32 drive is refused before any sign-in, with the remedy. |
 | `-AllFiles` | Every deliverable as its own file (Markdown summary, playbooks, XLSX matrix, remediation script, NIST matrix, SSP, improvement plan). The default is the HTML report plus the results JSON. |
-| `-JsonOnly` | The results JSON only. |
+| `-JsonOnly` | The results JSON only. Refused with `-ReportView`. |
+| `-ReportView` | The optional deliverables in one list, each value named after the switch that writes it: `-ReportView NISTMatrix,SSP` is `-NISTMatrix -SSP`, and `All` is `-AllFiles` (so it leaves out the questionnaires and the monthly report, as `-AllFiles` does). The values are `All`, `AccountLifecycle`, `BOD2501`, `CAChecklist`, `ChangeImpact`, `GroupHygiene`, `HIPAA`, `ImprovementPlan`, `IntuneChecklist`, `ManualReviewQuestionnaire`, `MonthlyReport`, `NISTMatrix`, `OnboardingReport`, `PhysicalReviewQuestionnaire`, `ProspectSnapshot`, `SecurityReview`, `SSP` and `SSPQuestionnaire`. An addition: every switch still works, and a value is refused wherever its switch is (for example `OnboardingReport` with `-ControlId`). |
 | `-Framework` | Framework cards the report shows: `NIST`, `CIS`, `SCuBA`, `CMMC`, `EssentialEight` or `All`; the active profile's `DefaultFramework` when not given (NRG profile: NIST; NLS and neutral: All). `EssentialEight` shows the ASD Essential Eight mapping view (controls by strategy and state, no percentage, no maturity level); `All` is the four scored cards. Presentation only; every framework is still scored. |
 | `-Profile` | The profile to run with: `Config/profiles/<name>.psd1` (company, colors, default framework, DMARC reporting address, declared EDR and awareness platforms, monitoring addresses). Without it, `Config/branding.psd1`. Same as `TP_PROFILE` in the environment, which every entry point reads. `nrg` and `nls` ship. Make your own with `New-TPProfile -Name acme -CompanyName 'Acme Managed IT' …` (validated, written as data); `Get-TPProfile` lists them. |
 | `-BaselineTier` | NRG Security Baseline tier the client is held to: `Minimum` (CIS M365 v7.0.0 E3 Level 1), `Standard` (default; adds E5 Level 1) or `Hardened` (adds Level 2). The baseline is the CIS benchmark itself (v2.0): a recommendation no control checks is listed as a manual row, never a pass. Read from the client's `BaselineTier` in `clients.json` with `-TenantDomain`. A view over the findings: it changes no verdict and no framework score. |
@@ -429,7 +430,7 @@ New-TPPhysicalReviewQuestionnaire.ps1 ← Offline physical / off-tenant question
 Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnaire PDF into Config/physical-review (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (548 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (550 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -498,7 +499,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          184 Pester suites — the FULL suite gates every PR
+Testing/                          185 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -917,7 +918,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **184 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **185 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -975,7 +976,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (184 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (185 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1011,4 +1012,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 548 exported functions · full Pester suite (184 suites) gating CI*
+*TenantPosture v4.14.3 · 254 posture controls + EMAIL/SIGNIN IR heuristics · 550 exported functions · full Pester suite (185 suites) gating CI*

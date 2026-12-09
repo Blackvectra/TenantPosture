@@ -182,6 +182,8 @@
         'Get-TPClientCollectorFlags',
         'Resolve-TPControlSelection',
         'Get-TPRunConflict',
+        'Get-TPReportViewName',
+        'Resolve-TPReportView',
         'Set-TPControlSelection',
         'Get-TPControlSelection',
         'Get-TPSelectedControlIds',
