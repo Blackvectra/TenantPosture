@@ -224,6 +224,9 @@ function Invoke-TPAIClaudeRequest {
             if ($code -eq 200) { $result.ErrorKind = $null; break }
             elseif ($code -in 401, 403) { $result.ErrorKind = 'auth'; break }
             elseif ($code -eq 429 -and $errCode -eq 'enforced_spend_limit_reached') { $result.ErrorKind = 'spend_limit'; break }
+            # A spend limit the operator set (organization or workspace) returns 400
+            # invalid_request_error with no error_code; only the message prefix identifies it.
+            elseif ($code -eq 400 -and $errType -eq 'invalid_request_error' -and $errMsg -match '^You have reached your specified (workspace )?API usage limits') { $result.ErrorKind = 'spend_limit'; break }
             elseif ($code -eq 429) { $result.ErrorKind = 'rate_limit' }
             elseif ($code -eq 529 -or $errType -eq 'overloaded_error') { $result.ErrorKind = 'overloaded' }
             elseif ($code -ge 500) { $result.ErrorKind = 'server' }

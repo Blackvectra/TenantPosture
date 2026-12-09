@@ -260,6 +260,17 @@ Describe 'AI commentary (BYOK)' {
             $r.ErrorKind | Should -Be 'spend_limit'
             Should -Invoke Invoke-WebRequest -Times 1 -Exactly
         }
+        It 'classifies an operator-set spend limit (400) as spend_limit and does not retry' {
+            Mock Invoke-WebRequest { New-ApiResponse -Status 400 -Content '{"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."}}' }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'spend_limit'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
+        It 'keeps an ordinary 400 as invalid_request' {
+            Mock Invoke-WebRequest { New-ApiResponse -Status 400 -Content '{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be at most 128000"}}' }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'invalid_request'
+        }
         It 'retries 529 and succeeds when the service recovers' {
             $script:n = 0
             Mock Invoke-WebRequest { $script:n++; if ($script:n -lt 2) { New-ApiResponse -Status 529 -Content '{"type":"error","error":{"type":"overloaded_error"}}' } else { New-ApiResponse -Content (New-MessageJson -Text '{"items":[]}') } }
