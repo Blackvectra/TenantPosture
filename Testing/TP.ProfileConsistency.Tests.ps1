@@ -155,6 +155,42 @@ Describe 'Profile consistency' {
             $out | Should -Match 'LOADED=False'
         }
 
+        It 'the offline scripts import through Import-TPEntryModule -Loader, never Import-Module, and stop with exit code 4 on a profile that does not exist' {
+            # The loader, not the manifest: none of them needs the Graph module. The helper's
+            # message ("Profile '<name>': ...") replaces the loader's own throw ("TP_PROFILE '<name>'"),
+            # so -cmatch on it tells the two apart; nothing is read before the import.
+            # A file that exists (some parameters check that); it is never read, because the
+            # import comes first and stops the run.
+            $fake = Join-Path $TestDrive 'x-20260101-000000-results.json'
+            Set-Content -LiteralPath $fake -Value '{}'
+            $scripts = [ordered]@{
+                'New-TPAiUseReview.ps1'        = @('-ResultsPath', $fake)
+                'New-TPFleetDashboard.ps1'     = @()
+                'New-TPDriftReport.ps1'        = @('-BeforeResults', $fake, '-AfterResults', $fake)
+                'New-TPRemediationProof.ps1'   = @('-BeforeResults', $fake, '-AfterResults', $fake)
+                'Compare-TPTenantBaseline.ps1' = @('-ResultsA', $fake, '-ResultsB', $fake, '-OutputPath', (Join-Path $TestDrive 'cmp'))
+            }
+            foreach ($f in $scripts.Keys) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root $f), [ref]$null, [ref]$null)
+                $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+                @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' }) | Should -BeNullOrEmpty -Because $f
+                $imp = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' })
+                $imp.Count | Should -Be 1 -Because $f
+                $imp[0].Extent.Text | Should -Match '-Loader\b' -Because $f
+                $before = $env:TP_PROFILE
+                try {
+                    $env:TP_PROFILE = 'nosuchprofile'
+                    $argv = $scripts[$f]
+                    $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) @argv 2>&1 | Out-String
+                    $code = $LASTEXITCODE
+                } finally {
+                    if ($null -eq $before) { Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue } else { $env:TP_PROFILE = $before }
+                }
+                $code | Should -Be 4 -Because $f
+                $out | Should -CMatch "Profile 'nosuchprofile'" -Because $f
+            }
+        }
+
         It 'the entry scripts that replaced its modes stop with exit code 4 on a profile that does not exist' {
             foreach ($f in 'Start-TPViewer.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
                 $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) -Profile nosuchprofile -OutputPath (Join-Path $TestDrive 'out') 2>&1 | Out-String

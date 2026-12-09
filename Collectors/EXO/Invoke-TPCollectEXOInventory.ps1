@@ -855,7 +855,10 @@ function Invoke-TPCollectEXOInventory {
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
             $note = "Scanned $($result.Data.Stats.MailboxesScanned) mailboxes / $($result.Data.Stats.InboxRulesEvaluated) inbox rules"
-            Register-TPCoverage -Family 'EXO-Inventory' -Status 'Collected' -Note $note
+            # From the sections, never a literal Collected: Success is true even
+            # when every section failed (each has its own try/catch).
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus -Note $note
+            Register-TPCoverage -Family 'EXO-Inventory' -Status $cov.Status -Note $cov.Note
         }
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {

@@ -506,7 +506,10 @@ function Invoke-TPCollectEXOMailboxConfig {
 
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'EXO-MailboxConfig' -Status 'Collected'
+            # From the sections, never a literal Collected: Success is true even
+            # when every section failed (each has its own try/catch).
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            Register-TPCoverage -Family 'EXO-MailboxConfig' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {
