@@ -10,7 +10,7 @@
 #
 # Sets:     nothing (returns the connection summary)
 # Consumes: nothing
-# Cmdlets:  Connect-ExchangeOnline, Get-ConnectionInformation, Get-Command
+# Cmdlets:  Connect-ExchangeOnline (-CommandName from Get-TPExoSessionCommand), Get-ConnectionInformation, Get-Command
 #
 # Same sign-in rules as Connect-TPServices: the WAM broker is kept off so the system
 # browser handles the sign-in with the same MFA and Conditional Access; -DisableWAM is
@@ -88,6 +88,13 @@ function Connect-TPExchangeOnly {
         & $describe $existing
         if ($result.TenantId -and $result.TenantId -ieq $want) {
             $result.EXO = $true; $result.Reused = $true
+            # A session this scan did not open may lack cmdlets the scan uses; name them.
+            $missing = Get-TPExoSessionMissingCommand -Session ExchangeOnline
+            if ($null -ne $missing -and @($missing).Count -gt 0) {
+                $text = "The reused Exchange Online session lacks $(@($missing).Count) cmdlet(s) TenantPosture uses: $(@($missing) -join ', '). Run Disconnect-ExchangeOnline and start again so TenantPosture opens its own session."
+                Write-Warning $text
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Connect-EXO' -Message $text }
+            }
             return $result
         }
     }
@@ -95,7 +102,9 @@ function Connect-TPExchangeOnly {
     if (-not (Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue)) {
         throw 'Connect-ExchangeOnline is not available: the ExchangeOnlineManagement module is not installed or not importable. Run .\Install-TPPrerequisites.ps1.'
     }
-    $params = @{ ShowBanner = $false; ErrorAction = 'Stop' }
+    # Only the read cmdlets TenantPosture uses, the same list as Connect-TPServices, so a
+    # session either path opens serves the other (Get-TPExoSessionCommand).
+    $params = @{ ShowBanner = $false; ErrorAction = 'Stop'; CommandName = (Get-TPExoSessionCommand -Session ExchangeOnline) }
     $cmd = Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue
     $pmap = if ($cmd) { Get-TPObjectField -Item $cmd -Key 'Parameters' -Default $null } else { $null }
     if ($null -ne $pmap -and $pmap.ContainsKey('DisableWAM')) { $params['DisableWAM'] = $true }

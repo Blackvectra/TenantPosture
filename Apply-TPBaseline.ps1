@@ -458,9 +458,40 @@ if ($missingServices.Count -gt 0 -and -not $WhatIfPreference) {
         $ctrls = $missingServices[$svc] -join ', '
         Write-Host "    $svc — needed for: $ctrls" -ForegroundColor Red
     }
-    throw "One or more required services are not connected. Run Connect-TPServices first, OR re-run with -WhatIf to preview without connecting."
+    throw "One or more required services are not connected. Connect Graph with Connect-TPServices and Exchange Online with Connect-ExchangeOnline (a full session; TenantPosture's own Exchange sessions load only read cmdlets), OR re-run with -WhatIf to preview without connecting."
 } elseif ($missingServices.Count -gt 0 -and $WhatIfPreference) {
-    Write-Warning "Required services not connected (Graph/EXO). Continuing in -WhatIf mode — real run will require Connect-TPServices."
+    Write-Warning "Required services not connected (Graph/EXO). Continuing in -WhatIf mode — a real run needs Graph from Connect-TPServices and a full Exchange Online session from Connect-ExchangeOnline."
+}
+
+# ── Command gate: every command an apply function calls must exist ──────────
+# A connected session is not enough. TenantPosture's own Exchange sessions load only
+# the read cmdlets the assessment uses (Get-TPExoSessionCommand), so Set-TransportConfig,
+# Set-RemoteDomain, Set-OrganizationConfig and Enable-*ProtectionPolicyRule do not exist
+# in them, and an apply function would fail part-way, possibly after an earlier control
+# was already changed. Read each dispatched function's own calls and refuse before any
+# change when one does not resolve.
+$missingCommands = [ordered]@{}
+foreach ($d in $dispatchable) {
+    $fn = $script:TPApplyDispatch[$d.ControlId].Function
+    $fnCmd = Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue
+    if (-not $fnCmd) { continue }   # reported per control by the dispatch loop below
+    $called = @($fnCmd.ScriptBlock.Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true) |
+        ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)
+    $absent = @($called | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
+    if ($absent.Count -gt 0) { $missingCommands[$d.ControlId] = $absent }
+}
+if ($missingCommands.Count -gt 0) {
+    Write-Host ""
+    Write-Host "[!] The connected sessions lack commands the apply functions call:" -ForegroundColor Red
+    foreach ($cid in $missingCommands.Keys) {
+        Write-Host "    $cid — $($missingCommands[$cid] -join ', ')" -ForegroundColor Red
+    }
+    $how = 'TenantPosture''s assessment sessions load only read cmdlets. Open a full Exchange Online session with Connect-ExchangeOnline (without -CommandName; add -DelegatedOrganization <tenant>.onmicrosoft.com for a GDAP client), then run Apply-TPBaseline.ps1 again.'
+    if ($WhatIfPreference) {
+        Write-Warning "Commands missing for a real run. $how"
+    } else {
+        throw "Nothing was changed: the connected sessions lack commands the apply functions need. $how"
+    }
 }
 
 # ── Reports directory ───────────────────────────────────────────────────────

@@ -383,6 +383,13 @@ Everything else in this repo is read-only without exception. This one changes
 tenant configuration. Mandatory `-WhatIf` support, `-Confirm` on auth-policy and
 admin-role changes.
 
+Connect Graph with `Connect-TPServices` and Exchange Online with `Connect-ExchangeOnline`
+yourself (add `-DelegatedOrganization <tenant>.onmicrosoft.com` for a GDAP client). The Exchange
+sessions TenantPosture opens load only the read cmdlets the assessment uses, so they cannot run
+`Set-TransportConfig`, `Set-RemoteDomain`, `Set-OrganizationConfig` or the preset-policy
+`Enable-*` cmdlets. Before changing anything, the script checks that every command each selected
+apply function calls exists, and stops with the missing names if one does not.
+
 The Conditional Access policies it creates are named `TP-*` (`TP-Require-MFA-All-Users`,
 `TP-Block-Legacy-Authentication`). A policy already in the tenant under that name, or under the
 legacy `NRG-*` name an earlier release created, counts as already present: the run reports it
