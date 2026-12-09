@@ -103,12 +103,7 @@ Describe 'Get-TPObjectField' {
 Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
-        $dnsNull = 'Reads a value off a domain entry that is not null-checked: the inline form throws on a $null entry, where the shared reader would return $null and the evaluator would go on to judge the record absent (a Gap), so folding it changes a malformed-input verdict. Fold together with an explicit null-entry guard.'
         $script:Known = @{
-            "Evaluators/Test-TPControlDNS.ps1|'CAA'"      = @{ Count = 1; Reason = $dnsNull }
-            "Evaluators/Test-TPControlDNS.ps1|'TLSCerts'" = @{ Count = 1; Reason = $dnsNull }
-            "Evaluators/Test-TPControlDNS.ps1|'Errors'"   = @{ Count = 2; Reason = $dnsNull }
-            "Evaluators/Test-TPControlDNS.ps1|'CTLog'"    = @{ Count = 1; Reason = $dnsNull }
             "Lib/Add-TPFinding.ps1|`$segment"             = @{ Count = 1; Reason = 'Get-TPNestedProperty: the one definition of the dotted-path reader, a sibling of Get-TPObjectField (it returns the default on a failed read, which Test-TPFieldPresent does not).' }
             "Lib/Test-TPSectionCollected.ps1|`$Section"   = @{ Count = 1; Reason = 'Test-TPSectionCollected: the one definition of "this section was read" (present and not $null). Get-TPRuleList would answer it but copies the whole section list on every call, and this runs once per section per evaluator.' }
         }

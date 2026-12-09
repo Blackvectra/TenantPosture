@@ -64,6 +64,29 @@ function Add-TPDnsLookupFailedFinding {
     return $true
 }
 
+# A domain whose entry in Data.Domains is $null (a hand-edited or damaged
+# results file; the collector always writes an entry) was not assessed. Records
+# NotApplicable for that one domain and returns $true so the caller skips it.
+# Without this, reading the entry threw and lost every later domain of the
+# control, and the shared readers would have read each record as absent.
+function Add-TPDnsEntryMissingFinding {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [object] $Control,
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] [AllowNull()] [AllowEmptyCollection()] [string[]] $Citations,
+        [Parameter(Mandatory)] [string] $Domain,
+        [Parameter(Mandatory)] [AllowNull()] [object] $DomainEntry
+    )
+    if ($null -ne $DomainEntry) { return $false }
+    Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category `
+        -Title "$($Control.Title): $Domain" -Severity 'Informational' -Instance $Domain `
+        -FrameworkIds $Citations `
+        -Detail "No DNS results were recorded for '$Domain' (its entry in the results is empty). Not assessed; re-run before treating this domain as lacking anything."
+    return $true
+}
+
 # ── DNS-1.1 SPF Published and Valid ─────────────────────────────────────────
 function Test-TPControlDNSSPF {
     [CmdletBinding()] param()
@@ -777,9 +800,10 @@ function Test-TPControlDNSCAA {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
-        $caa = $null
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('CAA')) { $caa = $d['CAA'] }
-        elseif ($d.PSObject.Properties['CAA'])             { $caa = $d.CAA }
+        if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
+                -Domain $domain -DomainEntry $d) { continue }
+
+        $caa = Get-TPObjectField -Item $d -Key 'CAA' -Default $null
 
         if (Add-TPDnsLookupFailedFinding -Control $control -ControlId $controlId -Citations $citations `
                 -Domain $domain -DomainEntry $d -Record 'CAA' -Label 'CAA') { continue }
@@ -857,17 +881,16 @@ function Test-TPControlDNSTLSCertExpiry {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
-        $tls = $null
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('TLSCerts')) { $tls = $d['TLSCerts'] }
-        elseif ($d.PSObject.Properties['TLSCerts'])             { $tls = $d.TLSCerts }
+        if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
+                -Domain $domain -DomainEntry $d) { continue }
+
+        $tls = Get-TPObjectField -Item $d -Key 'TLSCerts' -Default $null
 
         # Pull collector-side per-domain errors (TimeBudget, refused SSRF
         # targets, etc.) so NotApplicable findings explain WHY no TLS data
         # exists. Differentiates "domain has no HTTPS endpoint" from "we
         # ran out of time budget before probing this domain".
-        $domainErrs = @()
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('Errors')) { $domainErrs = @($d['Errors']) }
-        elseif ($d.PSObject.Properties['Errors'])             { $domainErrs = @($d.Errors) }
+        $domainErrs = @(Get-TPObjectField -Item $d -Key 'Errors' -Default @())
         $budgetSkipped = @($domainErrs | Where-Object { $_ -like 'TimeBudget:*TLS probe*' -or $_ -like '*before TLS probe*' })
 
         if (-not $tls) {
@@ -1007,16 +1030,15 @@ function Test-TPControlDNSCertTransparency {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
-        $ct = $null
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('CTLog')) { $ct = $d['CTLog'] }
-        elseif ($d.PSObject.Properties['CTLog'])             { $ct = $d.CTLog }
+        if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
+                -Domain $domain -DomainEntry $d) { continue }
+
+        $ct = Get-TPObjectField -Item $d -Key 'CTLog' -Default $null
 
         # Pull collector-side per-domain errors so we can distinguish
         # "crt.sh actually returned zero certs" (genuine finding) from
         # "we skipped crt.sh because the time budget expired" (clarity).
-        $domainErrs = @()
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('Errors')) { $domainErrs = @($d['Errors']) }
-        elseif ($d.PSObject.Properties['Errors'])             { $domainErrs = @($d.Errors) }
+        $domainErrs = @(Get-TPObjectField -Item $d -Key 'Errors' -Default @())
         $ctSkipped = @($domainErrs | Where-Object { $_ -like '*crt.sh*' -or $_ -like '*after TLS probe*' })
 
         if (-not $ct) {
