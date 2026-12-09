@@ -96,6 +96,12 @@ function Test-TPControlPowerPlatform {
                     -Detail "$($scope.TenantWide.Count) of $count Power Platform DLP policies apply to all environments: $((@($scope.TenantWide | ForEach-Object { & $scope.Name $_ }) | Select-Object -First 5) -join ', ')." `
                     -CurrentValue "$($scope.TenantWide.Count) of $count DLP policies apply to all environments" `
                     -FrameworkIds $cit12
+            } elseif ($scope.Unknown.Count -gt 0) {
+                # A policy whose environmentType was not returned may be the one that applies to all
+                # environments, so no shortfall is established while any scope is unread (as PPL-2.1).
+                Add-TPFinding -ControlId 'PPL-1.2' -State 'NotApplicable' `
+                    -Category 'Power Platform' -Title $c.Title -FrameworkIds $cit12 `
+                    -Detail "$count Power Platform DLP policy(ies) exist, but the environment scope (environmentType) of $($scope.Unknown.Count) was not returned, so whether any applies to all environments was not established; not assessed.$(if ($scope.Scoped.Count) { " $($scope.Scoped.Count) other(s) apply to some environments only." })"
             } elseif ($scope.Scoped.Count -gt 0) {
                 # Learn ("Data loss prevention policies"): a tenant policy can add or exclude environments,
                 # and an environment policy covers a single environment. None covering all environments

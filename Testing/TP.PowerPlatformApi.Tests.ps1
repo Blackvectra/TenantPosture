@@ -115,6 +115,14 @@ Describe 'Power Platform admin API collector' {
             (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'NotApplicable'
             (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'NotApplicable'
         }
+        It 'a scoped policy beside one whose scope was not returned is not assessed (was: Partial, "none applies to all environments")' {
+            # The unread policy may be the all-environments one, so no shortfall is established.
+            Invoke-Collector @{ Dlp = @((Pol 'OnlyEnvironments'), (Pol '')) } | Out-Null
+            $f = Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2'
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'not returned'
+            (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'NotApplicable'
+        }
         It 'classification only in a scoped policy beside an unclassified all-environments policy is Partial' {
             Invoke-Collector @{ Dlp = @((Pol 'AllEnvironments' '[]'), (Pol 'OnlyEnvironments')) } | Out-Null
             (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'Satisfied'
