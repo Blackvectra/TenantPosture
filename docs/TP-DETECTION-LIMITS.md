@@ -114,11 +114,13 @@ say what is not assessed:
   locks or removes its access acts; one whose only actions notify is a shortfall; one
   whose actions were not read (an older results file, a tenant that refused the expand)
   leaves the control not assessed, never credited and never faulted.
-- **INT-4.2** Reads the tenant-wide Windows Hello for Business enrollment policy only. Microsoft
-  documents that policy as usually disabled, with Windows Hello enabled through an Account
-  protection or settings-catalog policy the assessment does not read, so a disabled or
-  unconfigured tenant policy is not assessed, never a Gap (see "Evidence boundaries shown
-  with the control" below).
+- **INT-4.2** Judges the Use Windows Hello For Business value of each assigned Windows Account
+  protection, settings-catalog and security baseline policy and whom it reaches, beside the
+  tenant-wide enrollment policy: on for all users or all devices with no exclusion (or the
+  enrollment policy Enabled) and nothing turning it off is Satisfied, on only through groups,
+  exclusions or filters is Partial, and off for all users or all devices with nothing turning it
+  on is a Gap. A disabled or unconfigured tenant policy with no policy setting it is not
+  assessed, never a Gap (see "Evidence boundaries shown with the control" below).
 - **DEF-2.3** Judged over the malware policies in force. A filter on in a policy that
   applies to nobody no longer satisfies it.
 - **Policies in force (17 evaluators).** A tenant with **no** custom rules has an empty rule
@@ -203,15 +205,25 @@ display name returned by `$expand=settingDefinitions` (or the ADMX policy name, 
 Enabled or Disabled by the option's display name before the `_1` / `_0` suffix; the VBA notification
 option is judged by its display name only. Unverified against a live tenant.
 
-**INT-4.2 — Windows Hello for Business Enabled.** The assessment reads the tenant-wide Intune
-enrollment configuration for Windows Hello for Business and nothing else. Microsoft's own guidance
-says that policy applies only at enrollment time, to every device, and "is usually disabled", with
-Windows Hello for Business enabled through an endpoint-security Account protection profile or a
-settings-catalog policy targeted to a security group, which the Intune collectors do not read.
-INT-4.2 is therefore Satisfied only when the tenant-wide policy enables it; a disabled or
-unconfigured tenant-wide policy is reported as not assessed, naming the policy to confirm, never
-as a Gap. Reading that disabled tenant policy as "Windows Hello is off" was a false Gap on every
-tenant following Microsoft's pattern.
+**INT-4.2 — Windows Hello for Business Enabled.** Microsoft's own guidance says the tenant-wide
+Intune enrollment policy applies only at enrollment time, to every device, and "is usually
+disabled", with Windows Hello for Business enabled through an endpoint-security Account protection
+profile or a settings-catalog policy targeted to a security group; reading that disabled tenant
+policy as "Windows Hello is off" was a false Gap on every tenant following Microsoft's pattern. The
+assessment therefore reads, beside the tenant-wide policy, the Use Windows Hello For Business value
+(PassportForWork CSP, device or user scope) of every assigned Windows Account protection,
+settings-catalog and security baseline policy, and whom each reaches (all users, all devices,
+groups, exclusion groups, assignment filters; counts only, no group id). What it still does not
+read: the legacy Identity protection device configuration profile, custom (OMA-URI) device
+configuration profiles, the settings of legacy endpoint-security intents, and on-premises Group Policy, which Windows applies ahead of the
+PassportForWork CSP and Microsoft Graph does not show. So a disabled tenant-wide policy with no
+policy read turning it on is not assessed, never a Gap, and a tenant with nothing configured gets
+the Windows default, which Microsoft documents as on for Microsoft Entra joined devices, and is not
+assessed because join types are not read. Policies that disagree (one on and one off, or the
+enrollment policy Enabled and a policy off) are not assessed: Microsoft documents no rule for which
+applies. Microsoft publishes no sample of the setting definition id, so it is matched by its
+lower-cased CSP path (`..._vendor_msft_passportforwork_..._policies_usepassportforwork`) with a value
+ending `_true` or `_false`; unverified against a live tenant (`docs/TP-LIVE-VALIDATION.md`).
 
 **TMS-2.6 — Broad Channel Meeting Invite Restricted.** A channel meeting reaches every member of
 the team, guests included, so the control judges `AllowChannelMeetingScheduling` in every meeting

@@ -3,8 +3,8 @@
   "Limits": [
     {
       "Control": "INT-4.2",
-      "NotEstablished": "Windows Hello for Business enablement through an Account protection or settings-catalog policy",
-      "Reason": "The assessment reads only the tenant-wide Intune enrollment configuration for Windows Hello for Business. Microsoft documents that policy as usually disabled, with Windows Hello for Business enabled through an endpoint-security Account protection or settings-catalog policy targeted to a security group, which the assessment does not read. INT-4.2 is therefore Satisfied only when the tenant-wide policy enables it, and a disabled or unconfigured tenant-wide policy is not assessed, never a Gap."
+      "NotEstablished": "Windows Hello for Business set through the legacy Identity protection device configuration profile, a custom (OMA-URI) device configuration profile, legacy endpoint-security intents or on-premises Group Policy, and which devices are Microsoft Entra joined",
+      "Reason": "INT-4.2 reads the tenant-wide Intune enrollment configuration and the Use Windows Hello For Business value of every assigned Windows Account protection, settings-catalog and security baseline policy, with whom each is assigned to. The legacy Identity protection device configuration profile, custom (OMA-URI) device configuration profiles setting the PassportForWork CSP and the settings of legacy endpoint-security intents are not read, and on-premises Group Policy, which Windows applies ahead of the PassportForWork CSP, is not visible to Microsoft Graph. A disabled tenant-wide policy with no policy read turning Windows Hello for Business on is therefore not assessed, never a Gap. With nothing configured the Windows default applies, which Microsoft documents as on for Microsoft Entra joined devices; join types are not read, so that tenant is not assessed either."
     },
     {
       "Control": "INT-1.5",

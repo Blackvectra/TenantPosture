@@ -135,7 +135,7 @@ Describe 'Teams controls read the setting they name' {
         }
         BeforeEach {
             $script:GraphTeams   = @()                  # the list's value, or an HTTP status to fail with
-            $script:GraphMembers = @{}                  # team id -> members, an HTTP status, or 'throttle-once'
+            $script:GraphMembers = @{}                  # team id -> members, or an HTTP status to fail with
             $script:GraphCalls   = [System.Collections.Generic.List[string]]::new()
             Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
                 $script:GraphCalls.Add($Uri)
@@ -148,15 +148,6 @@ Describe 'Teams controls read the setting they name' {
                     $id = $Matches[1]
                     $m = $script:GraphMembers[$id]
                     if ($m -is [int]) { & $fail $m }
-                    if ($m -is [string] -and $m -eq 'throttle-once') {
-                        # Throttled once, with Retry-After: 0 on the response, as Graph sends it.
-                        $script:GraphMembers[$id] = @((New-TestMember 'Guest'))
-                        $ex = [System.Exception]::new('Response status code does not indicate success: TooManyRequests (Too Many Requests).')
-                        $resp = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::TooManyRequests)
-                        $resp.Headers.RetryAfter = [System.Net.Http.Headers.RetryConditionHeaderValue]::new([timespan]::Zero)
-                        $ex | Add-Member -NotePropertyName Response -NotePropertyValue $resp
-                        throw $ex
-                    }
                     return @{ value = @($m) }
                 }
                 throw "unexpected Graph request in test: $Uri"
@@ -265,16 +256,19 @@ Describe 'Teams controls read the setting they name' {
             $f.State  | Should -Be 'Gap'
             $f.Detail | Should -Match 'Finance \(1 guest\(s\)\)\. The guest read was incomplete \(the member lists of 1 team\(s\) could not be read'
         }
-        It 'a throttled member read is retried after Retry-After and then counted' {
+        # The Microsoft Graph PowerShell SDK's retry handler waits out a 429 below
+        # Invoke-MgGraphRequest; a 429 that reaches the collector is one the SDK
+        # gave up on, so the team is unread and the collector adds no retry.
+        It 'a throttled member read that reaches the collector counts the team as unread, with no second retry' {
             $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'))
-            $script:GraphMembers[$script:TeamA] = 'throttle-once'
-            Mock -ModuleName TenantPosture Start-Sleep { }
+            $script:GraphMembers[$script:TeamA] = 429
             Collect (Defaults)
-            (TmsVerdict).State | Should -Be 'Gap'
-            @($script:GraphCalls | Where-Object { $_ -eq (& $script:MembersUri $script:TeamA) }).Count | Should -Be 2
-            # Retry-After: 0 is honored as given, not replaced by the 2-second fallback.
-            Should -Invoke Start-Sleep -ModuleName TenantPosture -Times 0 -Exactly
-            (Get-TPRawData -Key 'Teams').Data.SectionStatus.TeamGuestMembership | Should -Be 'Collected'
+            (TmsVerdict).State | Should -Be 'NotApplicable'
+            @($script:GraphCalls | Where-Object { $_ -eq (& $script:MembersUri $script:TeamA) }).Count | Should -Be 1
+            $raw = Get-TPRawData -Key 'Teams'
+            $raw.Data.SectionStatus.TeamGuestMembership | Should -Be 'Failed'
+            $raw.Data.TeamGuestMembership.TeamsFailed | Should -Be 1
+            (@(Get-TPExceptions | Where-Object { $_.Source -eq 'Teams-TeamGuestMembership' })[0]).Message | Should -BeExactly "A team's member list was not read: HTTP 429."
         }
         It 'a member whose userType was not returned leaves "no guests" unestablished' {
             $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'))

@@ -357,7 +357,7 @@ function Invoke-TPCollectTeams {
         try {
             & $say 'listing teams'
             $listUri = 'https://graph.microsoft.com/v1.0/groups?$filter=resourceProvisioningOptions/Any(x:x eq ''Team'')&$select=id,displayName&$top=999'
-            $list = Get-TPGraphPagesBounded -Uri $listUri -MaxPages 100 -RetryThrottled
+            $list = Get-TPGraphPagesBounded -Uri $listUri -MaxPages 100
             $teams = @($list.Items)
             $gm = [ordered]@{
                 TeamsListed      = $teams.Count
@@ -387,7 +387,7 @@ function Invoke-TPCollectTeams {
                 }
                 try {
                     $mUri = 'https://graph.microsoft.com/v1.0/groups/' + $gid.ToString('D') + '/members?$select=id,userType&$top=999'
-                    $members = @(Get-TPGraphAllPages -Uri $mUri -RetryThrottled)
+                    $members = @(Get-TPGraphAllPages -Uri $mUri)
                     $guests = 0; $unknown = 0
                     foreach ($m in $members) {
                         $type = [string](Get-TPObjectField -Item $m -Key 'userType' -Default '')

@@ -159,27 +159,24 @@ Describe 'Get-TPGraphAllPages' {
     }
 }
 
-# A throttled read is retried as Graph asks, a bounded number of times, and
-# nothing else is retried: a 403 (for example a group with hidden membership)
-# must reach the caller at once so the item is counted unread. The text kept for
-# a failure carries the status and Graph error code only, never the response
-# body, which can echo identifiers or tokens.
-Describe 'Invoke-TPGraphRequestRetry and Format-TPGraphError' {
+# The text kept for a failed Graph read carries the status and Graph error code
+# only, never the response body, which can echo identifiers or tokens. The pagers
+# add no retry of their own: the Microsoft Graph PowerShell SDK's retry handler
+# (Get-MgRequestContext) waits out a 429 below Invoke-MgGraphRequest, so an error
+# that reaches the pager is final and is thrown on the first request.
+Describe 'Format-TPGraphError and the pagers on a failed request' {
     BeforeAll {
         $script:RepoRoot = if ($PSScriptRoot) {
             Split-Path -Parent $PSScriptRoot
         } else { (Get-Location).Path }
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
-        $script:Script = [System.Collections.Generic.List[object]]::new()   # one entry per call: an HTTP status to fail with, or a response
+        $script:Script = [System.Collections.Generic.List[object]]::new()   # one entry per call: an exception to throw, or a response
         $script:Calls  = 0
-        $script:Slept  = [System.Collections.Generic.List[int]]::new()
-        # The SDK's failure for an HTTP status, with Retry-After on the response when given.
-        function New-GraphFailure([int] $Code, [object] $RetryAfter = $null) {
+        # The SDK's failure for an HTTP status, with the response attached.
+        function New-GraphFailure([int] $Code) {
             $ex = [System.Exception]::new("Response status code does not indicate success: $([System.Net.HttpStatusCode]$Code).")
-            $resp = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$Code)
-            if ($null -ne $RetryAfter) { $resp.Headers.RetryAfter = [System.Net.Http.Headers.RetryConditionHeaderValue]::new([timespan]::FromSeconds($RetryAfter)) }
-            $ex | Add-Member -NotePropertyName Response -NotePropertyValue $resp
+            $ex | Add-Member -NotePropertyName Response -NotePropertyValue ([System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$Code))
             return $ex
         }
         function Invoke-MgGraphRequest {
@@ -191,53 +188,21 @@ Describe 'Invoke-TPGraphRequestRetry and Format-TPGraphError' {
         }
     }
     BeforeEach {
-        $script:Script.Clear(); $script:Calls = 0; $script:Slept.Clear()
-        Mock Start-Sleep { $script:Slept.Add([int]$Seconds) }
+        $script:Script.Clear(); $script:Calls = 0
     }
 
-    It 'retries a 429 after its Retry-After and returns the response' {
-        $script:Script.Add((New-GraphFailure 429 3)); $script:Script.Add(@{ value = @(@{ id = 'a' }) })
-        $r = Invoke-TPGraphRequestRetry -Uri 'https://g/x'
-        $r['value'][0]['id'] | Should -Be 'a'
-        $script:Calls | Should -Be 2
-        @($script:Slept) | Should -Be @(3)
-    }
-
-    It 'backs off 2, 4, 8 seconds without a Retry-After and stops after MaxRetries, rethrowing the 429' {
-        $script:Script.Add((New-GraphFailure 429))
-        $err = $null
-        try { $null = Invoke-TPGraphRequestRetry -Uri 'https://g/x' -MaxRetries 3 } catch { $err = $_ }
-        $err | Should -Not -BeNullOrEmpty
-        (Format-TPGraphError -ErrorRecord $err) | Should -Be 'HTTP 429'
-        $script:Calls | Should -Be 4
-        @($script:Slept) | Should -Be @(2, 4, 8)
-    }
-
-    It 'never retries a 403' {
-        $script:Script.Add((New-GraphFailure 403))
-        { Invoke-TPGraphRequestRetry -Uri 'https://g/x' } | Should -Throw
-        $script:Calls | Should -Be 1
-        $script:Slept.Count | Should -Be 0
-    }
-
-    It 'throws rather than retrying sooner than a Retry-After longer than MaxWaitSeconds' {
-        $script:Script.Add((New-GraphFailure 429 600))
-        { Invoke-TPGraphRequestRetry -Uri 'https://g/x' -MaxWaitSeconds 120 } | Should -Throw
-        $script:Calls | Should -Be 1
-        $script:Slept.Count | Should -Be 0
-    }
-
-    It 'the pagers retry only when asked' {
-        $script:Script.Add((New-GraphFailure 429 0)); $script:Script.Add(@{ value = @(@{ id = 'a' }) })
-        { Get-TPGraphAllPages -Uri 'https://g/x' } | Should -Throw
-        $script:Calls | Should -Be 1
-        $script:Calls = 0
-        @(Get-TPGraphAllPages -Uri 'https://g/x' -RetryThrottled).Count | Should -Be 1
-        $script:Calls | Should -Be 2
-        $script:Calls = 0
-        $b = Get-TPGraphPagesBounded -Uri 'https://g/x' -MaxPages 5 -RetryThrottled
-        $b.Complete | Should -BeTrue
-        @($b.Items).Count | Should -Be 1
+    It 'the pagers throw a 429 or a 403 on the first request, with no retry of their own' {
+        foreach ($code in 429, 403) {
+            $script:Script.Clear(); $script:Calls = 0
+            $script:Script.Add((New-GraphFailure $code)); $script:Script.Add(@{ value = @(@{ id = 'a' }) })
+            $err = $null
+            try { $null = Get-TPGraphAllPages -Uri 'https://g/x' } catch { $err = $_ }
+            (Format-TPGraphError -ErrorRecord $err) | Should -Be "HTTP $code"
+            $script:Calls | Should -Be 1
+            $script:Calls = 0
+            { Get-TPGraphPagesBounded -Uri 'https://g/x' -MaxPages 5 } | Should -Throw
+            $script:Calls | Should -Be 1
+        }
     }
 
     It 'keeps the status and Graph error code, never the message or body' {

@@ -71,6 +71,59 @@ function Get-TPExpandedAssignmentState {
     return (@($list | Where-Object { $_ }).Count -gt 0)
 }
 
+# Whom a policy read with $expand=assignments reaches, from each assignment's target as
+# Graph returns it (target.@odata.type, and the assignment filter fields
+# deviceAndAppManagementAssignmentFilterId / deviceAndAppManagementAssignmentFilterType).
+# Counts and flags only, never a group id. AllUsers (allLicensedUsersAssignmentTarget) and
+# AllDevices (allDevicesAssignmentTarget) are 'None' when no such target exists, else
+# 'Unfiltered', 'Filtered' (an include or exclude filter narrows it) or 'FilterUnread' (the
+# filter type was not returned: unknown, never "no filter"). ExclusionGroups counts
+# exclusionGroupAssignmentTarget, IncludedGroups groupAssignmentTarget, and OtherTargets any
+# target type not recognized here. $null when the assignments were not returned, the same
+# rule as Get-TPExpandedAssignmentState (an absent list is not an empty one).
+function Get-TPAssignmentTargetScope {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory, Position = 0)] [AllowNull()] $Policy)
+    if ($null -eq $Policy) { return $null }
+    if ($Policy -is [System.Collections.IDictionary]) {
+        if (-not $Policy.Contains('assignments')) { return $null }
+        $list = $Policy['assignments']
+    } else {
+        $prop = $Policy.PSObject.Properties['assignments']
+        if ($null -eq $prop) { return $null }
+        $list = $prop.Value
+    }
+    if ($null -eq $list) { return $null }
+    $has = {
+        param($o, [string] $k)
+        if ($o -is [System.Collections.IDictionary]) { return $o.Contains($k) }
+        return ($null -ne $o -and $null -ne $o.PSObject.Properties[$k])
+    }
+    # The state that reaches the most of one all-* target kind wins when it appears twice.
+    $rank = @{ None = 0; Filtered = 1; FilterUnread = 2; Unfiltered = 3 }
+    $out = [ordered]@{ AllUsers = 'None'; AllDevices = 'None'; IncludedGroups = 0; ExclusionGroups = 0; OtherTargets = 0 }
+    foreach ($a in @($list)) {
+        if ($null -eq $a) { continue }
+        $t = Get-TPObjectField -Item $a -Key 'target' -Default $null
+        # '@odata.type' is read by name: Get-TPNestedProperty splits on dots.
+        $type = [string](Get-TPObjectField -Item $t -Key '@odata.type' -Default '')
+        if ($type -match '(^|\.)exclusionGroupAssignmentTarget$') { $out.ExclusionGroups++; continue }
+        if ($type -match '(^|\.)groupAssignmentTarget$') { $out.IncludedGroups++; continue }
+        $kind = if ($type -match '(^|\.)allLicensedUsersAssignmentTarget$') { 'AllUsers' }
+                elseif ($type -match '(^|\.)allDevicesAssignmentTarget$') { 'AllDevices' }
+                else { '' }
+        if (-not $kind) { $out.OtherTargets++; continue }
+        $filterId   = [string](Get-TPObjectField -Item $t -Key 'deviceAndAppManagementAssignmentFilterId' -Default '')
+        $filterType = [string](Get-TPObjectField -Item $t -Key 'deviceAndAppManagementAssignmentFilterType' -Default '')
+        $state = if ($filterId -or ($filterType -and $filterType -ne 'none')) { 'Filtered' }
+                 elseif (-not (& $has $t 'deviceAndAppManagementAssignmentFilterType')) { 'FilterUnread' }
+                 else { 'Unfiltered' }
+        if ($rank[$state] -gt $rank[$out[$kind]]) { $out[$kind] = $state }
+    }
+    return $out
+}
+
 # The five Windows Update for Business values INT-2.5 judges, read off one update ring
 # (Graph windowsUpdateForBusinessConfiguration) as Graph returned them. Only properties
 # PRESENT on the object are copied: an absent property is "not returned" (a value not

@@ -4,15 +4,20 @@
 # Collects Intune Endpoint Security policies (LAPS, ASR, Firewall, EDR, Antivirus),
 # with the setting values of assigned ASR, Antivirus, Firewall and LAPS policies, the
 # Policy CSP Update values of assigned general Settings Catalog policies for Windows
-# (INT-2.5), the Office settings of assigned Settings Catalog policies (INT-2.6), and
-# which assigned Administrative Templates policies hold Office settings.
+# (INT-2.5), the Office settings of assigned Settings Catalog policies (INT-2.6),
+# which assigned Administrative Templates policies hold Office settings, and the Use Windows
+# Hello For Business value of assigned Windows Account protection, Settings Catalog and
+# security baseline policies with whom each is assigned to (INT-4.2, WindowsHelloSettingPolicies).
 #
 # READ-ONLY: GET-only Graph calls. Does not create, modify, or remove configuration.
 #
 # Returns: structured hashtable under key 'Intune-EndpointSecurity' via Set-TPRawData.
-# Reads:   Graph deviceManagement/configurationPolicies (and /{id}/settings),
-#          deviceManagement/intents and deviceManagement/groupPolicyConfigurations (and
+# Reads:   Graph beta deviceManagement/configurationPolicies (with $expand=assignments) and
+#          /{id}/settings (the INT-4.2 read of an Account protection policy's settings checks
+#          the id is a GUID first), deviceManagement/intents and deviceManagement/groupPolicyConfigurations (and
 #          /{id}/definitionValues). Scope: DeviceManagementConfiguration.Read.All (already requested).
+#          Throttling (429 with Retry-After) is retried by the Microsoft Graph PowerShell SDK's
+#          retry handler; a failed read is recorded without the response body.
 #
 # NIST SP 800-53: CM-7 (least functionality), SI-3 (malicious code protection),
 #                 SI-4 (system monitoring), SC-7 (boundary protection),
@@ -48,6 +53,38 @@ function Get-TPIntuneEndpointBucket {
 # Get-TPExpandedAssignmentState (Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1)
 # tells an unassigned policy ("assignments": []) from one whose assignments were not returned.
 
+# The Use Windows Hello For Business value (PassportForWork CSP, Policies/UsePassportForWork,
+# device or user scope) a Settings Catalog payload sets, for INT-4.2. Microsoft publishes no
+# settingDefinitionId for it on Learn, so it is matched as the repository matches LAPS and the
+# Firewall: by the lower-cased CSP path at the end of the definition id
+# (^(device|user)_vendor_msft_passportforwork_..._policies_usepassportforwork, the {tenantid}
+# segment in between), with the choice value ending _true (on) or _false (off).
+# Value: 'On' / 'Off' when every value it sets agrees; 'NotSet' when a fully read payload sets
+# none; otherwise 'Unread', with the reason: the read failed, stopped at its page cap or did not
+# run, a value is neither _true nor _false, or the device and user values disagree (Learn: user
+# policy takes precedence over device policy, so the result is not the policy's to state).
+function Get-TPWindowsHelloSettingValue {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([AllowNull()] $Settings, [string] $Status = 'Read')
+    $reasons = @{ Failed = 'SettingsReadFailed'; Partial = 'SettingsIncomplete'; InvalidId = 'InvalidPolicyId'; NotRun = 'SettingsNotRead' }
+    if ($Status -ne 'Read') {
+        $why = if ($reasons.ContainsKey($Status)) { $reasons[$Status] } else { 'SettingsNotRead' }
+        return [ordered]@{ Value = 'Unread'; Reason = $why }
+    }
+    $vals = Get-TPAvSettingValues -Settings $Settings
+    $states = @(foreach ($k in @($vals.Keys)) {
+        if ([string]$k -notmatch '^(device|user)_vendor_msft_passportforwork_(.*_)?policies_usepassportforwork$') { continue }
+        $v = [string]$vals[$k]
+        if ($v -match '_true$') { 'On' } elseif ($v -match '_false$') { 'Off' } else { 'Unrecognized' }
+    })
+    if ($states.Count -eq 0) { return [ordered]@{ Value = 'NotSet'; Reason = '' } }
+    if ($states -contains 'Unrecognized') { return [ordered]@{ Value = 'Unread'; Reason = 'UnrecognizedValue' } }
+    $distinct = @($states | Select-Object -Unique)
+    if ($distinct.Count -gt 1) { return [ordered]@{ Value = 'Unread'; Reason = 'DeviceAndUserDiffer' } }
+    return [ordered]@{ Value = [string]$distinct[0]; Reason = '' }
+}
+
 function Invoke-TPCollectIntuneEndpointSecurity {
     [CmdletBinding()] param()
     $result = @{
@@ -70,6 +107,13 @@ function Invoke-TPCollectIntuneEndpointSecurity {
             # that hold Office settings (or whose settings could not be read).
             OfficePolicies            = @()
             AdminTemplatePolicies     = @()
+            # INT-4.2: the assigned Windows policies that set Use Windows Hello For Business
+            # (Account protection, general Settings Catalog and security baseline policies), or
+            # whose value could not be read. Per policy only its id, name, the value (On, Off or
+            # Unread, with the reason) and whom its assignments reach (counts, no group id).
+            WindowsHelloSettingPolicies = @()
+            # How many such policies had their settings read in full (whether or not they set it).
+            WindowsHelloPoliciesRead  = 0
         }
     }
 
@@ -79,6 +123,7 @@ function Invoke-TPCollectIntuneEndpointSecurity {
     # A section is only 'Failed' when EVERY query feeding it failed —
     # one surviving feeder still yields real data.
     $cfgFailed = $false
+    $cfgTruncated = $false
     $intentFailed = $false
 
     try {
@@ -100,6 +145,7 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                 $pageCount++
             }
             if ($pageCount -ge $maxPages -and $next) {
+                $cfgTruncated = $true
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'Intune-EndpointSecurity' `
                         -Message "Pagination cap reached ($maxPages pages); configuration policy list may be truncated."
@@ -124,6 +170,9 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                 # family counted a USB-block policy as ASR rules and Credential
                 # Guard as LAPS, so the specific template name decides.
                 $bucket = Get-TPIntuneEndpointBucket -TemplateName $tplName -Family $tplFamily -PolicyName $name
+                # The settings this iteration read, for INT-4.2 to reuse (no second read of a policy).
+                $catalogSettings = $null
+                $catalogStatus   = 'NotRun'
 
                 $entry = @{
                     Id                  = (Get-TPObjectField -Item $p -Key 'id' -Default $null)
@@ -155,6 +204,7 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                             $sPages++
                         }
                         $sStatus = $(if ($sUri) { 'Partial' } else { 'Read' })
+                        $catalogSettings = $sAll; $catalogStatus = $sStatus
                         if ($bucket -eq 'ASR') {
                             $entry.AsrRuleModes = Get-TPAsrRuleModes -Settings $sAll
                             $entry.AsrSettingsStatus = $sStatus
@@ -170,6 +220,7 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                             $entry.AvSettingsStatus = $sStatus
                         }
                     } catch {
+                        $catalogStatus = 'Failed'
                         if ($bucket -eq 'ASR') { $entry.AsrSettingsStatus = 'Failed' }
                         elseif ($bucket -in @('Firewall','LAPS')) { $entry.SettingsStatus = 'Failed' }
                         else { $entry.AvSettingsStatus = 'Failed' }
@@ -214,6 +265,7 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                             Register-TPException -Source 'Intune-EndpointSecurity-PolicySettings' -Message $_.Exception.Message
                         }
                     }
+                    $catalogSettings = $sAll; $catalogStatus = $sStatus
                     if ($updateCandidate) {
                         if ($sStatus -eq 'Failed') {
                             $result.Data.UpdateSettingsPolicies += @{
@@ -246,6 +298,49 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                         $officeValues = $officeEntry.OfficeSettingValues
                         if ($officeEntry.OfficeSettingsStatus -ne 'Read' -or ($null -ne $officeValues -and $officeValues.Count -gt 0)) {
                             $result.Data.OfficePolicies += $officeEntry
+                        }
+                    }
+                }
+
+                # INT-4.2: Use Windows Hello For Business (PassportForWork CSP). Only the assigned
+                # Windows policies that can carry it: the Account protection family (not its
+                # Windows LAPS template), and the general Settings Catalog and security baseline
+                # policies whose settings the reads above already fetched (no second read). An
+                # Account protection policy is not read above, so its settings are read here,
+                # without $expand (the setting resource carries only id and settingInstance),
+                # after its id is checked to be a GUID. A policy no read reached is Unread.
+                $whfbWindows = (-not $entry.Platforms) -or ($entry.Platforms -match 'windows')
+                $whfbAccountProtection = ($tplFamily -eq 'endpointSecurityAccountProtection' -and $bucket -ne 'LAPS')
+                $whfbGeneral = ([string]$tplFamily -in @('', 'none', 'baseline') -and (-not $bucket -or -not $tplName))
+                if ($whfbWindows -and $entry.IsAssigned -ne $false -and $entry.Id -and ($whfbAccountProtection -or $whfbGeneral)) {
+                    if ($whfbAccountProtection -and $catalogStatus -eq 'NotRun') {
+                        $policyGuid = [guid]::Empty
+                        if (-not [guid]::TryParse([string]$entry.Id, [ref]$policyGuid)) {
+                            $catalogStatus = 'InvalidId'
+                        } else {
+                            try {
+                                $apRead = Get-TPGraphPagesBounded -Uri "https://graph.microsoft.com/beta/deviceManagement/configurationPolicies/$($policyGuid.ToString())/settings" -MaxPages 20
+                                $catalogSettings = $apRead.Items
+                                $catalogStatus = $(if ($apRead.Complete) { 'Read' } else { 'Partial' })
+                            } catch {
+                                $catalogStatus = 'Failed'
+                                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                                    Register-TPException -Source 'Intune-EndpointSecurity-WindowsHelloSettings' `
+                                        -Message "The settings of Account protection policy $($policyGuid.ToString()) could not be read ($(Format-TPGraphError -ErrorRecord $_)); its Use Windows Hello For Business value is not read."
+                                }
+                            }
+                        }
+                    }
+                    $whfb = Get-TPWindowsHelloSettingValue -Settings $catalogSettings -Status $catalogStatus
+                    if ($catalogStatus -eq 'Read') { $result.Data.WindowsHelloPoliciesRead++ }
+                    if ($whfb.Value -ne 'NotSet') {
+                        $result.Data.WindowsHelloSettingPolicies += [ordered]@{
+                            Id           = $entry.Id
+                            DisplayName  = $name
+                            WhfbValue    = $whfb.Value
+                            UnreadReason = $whfb.Reason
+                            IsAssigned   = $entry.IsAssigned
+                            Assignment   = (Get-TPAssignmentTargetScope -Policy $p)
                         }
                     }
                 }
@@ -400,6 +495,9 @@ function Invoke-TPCollectIntuneEndpointSecurity {
             EndpointSecurityPolicies  = $(if ($cfgFailed -and $intentFailed) { 'Failed' } else { 'Collected' })
             # Fed by configurationPolicies alone: the legacy intents carry no Update settings.
             UpdateSettingsPolicies    = $(if ($cfgFailed) { 'Failed' } else { 'Collected' })
+            # Fed by configurationPolicies alone (the legacy intents' settings are not read). A
+            # list stopped at its page cap is Truncated: policies beyond it were never seen.
+            WindowsHelloSettingPolicies = $(if ($cfgFailed) { 'Failed' } elseif ($cfgTruncated) { 'Truncated' } else { 'Collected' })
         }
 
         $result.Success = $true
