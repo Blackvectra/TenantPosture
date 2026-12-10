@@ -453,16 +453,8 @@ function Invoke-TPCollectAADIdentityGovernance {
         if ($result.Data.SectionStatus.BreakGlassIndicators -ne 'Collected') {
             $result.Data.SectionErrors['DetectionRules'] = 'Not read: the emergency access accounts could not be identified, because BreakGlassIndicators was not collected.'
         } else {
-            $bgAccounts = [ordered]@{}
-            foreach ($row in @(Get-TPBreakGlassAccounts -Indicators $result.Data.BreakGlassIndicators)) {
-                $objectId = [string](Get-TPObjectField -Item $row -Key 'PrincipalId' -Default '')
-                $parsedId = [guid]::Empty
-                if (-not [guid]::TryParse($objectId, [ref]$parsedId)) { continue }
-                $key = $parsedId.ToString()
-                if ($bgAccounts.Contains($key)) { continue }
-                $upn = [string](Get-TPObjectField -Item $row -Key 'UPN' -Default '')
-                $bgAccounts[$key] = @(@($key, $(if ($upn -match '^[^@\s]+@[^@\s]+$') { $upn })) | Where-Object { $_ })
-            }
+            # Object ID (lowercase GUID) -> the terms a query is matched on.
+            $bgAccounts = Get-TPBreakGlassMatchTerms -Indicators $result.Data.BreakGlassIndicators
             if ($bgAccounts.Count -eq 0) {
                 $result.Data.SectionErrors['DetectionRules'] = 'Not read: no emergency access account was identified to match rules against.'
             } else {

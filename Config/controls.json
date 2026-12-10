@@ -3807,7 +3807,7 @@
       "Automated": true,
       "CollectorDependency": "AAD-IdentityGovernance",
       "EvaluatorFunction": "Test-TPControlAADBreakGlassMonitoring",
-      "Remediation": "Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules only, so an alert configured in Sentinel or Azure Monitor is confirmed manually.",
+      "Remediation": "Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules through Microsoft Graph, and Microsoft Sentinel analytics rules and Azure Monitor log search alert rules through Azure Resource Manager when the custom Azure role in Onboard/TenantPosture-AzureMonitoringReader.json is assigned; an alert it cannot see (another subscription, another SIEM) is confirmed manually.",
       "References": {
         "CISControls": [
           "13.1"
@@ -4381,9 +4381,9 @@
       "Workload": "PVW",
       "Category": "Governance",
       "Automated": true,
-      "CollectorDependency": "Purview",
+      "CollectorDependency": "Azure-Monitoring",
       "EvaluatorFunction": "Test-TPControlPurviewSIEMExport",
-      "Remediation": "Connect Microsoft Sentinel M365 data connector, or use Defender XDR > Settings > Microsoft Defender XDR > Audit log export.",
+      "Remediation": "In Microsoft Sentinel, connect the Microsoft 365 (formerly Office 365) data connector with the Exchange, SharePoint and Teams data types enabled, or forward the audit log to another SIEM. The assessment reads the Sentinel connector through Azure Resource Manager when the custom Azure role in Onboard/TenantPosture-AzureMonitoringReader.json is assigned; another SIEM is confirmed manually.",
       "References": {
         "CISControls": [
           "8.9",

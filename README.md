@@ -142,10 +142,11 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-RegisterApp` | **Deprecated:** forwards to `.\Register-TPTenant.ps1 -TenantDomain <domain>`. One-time onboarding: registers a read-only enterprise app and certificate in the tenant so later runs can sign in app-only. Needs an account that can create app registrations. |
 | `-GrantConsent` | **Deprecated** with `-RegisterApp`: passed on as `Register-TPTenant.ps1 -GrantConsent`, which grants admin consent immediately (Global Administrator). Without it you get a consent URL to hand to one. |
 | `-Environment` | Cloud: `commercial` (default), `gcc`, `gcchigh` or `dod`. |
-| `-SkipPurview` | Skips Purview (Security & Compliance), which is assessed by default; its controls report "not assessed". |
+| `-SkipPurview` | Skips Purview (Security & Compliance), which is assessed by default; the controls that read it report "not assessed" (PVW-3.1 reads Azure instead and follows `-SkipAzure`). |
 | `-IncludePurview` | No longer needed: Purview is on by default. Kept so existing commands still run. |
 | `-IncludeSharePointShell` | Also reads the SharePoint settings Graph does not expose, through the SharePoint Online Management Shell in a Windows PowerShell child process. One extra sign-in; an Attack Surface Reduction rule that blocks process creation stops it, and those controls then report not assessed. |
 | `-SkipTeams`, `-SkipSharePoint`, `-SkipIntune`, `-SkipPowerPlatform`, `-SkipDNS` | Skip that workload; its controls report "not assessed" (neither a pass nor a failure), and the scope section says which flag skipped them. |
+| `-SkipAzure` | Skips the Azure Resource Manager read of Microsoft Sentinel analytics rules and data connectors and Azure Monitor log search alert rules. Without it, AAD-10.3 can credit an alert rule configured there and PVW-3.1 the Microsoft 365 data connector; the read needs the custom Azure role in `Onboard/TenantPosture-AzureMonitoringReader.json` (six read actions), assigned by an Owner or User Access Administrator (`docs/prerequisites/permissions.md`). A delegated run may open one more browser sign-in for it. With the flag, PVW-3.1 is not assessed and says Azure was skipped, and AAD-10.3 is judged from the Defender XDR rules alone. Without it, a failed read (no token, a refusal, a cap) leaves those surfaces not assessed and makes the maturity label provisional; an empty subscription list does not. |
 | `-SkipSignInEvidence` | Skip the 30-day sign-in log reads (27 filtered beta queries). They feed only the baseline's effectiveness column, never a verdict; with the flag those rows read "skipped by the operator". Without it the collector shows each read on the console and stops at a 10-minute time budget (`-SignInEvidenceBudgetMinutes` changes it), marking whatever it did not read as incomplete. |
 | `-SignInEvidenceBudgetMinutes <1-120>` | How long the sign-in evidence reads may run before the collector stops and marks the reads it did not make as incomplete. Not given: 10 minutes. A busy tenant can need longer; a request already sent is not interrupted. |
 | `-DnsDomains` | Domains for the email-authentication DNS checks. Default: the tenant's accepted (or verified) domains. |
@@ -440,7 +441,7 @@ Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnai
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (553 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (554 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -456,7 +457,7 @@ Collectors/                       READ-ONLY — raw data collection, no scoring
   DNS/    (1 file)                SPF, DKIM, DMARC, MTA-STS, TLS-RPT, DNSSEC
   Intune/ (4 files)               Device compliance, app protection, endpoint security, Defender for Endpoint device counts
   PowerPlatform/ (2 files)        Environments, DLP, tenant settings; Copilot Studio agents (Dataverse)
-  SharePoint/ Teams/ Purview/ AI/ Device/   (1 file each)
+  SharePoint/ Teams/ Purview/ AI/ Device/ Azure/   (1 file each)
 
 Evaluators/                       SCORING ONLY — reads raw data, writes findings
   Test-TPControl-AAD.ps1           43 controls
@@ -511,7 +512,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          191 Pester suites — the FULL suite gates every PR
+Testing/                          192 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -656,7 +657,7 @@ The evidence block gives both run times (UTC), the tool versions and the SHA-256
 
 0, 2 and 4 mean what they mean for every TenantPosture script. 1 (auth failure) and 3 (partial collection) describe an assessment that signs in and collects, which this script never does, so it does not use them. 5 and 6 are its own codes and clash with no other meaning, so a scheduler can tell "regressions found" (5) from "failed to compare" (4).
 
-**Unattended runs need app-only sign-in.** Interactive browser sign-in can't be scheduled, and neither can the GDAP batch runner, which opens one browser sign-in. A scheduled run signs in with a certificate through an app registration in the client tenant. That app needs the read permissions in [the Graph scope list](docs/agent/collection-and-evaluation.md#graph-scopes) as application permissions, with admin consent; `Exchange.ManageAsApp`; the WindowsDefenderATP application permission `Machine.Read.All`, for the Defender for Endpoint device counts shown as context on INT-2.1; and the Global Reader role for Exchange Online. `.\Register-TPTenant.ps1 -TenantDomain <tenant-domain>` creates it once. It requests the Graph permissions, `Exchange.ManageAsApp` and `Machine.Read.All` (and grants them with `-GrantConsent`; where it finds no WindowsDefenderATP service principal owned by Microsoft's first-party tenant, or finds two applications of that name, it says so and leaves that one permission out, and the device counts are reported as not read); assign the Global Reader role to the app by hand, in Entra ID under Roles and administrators. After that, `-TenantDomain` reads the app ID and certificate thumbprint from `clients.json`, or you can pass `-AppId`, `-TenantId`, `-CertificateThumbprint` and `-OrganizationDomain <tenant>.onmicrosoft.com`. The certificate and its private key must be in the certificate store of the account the task runs as. Exchange Online reads a thumbprint only on Windows. App-only sign-in skips Purview, the SharePoint Online Management Shell and Power Platform, so their controls are not assessed in these runs. Keep every scheduled run app-only. An app-only run compared with an earlier interactive run lists those controls as newly not assessed.
+**Unattended runs need app-only sign-in.** Interactive browser sign-in can't be scheduled, and neither can the GDAP batch runner, which opens one browser sign-in. A scheduled run signs in with a certificate through an app registration in the client tenant. That app needs the read permissions in [the Graph scope list](docs/agent/collection-and-evaluation.md#graph-scopes) as application permissions, with admin consent; `Exchange.ManageAsApp`; the WindowsDefenderATP application permission `Machine.Read.All`, for the Defender for Endpoint device counts shown as context on INT-2.1; and the Global Reader role for Exchange Online. `.\Register-TPTenant.ps1 -TenantDomain <tenant-domain>` creates it once. It requests the Graph permissions, `Exchange.ManageAsApp` and `Machine.Read.All` (and grants them with `-GrantConsent`; where it finds no WindowsDefenderATP service principal owned by Microsoft's first-party tenant, or finds two applications of that name, it says so and leaves that one permission out, and the device counts are reported as not read); assign the Global Reader role to the app by hand, in Entra ID under Roles and administrators. Optionally, for AAD-10.3 and PVW-3.1 to read Microsoft Sentinel and Azure Monitor, an Owner or User Access Administrator assigns the app's service principal the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the client's subscriptions; `Register-TPTenant.ps1` does not. After that, `-TenantDomain` reads the app ID and certificate thumbprint from `clients.json`, or you can pass `-AppId`, `-TenantId`, `-CertificateThumbprint` and `-OrganizationDomain <tenant>.onmicrosoft.com`. The certificate and its private key must be in the certificate store of the account the task runs as. Exchange Online reads a thumbprint only on Windows. App-only sign-in skips Purview, the SharePoint Online Management Shell and Power Platform, so their controls are not assessed in these runs. Keep every scheduled run app-only. An app-only run compared with an earlier interactive run lists those controls as newly not assessed.
 
 A wrapper you keep outside the repository, for example `C:\TP\Invoke-TPScheduledDrift.ps1`:
 
@@ -709,10 +710,11 @@ Setup for one tenant, all in that tenant's own Azure subscription:
    .\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <object-id>
    ```
 
-4. Optional, to keep the results: create a storage account with public blob access off and shared-key access off, and a private container (default name `tenantposture`). Give the identity **Storage Blob Data Contributor** on that container alone.
-5. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.4 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
-6. Start it once and read the job output: `ExitCode`, `Minutes`, `PeakMemoryMB`. A job near 400 MB, or one Azure stops for memory, means the sandbox is too small for that tenant.
-7. Link a monthly schedule, and set a budget alert on the subscription. Azure Automation includes 500 job minutes per subscription per month at no charge; check current Azure pricing for storage.
+4. Optional, for the Microsoft Sentinel and Azure Monitor reads: an Owner or User Access Administrator assigns the identity the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the subscriptions to read (`docs/prerequisites/permissions.md`). `Grant-TPManagedIdentityAccess.ps1` assigns no Azure role.
+5. Optional, to keep the results: create a storage account with public blob access off and shared-key access off, and a private container (default name `tenantposture`). Give the identity **Storage Blob Data Contributor** on that container alone.
+6. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.4 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
+7. Start it once and read the job output: `ExitCode`, `Minutes`, `PeakMemoryMB`. A job near 400 MB, or one Azure stops for memory, means the sandbox is too small for that tenant.
+8. Link a monthly schedule, and set a budget alert on the subscription. Azure Automation includes 500 job minutes per subscription per month at no charge; check current Azure pricing for storage.
 
 To bring every tenant's results into one place, read them from each storage account (for example through Azure Lighthouse) into a folder per tenant, then run `New-TPFleetDashboard.ps1` or `New-TPDriftReport.ps1` offline over it.
 
@@ -930,7 +932,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **191 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **192 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -959,6 +961,7 @@ Edit `Config\clients.json` to add tenants:
   "SkipIntune":        false,
   "SkipPowerPlatform": true,
   "SkipDNS":           false,
+  "SkipAzure":         false,
   "ThirdPartyEDR":     "Cortex XDR",
   "ThirdPartyAwareness": "KnowBe4",
   "Collectors":        { "SharePointShell": true },
@@ -978,6 +981,8 @@ GDAP relationships must be active in Partner Center before the batch runner can 
 
 **One-time per client tenant:** AAD-8.1, AAD-8.2, AAD-10.3, AAD-11.3 and DEF-4.6 need Graph permissions that each tenant must consent to. Until then they report exactly which one is missing. A Global Administrator runs `.\Grant-TPGraphConsent.ps1 -TenantDomain client.com` once and accepts the prompt for the organization. For a delegated or GDAP run, the signed-in account also needs Security Reader or Global Reader to read the PIM alerts (AAD-8.1) and the Defender XDR custom detection rules (AAD-10.3); without that role Microsoft Graph refuses the read, and the control is not assessed and names the role. An app-only app registered before `Machine.Read.All` was added lacks it: add it by hand (`docs/AUTH-APP-ONLY.md`, "Adding a permission to an app registered earlier"), or for a managed identity run `Onboard/Grant-TPManagedIdentityAccess.ps1` again. Without it the INT-2.1 Detail says the Defender for Endpoint device counts were not read; the verdict is unchanged.
 
+**Azure (optional, `SkipAzure`)**: AAD-10.3 also credits a Microsoft Sentinel analytics rule or an Azure Monitor log search alert rule, and PVW-3.1 the Microsoft Sentinel Microsoft 365 data connector, when the account the run signs in with can read them. That is an Azure role, not a Graph permission: the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json`, assigned on the client's subscriptions by an Owner or User Access Administrator. Under GDAP, a partner account reaches a customer's Azure subscriptions only through the Admin Agents group on CSP subscriptions, and this read has not been verified that way. Without the role, PVW-3.1, and AAD-10.3 unless a Defender XDR rule already names every emergency access account, say Azure was not visible and name the role; nothing is scored against the tenant. In a GDAP batch the read asks for its own token per client, which may open one more browser sign-in. Set `"SkipAzure": true` for a client with no Azure subscription.
+
 **Power Platform (PPL-\*)** needs no module. The assessment signs in to the Power Platform admin API inside the same PowerShell session (one extra browser sign-in, usually completed automatically by your existing session) and reads it over REST. No child process is started. The account needs the Power Platform Administrator (or Global Administrator) role; app-only runs skip it. The Copilot Studio controls (PPL-4.x) read each Dataverse-backed environment's agents through the same in-process sign-in (silent after the first one) and need, in each environment, a Dataverse security role that can read the Agent, Agent component and User tables (for example System Administrator); an environment that refuses the read is reported as not assessed, never as having no agents.
 
 ---
@@ -988,7 +993,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (191 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (192 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1024,4 +1029,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 553 exported functions · full Pester suite (191 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 554 exported functions · full Pester suite (192 suites) gating CI*

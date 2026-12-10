@@ -130,6 +130,10 @@ param(
     [switch] $SkipSharePoint,
     [switch] $SkipIntune,
     [switch] $SkipPowerPlatform,
+    # Skip the Azure Resource Manager read (Microsoft Sentinel analytics rules
+    # and data connectors, Azure Monitor log search alert rules), which feeds
+    # AAD-10.3 and PVW-3.1. A delegated run may open a browser sign-in for it.
+    [switch] $SkipAzure,
     [switch] $SkipDNS,
     # Skip the 30-day sign-in log reads (27 filtered beta queries). They only
     # feed the baseline's effectiveness evidence, never a verdict; skipping is
@@ -969,6 +973,7 @@ function Invoke-TPConnectPhase {
         [switch] $SkipSharePoint,
         [switch] $SkipIntune,
         [switch] $SkipPowerPlatform,
+        [switch] $SkipAzure,
         [switch] $SkipDNS,
         [switch] $SkipSignInEvidence
     )
@@ -1072,6 +1077,7 @@ function Invoke-TPConnectPhase {
         @{ On = $SkipSharePoint;    Flag = '-SkipSharePoint';    Keys = @('SharePoint') }
         @{ On = $SkipIntune;        Flag = '-SkipIntune';        Keys = @('Intune-EndpointSecurity', 'Intune-DeviceCompliance', 'Intune-AppProtection', 'DefenderEndpoint-Devices') }
         @{ On = $SkipPowerPlatform; Flag = '-SkipPowerPlatform'; Keys = @('PowerPlatform', 'CopilotStudio') }
+        @{ On = $SkipAzure;         Flag = '-SkipAzure';         Keys = @('Azure-Monitoring') }
         @{ On = $SkipDNS;           Flag = '-SkipDNS';           Keys = @('DNS-EmailRecords') }
         @{ On = $SkipSignInEvidence; Flag = '-SkipSignInEvidence'; Keys = @('AAD-SignInEvidence') }
     )
@@ -1122,6 +1128,7 @@ function Invoke-TPCollectPhase {
         [switch] $SkipSharePoint,
         [switch] $SkipIntune,
         [switch] $SkipPowerPlatform,
+        [switch] $SkipAzure,
         [switch] $SkipDNS,
         [switch] $SkipSignInEvidence
     )
@@ -1265,6 +1272,16 @@ function Invoke-TPCollectPhase {
             Invoke-TPCollectorStep 'Environments, tenant isolation, DLP'    'Invoke-TPCollectPowerPlatform'
             # After the Power Platform collector: it reuses that environment list.
             Invoke-TPCollectorStep 'Copilot Studio agents (Dataverse)'      'Invoke-TPCollectCopilotStudio'
+        }
+        # After the identity collectors: the rule reads match the emergency
+        # access accounts AAD-IdentityGovernance identified. Azure RBAC, not a
+        # Graph permission (docs/prerequisites/permissions.md).
+        if (-not $SkipAzure -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectAzureMonitoring')) {
+            Write-TPCollectorGroup 'Azure (Microsoft Sentinel and Azure Monitor)'
+            if (-not $ManagedIdentity -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
+                Write-Host "      A browser sign-in may open (same account). Use -SkipAzure to skip." -ForegroundColor DarkGray
+            }
+            Invoke-TPCollectorStep 'Sentinel and Azure Monitor alert rules' 'Invoke-TPCollectAzureMonitoring'
         }
     }
 
@@ -2376,7 +2393,7 @@ if (-not $skipCollection) {
         -TenantDomain $TenantDomain -UserPrincipalName $UserPrincipalName -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
         -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
         -ThirdPartyEDR $ThirdPartyEDR -IncludeSharePointShell:$IncludeSharePointShell -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
-        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
+        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
     $conn = $connectPhase.Connection
     $baselinePlan = $connectPhase.BaselinePlan
 
@@ -2390,7 +2407,7 @@ if (-not $skipCollection) {
     Invoke-TPCollectPhase -Connection $conn -ControlSelection $controlSelection -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
         -ManagedIdentity:$ManagedIdentity -GroupHygiene:$GroupHygiene -AllFiles:$AllFiles -SignInEvidenceBudgetMinutes $SignInEvidenceBudgetMinutes `
         -DnsDomains $DnsDomains -DeviceResults $DeviceResults -SkipCAWhatIf:$SkipCAWhatIf -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
-        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
+        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
 
     $evaluatePhase = Invoke-TPEvaluatePhase -Connection $conn -ControlSelection $controlSelection -Quick:$Quick -UserPrincipalName $UserPrincipalName `
         -ThirdPartyEDR $ThirdPartyEDR -ThirdPartyAwareness $ThirdPartyAwareness -ToolVersion $TPAssessmentVersion -Brand $TPBrand

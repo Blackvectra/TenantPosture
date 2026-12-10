@@ -82,7 +82,7 @@
       "EffectivenessCapability": "NotCollected",
       "Reason": "Without a documented break-glass pair, a CA misconfiguration or MFA outage locks NRG out of the tenant it manages.",
       "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.1.2 (E3 Level 1 / E5 Level 1), the profile this tier adopts.",
-      "Notes": "Excluded from CA, monitored on sign-in (AAD-10.3 checks Defender XDR custom detection rules for it), FIDO2 or long random passwords in the vault. Two or more accounts need a human check that they are the right ones. Partially automated: the tool proves fewer than two break-glass accounts; two or more still needs a human to confirm they are the right accounts."
+      "Notes": "Excluded from CA, monitored on sign-in (AAD-10.3 checks Defender XDR custom detection rules, Microsoft Sentinel analytics rules and Azure Monitor log search alert rules for it), FIDO2 or long random passwords in the vault. Two or more accounts need a human check that they are the right ones. Partially automated: the tool proves fewer than two break-glass accounts; two or more still needs a human to confirm they are the right accounts."
     },
     {
       "ControlId": "CIS-1.1.2",
@@ -2531,7 +2531,7 @@
         "AAD-IdentityGovernance"
       ],
       "EvidenceSource": "Assessment control AAD-10.3 (AAD-IdentityGovernance)",
-      "ExpectedState": "CIS 2.2.1: Ensure emergency access account activity is monitored. Checked as: An alert fires immediately on any sign-in by an emergency access (break-glass) account. The assessment reads Microsoft Defender XDR custom detection rules only; an alert in Microsoft Sentinel or Azure Monitor is confirmed manually.",
+      "ExpectedState": "CIS 2.2.1: Ensure emergency access account activity is monitored. Checked as: An alert fires immediately on any sign-in by an emergency access (break-glass) account. The assessment reads Microsoft Defender XDR custom detection rules, and Microsoft Sentinel analytics rules and Azure Monitor log search alert rules in the subscriptions the sign-in can see (Azure Resource Manager, a custom Azure role); an alert anywhere else is confirmed manually.",
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

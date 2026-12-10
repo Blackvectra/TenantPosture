@@ -572,6 +572,7 @@ function Update-TPClientRecord {
             SkipSharePoint    = $false
             SkipIntune        = $false
             SkipPowerPlatform = $false
+            SkipAzure         = $false
             SkipDNS           = $false
             Notes             = 'Added by Register-TPTenant.ps1. Review the Skip flags for this client''s license tier.'
             Active            = $true

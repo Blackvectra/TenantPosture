@@ -12,7 +12,9 @@
 #   the app-only certificate client); the local managed-identity endpoint
 #   ($env:IDENTITY_ENDPOINT, Azure Automation). No resource API is called here.
 # Permissions: none of its own. Each resource's caller names the permission
-#   its read needs (Defender for Endpoint: WindowsDefenderATP Machine.Read.All).
+#   its read needs (Defender for Endpoint: WindowsDefenderATP Machine.Read.All;
+#   Azure Resource Manager: the Azure RBAC role in
+#   Onboard/TenantPosture-AzureMonitoringReader.json).
 # Cmdlets: Get-MgContext (sign-in mode, tenant, application ID and certificate
 #   thumbprint of the run's Graph sign-in), Invoke-RestMethod (managed
 #   identity only).
@@ -29,8 +31,9 @@
 #                         first-party client, so a delegated run is refused.
 #   AzureResourceManager  resource https://management.azure.com/, scope
 #                         https://management.azure.com/.default (Learn, "Azure
-#                         Monitor REST API walkthrough"). Every mode. Nothing
-#                         calls it yet.
+#                         Monitor REST API walkthrough"). Every mode. Read by
+#                         Invoke-TPCollectAzureMonitoring (Microsoft Sentinel
+#                         and Azure Monitor rules).
 #   PowerPlatform         the Power Platform admin API or one Dataverse base URL
 #                         (Test-TPPowerPlatformAudience). Delegated only, as the
 #                         Power Platform collectors have always signed in.

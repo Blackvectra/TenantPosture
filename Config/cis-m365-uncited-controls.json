@@ -102,7 +102,7 @@
     "PVW-2.4": "Always NotApplicable (Insider Risk, manual); no v7 recommendation.",
     "PVW-2.5": "Retention policy workload coverage; no v7 recommendation.",
     "PVW-2.6": "Auto-labeling policy in Mode Enable; no v7 recommendation (3.3.1 is label publishing policies, not auto-labeling).",
-    "PVW-3.1": "Always NotApplicable (SIEM export, manual); no v7 recommendation.",
+    "PVW-3.1": "SIEM export: Satisfied only from the Microsoft Sentinel Microsoft 365 data connector, otherwise NotApplicable (manual); no v7 recommendation.",
     "PVW-3.2": "Always NotApplicable (eDiscovery readiness, manual); no v7 recommendation.",
     "PVW-3.3": "Always NotApplicable (Compliance Manager, manual); no v7 recommendation.",
     "PVW-3.4": "Closest is 3.2.1, but Satisfied is an enabled rule using a sensitive information type in a Mode-Enable policy, without checking that the policy has an Exchange/SharePoint/OneDrive/Teams location, so the same Endpoint-only gap as PVW-1.3 applies.",

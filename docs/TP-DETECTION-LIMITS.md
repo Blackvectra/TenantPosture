@@ -182,19 +182,29 @@ Intune applied them to a given device is not, and Conditional Access (AAD-2.3 / 
 turns device state into restricted access. The components the tool cannot read for a control are
 listed in `Config/evidence-limits.json`, and each is described in this document.
 
-**AAD-10.3 — Break-Glass Account Sign-In Monitoring.** AAD-10.3 reads Microsoft Defender XDR custom
-detection rules (Graph `security/rules/detectionRules`, `CustomDetection.Read.All`) and matches each
-rule's query text, inside the collector, against the object ID and user principal name of each
-emergency access account AAD-7.2 recognizes; only the match is kept, never the query. Two things are
-not established and the reports say so. Microsoft Sentinel analytics rules and Azure Monitor log
-search alert rules live in Azure Resource Manager, which the assessment does not read. And Microsoft
-documents that seeing a custom detection rule can need workload-specific Defender XDR read
-permissions beyond the Graph permission, so a delegated sign-in may not see every rule. The control
-is therefore Satisfied (an enabled rule names every account) or Partial (some accounts named, others
-not) only from the rules read; a tenant whose alert lives elsewhere is not assessed, never a Gap. A
-rule is matched by its text: a mention inside a `!` operator, `not(...)` or a `let` statement is not
-counted, and a rule that names an account is evidence it concerns that account's activity, not proof
-that it alerts on every sign-in. Unverified against a live tenant.
+**AAD-10.3 — Break-Glass Account Sign-In Monitoring.** AAD-10.3 reads three alert surfaces and
+matches each rule's query text, inside the collector, against the object ID and user principal name
+of each emergency access account AAD-7.2 recognizes; only the match is kept, never the query.
+Microsoft Defender XDR custom detection rules come from Graph (`security/rules/detectionRules`,
+`CustomDetection.Read.All`). Microsoft Sentinel analytics rules and Azure Monitor log search alert
+rules come from Azure Resource Manager (`Invoke-TPCollectAzureMonitoring`), in the subscriptions of
+the assessed tenant that the sign-in can see, through the custom role in
+`Onboard/TenantPosture-AzureMonitoringReader.json`. A Sentinel rule counts when it is a `Scheduled`
+rule and enabled; an Azure Monitor rule when it is a `LogAlert` rule, enabled and names at least one
+action group; a rule of a kind the API version read does not document (Sentinel NRT rules among them)
+is counted and reported, never credited; and only a rule from a list read in full counts. What is
+not established, and the reports say so: a rule in a subscription the sign-in cannot see or that
+was not read (no role assigned, another directory, past the cap), in a SIEM other than Microsoft
+Sentinel, or that the signed-in account is not permitted to see (Microsoft documents that seeing a
+custom detection rule can need workload-specific Defender XDR read permissions beyond the Graph
+permission); and whether a rule's workspace receives the Microsoft Entra sign-in logs, because the
+Microsoft Entra diagnostic settings are not read. The control is therefore Satisfied (an enabled
+rule names every account) or Partial (some accounts named, others not, every surface read in full
+or not at all) only from the rules read; a tenant whose alert lives elsewhere, or that was read in
+full with no rule naming an account, is not assessed, never a Gap. A rule is matched by its text: a
+mention inside a `!` operator, `not(...)` or a `let` statement is not counted, and a rule that names
+an account is evidence it concerns that account's activity, not proof that it alerts on every
+sign-in. Unverified against a live tenant (`docs/TP-LIVE-VALIDATION.md`).
 
 **INT-1.5 — Antivirus Policy Deployed via Intune.** INT-1.5 judges an assigned Intune Defender
 Antivirus policy against the approved CIS Microsoft Intune for Microsoft Defender Antivirus Benchmark

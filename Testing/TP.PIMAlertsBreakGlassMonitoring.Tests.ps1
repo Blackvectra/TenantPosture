@@ -380,21 +380,21 @@ return @{ value = @() }
         $f.State    | Should -Be 'Partial'
         $f.Severity | Should -Be 'High'
         $f.Detail   | Should -Match 'Not named in any enabled rule: Emergency Two'
-        $f.Detail   | Should -Match 'Microsoft Sentinel analytics rules are not read'
+        $f.Detail   | Should -Match 'Microsoft Sentinel analytics rules and Azure Monitor log search alert rules were not read'
     }
 
     It 'a rule that is not enabled does not count, and the Detail says so' {
         Set-Scenario -Rules @((Rule 'bg-signin-1' 'Emergency account 1 sign-in' -Query $script:ById), (Rule 'bg-signin-2' 'Emergency account 2 sign-in' -Status 'autoDisabled' -Query $script:ByUpn))
         $f = Run-Gov
         $f.State  | Should -Be 'Partial'
-        $f.Detail | Should -Match "Emergency Two \(bg2@contoso\.example\) is named only in a rule that is not enabled \('Emergency account 2 sign-in'\)"
+        $f.Detail | Should -Match "Emergency Two \(bg2@contoso\.example\) is named in 'Emergency account 2 sign-in' \(Defender XDR\), which is not enabled"
     }
 
-    It 'never a Gap: no rule naming an account is not assessed, because other alert surfaces are not read' {
+    It 'never a Gap: no rule naming an account is not assessed, and the surfaces not read are named' {
         Set-Scenario -Rules @((Rule 'other' 'Office PowerShell' -Query "DeviceProcessEvents | where FileName == 'powershell.exe'"))
         $f = Run-Gov
         $f.State  | Should -Be 'NotApplicable'
-        $f.Detail | Should -Match 'Azure Monitor log search alert rules and Microsoft Sentinel analytics rules are not read'
+        $f.Detail | Should -Match 'Microsoft Sentinel analytics rules and Azure Monitor log search alert rules were not read'
         $f.Detail | Should -Match 'permitted to see'
     }
 

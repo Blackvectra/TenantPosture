@@ -55,6 +55,9 @@ SharePoint Administrator (read-only)
 **Teams:**  
 Teams Administrator (read-only)
 
+**Azure (optional):**  
+The custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the client's subscriptions, for AAD-10.3 and PVW-3.1; an Owner or User Access Administrator creates and assigns it ([permissions](docs/prerequisites/permissions.md#azure-resource-manager-azure-rbac-role-optional)). `-SkipAzure` skips the read.
+
 ---
 
 ## Single Tenant Run

@@ -290,6 +290,7 @@
         'Invoke-TPCollectIntuneDeviceCompliance',
         'Invoke-TPCollectIntuneAppProtection',
         'Invoke-TPCollectDefenderEndpointDevices',
+        'Invoke-TPCollectAzureMonitoring',
         'Invoke-TPCollectPowerPlatform',
         'Invoke-TPCollectCopilotStudio',
         'Invoke-TPCollectM365Copilot',

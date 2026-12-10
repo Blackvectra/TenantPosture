@@ -74,6 +74,7 @@ function Get-TPWorkloadSkipMap {
         [ordered]@{ Flag = 'SkipSharePoint';    Keys = @('SharePoint') }
         [ordered]@{ Flag = 'SkipIntune';        Keys = @('Intune-EndpointSecurity', 'Intune-DeviceCompliance', 'Intune-AppProtection', 'DefenderEndpoint-Devices') }
         [ordered]@{ Flag = 'SkipPowerPlatform'; Keys = @('PowerPlatform', 'CopilotStudio') }
+        [ordered]@{ Flag = 'SkipAzure';         Keys = @('Azure-Monitoring') }
         [ordered]@{ Flag = 'SkipDNS';           Keys = @('DNS-EmailRecords') }
         [ordered]@{ Flag = 'SkipSignInEvidence'; Keys = @('AAD-SignInEvidence') }
     )

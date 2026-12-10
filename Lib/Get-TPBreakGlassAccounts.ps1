@@ -6,8 +6,9 @@
 # Purpose: Which accounts the assessment recognizes as emergency access
 #   (break-glass) accounts, and whether a detection query names one. One
 #   definition for AAD-7.2 (are there two?), the AAD-IdentityGovernance
-#   collector (which matches Defender XDR custom detection rules against them)
-#   and AAD-10.3 (is their sign-in monitored?).
+#   collector (which matches Defender XDR custom detection rules against them),
+#   the Azure-Monitoring collector (Microsoft Sentinel analytics rules and Azure
+#   Monitor log search alert rules) and AAD-10.3 (is their sign-in monitored?).
 #
 # Sets:     nothing (pure functions)
 # Consumes: AAD-IdentityGovernance Data.BreakGlassIndicators rows (PrincipalId,
@@ -30,6 +31,33 @@ function Get-TPBreakGlassAccounts {
         (Get-TPObjectField -Item $_ -Key 'CAExcluded' -Default $null) -eq $true -and
         (Get-TPObjectField -Item $_ -Key 'Synced' -Default $false) -ne $true
     })
+}
+
+# The terms a detection query is matched on, one entry per emergency access
+# account: keyed by the object ID as a lowercase GUID, holding the object ID
+# and, when it has the shape of one, the user principal name. A row whose
+# object ID is not a GUID is left out (it cannot be matched or reported by
+# ID). The AAD-IdentityGovernance collector (Defender XDR rules) and the
+# Azure-Monitoring collector (Microsoft Sentinel and Azure Monitor rules) both
+# match against this, so the three surfaces judge the same accounts.
+function Get-TPBreakGlassMatchTerms {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([AllowNull()] [object[]] $Indicators)
+    $out = [ordered]@{}
+    # The indicator rows repeat per role assignment: the first row of an
+    # account stands.
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($row in @(Get-TPBreakGlassAccounts -Indicators $Indicators)) {
+        $objectId = [string](Get-TPObjectField -Item $row -Key 'PrincipalId' -Default '')
+        $parsedId = [guid]::Empty
+        if (-not [guid]::TryParse($objectId, [ref]$parsedId)) { continue }
+        $key = $parsedId.ToString()
+        if (-not $seen.Add($key)) { continue }
+        $upn = [string](Get-TPObjectField -Item $row -Key 'UPN' -Default '')
+        $out[$key] = [string[]]@(@($key, $(if ($upn -match '^[^@\s]+@[^@\s]+$') { $upn })) | Where-Object { $_ })
+    }
+    return $out
 }
 
 # Whether a KQL query names an account, by one of its terms (the account's
