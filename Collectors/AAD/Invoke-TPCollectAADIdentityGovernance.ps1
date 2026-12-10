@@ -324,8 +324,10 @@ function Invoke-TPCollectAADIdentityGovernance {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'Failed'
             } elseif (-not ($caPolicies -and $caPolicies.Success)) {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'NotRun'
-                # Reason code (Get-TPSectionNotRunReasonCode): the CA read failed.
+                # Reason code (Get-TPSectionNotRunReasonCode): the CA read failed,
+                # and the raw-data key of the read it waited on.
                 $result.Data['SectionNotRunReason'] = [ordered]@{ BreakGlassIndicators = 'PrerequisiteFailed' }
+                $result.Data['SectionPrerequisite'] = [ordered]@{ BreakGlassIndicators = 'AAD-CAPolicies' }
             } else {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'Collected'
             }
@@ -469,7 +471,10 @@ function Invoke-TPCollectAADIdentityGovernance {
 
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'AAD-IdentityGovernance' -Status 'Collected'
+            # From the sections, never a literal Collected: each read has its
+            # own try/catch, so this path runs when every one of them failed.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            Register-TPCoverage -Family 'AAD-IdentityGovernance' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {

@@ -29,8 +29,11 @@ Describe 'Coverage is derived from what a collector read' {
             (Get-TPCoverage)[$Family] }
         function script:Inject { param([string] $Name, [scriptblock] $Body)
             & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value $b } $Name $Body }
+        # Remove-Item with "function:script:<name>" removes nothing and says
+        # nothing, so a stand-in leaked into every later test; the unqualified
+        # path finds the module-scope function and removes it.
         function script:Remove { param([string] $Name)
-            & $script:Mod { param($n) Remove-Item -Path "function:script:$n" -ErrorAction SilentlyContinue } $Name }
+            & $script:Mod { param($n) Remove-Item -Path "function:$n" -ErrorAction SilentlyContinue } $Name }
         $script:Injected = @('Get-TransportConfig', 'Get-InboundConnector', 'Get-OutboundConnector',
                              'Get-AtpPolicyForO365', 'Get-MalwareFilterPolicy')
     }
@@ -133,9 +136,165 @@ Describe 'Coverage is derived from what a collector read' {
         }
     }
 
+    Context 'Defender publishes which reads completed (was: coverage only)' {
+        # A consumer of the raw data (the report, the AI commentary) could not tell
+        # which Defender reads failed: the per-read map existed only inside the
+        # coverage call. It is Data.SectionStatus now.
+        It 'every read is in Data.SectionStatus, Failed when it failed' {
+            $null = Run 'Invoke-TPCollectDefender' 'Defender'
+            $ss = (Get-TPRawData -Key 'Defender-Policies').Data.SectionStatus
+            $ss | Should -Not -BeNullOrEmpty
+            foreach ($r in 'SafeAttachments', 'SafeLinks', 'AtpPolicyForO365', 'AntiPhishing', 'PriorityAccounts',
+                           'ReportSubmissionPolicy', 'PresetRules', 'MalwareFilter', 'TeamsProtection', 'AttackSimulations') {
+                $ss[$r] | Should -BeExactly 'Failed' -Because $r
+            }
+        }
+        It 'a read that completed is Collected, and a nested read that failed under it is named' {
+            Inject 'Get-AtpPolicyForO365' { [CmdletBinding()] param() [pscustomobject]@{ EnableATPForSPOTeamsODB = $true; EnableSafeDocs = $true; AllowSafeDocsOpen = $false } }
+            Inject 'Get-MalwareFilterPolicy' { [CmdletBinding()] param() [pscustomobject]@{ Name = 'Default'; IsDefault = $true; EnableFileFilter = $true; FileTypes = @('exe'); EnableInternalSenderAdminNotifications = $false; ZapEnabled = $true } }
+            $null = Run 'Invoke-TPCollectDefender' 'Defender'
+            $ss = (Get-TPRawData -Key 'Defender-Policies').Data.SectionStatus
+            $ss['AtpPolicyForO365']   | Should -BeExactly 'Collected'
+            $ss['MalwareFilter']      | Should -BeExactly 'Collected'
+            $ss['MalwareFilterRules'] | Should -BeExactly 'Failed'
+            $ss['SafeLinks']          | Should -BeExactly 'Failed'
+        }
+    }
+
+    Context 'AAD collectors derive coverage from their reads (was: Collected)' {
+        # Each of these registered a literal Collected on a path that runs when its
+        # reads failed (each read has its own try/catch). Graph is stood in for by
+        # a mock of Invoke-TPGraphRequest: a URL the scenario does not answer fails.
+        It 'AAD-AuthPolicies with every read failing is Failed and names each read' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith { throw 'Response status code does not indicate success: Forbidden (Forbidden).' }
+            $cov = Run 'Invoke-TPCollectAADAuthPolicies' 'AAD-AuthPolicies'
+            $cov.Status | Should -BeExactly 'Failed'
+            foreach ($r in 'AuthMethodsPolicy', 'AuthorizationPolicy', 'SecurityDefaults', 'AdminConsentPolicy', 'PasswordProtection',
+                           'CrossTenantAccess', 'RiskyServicePrincipals', 'Domains', 'AgentBlueprintCreation', 'AuthMethodsPolicyBeta') {
+                $cov.Note | Should -Match "\b$r \(Failed\)"
+                (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus[$r] | Should -BeExactly 'Failed' -Because $r
+            }
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Success | Should -BeTrue
+        }
+        It 'AAD-AuthPolicies with only Security Defaults read is Partial; an answer without a boolean was not read' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'identitySecurityDefaultsEnforcementPolicy') { return @{ isEnabled = $false } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+            $cov = Run 'Invoke-TPCollectAADAuthPolicies' 'AAD-AuthPolicies'
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus['SecurityDefaults'] | Should -BeExactly 'Collected'
+            $cov.Status | Should -BeExactly 'Partial'
+            $cov.Note   | Should -Not -Match 'SecurityDefaults'
+
+            Clear-TPState
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'identitySecurityDefaultsEnforcementPolicy') { return @{ isEnabled = $null } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+            $null = Run 'Invoke-TPCollectAADAuthPolicies' 'AAD-AuthPolicies'
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus['SecurityDefaults'] | Should -BeExactly 'Failed'
+        }
+        It 'AAD-Users with the registration report failing is Partial and keeps its count' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match '/v1\.0/users\?') { return @{ value = @() } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+            $cov = Run 'Invoke-TPCollectAADUsers' 'AAD-Users'
+            $cov.Status | Should -BeExactly 'Partial'
+            $cov.Note   | Should -BeExactly '0 users collected; not completed: MFARegistration (Failed)'
+        }
+        It 'AAD-Roles with the eligibility read failing is Partial' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'roleEligibilitySchedules') { throw 'Response status code does not indicate success: Forbidden (Forbidden).' }
+                return @{ value = @() }
+            }
+            $cov = Run 'Invoke-TPCollectAADRoles' 'AAD-Roles'
+            $cov.Status | Should -BeExactly 'Partial'
+            $cov.Note   | Should -Match 'not completed: .*RoleEligibilitySchedules \(Failed\)'
+        }
+        It 'AAD-PIM with PIM available and both schedule reads failing is Failed' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'roleEligibilitySchedules\?\$top=1$') { return @{ value = @() } }
+                throw 'Service unavailable (503)'
+            }
+            $cov = Run 'Invoke-TPCollectAADPIM' 'AAD-PIM'
+            $cov.Status | Should -BeExactly 'Failed'
+            $cov.Note   | Should -Match 'ActiveSchedules \(Failed\).*EligibleSchedules \(Failed\)'
+        }
+        It 'AAD-IdentityGovernance with every read failing is Failed' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith { throw 'Response status code does not indicate success: Forbidden (Forbidden).' }
+            $cov = Run 'Invoke-TPCollectAADIdentityGovernance' 'AAD-IdentityGovernance'
+            $cov.Status | Should -BeExactly 'Failed'
+            $cov.Note   | Should -Match 'SSPRPolicy \(Failed\)'
+        }
+        It 'AAD-Inventory with every read failing is Failed, and the license read has a status' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith { throw 'Response status code does not indicate success: Forbidden (Forbidden).' }
+            $cov = Run 'Invoke-TPCollectAADInventory' 'AAD-Inventory'
+            $cov.Status | Should -BeExactly 'Failed'
+            (Get-TPRawData -Key 'AAD-Inventory').Data.SectionStatus['SubscribedSkus'] | Should -BeExactly 'Failed' -Because 'an empty SKU list is also what a failed read leaves'
+        }
+        It 'AAD-CAPolicies with the policies read and every other section failing is Partial, never Failed or Collected' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match '/v1\.0/identity/conditionalAccess/policies') { return @{ value = @() } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+            $cov = Run 'Invoke-TPCollectAADCAPolicies' 'AAD-CAPolicies'
+            (Get-TPRawData -Key 'AAD-CAPolicies').Success | Should -BeTrue
+            $cov.Status | Should -BeExactly 'Partial'
+            $cov.Note   | Should -Match 'NamedLocations \(Failed\)'
+            $cov.Note   | Should -Not -Match 'Policies \(Failed\)'
+        }
+    }
+
+    Context 'M365Copilot names the reads that did not complete (was: "N endpoint error(s)")' {
+        It 'a failed supplemental read is Partial and named, and a read whose source did not run is not counted' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'subscribedSkus' -or $Uri -match '/users') { return @{ value = @() } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+            $cov = Run 'Invoke-TPCollectM365Copilot' 'M365Copilot'
+            $ss = (Get-TPRawData -Key 'M365Copilot').Data.SectionStatus
+            $ss['Licensing']         | Should -BeExactly 'Collected'
+            $ss['CopilotStudioApps'] | Should -BeExactly 'Failed'
+            $ss['CopilotDLP']        | Should -BeExactly 'Failed' -Because 'the Purview session it needs was not there, which it records as a failed read'
+            $ss['SensitivityLabels'] | Should -BeExactly 'NotRun' -Because 'it reads only the Purview collector''s raw data, which this run has none of'
+            $cov.Status | Should -BeExactly 'Partial'
+            $cov.Note   | Should -BeExactly 'not completed: CopilotDLP (Failed), CopilotStudioApps (Failed)'
+        }
+    }
+
     Context 'The source keeps to the rule' {
         BeforeAll {
             $script:Exo = Join-Path $script:RepoRoot 'Collectors/EXO'
+        }
+        It 'no collector with independent reads registers a literal Collected for its family' {
+            # EXO-ConnectionFilter (one read) keeps its literal Collected: it is
+            # registered only after that read returns. AAD-CAWhatIf and
+            # EXO-DistributionLists choose Collected only after counting failures.
+            $files = [ordered]@{
+                'Collectors/AAD/Invoke-TPCollectAADUsers.ps1'              = 'AAD-Users'
+                'Collectors/AAD/Invoke-TPCollectAADAuthPolicies.ps1'       = 'AAD-AuthPolicies'
+                'Collectors/AAD/Invoke-TPCollectAADRoles.ps1'              = 'AAD-Roles'
+                'Collectors/AAD/Invoke-TPCollectAADPIM.ps1'                = 'AAD-PIM'
+                'Collectors/AAD/Invoke-TPCollectAADIdentityGovernance.ps1' = 'AAD-IdentityGovernance'
+                'Collectors/AAD/Invoke-TPCollectAADInventory.ps1'          = 'AAD-Inventory'
+                'Collectors/AAD/Invoke-TPCollectAADCAPolicies.ps1'         = 'AAD-CAPolicies'
+            }
+            foreach ($f in $files.Keys) {
+                (Get-Content -Raw -LiteralPath (Join-Path $script:RepoRoot $f)) | Should -Not -Match "Register-TPCoverage -Family '$($files[$f])' -Status 'Collected'" -Because $f
+            }
+        }
+        It 'the auth policies list names every read the collector initializes' {
+            # A read added later must get a status too. ConsentPolicies is
+            # initialized and never written or read.
+            $src = Get-Content -Raw -LiteralPath (Join-Path $script:RepoRoot 'Collectors/AAD/Invoke-TPCollectAADAuthPolicies.ps1')
+            $init = [regex]::Match($src, "(?s)Data\s*=\s*@\{(.*?)SectionStatus\s*=\s*@\{\s*(.*?)\}").Groups
+            $keys = @([regex]::Matches($init[1].Value, "(?m)^\s*(\w+)\s*=") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'ConsentPolicies' })
+            $own  = @([regex]::Matches($init[2].Value, "(\w+)\s*=") | ForEach-Object { $_.Groups[1].Value })
+            $list = [regex]::Match($src, "(?s)foreach \(\`$k in @\(('AuthMethodsPolicy'.*?)\)\) \{").Groups[1].Value
+            $listed = @([regex]::Matches($list, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value })
+            $keys.Count | Should -BeGreaterThan 5
+            (@($keys | Where-Object { $_ -notin $own }) | Sort-Object) -join ',' | Should -BeExactly ((@($listed) | Sort-Object) -join ',')
         }
         It 'none of the three families is registered as a literal Collected' {
             # EXO-ConnectionFilter, a single read in the MailboxConfig file, keeps

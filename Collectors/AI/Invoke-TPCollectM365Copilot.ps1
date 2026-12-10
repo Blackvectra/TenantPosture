@@ -66,7 +66,13 @@ function Invoke-TPCollectM365Copilot {
             # count is a measurement with its availability, source and completeness
             # (Lib/Get-TPCopilotLicensingState.ps1). A value that was not read stays
             # $null: a default zero is not evidence of a successful read.
-            SectionStatus               = [ordered]@{ Licensing = 'NotRun'; Users = 'NotRun' }
+            # The supplemental reads have a status too, so a partial result names
+            # the read that did not complete. Their names are not data keys, so
+            # Test-TPSectionCollected reads the data keys as before. A read whose
+            # source (the Purview collector) did not run stays NotRun, except DLP,
+            # which records the missing session as a failed read.
+            SectionStatus               = [ordered]@{ Licensing = 'NotRun'; Users = 'NotRun'; SensitivityLabels = 'NotRun'; AutoLabelPolicies = 'NotRun'
+                                                      CopilotDLP = 'NotRun'; CopilotStudioApps = 'NotRun'; AuditRetention = 'NotRun' }
             SectionErrors               = [ordered]@{}
             LicensingMeasurements       = [ordered]@{
                 RecognizedSkuCount     = (New-TPCopilotMeasurement -Kind 'RecognizedProducts' -Source $srcRecognized)
@@ -311,6 +317,7 @@ function Invoke-TPCollectM365Copilot {
             $labels = @($purview.Data.SensitivityLabels ?? @())
             $result.Data.SensitivityLabelCount = $labels.Count
             $result.Data.SensitivityLabelsEnabled = ($labels.Count -gt 0)
+            $result.Data.SectionStatus.SensitivityLabels = 'Collected'
         }
         # No Graph fallback. The one this used, /beta/informationProtection/policy/labels,
         # is deprecated and stopped returning data on 2023-01-01 (Learn, "informationProtectionLabel:
@@ -330,12 +337,15 @@ function Invoke-TPCollectM365Copilot {
                     @($auto | Where-Object { $_ -and [string](Get-TPObjectField -Item $_ -Key 'Mode' -Default '') -eq 'Enable' -and (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null) -eq $true }).Count -gt 0
                 )
                 $result.Data.AutoLabelPoliciesRead = $true
+                $result.Data.SectionStatus.AutoLabelPolicies = 'Collected'
             } catch {
                 $result.Errors += "AutoLabelPolicy query failed: $($_.Exception.Message)"
+                $result.Data.SectionStatus.AutoLabelPolicies = 'Failed'
             }
         }
     } catch {
         $result.Errors += "Label collection error: $($_.Exception.Message)"
+        $result.Data.SectionStatus.SensitivityLabels = 'Failed'
     }
 
     # ── 4) DLP coverage for Copilot ───────────────────────────────────────────
@@ -386,11 +396,15 @@ function Invoke-TPCollectM365Copilot {
         # evaluator and HTML report can show the gap honestly.
         if (-not ($purview -and $purview.Success)) {
             $result.Errors += 'Copilot DLP requires Purview/IPPS session (Get-DlpCompliancePolicy); no Graph fallback exists.'
+            $result.Data.SectionStatus.CopilotDLP = 'Failed'
+        } else {
+            $result.Data.SectionStatus.CopilotDLP = 'Collected'
         }
 
         $result.Data.CopilotDLPPolicies = $copilotDlpFromPurview
     } catch {
         $result.Errors += "DLP collection error: $($_.Exception.Message)"
+        $result.Data.SectionStatus.CopilotDLP = 'Failed'
     }
 
     # ── 5) Copilot Studio bots — external publishing ─────────────────────────
@@ -434,9 +448,11 @@ function Invoke-TPCollectM365Copilot {
             $_.PublisherDomain -and $_.PublisherDomain -notmatch 'onmicrosoft\.com$'
         }).Count -gt 0
         $result.Data.ExternalPublishingEnabled = $externalDetected
+        $result.Data.SectionStatus.CopilotStudioApps = 'Collected'
     } catch {
         $msg = "Copilot Studio enumeration inaccessible: $($_.Exception.Message)"
         $result.Errors += $msg
+        $result.Data.SectionStatus.CopilotStudioApps = 'Failed'
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
             Register-TPException -Source 'M365Copilot-Studio' -Message $msg
         }
@@ -466,9 +482,11 @@ function Invoke-TPCollectM365Copilot {
             # policy's name or Workload.
             $appRet = Get-TPObjectField -Item $purview.Data -Key 'AppRetentionPolicies' -Default @()
             $result.Data.CopilotInteractionRetention = Get-TPCopilotRetentionCoverage -Policies @($purview.Data.RetentionPolicies ?? @()) -AppPolicies @($appRet)
+            $result.Data.SectionStatus.AuditRetention = 'Collected'
         }
     } catch {
         $result.Errors += "Audit/retention collection error: $($_.Exception.Message)"
+        $result.Data.SectionStatus.AuditRetention = 'Failed'
     }
 
     # ── Finalize ─────────────────────────────────────────────────────────────
@@ -497,14 +515,16 @@ function Invoke-TPCollectM365Copilot {
     }
     if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
         if ($result.Success) {
-            # A truncated or failed licensing or user read is incomplete coverage
-            # even when no other endpoint failed.
-            $incomplete = @(@('Licensing', 'Users') | Where-Object { $result.Data.SectionStatus[$_] -ne 'Collected' })
-            $note = if ($result.Errors.Count -gt 0 -or $incomplete.Count -gt 0) {
-                (@(if ($incomplete.Count -gt 0) { "Incomplete: $(@($incomplete | ForEach-Object { "$_ $($result.Data.SectionStatus[$_])" }) -join ', ')" }) +
-                 @(if ($result.Errors.Count -gt 0) { "$($result.Errors.Count) endpoint error(s)" })) -join '; '
-            } else { '' }
-            $status = if ($result.Errors.Count -gt 0 -or $incomplete.Count -gt 0) { 'Partial' } else { 'Collected' }
+            # From the sections (Get-TPSectionCoverageStatus), so the note names
+            # each read that did not complete, never only a count of errors: a
+            # truncated or failed licensing or user read is incomplete coverage,
+            # and so is a failed supplemental read. Every Errors entry above sets
+            # its read's status; an error no status names still makes it Partial.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            $status = $cov.Status; $note = $cov.Note
+            if ($status -eq 'Collected' -and $result.Errors.Count -gt 0) {
+                $status = 'Partial'; $note = "$($result.Errors.Count) error(s) recorded with no read named"
+            }
             Register-TPCoverage -Family 'M365Copilot' -Status $status -Note $note
         } else {
             Register-TPCoverage -Family 'M365Copilot' -Status 'Failed' -Note ($result.Errors -join '; ')

@@ -111,9 +111,11 @@ $root = $PSScriptRoot
 . (Join-Path $root 'Lib' 'Resolve-TPProfilePath.ps1')
 . (Join-Path $root 'Lib' 'Initialize-TPEntryScript.ps1')
 # The report's own counting rules, so the payload's counts are the report's:
-# worst state per control and per linked group, and the dependency split. Pure
-# functions over the findings and Config/; nothing here connects or writes.
-foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1') {
+# worst state per control and per linked group, the dependency split, and the
+# Security Defaults rule the Assessment Scope section applies to a dependency
+# (with the license-gating detail parser it reads). Pure functions over the
+# findings and Config/; nothing here connects or writes.
+foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPFindingAdjustment.ps1', 'Get-TPSecurityDefaultsState.ps1') {
     . (Join-Path $root 'Lib' $f)
 }
 foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {

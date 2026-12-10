@@ -202,8 +202,11 @@ function Invoke-TPCollectAADUsers {
 
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'AAD-Users' -Status 'Collected' `
-                -Note "$($allUsers.Count) users collected"
+            # From the sections, never a literal Collected: the registration
+            # report has its own try/catch, so this path runs when it failed,
+            # and a user list stopped at the page cap is Truncated.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus -Note "$($allUsers.Count) users collected"
+            Register-TPCoverage -Family 'AAD-Users' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {

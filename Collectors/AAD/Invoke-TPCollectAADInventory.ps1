@@ -33,6 +33,9 @@ function Invoke-TPCollectAADInventory {
                 OAuthGrantedApps = 'NotRun'
                 AppCredentials   = 'NotRun'
                 AppManagementPolicy = 'NotRun'
+                # The license read: an empty SubscribedSkus list is also what a
+                # failed read leaves, so the outcome is recorded here.
+                SubscribedSkus   = 'NotRun'
             }
             GuestUsers          = @()
             StaleMembers        = @()
@@ -63,7 +66,9 @@ function Invoke-TPCollectAADInventory {
                     ServicePlans  = @($_.servicePlans | Where-Object { $_.provisioningStatus -eq 'Success' } | Select-Object -ExpandProperty servicePlanName)
                 }
             })
+            $result.Data.SectionStatus.SubscribedSkus = 'Collected'
         } catch {
+            $result.Data.SectionStatus.SubscribedSkus = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-SubscribedSkus' -Message $_.Exception.Message
             }
@@ -437,8 +442,16 @@ function Invoke-TPCollectAADInventory {
     }
     if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
         $skuCount = @($result.Data.SubscribedSkus).Count
-        Register-TPCoverage -Family 'AAD-Inventory' -Status 'Collected' `
-            -Note "Guests=$(@($result.Data.GuestUsers).Count) SKUs=$skuCount"
+        $note = "Guests=$(@($result.Data.GuestUsers).Count) SKUs=$skuCount"
+        if ($result.Success) {
+            # From the sections, never a literal Collected: each read has its
+            # own try/catch, so this path runs when every one of them failed.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus -Note $note
+            Register-TPCoverage -Family 'AAD-Inventory' -Status $cov.Status -Note $cov.Note
+        } else {
+            # The collector stopped before its end (see Exceptions, AAD-Inventory).
+            Register-TPCoverage -Family 'AAD-Inventory' -Status 'Failed' -Note 'the inventory read stopped before its end (see Exceptions)'
+        }
     }
     return $result
 }
