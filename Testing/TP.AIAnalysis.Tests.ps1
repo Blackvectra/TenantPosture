@@ -670,11 +670,15 @@ Describe 'AI commentary (BYOK)' {
             # "other" (checked by hand before this change). The message is built
             # by the real function, for both sessions and both origins, with
             # cmdlet names that alone would match another class (Throttling).
-            $msgs = & {
+            # Invoked through a variable: InjectionHunter's ForEach-Object rule
+            # matches "foreach" anywhere in a command's first element, so an
+            # inline "& { ... foreach ... }" read as a ForEach-Object call.
+            $build = {
                 . (Join-Path $script:Root 'Lib' 'Get-TPExoSessionCommand.ps1')
                 function Get-TPExoSessionMissingCommand { param($Session) [string[]]@('Get-ThrottlingPolicy', 'Get-ReportSubmissionPolicy', 'Get-TransportConfig') }
                 foreach ($s in 'ExchangeOnline', 'SecurityCompliance') { foreach ($o in 'Opened', 'Reused') { Register-TPExoSessionGap -Session $s -Origin $o } }
             }
+            $msgs = & $build
             @($msgs).Count | Should -Be 4
             foreach ($m in $msgs) { Get-TPAIErrorClass -Message $m | Should -Be 'cmdlet_missing' -Because $m }
         }
