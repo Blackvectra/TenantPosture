@@ -45,6 +45,17 @@ Describe 'Intune controls count what enforces something' {
         function script:Setting { param([string] $DefinitionId, [string] $Value)
             @{ id = '0'; settingInstance = @{ '@odata.type' = '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance'
                 settingDefinitionId = $DefinitionId; choiceSettingValue = @{ value = $Value; children = @() } } } }
+        # An Endpoint detection and response policy's settings, for INT-2.1: the package type
+        # choice, the package blob it carries (a test marker) and one more choice.
+        $script:EdrSettings = {
+            param([string] $Type)
+            $base = 'device_vendor_msft_windowsadvancedthreatprotection'
+            $blobId = switch ($Type) { 'offboard' { "${base}_offboarding" } 'autofromconnector' { "${base}_onboarding_fromconnector" } default { "${base}_onboarding" } }
+            @((Setting "${base}_configurationtype" "${base}_configurationtype_$Type"),
+              @{ id = '1'; settingInstance = @{ '@odata.type' = '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance'; settingDefinitionId = $blobId
+                  simpleSettingValue = @{ '@odata.type' = '#microsoft.graph.deviceManagementConfigurationStringSettingValue'; value = 'TP-TEST-PACKAGE-BLOB' } } },
+              (Setting "${base}_configuration_samplesharing" "${base}_configuration_samplesharing_1"))
+        }
     }
     AfterAll { & $script:Mod { Remove-Item -Path 'function:script:Invoke-TPGraphRequest' -ErrorAction SilentlyContinue }; Clear-TPState }
 
@@ -162,11 +173,74 @@ Describe 'Intune controls count what enforces something' {
         $f.Detail | Should -Match 'Not counted \(not Windows\): Mac EDR \(macOS\)'
         Run @{ 'configurationPolicies' = @(@{ id = 'n1'; name = 'EDR settings'; platforms = 'windows10'; assignments = $script:Assigned }) }
         (Verdict 'Test-TPControlIntuneEDR' 'INT-2.1').State | Should -Be 'NotApplicable'
-        Run @{ 'configurationPolicies' = @(@{ id = 'w1'; name = 'Win EDR'; platforms = 'windows10'; templateReference = $edrTpl; assignments = $script:Assigned },
-                                           @{ id = 'm1'; name = 'Mac EDR'; platforms = 'macOS'; templateReference = $edrTpl; assignments = $script:Assigned }) }
+        Run @{ 'configurationPolicies\?' = @(@{ id = 'w1'; name = 'Win EDR'; platforms = 'windows10'; templateReference = $edrTpl; assignments = $script:Assigned },
+                                             @{ id = 'm1'; name = 'Mac EDR'; platforms = 'macOS'; templateReference = $edrTpl; assignments = $script:Assigned })
+               'configurationPolicies/w1/settings' = (& $script:EdrSettings 'onboard') }
         $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
         $f.State  | Should -Be 'Satisfied'
-        $f.Detail | Should -Match 'Win EDR \(windows10\)'
+        $f.Detail | Should -Match 'Win EDR \(windows10, Onboard\)'
+    }
+    Context 'INT-2.1 reads the EDR package type: an Offboard policy disables the sensor and is never credited' {
+        # Learn, "Configure Microsoft Defender for Endpoint with Intune and onboard devices":
+        # the EDR policy's package type is Auto from connector, Onboard or Offboard, and an
+        # Offboard package "disables the Defender for Endpoint sensor" (Learn, "Deploy EDR").
+        # Learn publishes no setting definition ids; these follow the
+        # WindowsAdvancedThreatProtection CSP node names (docs/TP-LIVE-VALIDATION.md).
+        BeforeAll {
+            $script:EdrTpl = @{ templateFamily = 'endpointSecurityEndpointDetectionAndResponse'; templateDisplayName = 'Endpoint detection and response' }
+            $script:EdrPolicy = { param([string] $Id, [string] $Name, $Assignments = $script:Assigned)
+                @{ id = $Id; name = $Name; platforms = 'windows10'; templateReference = $script:EdrTpl; assignments = $Assignments } }
+        }
+        AfterEach { & $script:Mod { $script:FailSettings = $false } }
+        It 'an assigned Offboard policy alone is a Gap that names it (was: Satisfied)' {
+            Run @{ 'configurationPolicies\?' = @(& $script:EdrPolicy 'w1' 'Remove MDE'); 'configurationPolicies/w1/settings' = (& $script:EdrSettings 'offboard') }
+            $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Not counted \(Offboard package, which disables the Defender for Endpoint sensor'
+            $f.Detail | Should -Match 'Remove MDE'
+        }
+        It 'Onboard and Auto from connector are credited, and an Offboard policy beside them is named' {
+            Run @{ 'configurationPolicies\?' = @((& $script:EdrPolicy 'w1' 'Onboard all'), (& $script:EdrPolicy 'w2' 'Old offboard'))
+                   'configurationPolicies/w1/settings' = (& $script:EdrSettings 'autofromconnector'); 'configurationPolicies/w2/settings' = (& $script:EdrSettings 'offboard') }
+            $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+            $f.State  | Should -Be 'Satisfied'
+            $f.Detail | Should -Match 'Onboard all \(windows10, AutoFromConnector\)'
+            $f.Detail | Should -Match 'Offboard package.*Old offboard'
+        }
+        It 'a package type that was not identified, or a settings read that failed, is not assessed, never credited' {
+            Run @{ 'configurationPolicies\?' = @(& $script:EdrPolicy 'w1' 'Win EDR'); 'configurationPolicies/w1/settings' = @(Setting 'device_vendor_msft_windowsadvancedthreatprotection_configuration_samplesharing' 'device_vendor_msft_windowsadvancedthreatprotection_configuration_samplesharing_1') }
+            $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'Win EDR \(no package type was identified in its settings\)'
+            & $script:Mod { $script:FailSettings = $true }
+            Run @{ 'configurationPolicies\?' = @(& $script:EdrPolicy 'w1' 'Win EDR') }
+            $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'Win EDR \(its settings read failed\)'
+        }
+        It 'an older results file without the package type is not assessed (was: Satisfied)' {
+            Clear-TPState
+            Set-TPRawData -Key 'Intune-EndpointSecurity' -Data @{ Success = $true; Data = @{ EndpointDetectionPolicies = @(
+                @{ Id = 'w1'; DisplayName = 'Win EDR'; Platforms = 'windows10'; TemplateFamily = 'endpointSecurityEndpointDetectionAndResponse'; TemplateDisplayName = 'Endpoint detection and response'; TemplateType = 'EDR'; IsAssigned = $true }) } }
+            $f = Verdict 'Test-TPControlIntuneEDR' 'INT-2.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'its settings were not read'
+        }
+        It 'keeps the package type only: the onboarding or offboarding blob never reaches the raw data' {
+            Run @{ 'configurationPolicies\?' = @(& $script:EdrPolicy 'w1' 'Win EDR'); 'configurationPolicies/w1/settings' = (& $script:EdrSettings 'onboard') }
+            $raw = Get-TPRawData -Key 'Intune-EndpointSecurity'
+            $e = @($raw.Data.EndpointSecurityPolicies | Where-Object { $_.Id -eq 'w1' })[0]
+            $e.EdrPackageType    | Should -Be 'Onboard'
+            $e.EdrSettingsStatus | Should -Be 'Read'
+            ($raw | ConvertTo-Json -Depth 30) | Should -Not -Match 'TP-TEST-PACKAGE-BLOB'
+        }
+        It 'a policy whose only assignment is an exclusion is assigned to nobody: a Gap, and its settings are not read (was: Satisfied)' {
+            $excl = @(@{ id = 'x1'; target = @{ '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'; groupId = 'g1' } })
+            Run @{ 'configurationPolicies\?' = @(& $script:EdrPolicy 'w1' 'Win EDR' $excl); 'configurationPolicies/w1/settings' = (& $script:EdrSettings 'onboard') }
+            @((Get-TPRawData -Key 'Intune-EndpointSecurity').Data.EndpointSecurityPolicies)[0].IsAssigned | Should -BeExactly $false
+            @(& $script:Mod { $script:SeenUris } | Where-Object { $_ -match 'configurationPolicies/w1/settings' }).Count | Should -Be 0
+            (Verdict 'Test-TPControlIntuneEDR' 'INT-2.1').State | Should -Be 'Gap'
+        }
     }
     It 'INT-1.3 requires "Require BitLocker"; "Require encryption of data storage" alone is a Gap; INT-2.4 does not accept System Integrity Protection' {
         # Microsoft's Zero Trust Windows compliance settings list both rules; the second
@@ -594,6 +668,24 @@ Describe 'Intune controls count what enforces something' {
         $f = Verdict 'Test-TPControlIntuneMobilePIN' 'INT-4.4'
         $f.State  | Should -Be 'Partial'
         $f.Detail | Should -Match 'not on Android'
+    }
+    It 'INT-4.4: an iOS passcode policy whose only assignment is an exclusion is assigned to nobody (was: Satisfied)' {
+        # An exclusionGroupAssignmentTarget names a group the policy is excluded from
+        # (Learn, "Assign policies in Microsoft Intune"); exclusions alone include nobody.
+        $excl = @(@{ id = 'x1'; target = @{ '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'; groupId = 'g1' } })
+        Run @{ 'deviceCompliancePolicies' = @(@{ '@odata.type' = '#microsoft.graph.iosCompliancePolicy'; id = 'c1'; displayName = 'iOS'; passcodeRequired = $true; assignments = $excl })
+               'managedDevices' = @(@{ id = 'ip1'; operatingSystem = 'iOS'; complianceState = 'compliant' }) }
+        @((Get-TPRawData -Key 'Intune-DeviceCompliance').Data.CompliancePolicies)[0].IsAssigned | Should -BeExactly $false
+        (Verdict 'Test-TPControlIntuneMobilePIN' 'INT-4.4').State | Should -Be 'Gap'
+    }
+    It 'Intune: an assignment whose target type was not returned is unknown, never assigned or unassigned' {
+        $noType = @(@{ id = 'x1'; target = @{ groupId = 'g1' } })
+        Run @{ 'deviceCompliancePolicies' = @(@{ '@odata.type' = '#microsoft.graph.iosCompliancePolicy'; id = 'c1'; displayName = 'iOS'; passcodeRequired = $true; assignments = $noType }) }
+        @((Get-TPRawData -Key 'Intune-DeviceCompliance').Data.CompliancePolicies)[0].IsAssigned | Should -BeNullOrEmpty
+        $mixed = @(@{ id = 'x1'; target = @{ '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'; groupId = 'g1' } },
+                   @{ id = 'a1'; target = @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = 'g2' } })
+        Run @{ 'deviceCompliancePolicies' = @(@{ '@odata.type' = '#microsoft.graph.iosCompliancePolicy'; id = 'c1'; displayName = 'iOS'; passcodeRequired = $true; assignments = $mixed }) }
+        @((Get-TPRawData -Key 'Intune-DeviceCompliance').Data.CompliancePolicies)[0].IsAssigned | Should -BeExactly $true
     }
     It 'INT-4.4: an Android policy without a passcode governs nobody when no Android device is enrolled (was: Partial)' {
         $ios = @{ '@odata.type' = '#microsoft.graph.iosCompliancePolicy'; id = 'c1'; displayName = 'iOS'; passcodeRequired = $true; assignments = $script:Assigned }

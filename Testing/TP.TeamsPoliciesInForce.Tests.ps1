@@ -77,7 +77,9 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
 
     # Federation is decided per user: an external access policy can turn it off for its users,
     # and CommunicationWithExternalOrgs follows the tenant (OrganizationDefault) or names its own
-    # rule, whose precedence over the tenant configuration Learn does not document.
+    # rule. Learn ("Manage external meetings and chat ..."): a custom policy's domain rule "takes
+    # precedence over organization settings"; with AllowFederatedUsers = False "the granular domain
+    # controls defined in your policies don't work"; Global is always "Use organization settings".
     Context 'TMS-1.1 / TMS-2.7 / TMS-4.3 judge every external access policy in force' {
         It 'federation off in a policy does not excuse an open tenant setting (CIS 8.2.1 audits it); an assigned policy following the tenant is named' {
             $o = Base
@@ -97,15 +99,48 @@ Describe 'Teams controls judge every policy in force, never Global alone' {
             $f.State  | Should -Be 'Gap'
             $f.Detail | Should -Match 'Partners \(assigned directly to 1 user'
         }
-        It 'an allow-list tenant with an assigned policy whose own rule allows every domain is not assessed (was: Satisfied)' {
+        It 'an allow-list tenant with an assigned policy whose own rule allows every domain is a Gap: the policy''s rule takes precedence (was: not assessed)' {
             $o = Base
             $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
             $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Wide' @{ CommunicationWithExternalOrgs = 'AllowAllExternalDomains' }))
             $o['Get-CsOnlineUser'] = @((User -External 'Wide'), (User))
             Collect $o
             $f = Verdict 'Test-TPControlTeamsFederationAllowlist' 'TMS-4.3'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'AllowAllExternalDomains .*takes precedence over the tenant configuration'
+            $f.Detail | Should -Match 'Wide \(assigned directly to 1 user'
+            (Verdict 'Test-TPControlTeams' 'TMS-1.1').State | Should -Be 'Gap'
+            (Verdict 'Test-TPControlTeamsExternalChat' 'TMS-2.7').State | Should -Not -Be 'Satisfied'
+        }
+        It 'with AllowFederatedUsers = False a policy''s own domain rule has no effect, so the tenant decides (was: not assessed)' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].AllowFederatedUsers = $false
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Wide' @{ CommunicationWithExternalOrgs = 'AllowAllExternalDomains' }))
+            $o['Get-CsOnlineUser'] = @((User -External 'Wide'), (User))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsFederationAllowlist' 'TMS-4.3'
+            $f.State  | Should -Be 'Satisfied'
+            (Verdict 'Test-TPControlTeams' 'TMS-1.1').State | Should -Be 'Satisfied'
+        }
+        It 'a block-list tenant with an assigned allow-all policy is a Gap, not Partial (was: Partial, the policy listed as not read)' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].BlockedDomains = @([pscustomobject]@{ Domain = 'bad.com' })
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global'), (Ext 'Tag:Wide' @{ CommunicationWithExternalOrgs = 'AllowAllExternalDomains' }))
+            $o['Get-CsOnlineUser'] = @((User -External 'Wide'), (User))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsFederationAllowlist' 'TMS-4.3'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Not -Match 'not returned'
+        }
+        It 'a Global policy returning its own domain rule is undocumented and not assessed, and the reason does not claim the setting was missing' {
+            $o = Base
+            $o['Get-CsTenantFederationConfiguration'].AllowedDomains = @([pscustomobject]@{ AllowedDomain = 'partner.com' })
+            $o['Get-CsExternalAccessPolicy'] = @((Ext 'Global' @{ CommunicationWithExternalOrgs = 'AllowAllExternalDomains' }))
+            Collect $o
+            $f = Verdict 'Test-TPControlTeamsFederationAllowlist' 'TMS-4.3'
             $f.State  | Should -Be 'NotApplicable'
-            $f.Detail | Should -Match 'AllowAllExternalDomains would be judged Gap'
+            $f.Detail | Should -Match 'on the Global policy'
+            $f.Detail | Should -Match 'not returned, or its effect is not documented'
         }
         It 'a policy rule that agrees with the tenant passes; CommunicationWithExternalOrgs not returned is not assessed' {
             $o = Base

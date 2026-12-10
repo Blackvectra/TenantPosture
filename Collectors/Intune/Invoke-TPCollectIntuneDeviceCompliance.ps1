@@ -47,11 +47,14 @@ function Get-TPComplianceActionList {
     return @{ Read = $true; Actions = @($list.ToArray()) }
 }
 
-# Whether a policy read with $expand=assignments is assigned: $true / $false from the
-# expanded list, $null when the list was not returned. The list is read off the object
-# directly, because Get-TPObjectField hands an empty array back as $null, which made a
-# policy with no assignment "not read" and so counted as assigned. Shared by the
-# Intune collectors (the endpoint-security collector calls it as -Item).
+# Whether a policy read with $expand=assignments is assigned to anyone: $true when an
+# assignment includes someone, $false when there is none or every one is an exclusion
+# (an exclusionGroupAssignmentTarget names a group the policy is excluded from, Learn
+# "Assign policies in Microsoft Intune", so exclusions alone include nobody), $null when the list was not
+# returned or a target's type was not returned (unknown, never "unassigned"). The list is
+# read off the object directly, because Get-TPObjectField hands an empty array back as
+# $null, which made a policy with no assignment "not read" and so counted as assigned.
+# Shared by the Intune collectors (the endpoint-security collector calls it as -Item).
 function Get-TPExpandedAssignmentState {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [Alias('Item')] [AllowNull()] $Policy)
@@ -59,7 +62,16 @@ function Get-TPExpandedAssignmentState {
     if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
     $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     if ($null -eq $list) { return $null }
-    return (@($list | Where-Object { $_ }).Count -gt 0)
+    $typeUnread = $false
+    foreach ($a in @($list)) {
+        if ($null -eq $a) { continue }
+        # '@odata.type' is read by name: Get-TPNestedProperty splits on dots.
+        $type = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $a -Key 'target' -Default $null) -Key '@odata.type' -Default '')
+        if (-not $type) { $typeUnread = $true; continue }
+        if ($type -notmatch '(^|\.)exclusion') { return $true }
+    }
+    if ($typeUnread) { return $null }
+    return $false
 }
 
 # Whom a policy read with $expand=assignments reaches, from each assignment's target as

@@ -50,10 +50,14 @@ function Get-TPTeamsFederationMode {
 # (OrganizationDefault, the default) or names its own domain rule (Learn, Set-CsExternalAccessPolicy).
 # A policy that turns federation off still carries a failing tenant verdict, because the tenant
 # configuration is what CIS 8.2.1 audits (so these controls are never looser than the benchmark).
-# Learn documents that per-policy rule but not how Teams combines it with the tenant configuration,
-# so a policy whose own rule would give another verdict than the tenant's is not assessed, never
-# credited either way. $ModeResult maps a mode (Disabled, AllowList, BlockList, Open) and its
-# domain count to @{ State; Value; Detail } for the calling control.
+# Precedence (Learn, "Manage external meetings and chat with people and organizations using
+# Microsoft identities"): the domain rule of a custom policy assigned to a user "takes precedence
+# over organization settings", and users on it "communicate with domains specified within the
+# policy, and not domains defined at the organization settings"; with AllowFederatedUsers = False
+# "the granular domain controls defined in your policies don't work", so the tenant decides. The
+# Global policy is documented as always "Use organization settings"; a Global policy returning
+# another rule is undocumented and not assessed. $ModeResult maps a mode (Disabled, AllowList,
+# BlockList, Open) and its domain count to @{ State; Value; Detail } for the calling control.
 function Resolve-TPTeamsFederationVerdict {
     [CmdletBinding()]
     param([AllowNull()] $Teams, [Parameter(Mandatory)] [scriptblock] $ModeResult)
@@ -63,9 +67,9 @@ function Resolve-TPTeamsFederationVerdict {
         $n = if ($mode -eq 'AllowList') { @(Get-TPObjectField -Item $fed -Key 'AllowedDomains' -Default @() | Where-Object { $_ }).Count } elseif ($mode -eq 'BlockList') { @(Get-TPObjectField -Item $fed -Key 'BlockedDomains' -Default @() | Where-Object { $_ }).Count } else { 0 }
         & $ModeResult $mode $n
     } else { $null }
-    $ctx = @{ Tenant = $tenant; ModeResult = $ModeResult }
+    $ctx = @{ Tenant = $tenant; Mode = $mode; ModeResult = $ModeResult }
     Resolve-TPTeamsPolicyVerdict -Teams $Teams -PolicyType 'ExternalAccessPolicy' -Context $ctx -Judge {
-        param($p, $c)
+        param($p, $c, $entry)
         $on = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key 'EnableFederationAccess' -Default $null)
         if ($null -eq $on) { return @{ State = 'Unread'; Value = 'EnableFederationAccess not returned' } }
         if ($null -eq $c.Tenant) { return @{ State = 'Unread'; Value = 'tenant federation configuration (AllowFederatedUsers) not read' } }
@@ -91,9 +95,24 @@ function Resolve-TPTeamsFederationVerdict {
             default                        { $null }
         }
         if ($null -eq $own) { return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm (not a documented value)" } }
+        # Federation off for the organization: a policy's own domain rule has no effect.
+        if ($c.Mode -eq 'Disabled') {
+            $t = $c.Tenant
+            return @{ State = $t.State; Value = "CommunicationWithExternalOrgs = $comm, which has no effect while AllowFederatedUsers = False; tenant: $($t.Value)"; Detail = $t.Detail; Severity = [string](Get-TPObjectField -Item $t -Key 'Severity' -Default '') }
+        }
         $r = & $c.ModeResult $own[0] $own[1]
         if ($r.State -eq $c.Tenant.State) { return @{ State = $r.State; Value = "CommunicationWithExternalOrgs = $comm ($($r.Value)); tenant: $($c.Tenant.Value)"; Detail = $r.Detail; Severity = [string](Get-TPObjectField -Item $r -Key 'Severity' -Default '') } }
-        return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm would be judged $($r.State) and the tenant configuration $($c.Tenant.State); which one applies to these users is not documented" }
+        # Which policy this is decides the rule, so a policy not identified as Global or custom
+        # (no entry, or no Global flag) is not assessed rather than read as custom.
+        $isGlobal = Get-TPObjectField -Item $entry -Key 'Global' -Default $null
+        if ($isGlobal -isnot [bool]) {
+            return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm on a policy not identified as Global or custom; which rule applies to its users was not established" }
+        }
+        if ($isGlobal) {
+            return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm on the Global policy, which Learn documents as always following the organization settings; how Teams applies it there is not documented" }
+        }
+        # A custom policy's own domain rule takes precedence over the organization settings.
+        return @{ State = $r.State; Value = "CommunicationWithExternalOrgs = $comm ($($r.Value)), which takes precedence over the tenant configuration ($($c.Tenant.Value)) for these users"; Detail = $r.Detail; Severity = [string](Get-TPObjectField -Item $r -Key 'Severity' -Default '') }
     }
 }
 
