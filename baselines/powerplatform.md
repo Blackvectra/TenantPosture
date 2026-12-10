@@ -55,13 +55,13 @@ Power Platform Admin Center > Policies > Tenant Isolation: enable and configure 
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-A Power Platform DLP policy that applies to all environments classifies connectors as Business, Non-Business, or Blocked. A policy limited to some environments, or excluding some, leaves the others without DLP.
+Every Power Platform environment, the default one included, is covered by a DLP policy that classifies connectors as Business, Non-Business, or Blocked: one policy that applies to all environments, or scoped policies that together cover every environment (for example one for all environments except production and one for production). An uncovered default environment is a Gap; other uncovered environments are Partial.
 
 **Business risk:**
 Without DLP, flows can move data between any connectors including personal cloud storage and social media.
 
 **Remediation:**
-Power Platform Admin Center > Policies > Data policies: create a tenant policy that applies to all environments. Move business connectors to Business group, block consumer connectors.
+Power Platform Admin Center > Policies > Data policies: create a tenant policy that applies to all environments, or scoped policies that together cover every environment, the default one included. Move business connectors to Business group, block consumer connectors.
 
 **Framework mappings:**
 
@@ -117,13 +117,13 @@ Power Platform Admin Center > Settings: restrict environment creation to admins 
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Connectors in Power Platform DLP policies are classified as Business, Non-Business, or Blocked.
+Connectors in Power Platform DLP policies are classified as Business, Non-Business, or Blocked, in policies that together cover every environment, the default one included. A policy counts when it moves a connector into the Business or Blocked group or blocks every connector it does not list (default group Blocked); one that leaves every connector in one default group gives all connectors equal access.
 
 **Business risk:**
 Unclassified connectors default to Non-Business — flows can still mix data between business connectors and unclassified ones.
 
 **Remediation:**
-Power Platform Admin Center > Data policies > Edit existing policy > Review all connectors and assign to Business or Blocked groups.
+Power Platform Admin Center > Data policies > Edit existing policy > Review all connectors and assign to Business or Blocked groups (or set the default group to Blocked), in policies that together cover every environment, the default one included.
 
 **Framework mappings:**
 

@@ -424,13 +424,6 @@
     {
       "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
       "Function": "Test-TPControlPowerPlatform",
-      "State": "Gap",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
-      "Function": "Test-TPControlPowerPlatform",
       "State": "Satisfied",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
@@ -451,13 +444,6 @@
     },
     {
       "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
-      "Function": "Test-TPControlPPLConnectorClassification",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
       "Function": "Test-TPControlPPLPowerApps",
       "State": "Partial",
       "Count": 1,
@@ -467,13 +453,6 @@
       "Path": "Evaluators/Test-TPControlPowerPlatform.ps1",
       "Function": "Test-TPControlPPLPowerApps",
       "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPurview.ps1",
-      "Function": "Test-TPControlPurview",
-      "State": "Gap",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
     },
@@ -509,20 +488,6 @@
       "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Function": "Test-TPControlPurviewLabelsPublished",
       "State": "Gap",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPurview.ps1",
-      "Function": "Test-TPControlPurviewLabelsPublished",
-      "State": "Partial",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPurview.ps1",
-      "Function": "Test-TPControlPurviewLabelsPublished",
-      "State": "Satisfied",
       "Count": 1,
       "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
     },
