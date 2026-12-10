@@ -68,6 +68,14 @@ account's directory role.
       `AttackSimulation.Read.All` (DEF-4.6), `RoleManagementAlert.Read.Directory` (AAD-8.1) and
       `CustomDetection.Read.All` (AAD-10.3). The signed-in account also needs a role that can read
       the PIM alerts and the Defender XDR custom detection rules: Security Reader or Global Reader.
+- [ ] Optional, for the Microsoft Sentinel and Azure Monitor alert rules (AAD-10.3) and the
+      Sentinel Microsoft 365 data connector (PVW-3.1): an Owner or User Access Administrator
+      creates the custom Azure role in `Onboard/TenantPosture-AzureMonitoringReader.json` and
+      assigns it to the signed-in account on the subscriptions to read
+      (`docs/prerequisites/permissions.md`). This is an Azure role, not a Graph scope; the tool
+      never creates or assigns it. Without it both controls report Azure as not visible and name
+      the role; `-SkipAzure` skips the read. The points to confirm on the first run are in
+      `docs/TP-LIVE-VALIDATION.md`.
 - [ ] During the run, the Graph line prints "Graph permissions not granted in this tenant: ..."
       and "Not assessed until consented: <controls>" for anything still missing. Those controls
       are not assessed. They are neither passes nor failures.

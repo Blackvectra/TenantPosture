@@ -1087,7 +1087,7 @@ An alert fires immediately on any sign-in by an emergency access (break-glass) a
 Break-glass accounts bypass all CA policies. Any use should be treated as an incident — either a genuine emergency or unauthorized access.
 
 **Remediation:**
-Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules only, so an alert configured in Sentinel or Azure Monitor is confirmed manually.
+Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules through Microsoft Graph, and Microsoft Sentinel analytics rules and Azure Monitor log search alert rules through Azure Resource Manager when the custom Azure role in Onboard/TenantPosture-AzureMonitoringReader.json is assigned; an alert it cannot see (another subscription, another SIEM) is confirmed manually.
 
 **Framework mappings:**
 

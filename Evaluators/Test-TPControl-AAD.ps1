@@ -2555,21 +2555,33 @@ function Test-TPControlAADPrivCloudOnly {
 }
 
 # ── AAD-10.3 Emergency Access Account Monitoring ─────────────────────────────
-# Judges whether an enabled Microsoft Defender XDR custom detection rule names
-# each emergency access account the assessment identifies (AAD-7.2's
-# definition, Get-TPBreakGlassAccounts). The collector matched the rules'
-# query text against each account's object ID and user principal name and kept
-# only the result (Data.DetectionRules), never the query:
-#   Satisfied     the rule list was read in full and every identified account
-#                 is named in an enabled rule; the rules are named.
-#   Partial       read in full, every rule's query was read, and some accounts
-#                 are named in an enabled rule while others are not.
-#   NotApplicable everything else: no account identified; the accounts or the
-#                 rules not read (a 403 names CustomDetection.Read.All); a
-#                 truncated list; or no account named. Never a Gap: Azure
-#                 Monitor and Microsoft Sentinel rules are not read, and a
-#                 delegated caller sees only the rules its Defender XDR
-#                 permissions show, so "no rule here" is not "no alert".
+# Judges whether an enabled alert rule names each emergency access account the
+# assessment identifies (AAD-7.2's definition, Get-TPBreakGlassAccounts), on
+# three surfaces: Microsoft Defender XDR custom detection rules (Graph,
+# AAD-IdentityGovernance Data.DetectionRules), and Microsoft Sentinel analytics
+# rules and Azure Monitor log search alert rules (Azure Resource Manager,
+# Azure-Monitoring). Each collector matched the rules' query text against each
+# account's object ID and user principal name (Get-TPQueryAccountMention) and
+# kept only the result, never the query. A rule counts for an account when it
+# names the account in a counted position, is enabled (Defender XDR status
+# 'enabled'; Sentinel and Azure Monitor enabled returned as $true), came from a
+# list read in full, is of a kind that alerts on a query (Sentinel Scheduled;
+# Azure Monitor LogAlert, the default when no kind is returned) and, for Azure
+# Monitor, names at least one action group. A rule of a kind the API version
+# read does not document is counted and reported, never credited.
+#   Satisfied     every identified account is named by a counting rule on some
+#                 surface; the rules and their surfaces are named.
+#   Partial       some accounts are, the others are named by no rule that could
+#                 count, no account is undecided, and every surface was either
+#                 read in full or not read at all (each one not read is named).
+#   NotApplicable everything else, never a Gap: no account identified; the
+#                 accounts not read; an account named by a rule that could not
+#                 be judged (enabled state or action group not returned, an
+#                 undocumented kind, a list not read in full); a surface read
+#                 in part; or no account named. A surface read in full still
+#                 shows only what the signed-in account or app may see, so "no
+#                 rule here" is not "no alert" (owner decision pending on
+#                 whether a tenant read in full with no rule becomes a Gap).
 function Test-TPControlAADBreakGlassMonitoring {
     [CmdletBinding()] param()
     $cid = 'AAD-10.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
@@ -2580,21 +2592,21 @@ function Test-TPControlAADBreakGlassMonitoring {
             -Title $ctrl.Title -FrameworkIds $cit -Detail 'Identity governance data not collected'; return
     }
     $common = @{ Category = $ctrl.Category; Title = $ctrl.Title; FrameworkIds = $cit }
-    $unread = ' Azure Monitor log search alert rules and Microsoft Sentinel analytics rules are not read yet, and the rule list shows only the custom detection rules the signed-in account or app is permitted to see, so an alert configured there is not seen here.'
     if (-not (Test-TPSectionCollected $gov 'BreakGlassIndicators')) {
         Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
             -Detail 'BreakGlassIndicators was not collected (role or Conditional Access data missing), so the emergency access accounts could not be identified; sign-in monitoring not assessed.'
         return
     }
     # One entry per account (the indicator rows repeat per role assignment),
-    # keyed as the collector keys DetectionRulesCheckedIds: the object ID as
-    # a lowercase GUID.
+    # keyed as the collectors key their checked IDs: the object ID as a
+    # lowercase GUID.
     $accounts = [ordered]@{}
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($row in @(Get-TPBreakGlassAccounts -Indicators @(Get-TPNestedProperty -Object $gov -Path 'Data.BreakGlassIndicators' -Default @()))) {
         $raw = [string](Get-TPObjectField -Item $row -Key 'PrincipalId' -Default '')
         $g = [guid]::Empty
         $key = if ([guid]::TryParse($raw, [ref]$g)) { $g.ToString() } else { $raw.ToLowerInvariant() }
-        if (-not $key -or $accounts.Contains($key)) { continue }
+        if (-not $key -or -not $seen.Add($key)) { continue }
         $dn  = [string](Get-TPObjectField -Item $row -Key 'DisplayName' -Default '')
         $upn = [string](Get-TPObjectField -Item $row -Key 'UPN' -Default '')
         $accounts[$key] = if ($dn -and $upn) { "$dn ($upn)" } elseif ($upn) { $upn } elseif ($dn) { $dn } else { $key }
@@ -2604,60 +2616,146 @@ function Test-TPControlAADBreakGlassMonitoring {
             -Detail 'No emergency access account was identified (a Global Administrator not synchronized from on-premises and excluded from every enabled Conditional Access policy that reaches it), so there is no account whose sign-in monitoring to judge. AAD-7.2 reports whether such accounts exist.'
         return
     }
-    $state = [string](Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.DetectionRules' -Default '')
-    if ($state -notin @('Collected', 'Truncated')) {
-        $why = if (-not $state) { 'Defender XDR custom detection rules were not read: this results file predates the read; not assessed.' }
-               elseif ($state -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope 'CustomDetection.Read.All')) { Get-TPConsentMissingDetail -Scope 'CustomDetection.Read.All' }
+
+    # Per account: the rules that count, the reasons it could not be decided,
+    # and notes (a rule not enabled, a mention that is not counted, a rule
+    # that cannot alert).
+    $covered   = @{}; $undecided = @{}; $notes = [System.Collections.Generic.List[string]]::new()
+    foreach ($k in $accounts.Keys) { $covered[$k] = [System.Collections.Generic.List[string]]::new(); $undecided[$k] = [System.Collections.Generic.List[string]]::new() }
+    $readText   = [System.Collections.Generic.List[string]]::new()   # what each surface read
+    $partial    = [System.Collections.Generic.List[string]]::new()   # surfaces read in part (block a Partial)
+    $unreadText = [System.Collections.Generic.List[string]]::new()   # surfaces not read at all
+    $ids = { param($r, $field) @(@(Get-TPObjectField -Item $r -Key $field -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() }) }
+    $quote = { param([string] $n, [string] $fallback) if ($n) { "'$n'" } else { "'$fallback'" } }
+    # One rule's verdict for the accounts it names. $credit: it counts;
+    # $why: it would count but cannot be judged ('' when it cannot count).
+    $apply = {
+        param($r, [string] $label, [bool] $credit, [string] $why, [string] $offNote)
+        foreach ($k in @(& $ids $r 'MatchedPrincipalIds')) {
+            if (-not $accounts[$k]) { continue }
+            if ($credit) { $covered[$k].Add($label) }
+            elseif ($why) { $undecided[$k].Add("$label $why") }
+            elseif ($offNote) { $notes.Add("$($accounts[$k]) is named in $label, $offNote") }
+        }
+        foreach ($k in @(& $ids $r 'NotCountedPrincipalIds')) {
+            if ($accounts[$k]) { $notes.Add("$($accounts[$k]) is mentioned in $label only where the mention is not counted (an exclusion, not(...), or a let statement)") }
+        }
+    }
+
+    # Defender XDR custom detection rules (Graph).
+    $xState = [string](Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.DetectionRules' -Default '')
+    if ($xState -notin @('Collected', 'Truncated')) {
+        $why = if (-not $xState) { 'Defender XDR custom detection rules were not read: this results file predates the read.' }
+               elseif ($xState -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope 'CustomDetection.Read.All')) { Get-TPConsentMissingDetail -Scope 'CustomDetection.Read.All' }
                else { Get-TPSectionNotCollectedDetail -Raw $gov -Section 'DetectionRules' -CollectorSource 'AAD-DetectionRules' }
-        Add-TPFinding -ControlId $cid @common -State 'NotApplicable' -Detail "$why$unread"
-        return
+        $unreadText.Add($why)
+    } else {
+        $xRules = @(@(Get-TPNestedProperty -Object $gov -Path 'Data.DetectionRules' -Default @()) | Where-Object { $null -ne $_ })
+        $xChecked = @(@(Get-TPNestedProperty -Object $gov -Path 'Data.DetectionRulesCheckedIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() })
+        $readText.Add("Defender XDR: $($xRules.Count) custom detection rule(s) read$(if ($xState -eq 'Truncated') { ' (the list was cut at the page cap)' })")
+        if ($xState -eq 'Truncated') { $partial.Add('Defender XDR: the rule list was cut at the page cap') }
+        if (@($xRules | Where-Object { $q = Get-TPObjectField -Item $_ -Key 'QueryRead' -Default $null; -not ($q -is [bool] -and $q) }).Count -gt 0) {
+            $partial.Add('Defender XDR: the query of one or more rules was not returned, so those rules could not be matched')
+        }
+        foreach ($r in $xRules) {
+            $label = "$(& $quote ([string](Get-TPObjectField -Item $r -Key 'DisplayName' -Default '')) ([string](Get-TPObjectField -Item $r -Key 'Id' -Default '?'))) (Defender XDR)"
+            $on = [string](Get-TPObjectField -Item $r -Key 'Status' -Default '') -eq 'enabled'
+            $credit = $on -and $xState -eq 'Collected'
+            $why = if ($on -and -not $credit) { 'is enabled, but its list was cut at the page cap' } else { '' }
+            & $apply $r $label $credit $why 'which is not enabled'
+        }
+        foreach ($k in $accounts.Keys) { if ($xChecked -notcontains $k) { $undecided[$k].Add('not matched against the Defender XDR rules') } }
     }
-    $rules   = @(@(Get-TPNestedProperty -Object $gov -Path 'Data.DetectionRules' -Default @()) | Where-Object { $null -ne $_ })
-    $checked = @(@(Get-TPNestedProperty -Object $gov -Path 'Data.DetectionRulesCheckedIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() })
-    $ruleName = { param($r) $n = [string](Get-TPObjectField -Item $r -Key 'DisplayName' -Default ''); if ($n) { "'$n'" } else { "'$([string](Get-TPObjectField -Item $r -Key 'Id' -Default '?'))'" } }
-    $namesFor = {
-        param($key, $wantEnabled)
-        @($rules | Where-Object {
-            $enabled = [string](Get-TPObjectField -Item $_ -Key 'Status' -Default '') -eq 'enabled'
-            ($enabled -eq $wantEnabled) -and (@(Get-TPObjectField -Item $_ -Key 'MatchedPrincipalIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() }) -contains $key
-        } | ForEach-Object { & $ruleName $_ })
+
+    # Microsoft Sentinel analytics rules and Azure Monitor log search alert
+    # rules (Azure Resource Manager).
+    $az  = Get-TPRawData -Key 'Azure-Monitoring'
+    $sum = Get-TPAzureMonitoringSummary -Raw $az
+    if ($sum.SentinelRules.State -in @('NotRead', 'NotVisible') -and $sum.AzureMonitor.State -in @('NotRead', 'NotVisible')) {
+        $unreadText.Add("Microsoft Sentinel analytics rules and Azure Monitor log search alert rules were not read. $($sum.SentinelRules.Text)")
+    } else {
+        $azChecked = @(@(Get-TPNestedProperty -Object $az -Path 'Data.BreakGlassCheckedIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() })
+        $readText.Add("Azure: $($sum.Subscriptions.Text)")
+        $listOf = @{}
+        foreach ($w in @(Get-TPNestedProperty -Object $az -Path 'Data.Workspaces' -Default @())) { $listOf["w|$([string](Get-TPObjectField -Item $w -Key 'Workspace' -Default ''))"] = [string](Get-TPObjectField -Item $w -Key 'AlertRuleList' -Default '') }
+        foreach ($s in @(Get-TPNestedProperty -Object $az -Path 'Data.Subscriptions' -Default @())) { $listOf["s|$([string](Get-TPObjectField -Item $s -Key 'Subscription' -Default ''))"] = [string](Get-TPObjectField -Item $s -Key 'AzureMonitorRuleList' -Default '') }
+        $undocumented = [System.Collections.Generic.List[string]]::new()
+
+        foreach ($surface in @('SentinelRules', 'AzureMonitor')) {
+            $isSentinel = $surface -eq 'SentinelRules'
+            $name = if ($isSentinel) { 'Microsoft Sentinel' } else { 'Azure Monitor' }
+            if ($sum[$surface].State -in @('NotRead', 'NotVisible')) { $unreadText.Add("$name rules were not read. $($sum[$surface].Text)"); continue }
+            $readText.Add($sum[$surface].Text)
+            if ($sum[$surface].State -ne 'Complete') { $partial.Add("$name rules were not read in full") }
+            $rows = @(@(Get-TPNestedProperty -Object $az -Path $(if ($isSentinel) { 'Data.SentinelRules' } else { 'Data.AzureMonitorRules' }) -Default @()) | Where-Object { $null -ne $_ })
+            $queryMissing = $false
+            foreach ($r in $rows) {
+                $kind = [string](Get-TPObjectField -Item $r -Key 'Kind' -Default '')
+                $class = if ($isSentinel) { Get-TPSentinelRuleKindClass -Kind $kind } else { Get-TPLogAlertRuleKindClass -Kind $kind }
+                $where = if ($isSentinel) { [string](Get-TPObjectField -Item $r -Key 'Workspace' -Default '') } else { [string](Get-TPObjectField -Item $r -Key 'Subscription' -Default '') }
+                $full = $listOf[$(if ($isSentinel) { "w|$where" } else { "s|$where" })] -eq 'Collected'
+                $label = "$(& $quote ([string](Get-TPObjectField -Item $r -Key 'DisplayName' -Default '')) '(no name)') ($name, $where)"
+                $enabled = Get-TPObjectField -Item $r -Key 'Enabled' -Default $null
+                $group = if ($isSentinel) { $true } else { Get-TPObjectField -Item $r -Key 'HasActionGroup' -Default $null }
+                $alerts = if ($isSentinel) { $class -eq 'Query' } else { $class -eq 'Alert' }
+                $q = Get-TPObjectField -Item $r -Key 'QueryRead' -Default $null
+                if (-not ($q -is [bool] -and $q) -and $class -ne $(if ($isSentinel) { 'NoQuery' } else { 'NotAlert' }) -and -not ($enabled -is [bool] -and -not $enabled)) { $queryMissing = $true }
+                $credit = $false; $why = ''; $off = ''
+                if ($enabled -is [bool] -and -not $enabled) { $off = 'which is not enabled' }
+                elseif (-not $isSentinel -and $class -eq 'NotAlert') { $off = 'a LogToMetric rule, which writes a metric and raises no alert' }
+                elseif ($group -is [bool] -and -not $group) { $off = 'which names no action group, so it notifies no one' }
+                elseif ($class -eq 'Undocumented') { $why = "is of kind '$kind', which the API version read does not document, so it is not credited" }
+                elseif (-not ($enabled -is [bool])) { $why = 'did not return whether it is enabled' }
+                elseif (-not ($group -is [bool])) { $why = 'did not return its action groups' }
+                elseif (-not $full) { $why = 'is enabled, but its list was not read in full' }
+                elseif ($alerts) { $credit = $true }
+                & $apply $r $label $credit $why $off
+            }
+            if ($queryMissing) { $partial.Add("$($name): the query of one or more rules was not returned, so those rules could not be matched") }
+            $kinds = Get-TPNestedProperty -Object $az -Path $(if ($isSentinel) { 'Data.SentinelRuleKinds' } else { 'Data.AzureMonitorRuleKinds' }) -Default $null
+            if ($kinds -is [System.Collections.IDictionary]) {
+                foreach ($k in @($kinds.Keys | Sort-Object)) {
+                    $c = if ($isSentinel) { Get-TPSentinelRuleKindClass -Kind ([string]$k) } else { Get-TPLogAlertRuleKindClass -Kind $(if ($k -eq '(not returned)') { '' } else { [string]$k }) }
+                    if ($c -eq 'Undocumented') { $undocumented.Add("$name $k ($($kinds[$k]))") }
+                }
+            }
+        }
+        if ($undocumented.Count -gt 0) { $notes.Add("rules of a kind the API version read does not document were counted, not credited: $($undocumented -join ', ')") }
+        foreach ($k in $accounts.Keys) { if ($azChecked -notcontains $k) { $undecided[$k].Add('not matched against the Azure rules') } }
     }
-    $covered = [System.Collections.Generic.List[string]]::new()
-    $uncovered = [System.Collections.Generic.List[string]]::new()
-    $unchecked = [System.Collections.Generic.List[string]]::new()
-    $notes = [System.Collections.Generic.List[string]]::new()
-    foreach ($key in $accounts.Keys) {
-        if ($checked -notcontains $key) { $unchecked.Add($accounts[$key]); continue }
-        $on = @(& $namesFor $key $true)
-        if ($on.Count -gt 0) { $covered.Add("$($accounts[$key]) by $($on -join ', ')"); continue }
-        $uncovered.Add($accounts[$key])
-        $off = @(& $namesFor $key $false)
-        if ($off.Count -gt 0) { $notes.Add("$($accounts[$key]) is named only in a rule that is not enabled ($($off -join ', '))") }
-        $other = @($rules | Where-Object { (@(Get-TPObjectField -Item $_ -Key 'NotCountedPrincipalIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() }) -contains $key } | ForEach-Object { & $ruleName $_ })
-        if ($other.Count -gt 0) { $notes.Add("$($accounts[$key]) is mentioned in $($other -join ', ') only where the mention is not counted (an exclusion, not(...), or a let statement)") }
+
+    $yes = [System.Collections.Generic.List[string]]::new(); $no = [System.Collections.Generic.List[string]]::new(); $unsure = [System.Collections.Generic.List[string]]::new()
+    foreach ($k in $accounts.Keys) {
+        if ($covered[$k].Count -gt 0) { $yes.Add("$($accounts[$k]) by $(@($covered[$k] | Select-Object -Unique) -join ', ')") }
+        elseif ($undecided[$k].Count -gt 0) { $unsure.Add("$($accounts[$k]) ($(@($undecided[$k] | Select-Object -Unique) -join '; '))") }
+        else { $no.Add($accounts[$k]) }
     }
-    $allQueriesRead = @($rules | Where-Object { $q = Get-TPObjectField -Item $_ -Key 'QueryRead' -Default $null; -not ($q -is [bool] -and $q) }).Count -eq 0
-    $read     = "$($rules.Count) Defender XDR custom detection rule(s) were read$(if ($state -eq 'Truncated') { ' (the list was cut at the page cap)' })"
-    $current  = "Emergency access accounts named in an enabled custom detection rule: $($covered.Count) of $($accounts.Count)"
+    $read     = "Read: $($readText -join '. ')"
+    if ($readText.Count -eq 0) { $read = 'No alert rule surface was read' }
+    $current  = "Emergency access accounts named in an enabled alert rule: $($yes.Count) of $($accounts.Count)"
     $required = 'An enabled alert rule on any sign-in by each emergency access account'
-    $caveat   = ' The match reads each rule''s query text for the account''s object ID or user principal name; a rule that names the account concerns its activity, so confirm in Microsoft Defender XDR that it alerts on every sign-in.'
-    $noteText = if ($notes.Count -gt 0) { " $($notes -join '; ')." } else { '' }
-    if ($state -eq 'Collected' -and $unchecked.Count -eq 0 -and $uncovered.Count -eq 0) {
+    $caveat   = ' The match reads each rule''s query text for the account''s object ID or user principal name; a rule that names the account concerns its activity, so confirm in the portal that it alerts on every sign-in, and for a Microsoft Sentinel or Azure Monitor rule that its workspace receives the Microsoft Entra sign-in logs.'
+    $sight    = ' Each list shows only the rules the signed-in account or app is permitted to see, so an alert configured out of its sight is not seen here.'
+    $noteText = if ($notes.Count -gt 0) { " $(@($notes | Select-Object -Unique) -join '; ')." } else { '' }
+    $unread   = if ($unreadText.Count -gt 0) { " Not read: $($unreadText -join ' ')" } else { '' }
+    $role     = if ($sum.RoleHint) { " $($sum.RoleHint)" } else { '' }
+    if ($yes.Count -eq $accounts.Count) {
         Add-TPFinding -ControlId $cid @common -State 'Satisfied' -Severity 'Informational' `
-            -Detail "$read. Every emergency access account identified is named in an enabled rule: $($covered -join '; ').$caveat" `
+            -Detail "Every emergency access account identified is named in an enabled alert rule: $($yes -join '; '). $read.$caveat" `
             -CurrentValue $current
-    } elseif ($state -eq 'Collected' -and $unchecked.Count -eq 0 -and $covered.Count -gt 0 -and $allQueriesRead) {
+    } elseif ($yes.Count -gt 0 -and $unsure.Count -eq 0 -and $partial.Count -eq 0) {
         Add-TPFinding -ControlId $cid @common -State 'Partial' -Severity $ctrl.Severity `
-            -Detail "$read. Named in an enabled rule: $($covered -join '; '). Not named in any enabled rule: $($uncovered -join '; ').$noteText A sign-in by an account no rule names raises no Defender XDR alert from these rules.$unread$caveat" `
+            -Detail "Named in an enabled rule: $($yes -join '; '). Not named in any enabled rule: $($no -join '; ').$noteText A sign-in by an account no rule names raises no alert from these rules. $read.$unread$sight$role$caveat" `
             -CurrentValue $current -RequiredValue $required -Remediation $ctrl.Remediation
     } else {
         $parts = @()
-        if ($covered.Count -gt 0) { $parts += "named in an enabled rule: $($covered -join '; ')" }
-        if ($uncovered.Count -gt 0) { $parts += "not named in any enabled rule read: $($uncovered -join '; ')" }
-        if ($unchecked.Count -gt 0) { $parts += "not matched against the rules: $($unchecked -join '; ')" }
-        if (-not $allQueriesRead) { $parts += 'the query of one or more rules was not returned, so those rules could not be matched' }
+        if ($yes.Count -gt 0) { $parts += "named in an enabled rule: $($yes -join '; ')" }
+        if ($no.Count -gt 0 -and $readText.Count -gt 0) { $parts += "not named in any enabled rule read: $($no -join '; ')" }
+        if ($unsure.Count -gt 0) { $parts += "not decided: $($unsure -join '; ')" }
+        foreach ($p in $partial) { $parts += $p }
+        $lead = if ($parts.Count -gt 0) { "$($parts -join '; ')." } else { '' }
         Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
-            -Detail "$read; $($parts -join '; ').$noteText Whether every emergency access account's sign-in raises an alert could not be determined; not assessed.$unread" `
+            -Detail "$lead$noteText Whether every emergency access account's sign-in raises an alert could not be determined; not assessed. $read.$unread$sight$role".Trim() `
             -CurrentValue $current
     }
 }

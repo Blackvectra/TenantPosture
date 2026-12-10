@@ -62,7 +62,10 @@ function Get-TPCollectorCatalog {
     .NOTES
         Service: Graph, Exchange, Purview, Teams, PowerPlatform (the Power
         Platform admin API, signed in with the same account), Public (DNS:
-        public resolvers; the domain list comes from Exchange or Graph).
+        public resolvers; the domain list comes from Exchange or Graph). A
+        collector that asks Get-TPResourceToken for another resource in the
+        run's Graph sign-in mode (Defender for Endpoint, Azure Resource
+        Manager) is Graph: it needs that sign-in and no other connection.
         ViewOnly: the collector feeds a view, or a context sentence on a
         finding, and no verdict reads its keys (Get-TPViewOnlyRawDataKeys),
         so an incomplete read of it never makes the maturity label
@@ -94,6 +97,10 @@ function Get-TPCollectorCatalog {
         [ordered]@{ Function = 'Invoke-TPCollectDefenderEndpointDevices'; Keys = @('DefenderEndpoint-Devices'); Service = 'Graph'; ViewOnly = $true }
         [ordered]@{ Function = 'Invoke-TPCollectPowerPlatform';          Keys = @('PowerPlatform');           Service = 'PowerPlatform' }
         [ordered]@{ Function = 'Invoke-TPCollectCopilotStudio';          Keys = @('CopilotStudio');           Service = 'PowerPlatform' }
+        # Azure Resource Manager (Microsoft Sentinel and Azure Monitor rules),
+        # signed in through the run's Graph sign-in mode; AAD-10.3 and PVW-3.1
+        # read it, so it is not ViewOnly.
+        [ordered]@{ Function = 'Invoke-TPCollectAzureMonitoring';        Keys = @('Azure-Monitoring');        Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectEXOMailboxConfig';       Keys = @('EXO-MailboxConfig');       Service = 'Exchange' }
         [ordered]@{ Function = 'Invoke-TPCollectEXOConnectionFilter';    Keys = @('EXO-ConnectionFilter');    Service = 'Exchange' }
         [ordered]@{ Function = 'Invoke-TPCollectEXOInventory';           Keys = @('EXO-Inventory');           Service = 'Exchange' }

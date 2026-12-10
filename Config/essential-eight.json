@@ -358,7 +358,7 @@
     {
       "Control": "PVW-3.1",
       "Considered": "RAP ISM-1509 and ISM-1650, privileged access and account management events centrally logged",
-      "Reason": "Manual: the evaluator always reports not assessed, so it can never evidence the requirement.",
+      "Reason": "PVW-3.1 credits the Microsoft Sentinel Microsoft 365 data connector, which carries Exchange, SharePoint and Teams audit records, not the Microsoft Entra sign-in and audit logs where privileged access and account management events are recorded, so it cannot evidence the requirement.",
       "EarnBy": ""
     },
     {

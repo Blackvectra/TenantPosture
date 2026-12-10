@@ -146,6 +146,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-IncludePurview` | No longer needed: Purview is on by default. Kept so existing commands still run. |
 | `-IncludeSharePointShell` | Also reads the SharePoint settings Graph does not expose, through the SharePoint Online Management Shell in a Windows PowerShell child process. One extra sign-in; an Attack Surface Reduction rule that blocks process creation stops it, and those controls then report not assessed. |
 | `-SkipTeams`, `-SkipSharePoint`, `-SkipIntune`, `-SkipPowerPlatform`, `-SkipDNS` | Skip that workload; its controls report "not assessed" (neither a pass nor a failure), and the scope section says which flag skipped them. |
+| `-SkipAzure` | Skips the Azure Resource Manager read of Microsoft Sentinel analytics rules and data connectors and Azure Monitor log search alert rules. Without it, AAD-10.3 can credit an alert rule configured there and PVW-3.1 the Microsoft 365 data connector; the read needs the custom Azure role in `Onboard/TenantPosture-AzureMonitoringReader.json` (six read actions), assigned by an Owner or User Access Administrator (`docs/prerequisites/permissions.md`). A delegated run may open one more browser sign-in for it. |
 | `-SkipSignInEvidence` | Skip the 30-day sign-in log reads (27 filtered beta queries). They feed only the baseline's effectiveness column, never a verdict; with the flag those rows read "skipped by the operator". Without it the collector shows each read on the console and stops at a 10-minute time budget (`-SignInEvidenceBudgetMinutes` changes it), marking whatever it did not read as incomplete. |
 | `-SignInEvidenceBudgetMinutes <1-120>` | How long the sign-in evidence reads may run before the collector stops and marks the reads it did not make as incomplete. Not given: 10 minutes. A busy tenant can need longer; a request already sent is not interrupted. |
 | `-DnsDomains` | Domains for the email-authentication DNS checks. Default: the tenant's accepted (or verified) domains. |
@@ -440,7 +441,7 @@ Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnai
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (553 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (554 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -456,7 +457,7 @@ Collectors/                       READ-ONLY — raw data collection, no scoring
   DNS/    (1 file)                SPF, DKIM, DMARC, MTA-STS, TLS-RPT, DNSSEC
   Intune/ (4 files)               Device compliance, app protection, endpoint security, Defender for Endpoint device counts
   PowerPlatform/ (2 files)        Environments, DLP, tenant settings; Copilot Studio agents (Dataverse)
-  SharePoint/ Teams/ Purview/ AI/ Device/   (1 file each)
+  SharePoint/ Teams/ Purview/ AI/ Device/ Azure/   (1 file each)
 
 Evaluators/                       SCORING ONLY — reads raw data, writes findings
   Test-TPControl-AAD.ps1           43 controls
@@ -511,7 +512,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          191 Pester suites — the FULL suite gates every PR
+Testing/                          192 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -930,7 +931,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **191 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **192 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -959,6 +960,7 @@ Edit `Config\clients.json` to add tenants:
   "SkipIntune":        false,
   "SkipPowerPlatform": true,
   "SkipDNS":           false,
+  "SkipAzure":         false,
   "ThirdPartyEDR":     "Cortex XDR",
   "ThirdPartyAwareness": "KnowBe4",
   "Collectors":        { "SharePointShell": true },
@@ -978,6 +980,8 @@ GDAP relationships must be active in Partner Center before the batch runner can 
 
 **One-time per client tenant:** AAD-8.1, AAD-8.2, AAD-10.3, AAD-11.3 and DEF-4.6 need Graph permissions that each tenant must consent to. Until then they report exactly which one is missing. A Global Administrator runs `.\Grant-TPGraphConsent.ps1 -TenantDomain client.com` once and accepts the prompt for the organization.
 
+**Azure (optional, `SkipAzure`)**: AAD-10.3 also credits a Microsoft Sentinel analytics rule or an Azure Monitor log search alert rule, and PVW-3.1 the Microsoft Sentinel Microsoft 365 data connector, when the account the run signs in with can read them. That is an Azure role, not a Graph permission: the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json`, assigned on the client's subscriptions by an Owner or User Access Administrator. Under GDAP, a partner account reaches a customer's Azure subscriptions only through the Admin Agents group on CSP subscriptions, and this read has not been verified that way. Without the role both controls say Azure was not visible and name the role; nothing is scored against the tenant. Set `"SkipAzure": true` for a client with no Azure subscription.
+
 **Power Platform (PPL-\*)** needs no module. The assessment signs in to the Power Platform admin API inside the same PowerShell session (one extra browser sign-in, usually completed automatically by your existing session) and reads it over REST. No child process is started. The account needs the Power Platform Administrator (or Global Administrator) role; app-only runs skip it. The Copilot Studio controls (PPL-4.x) read each Dataverse-backed environment's agents through the same in-process sign-in (silent after the first one) and need, in each environment, a Dataverse security role that can read the Agent, Agent component and User tables (for example System Administrator); an environment that refuses the read is reported as not assessed, never as having no agents.
 
 ---
@@ -988,7 +992,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (191 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (192 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1024,4 +1028,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 553 exported functions · full Pester suite (191 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 554 exported functions · full Pester suite (192 suites) gating CI*

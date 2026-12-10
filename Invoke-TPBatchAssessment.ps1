@@ -429,6 +429,9 @@ foreach ($client in $clients) {
             if ($client.SkipSharePoint)    { $params['SkipSharePoint']    = $true }
             if ($client.SkipIntune)        { $params['SkipIntune']        = $true }
             if ($client.SkipPowerPlatform) { $params['SkipPowerPlatform'] = $true }
+            # Optional in clients.json (a record written before the Azure read lacks it): absent is
+            # not skipped, and only a JSON true skips.
+            if ((Get-TPObjectField -Item $client -Key 'SkipAzure' -Default $null) -eq $true) { $params['SkipAzure'] = $true }
             if ($client.SkipDNS)           { $params['SkipDNS']           = $true }
             # Opt-in collectors from the client's Collectors block (the entry point reads the same block by -TenantDomain; passing it here keeps the batch explicit).
             if ($client.PSObject.Properties['Collectors'] -and $client.Collectors -and $client.Collectors.PSObject.Properties['SharePointShell'] -and [bool]$client.Collectors.SharePointShell) { $params['IncludeSharePointShell'] = $true }
