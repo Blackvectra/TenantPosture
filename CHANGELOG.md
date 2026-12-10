@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **[Fix] `Get-TPNestedProperty` walks a generic `Dictionary`.** It called `$cur.Contains($segment)`, which a `System.Collections.Generic.Dictionary` implements only explicitly, so the call threw; its `catch` returned `-Default`, and a present value read as the caller's default. It now casts inline to `IDictionary`, as `Get-TPObjectField` does. No production path hands it a generic Dictionary today (the license-plan rule maps are read with `ContainsKey`), so no current verdict changes; the defect was latent.
+
+- **[Tests] `TP.FieldPresenceCallSites.Tests.ps1` drives the folded presence-check callers in every container shape.** For a hashtable, a PSCustomObject and a generic `Dictionary[string,object]`, it pins that each caller still tells an absent field (not read) from a present but empty one (a read answer):
+  - `Get-TPNestedProperty`;
+  - `Get-TPGroupHygieneType`;
+  - `Get-TPCAGuestScope`;
+  - `Get-TPWufbRingVerdict`;
+  - `Invoke-TPCAWhatIfEvaluation`, with `Invoke-MgGraphRequest` replaced inside the module, so nothing is sent;
+  - AAD-6.2 `Test-TPControlAADUserConsent`;
+  - EXO-5.3 `Test-TPControlEXOSafeSenderOverride`;
+  - DNS-2.3 `Test-TPControlDNSTLSCertExpiry`.
+
+  The generic-Dictionary cases need the `Get-TPObjectField` fix (#376) and the `Get-TPNestedProperty` fix above; without them, 19 and 3 of those cases fail. The README suite count is now 189.
+
 - **[Refactor] The last nine two-shape field reads use the shared readers; the presence guard's list is empty.** Each read a field's value by hand for both a dictionary and an object, keeping an empty list apart from an absent field. They now call the shared readers in `Lib/Get-TPObjectField.ps1`:
   - `Get-TPRuleList`, which returns `$null` when the field is absent or null and `@()` for an empty list, for the list-valued fields:
     - `groupTypes` in `Collectors/AAD/Invoke-TPCollectAADGroups.ps1`;
