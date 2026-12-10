@@ -85,9 +85,11 @@ Remaining limits inside these checks:
   everywhere show as an exception; record an approved deviation if that is intended.
 - **Privileged roles** are the roles this tenant's own catalog marks privileged, not
   Microsoft's fixed list.
-- **Preset recipient scope.** A preset rule that returns no recipient scope is not assumed to
-  cover everyone. Exclusion identities are stored by the current collector; older results keep
-  only a flag and say so.
+- **Preset recipient scope.** A Standard or Strict preset rule that returns no recipient scope
+  covers everyone, as Microsoft documents, only when the result carries the rule's exclusion
+  fields; on an older result without them, who it covers is not established. A custom rule with
+  no recipient condition is never read as covering everyone. Exclusion identities are stored by
+  the current collector; older results keep only a flag and say so.
 - **DLP.** Workload coverage, detection and enforcement are separate claims. Only enforcing
   policies count; rule actions (`BlockAccess`) are reported only when read. An Endpoint DLP
   rule's action is read from `EndpointDlpRestrictions` (Audit, Warn, Block per activity), never

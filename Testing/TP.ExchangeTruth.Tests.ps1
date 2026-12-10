@@ -182,6 +182,36 @@ Describe 'Exchange controls read the setting they name' {
             Set-TPRawData -Key 'Defender-Policies' -Data (Raw $script:Def)
             (Verdict 'Test-TPControlEXOAntiPhish' 'EXO-1.5').State | Should -Be 'Partial'
         }
+        # Impersonation protection and mailbox intelligence are Defender for Office 365 settings, which a
+        # preset applies through its Defender rule (Get-ATPProtectionPolicyRule), not its EOP rule (Learn,
+        # "Anti-phishing policies in Microsoft 365": "only Defender for Office 365 includes impersonation
+        # settings and phishing email thresholds"). DEF-1.5 had this pin; EXO-1.5 and EXO-5.2 did not.
+        It 'EXO-1.5 and EXO-5.2 follow the preset''s Defender for Office 365 rule, not its EOP rule' {
+            $strong = @{ EnableOrganizationDomainsProtection = $true; TargetedDomainProtectionAction = 'Quarantine'; EnableMailboxIntelligence = $true
+                EnableMailboxIntelligenceProtection = $true; MailboxIntelligenceProtectionAction = 'Quarantine'; EnableTargetedUserProtection = $true
+                TargetedUsersToProtect = @('CEO;ceo@contoso.com'); TargetedUserProtectionAction = 'Quarantine'; PhishThresholdLevel = 4 }
+            $weak = @{ EnableOrganizationDomainsProtection = $false; TargetedDomainProtectionAction = 'NoAction'; EnableMailboxIntelligence = $true
+                EnableMailboxIntelligenceProtection = $false; MailboxIntelligenceProtectionAction = 'NoAction'; EnableTargetedUserProtection = $false
+                TargetedUsersToProtect = @(); TargetedUserProtectionAction = 'NoAction'; PhishThresholdLevel = 1 }
+            $all = @{ RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); ExceptIfSentTo = @(); ExceptIfSentToMemberOf = @(); ExceptIfRecipientDomainIs = @(); HasExceptions = $false }
+            $setAp = { param([string] $EopState, [string] $AtpState)
+                Clear-TPState
+                Set-TPRawData -Key 'Defender-Policies' -Data (Raw @{ AntiPhishing = @{ Available = $true; Rules = @()
+                        Policies = @((@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true } + $weak),
+                                     (@{ Name = 'Strict Preset Security Policy1642034872546'; IsDefault = $false; RecommendedPolicyType = 'Strict' } + $strong)) }
+                    PresetRules = @{ Available = $true; ATPRead = $true
+                        EOP = @(@{ Name = 'Strict Preset Security Policy'; State = $EopState } + $all)
+                        ATP = @(@{ Name = 'Strict Preset Security Policy'; State = $AtpState } + $all) } })
+                Set-TPRawData -Key 'EXO-MailboxConfig' -Data (Raw @{ AcceptedDomains = @(@{ DomainName = 'contoso.com' }); SectionStatus = @{ AcceptedDomains = 'Collected' } }) }
+            & $setAp 'Enabled' 'Disabled'
+            (Verdict 'Test-TPControlEXOAntiPhish' 'EXO-1.5').State | Should -Be 'Gap' -Because 'the preset''s Defender rule is off, so the default policy''s impersonation settings apply'
+            & $setAp 'Enabled' 'Disabled'
+            (Verdict 'Test-TPControlEXOPriorityAccountProtection' 'EXO-5.2').State | Should -Be 'Gap' -Because 'the preset''s Defender rule is off, so the default policy, which lists nobody, applies'
+            & $setAp 'Disabled' 'Enabled'
+            (Verdict 'Test-TPControlEXOAntiPhish' 'EXO-1.5').State | Should -Not -Be 'Gap' -Because 'the preset''s Defender rule covers every accepted domain'
+            & $setAp 'Disabled' 'Enabled'
+            (Verdict 'Test-TPControlEXOPriorityAccountProtection' 'EXO-5.2').State | Should -Be 'Satisfied' -Because 'the preset''s Defender rule covers every accepted domain'
+        }
         It 'EXO-4.3 reads EnableATPForSPOTeamsODB, not "some Safe Attachments mail policy is on" (was: Satisfied)' {
             Set-TPRawData -Key 'Defender-Policies' -Data (Raw @{ SafeAttachments = @{ Available = $true; Policies = @(@{ Name = 'SA'; Enable = $true; Action = 'Block' }) }
                 AtpPolicyForO365 = @{ Available = $true; EnableATPForSPOTeamsODB = $false } })
@@ -1321,6 +1351,44 @@ Describe 'Exchange and Defender controls judge the settings they claim' {
             Set-TPRawData -Key 'Defender-Policies' -Data (JRaw @{ PresetRules = @{ Available = $true; ATP = @()
                 EOP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false }) } })
             (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Satisfied'
+        }
+        # Learn, "Preset security policies in EOP and Microsoft Defender for Office 365": "If all of
+        # conditions and exception parameter values are empty ($null), there are no recipient conditions
+        # or exceptions to the Standard or Strict preset security policies." DEF-2.1 read a preset that
+        # way; the policies-in-force helper did not, so the default policy stayed in force under it.
+        It 'a Standard preset whose rule has no recipient conditions governs everyone (was: the weak default stayed in force, Partial)' {
+            $weakDefault = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            $std = @{ Name = 'Standard Preset Security Policy1622650008019'; RecommendedPolicyType = 'Standard'; SpamAction = 'MoveToJmf'; BulkThreshold = 6; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($weakDefault, $std); AntiSpamRules = @()
+                AcceptedDomains = @(@{ DomainName = 'contoso.com' })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected'; AcceptedDomains = 'Collected' } })
+            Set-TPRawData -Key 'Defender-Policies' -Data (JRaw @{ PresetRules = @{ Available = $true; ATPRead = $true; ATP = @()
+                EOP = @(@{ Name = 'Standard Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @(); SentTo = @(); SentToMemberOf = @()
+                           ExceptIfSentTo = @(); ExceptIfSentToMemberOf = @(); ExceptIfRecipientDomainIs = @(); HasExceptions = $false }) } })
+            (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Satisfied'
+        }
+        It 'the same conditionless rule from a result without the exclusion fields does not establish who it covers: the default stays in force' {
+            $weakDefault = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            $std = @{ Name = 'Standard Preset Security Policy1622650008019'; RecommendedPolicyType = 'Standard'; SpamAction = 'MoveToJmf'; BulkThreshold = 6; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($weakDefault, $std); AntiSpamRules = @()
+                AcceptedDomains = @(@{ DomainName = 'contoso.com' })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected'; AcceptedDomains = 'Collected' } })
+            Set-TPRawData -Key 'Defender-Policies' -Data (JRaw @{ PresetRules = @{ Available = $true; ATP = @()
+                EOP = @(@{ Name = 'Standard Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @(); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false }) } })
+            (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Partial'
+        }
+        # Learn, "Anti-phishing policies in Microsoft 365": "At least one condition is required in custom
+        # policies." A custom rule with no recipient condition is therefore not read as everyone.
+        It 'a custom rule with no recipient conditions is not read as covering everyone: the default stays in force' {
+            $weakDefault = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            $staff = @{ Name = 'All staff'; IsDefault = $false; SpamAction = 'MoveToJmf'; BulkThreshold = 6; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($weakDefault, $staff)
+                AntiSpamRules = @(@{ Name = 'All staff'; HostedContentFilterPolicy = 'All staff'; State = 'Enabled'; Priority = 0; RecipientDomainIs = @(); SentTo = @(); SentToMemberOf = @()
+                                     ExceptIfSentTo = @(); ExceptIfSentToMemberOf = @(); ExceptIfRecipientDomainIs = @(); HasExceptions = $false })
+                AcceptedDomains = @(@{ DomainName = 'contoso.com' })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected'; AcceptedDomains = 'Collected' } })
+            Set-TPRawData -Key 'Defender-Policies' -Data (JRaw @{ PresetRules = @{ Available = $true; ATPRead = $true; ATP = @(); EOP = @() } })
+            (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Partial'
         }
         It 'PhishZapEnabled off is a shortfall even when the deprecated ZapEnabled reads True (was: Satisfied)' {
             JSetSpam @{ PhishZapEnabled = $false; ZapEnabled = $true }
