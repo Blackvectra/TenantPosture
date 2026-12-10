@@ -105,7 +105,8 @@ Describe 'Copilot licensing reads (D1)' {
             $r.Data.SectionStatus.Users | Should -Be 'Collected'
             $r.Success | Should -BeTrue -Because 'the user read produced usable evidence'
             (Get-TPCoverage)['M365Copilot'].Status | Should -Be 'Partial'
-            (Get-TPCoverage)['M365Copilot'].Note | Should -Match 'Licensing Failed'
+            # The note uses the shared section wording (Get-TPSectionCoverageStatus): "not completed: ... Licensing (Failed)".
+            (Get-TPCoverage)['M365Copilot'].Note | Should -Match 'Licensing \(Failed\)'
             $r.Data.CopilotLicensedUserCount | Should -BeNullOrEmpty -Because 'a value that was not read stays null'
             $m = $r.Data.LicensingMeasurements
             $m.RecognizedSkuCount.Completeness | Should -Be 'NotRead'; $m.RecognizedSkuCount.Value | Should -BeNullOrEmpty
