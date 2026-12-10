@@ -2085,15 +2085,15 @@
     {
       "ControlId": "AAD-5.1",
       "Title": "Self-Service Password Reset Enabled",
-      "Description": "SSPR is enabled allowing users to reset their own passwords without helpdesk involvement.",
+      "Description": "SSPR is enabled for every member user who is not an administrator, allowing users to reset their own passwords without helpdesk involvement. Judged from each user's isSsprEnabled flag in the authentication methods registration report, because Microsoft Graph has no documented read of the None / Selected / All setting.",
       "BusinessRisk": "Without SSPR, helpdesk becomes a social engineering target — attackers call claiming to be users to get password resets.",
       "Severity": "Medium",
       "Workload": "AAD",
       "Category": "Identity",
       "Automated": true,
-      "CollectorDependency": "AAD-AuthPolicies",
+      "CollectorDependency": "AAD-Users",
       "EvaluatorFunction": "Test-TPControlAADSSPR",
-      "Remediation": "Entra ID > Password reset > Properties > Self service password reset enabled = All or Selected.",
+      "Remediation": "Entra ID > Protection > Password reset > Properties > Self service password reset enabled = All (CIS 5.2.4.1). Selected covers only the members of one group.",
       "References": {
         "CISControls": [],
         "CIS": "5.2.4.1",
@@ -3136,7 +3136,7 @@
     {
       "ControlId": "TMS-2.6",
       "Title": "Broad Channel Meeting Invite Restricted",
-      "Description": "Advisory: a channel meeting is visible to every member of the team, guests included. The assessment reports AllowChannelMeetingScheduling in every meeting policy in force, but it does not read which teams have guest members, so it does not score this control.",
+      "Description": "A channel meeting reaches every member of the team, guests included. The assessment reads AllowChannelMeetingScheduling in every meeting policy in force and counts the guest members of each Teams-enabled Microsoft 365 group. Scheduling off in every policy in force passes; scheduling on with no guest member in any team read to its last page passes; scheduling on while at least one team has a guest member is a Gap; when guest membership was not read, was cut off at the cap or was partly refused, the control is not assessed unless a guest was found. Teams whose group lacks the Team provisioning value (some unused old teams) and the members of private and shared channels are not read.",
       "BusinessRisk": "Channel meetings can inadvertently include all members — including external guests — in sensitive meeting invites.",
       "Severity": "Low",
       "Workload": "TMS",
@@ -3144,7 +3144,7 @@
       "Automated": true,
       "CollectorDependency": "Teams",
       "EvaluatorFunction": "Test-TPControlTeamsBroadChannel",
-      "Remediation": "Review which teams have guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Where channel meetings in a team with guests must not reach them, assign the people who schedule there a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.",
+      "Remediation": "Review the teams the finding names as having guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Remove guests who no longer need access, or assign the people who schedule meetings in those teams a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.",
       "References": {
         "CISControls": [
           "4.1"
@@ -5442,15 +5442,15 @@
     {
       "ControlId": "INT-4.2",
       "Title": "Windows Hello for Business Deployed",
-      "Description": "Windows Hello for Business is deployed via Intune policy, enabling phishing-resistant passwordless authentication on enrolled Windows endpoints.",
+      "Description": "Windows Hello for Business is turned on by Intune policy for all users or all devices: an Account protection, settings-catalog or security baseline policy sets Use Windows Hello For Business to true with no exclusion group or assignment filter (or the tenant-wide enrollment policy is Enabled), and no policy sets it to false, enabling phishing-resistant passwordless authentication on enrolled Windows endpoints.",
       "BusinessRisk": "WHfB eliminates password-based credential theft on enrolled endpoints — LSASS dumping yields nothing, phishing yields nothing. It is the highest-value passwordless deployment available at no extra license cost.",
       "Severity": "Medium",
       "Workload": "INT",
       "Category": "Endpoint",
       "Automated": true,
-      "CollectorDependency": "Intune-DeviceCompliance",
+      "CollectorDependency": "Intune-DeviceCompliance,Intune-EndpointSecurity",
       "EvaluatorFunction": "Test-TPControlIntuneWindowsHello",
-      "Remediation": "Intune > Devices > Windows > Windows enrollment > Windows Hello for Business settings. Or deploy via endpoint protection policy: Use Windows Hello for Business = Enabled.",
+      "Remediation": "Intune admin center > Endpoint security > Account protection > Create policy (platform Windows, profile Account protection): set Use Windows Hello For Business = true and assign it to All users or All devices with no exclusion group; remove any policy that sets it to false. The tenant-wide policy (Devices > Enrollment > Windows > Windows Hello for Business) applies only when a device enrolls, and Microsoft documents it as usually disabled in favor of a targeted Account protection policy.",
       "LicenseRequirement": "M365 Business Premium or Intune Plan 1",
       "References": {
         "CISControls": [],

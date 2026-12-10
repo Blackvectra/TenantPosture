@@ -1504,10 +1504,10 @@
       "CisRelation": "Equivalent",
       "Owner": "Identity",
       "RawDataKeys": [
-        "AAD-AuthPolicies"
+        "AAD-Users"
       ],
-      "EvidenceSource": "Assessment control AAD-5.1 (AAD-AuthPolicies)",
-      "ExpectedState": "CIS 5.2.4.1: Ensure 'Self service password reset enabled' is set to 'All'. Checked as: SSPR is enabled allowing users to reset their own passwords without helpdesk involvement.",
+      "EvidenceSource": "Assessment control AAD-5.1 (AAD-Users)",
+      "ExpectedState": "CIS 5.2.4.1: Ensure 'Self service password reset enabled' is set to 'All'. Checked as: every member user who is not an administrator has isSsprEnabled true in the authentication methods registration report (inferred: Microsoft Graph has no documented read of the None / Selected / All setting).",
       "SlaClass": "Standard",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

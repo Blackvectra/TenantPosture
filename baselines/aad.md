@@ -555,13 +555,13 @@ Entra ID > External Identities > External collaboration settings > Guest user ac
 **License required:** Included (all plans)
 
 **Description:**
-SSPR is enabled allowing users to reset their own passwords without helpdesk involvement.
+SSPR is enabled for every member user who is not an administrator, allowing users to reset their own passwords without helpdesk involvement. Judged from each user's isSsprEnabled flag in the authentication methods registration report, because Microsoft Graph has no documented read of the None / Selected / All setting.
 
 **Business risk:**
 Without SSPR, helpdesk becomes a social engineering target — attackers call claiming to be users to get password resets.
 
 **Remediation:**
-Entra ID > Password reset > Properties > Self service password reset enabled = All or Selected.
+Entra ID > Protection > Password reset > Properties > Self service password reset enabled = All (CIS 5.2.4.1). Selected covers only the members of one group.
 
 **Framework mappings:**
 

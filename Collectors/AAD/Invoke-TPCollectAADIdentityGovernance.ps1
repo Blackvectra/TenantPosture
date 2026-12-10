@@ -2,15 +2,58 @@
 #
 # Invoke-TPCollectAADIdentityGovernance.ps1  (v4.5.5)
 # Collects SSPR config, guest access settings, app registration/consent policies,
-# OAuth consent grants, and identifies break-glass account patterns.
+# the condition sets of custom permission grant policies (AAD-6.2), OAuth
+# consent grants, and identifies break-glass account patterns.
 # READ-ONLY.
 #
+# Sets: AAD-IdentityGovernance (SSPRPolicy, ExternalCollab, ConsentPolicy,
+#       PermissionGrantPolicyConditions (assigned custom policies only),
+#       OAuthHighRiskGrants,
+#       BreakGlassIndicators, PIMRolePolicies, SectionStatus).
+# Graph (GET, v1.0) includes /policies/authorizationPolicy and
+#   /policies/permissionGrantPolicies (includes and excludes expanded on GET).
 # Required Graph scopes: Policy.Read.All, Directory.Read.All,
-#                        Application.Read.All, RoleManagement.Read.All
+#                        Application.Read.All, RoleManagement.Read.All,
+#                        Policy.Read.PermissionGrant (permission grant policies)
 #
 # NIST SP 800-53: AC-2, AC-3, IA-5, AC-6
 # MITRE ATT&CK:   T1078, T1098, T1528
 #
+
+# One permissionGrantConditionSet as Microsoft Graph v1.0 documents it. Each
+# list keeps $null when the property was not returned (never an empty list),
+# and each boolean is tri-state. certifiedClientApplicationsOnly is a beta-only
+# property: a v1.0 read leaves it $null, which is unknown, never false.
+function ConvertTo-TPPermissionGrantConditionSet {
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Set)
+    $list = { param($k) $v = Get-TPRuleList -Item $Set -Key $k; if ($null -eq $v) { $null } else { , [string[]]@($v | ForEach-Object { [string]$_ }) } }
+    [ordered]@{
+        Id                                          = [string](Get-TPObjectField -Item $Set -Key 'id' -Default '')
+        PermissionType                              = [string](Get-TPObjectField -Item $Set -Key 'permissionType' -Default '')
+        PermissionClassification                    = [string](Get-TPObjectField -Item $Set -Key 'permissionClassification' -Default '')
+        Permissions                                 = (& $list 'permissions')
+        ResourceApplication                         = [string](Get-TPObjectField -Item $Set -Key 'resourceApplication' -Default '')
+        ClientApplicationIds                        = (& $list 'clientApplicationIds')
+        ClientApplicationTenantIds                  = (& $list 'clientApplicationTenantIds')
+        ClientApplicationPublisherIds               = (& $list 'clientApplicationPublisherIds')
+        ClientApplicationsFromVerifiedPublisherOnly = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $Set -Key 'clientApplicationsFromVerifiedPublisherOnly' -Default $null)
+        CertifiedClientApplicationsOnly             = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $Set -Key 'certifiedClientApplicationsOnly' -Default $null)
+    }
+}
+
+# One permission grant policy: its id and its include and exclude condition
+# sets ($null when Graph did not return them).
+function ConvertTo-TPPermissionGrantPolicy {
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Policy)
+    $sets = { param($k) $v = Get-TPRuleList -Item $Policy -Key $k; if ($null -eq $v) { $null } else { , @($v | Where-Object { $null -ne $_ } | ForEach-Object { ConvertTo-TPPermissionGrantConditionSet -Set $_ }) } }
+    [ordered]@{
+        Id       = [string](Get-TPObjectField -Item $Policy -Key 'id' -Default '')
+        Includes = (& $sets 'includes')
+        Excludes = (& $sets 'excludes')
+    }
+}
 
 function Invoke-TPCollectAADIdentityGovernance {
     [CmdletBinding()] param()
@@ -24,6 +67,7 @@ function Invoke-TPCollectAADIdentityGovernance {
             ExternalCollab       = $null
             AppRegistrationPolicy= $null
             ConsentPolicy        = $null
+            PermissionGrantPolicyConditions = $null
             OAuthHighRiskGrants  = @()
             BreakGlassIndicators = @()
             PasswordProtection   = $null
@@ -37,6 +81,7 @@ function Invoke-TPCollectAADIdentityGovernance {
                 SSPRPolicy           = 'NotRun'
                 ExternalCollab       = 'NotRun'
                 ConsentPolicy        = 'NotRun'
+                PermissionGrantPolicyConditions = 'NotRun'
                 OAuthHighRiskGrants  = 'NotRun'
                 BreakGlassIndicators = 'NotRun'
                 PIMRolePolicies      = 'NotRun'
@@ -134,6 +179,41 @@ function Invoke-TPCollectAADIdentityGovernance {
             $result.Data.SectionStatus.ConsentPolicy = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-ConsentPolicy' -Message $_.Exception.Message
+            }
+        }
+
+        # Custom permission grant policies (AAD-6.2). A policy assigned to users
+        # through permissionGrantPoliciesAssigned that is not one of Microsoft's
+        # built-ins (ids beginning "microsoft-", which Learn reserves for them)
+        # is judged from its condition sets. The list is read only when such a
+        # policy is assigned; otherwise the section stays NotRun (nothing to
+        # read), and the built-ins are judged by their ids. includes and
+        # excludes are "automatically expanded on GET" (Learn,
+        # permissionGrantPolicy resource), so the v1.0 list returns them; one
+        # that comes back without them is kept as $null (not returned), never
+        # as an empty list. Only the assigned custom policies are kept. Read
+        # under Policy.Read.PermissionGrant, the least-privileged permission
+        # Learn documents for it. A failure keeps only the HTTP status and the
+        # Graph error code.
+        $assignedCustom = @()
+        if ($result.Data.SectionStatus.ExternalCollab -eq 'Collected') {
+            $assignedCustom = Get-TPUserConsentPolicyId @($result.Data.ExternalCollab.PermissionGrantPolicies) -CustomOnly
+        }
+        if ($assignedCustom.Count -gt 0) {
+            try {
+                $pgpRows = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/policies/permissionGrantPolicies')
+                $custom = [System.Collections.Generic.List[object]]::new()
+                foreach ($pgp in $pgpRows) {
+                    $pgpId = [string](Get-TPObjectField -Item $pgp -Key 'id' -Default '')
+                    if ($pgpId -and $assignedCustom -contains $pgpId) { $custom.Add((ConvertTo-TPPermissionGrantPolicy -Policy $pgp)) }
+                }
+                $result.Data.PermissionGrantPolicyConditions = $custom.ToArray()
+                $result.Data.SectionStatus.PermissionGrantPolicyConditions = 'Collected'
+            } catch {
+                $result.Data.SectionStatus.PermissionGrantPolicyConditions = 'Failed'
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                    Register-TPException -Source 'AAD-PermissionGrantPolicies' -Message "The permission grant policy list was not read ($(Format-TPGraphError -ErrorRecord $_))."
+                }
             }
         }
 

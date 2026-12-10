@@ -3,8 +3,8 @@
   "Limits": [
     {
       "Control": "INT-4.2",
-      "NotEstablished": "Windows Hello for Business enablement through an Account protection or settings-catalog policy",
-      "Reason": "The assessment reads only the tenant-wide Intune enrollment configuration for Windows Hello for Business. Microsoft documents that policy as usually disabled, with Windows Hello for Business enabled through an endpoint-security Account protection or settings-catalog policy targeted to a security group, which the assessment does not read. INT-4.2 is therefore Satisfied only when the tenant-wide policy enables it, and a disabled or unconfigured tenant-wide policy is not assessed, never a Gap."
+      "NotEstablished": "Windows Hello for Business set through the legacy Identity protection device configuration profile, a custom (OMA-URI) device configuration profile, legacy endpoint-security intents or on-premises Group Policy, and which devices are Microsoft Entra joined",
+      "Reason": "INT-4.2 reads the tenant-wide Intune enrollment configuration and the Use Windows Hello For Business value of every assigned Windows Account protection, settings-catalog and security baseline policy, with whom each is assigned to. The legacy Identity protection device configuration profile, custom (OMA-URI) device configuration profiles setting the PassportForWork CSP and the settings of legacy endpoint-security intents are not read, and on-premises Group Policy, which Windows applies ahead of the PassportForWork CSP, is not visible to Microsoft Graph. A disabled tenant-wide policy with no policy read turning Windows Hello for Business on is therefore not assessed, never a Gap. With nothing configured the Windows default applies, which Microsoft documents as on for Microsoft Entra joined devices; join types are not read, so that tenant is not assessed either."
     },
     {
       "Control": "INT-1.5",
@@ -15,6 +15,11 @@
       "Control": "INT-2.6",
       "NotEstablished": "Office settings deployed through the Office cloud policy service or on-premises Group Policy, the values of Intune Administrative Templates policies, and whether devices run Microsoft 365 Apps for enterprise",
       "Reason": "INT-2.6 reads the Office settings of the assigned Intune Settings Catalog policies (including the Microsoft 365 Apps security baseline). The Office cloud policy service (config.office.com) and on-premises Group Policy are not visible through Microsoft Graph for Intune. Administrative Templates policies are listed and checked for Office settings but their values are not read, so a tenant whose Office settings live only there is not assessed, never a Gap. Microsoft documents the Office macro policies as applying to Microsoft 365 Apps for enterprise and not to Microsoft 365 Apps for business; the edition installed on devices is not read."
+    },
+    {
+      "Control": "TMS-2.6",
+      "NotEstablished": "guest members of teams whose Microsoft 365 group lacks the Team provisioning value (some unused old teams), and the members of private and shared channels",
+      "Reason": "TMS-2.6 finds teams by the Team value of their Microsoft 365 group's resourceProvisioningOptions and counts the guests among each team's members. Microsoft documents that certain unused old teams do not have that value set, so those teams are not listed or read. Private and shared channels keep their own member lists, which the assessment does not read. With channel meeting scheduling on, a pass therefore covers the teams read, and the finding names how many."
     }
   ]
 }

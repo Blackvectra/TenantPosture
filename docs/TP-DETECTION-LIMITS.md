@@ -39,7 +39,7 @@ components kept in the Detail. Nothing narrows the baseline requirement.
 
 | Control | Components judged | What keeps it from Satisfied |
 |---|---|---|
-| AAD-6.2 User consent | Users cannot freely consent: user consent is disabled, or limited to low-impact permissions from verified publishers | Unrestricted user consent is a Gap; the consent setting unreadable, or a custom grant policy, is not assessed. The admin consent workflow is AAD-6.3's requirement: AAD-6.2 shows it only as related context and it never changes this verdict, so one disabled workflow is one baseline failure. |
+| AAD-6.2 User consent | Users cannot freely consent: user consent is disabled, or limited to low-impact permissions from verified publishers | Unrestricted user consent is a Gap; the consent setting unreadable is not assessed. A custom grant policy is judged from its condition sets: the same as the built-in low policy passes, the same as legacy is a Gap, and anything else (or definitions that were not read) is not assessed. The admin consent workflow is AAD-6.3's requirement: AAD-6.2 shows it only as related context and it never changes this verdict, so one disabled workflow is one baseline failure. |
 | AAD-2.1 CA policies | Three coverage tracks **and** every template in `RequiredConditionalAccessTemplates` Enforced (report-only, narrower or missing policies do not count) | The approved template list is empty until NRG approves it: tracks verified, set **not assessed** |
 | DEF-2.2 ZAP | Spam, phishing **and malware** ZAP in every policy in force | Malware ZAP off is a shortfall; malware policies or `ZapEnabled` not read is not assessed (the collector now reads `ZapEnabled`) |
 | DEF-2.3 Common attachments | Filter on in every malware policy in force **and** every approved file type blocked | `CommonAttachmentFileTypes` empty: filter verified, list **not assessed** |
@@ -114,11 +114,13 @@ say what is not assessed:
   locks or removes its access acts; one whose only actions notify is a shortfall; one
   whose actions were not read (an older results file, a tenant that refused the expand)
   leaves the control not assessed, never credited and never faulted.
-- **INT-4.2** Reads the tenant-wide Windows Hello for Business enrollment policy only. Microsoft
-  documents that policy as usually disabled, with Windows Hello enabled through an Account
-  protection or settings-catalog policy the assessment does not read, so a disabled or
-  unconfigured tenant policy is not assessed, never a Gap (see "Evidence boundaries shown
-  with the control" below).
+- **INT-4.2** Judges the Use Windows Hello For Business value of each assigned Windows Account
+  protection, settings-catalog and security baseline policy and whom it reaches, beside the
+  tenant-wide enrollment policy: on for all users or all devices with no exclusion (or the
+  enrollment policy Enabled) and nothing turning it off is Satisfied, on only through groups,
+  exclusions or filters is Partial, and off for all users or all devices with nothing turning it
+  on is a Gap. A disabled or unconfigured tenant policy with no policy setting it is not
+  assessed, never a Gap (see "Evidence boundaries shown with the control" below).
 - **DEF-2.3** Judged over the malware policies in force. A filter on in a policy that
   applies to nobody no longer satisfies it.
 - **Policies in force (17 evaluators).** A tenant with **no** custom rules has an empty rule
@@ -139,6 +141,11 @@ say what is not assessed:
   log actually holds events for that long.
 - **Forwarding (EXO-7.1 / EXO-6.1, EXO-7.2).** Mailbox forwarding and inbox rules are read;
   a rule whose recipient cannot be resolved leaves EXO-7.2 not assessed rather than clean.
+- **Self-service password reset (AAD-5.1).** Graph has no documented read of the tenant
+  setting (None / Selected / All), so the verdict is inferred from each listed member user's
+  `isSsprEnabled` flag in the registration report, administrators and guests excluded. A pass
+  is consistent with All, and also with Selected naming a group that holds every listed user.
+  The report omits disabled users and can lag up to 36 hours.
 
 ## Incident-response tools (`Invoke-TPSignInTriage`, `Invoke-TPEmailAssessment`)
 
@@ -172,8 +179,8 @@ noncompliant, with its grace period, retires, wipes, locks it or removes its acc
 policy's only actions notify, and Not assessed when the actions were not read. The boundary that
 remains is stated in the finding itself: the configured actions are read from the policy; whether
 Intune applied them to a given device is not, and Conditional Access (AAD-2.3 / INT-1.2) is what
-turns device state into restricted access. `Config/evidence-limits.json` is empty today; the
-mechanism stays for the next component the tool cannot read.
+turns device state into restricted access. The components the tool cannot read for a control are
+listed in `Config/evidence-limits.json`, and each is described in this document.
 
 **INT-1.5 — Antivirus Policy Deployed via Intune.** INT-1.5 judges an assigned Intune Defender
 Antivirus policy against the approved CIS Microsoft Intune for Microsoft Defender Antivirus Benchmark
@@ -203,15 +210,35 @@ display name returned by `$expand=settingDefinitions` (or the ADMX policy name, 
 Enabled or Disabled by the option's display name before the `_1` / `_0` suffix; the VBA notification
 option is judged by its display name only. Unverified against a live tenant.
 
-**INT-4.2 — Windows Hello for Business Enabled.** The assessment reads the tenant-wide Intune
-enrollment configuration for Windows Hello for Business and nothing else. Microsoft's own guidance
-says that policy applies only at enrollment time, to every device, and "is usually disabled", with
-Windows Hello for Business enabled through an endpoint-security Account protection profile or a
-settings-catalog policy targeted to a security group, which the Intune collectors do not read.
-INT-4.2 is therefore Satisfied only when the tenant-wide policy enables it; a disabled or
-unconfigured tenant-wide policy is reported as not assessed, naming the policy to confirm, never
-as a Gap. Reading that disabled tenant policy as "Windows Hello is off" was a false Gap on every
-tenant following Microsoft's pattern.
+**INT-4.2 — Windows Hello for Business Deployed.** Microsoft's own guidance says the tenant-wide
+Intune enrollment policy applies only at enrollment time, to every device, and "is usually
+disabled", with Windows Hello for Business enabled through an endpoint-security Account protection
+profile or a settings-catalog policy targeted to a security group; reading that disabled tenant
+policy as "Windows Hello is off" was a false Gap on every tenant following Microsoft's pattern. The
+assessment therefore reads, beside the tenant-wide policy, the Use Windows Hello For Business value
+(PassportForWork CSP, device or user scope) of every assigned Windows Account protection,
+settings-catalog and security baseline policy, and whom each reaches (all users, all devices,
+groups, exclusion groups, assignment filters; counts only, no group id). What it still does not
+read: the legacy Identity protection device configuration profile, custom (OMA-URI) device
+configuration profiles, the settings of legacy endpoint-security intents, and on-premises Group Policy, which Windows applies ahead of the
+PassportForWork CSP and Microsoft Graph does not show. So a disabled tenant-wide policy with no
+policy read turning it on is not assessed, never a Gap, and a tenant with nothing configured gets
+the Windows default, which Microsoft documents as on for Microsoft Entra joined devices, and is not
+assessed because join types are not read. Policies that disagree (one on and one off, or the
+enrollment policy Enabled and a policy off) are not assessed: Microsoft documents no rule for which
+applies. Microsoft publishes no sample of the setting definition id, so it is matched by its
+lower-cased CSP path (`..._vendor_msft_passportforwork_..._policies_usepassportforwork`) with a value
+ending `_true` or `_false`; unverified against a live tenant (`docs/TP-LIVE-VALIDATION.md`).
+
+**TMS-2.6 — Broad Channel Meeting Invite Restricted.** A channel meeting reaches every member of
+the team, guests included, so the control judges `AllowChannelMeetingScheduling` in every meeting
+policy in force together with the guest members of each team. Teams are listed from Microsoft Graph
+as the Microsoft 365 groups whose `resourceProvisioningOptions` holds `Team`, and Microsoft documents
+that certain unused old teams do not have that value set: those teams are not read. Private and
+shared channels keep their own member lists, which are not read either. With scheduling on, a pass
+therefore covers the teams read (the finding names how many). A team whose member list is refused
+(HTTP 403, which hidden membership can cause) or lies beyond the read cap is counted as unread, never
+as a team without guests, and leaves "no guests" not established.
 
 ## Open verification
 
