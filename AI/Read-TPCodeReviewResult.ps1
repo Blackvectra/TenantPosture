@@ -178,8 +178,9 @@ function Get-TPCodeReviewActualCost {
     .SYNOPSIS
         A served request's cost from its usage at list price and the Batches
         discount: base input, cache writes at 2x (one-hour cache), cache reads
-        at 0.1x and output, all x0.5, plus web searches at $0.01 each. The
-        served model's price, else the requested model's.
+        at the model's CacheReadMultiplier (0.05x on Claude Opus 5.5 and Claude
+        Sonnet 5.5, 0.1x on the others) and output, all x0.5, plus web searches
+        at $0.01 each. The served model's price, else the requested model's.
     #>
     [CmdletBinding()]
     [OutputType([double])]
@@ -193,7 +194,7 @@ function Get-TPCodeReviewActualCost {
     $use = if ($ServedModel -and $Prices.Contains($ServedModel)) { $ServedModel } else { $Model }
     $rate = Get-TPAIModelRate -Prices $Prices -Model $use -InputTokens $inAll
     if ($null -eq $rate) { throw "No list price for model '$use' in Config/ai-models.json." }
-    $tokens = ($Usage.input_tokens + 2.0 * $Usage.cache_creation_input_tokens + 0.1 * $Usage.cache_read_input_tokens) * $rate.InputPerMTok + $Usage.output_tokens * $rate.OutputPerMTok
+    $tokens = ($Usage.input_tokens + 2.0 * $Usage.cache_creation_input_tokens + $rate.CacheReadMultiplier * $Usage.cache_read_input_tokens) * $rate.InputPerMTok + $Usage.output_tokens * $rate.OutputPerMTok
     return [math]::Round(0.5 * $tokens / 1e6 + $Usage.web_search_requests * $script:TPCRWebSearchUsd, 6)
 }
 

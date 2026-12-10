@@ -484,7 +484,9 @@ function Get-TPCodeReviewRequestCost {
         at the cache-write rate (2x) plus the whole output allowance; verify
         adds every allowed fetch at its content cap as input at 2x and every
         allowed search. Expected case: part A and B written at 2x by the first
-        request of a part-B group and read at 0.1x by the others, the rest at
+        request of a part-B group and read by the others at the model's
+        cache-read rate (CacheReadMultiplier: 0.05x on Claude Opus 5.5 and
+        Claude Sonnet 5.5, 0.1x on the others), the rest at
         the base rate, and a typical output (Review 8,000 tokens, Verify 4,000
         plus one search and 10,000 fetched tokens).
     #>
@@ -513,7 +515,7 @@ function Get-TPCodeReviewRequestCost {
     $rate = Get-TPAIModelRate -Prices $Prices -Model $Model -InputTokens ($inTok + $fetchExp)
     if ($null -eq $rate -or $null -eq $rateMax) { throw "No list price for model '$Model' in Config/ai-models.json." }
     $worst = 0.5 * ((($inTok + $fetchMax) * $rateMax.InputPerMTok * 2 + $MaxOutputTokens * $rateMax.OutputPerMTok) / 1e6) + $searchMax
-    $cachedFactor = if ($FirstInGroup) { 2.0 } else { 0.1 }
+    $cachedFactor = if ($FirstInGroup) { 2.0 } else { $rate.CacheReadMultiplier }
     $outExp = [long]$script:TPCRExpectedOutputTokens[$Stage]
     $expected = 0.5 * (((($aTok + $bTok) * $cachedFactor + $restTok + $fetchExp) * $rate.InputPerMTok + $outExp * $rate.OutputPerMTok) / 1e6) + $searchExp
     return [ordered]@{ EstimatedInputTokens = $inTok; WorstCaseUsd = [math]::Round($worst, 6); ExpectedUsd = [math]::Round($expected, 6) }

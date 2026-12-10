@@ -516,6 +516,27 @@ Describe 'Code review: Collect' {
         (Get-TPCodeReviewRequestCost -Stage Review -ParamsJson $json -ABytes 0 -BBytes 0 -FirstInGroup $true -Prices $hand -Model 'test-model' -MaxOutputTokens 32000).WorstCaseUsd | Should -Be 0.36
     }
 
+    It 'prices a cache read at the model''s own rate: 0.05x on Opus 5.5 and Sonnet 5.5, 0.1x on the others (was: 0.1x for every model)' {
+        # Anthropic list prices: a cache read is $0.20 on Opus 5.5's $4 input and $0.10 on Sonnet 5.5's $2.
+        $models = (Get-TPAISupportedModels -RepoRoot $script:RepoRoot)['Models']
+        (Get-TPAIModelRate -Prices $models -Model 'claude-opus-5-5' -InputTokens 1000).CacheReadMultiplier   | Should -Be 0.05
+        (Get-TPAIModelRate -Prices $models -Model 'claude-sonnet-5-5' -InputTokens 1000).CacheReadMultiplier | Should -Be 0.05
+        (Get-TPAIModelRate -Prices $models -Model 'claude-haiku-5-5' -InputTokens 1000).CacheReadMultiplier  | Should -Be 0.1
+        (Get-TPAIModelRate -Prices $models -Model 'claude-opus-4-8' -InputTokens 1000).CacheReadMultiplier   | Should -Be 0.1
+        # Every listed model states it, so none falls back to the general rate unseen.
+        foreach ($m in $models.Keys) { $models[$m].Contains('CacheReadMultiplier') | Should -BeTrue -Because $m }
+
+        $hand = @{ 'cached-model' = @{ InputPerMTok = 4.0; OutputPerMTok = 20.0; CacheReadMultiplier = 0.05 } }
+        $u = [ordered]@{ input_tokens = 1000L; cache_creation_input_tokens = 2000L; cache_read_input_tokens = 10000L; output_tokens = 500L; web_search_requests = 2L }
+        # 0.5 x (1000x4 + 2000x4x2 + 10000x4x0.05 + 500x20) / 1e6 + 2 x 0.01 = 0.5 x 0.032 + 0.02 (0.037 at 0.1x)
+        Get-TPCodeReviewActualCost -Usage $u -Prices $hand -Model 'cached-model' -ServedModel 'cached-model' | Should -Be 0.036
+        # Expected case of a request that reads parts A and B from the cache: input 20,000 bytes / 2 = 10,000 tokens,
+        # A 5,000 + B 3,000 read at 0.05x, the other 2,000 at base, 8,000 output tokens:
+        # 0.5 x ((8000x0.05 + 2000) x 4 + 8000 x 20) / 1e6 = 0.0848 (0.0856 at 0.1x).
+        $json = 'x' * 20000
+        (Get-TPCodeReviewRequestCost -Stage Review -ParamsJson $json -ABytes 10000 -BBytes 6000 -FirstInGroup $false -Prices $hand -Model 'cached-model' -MaxOutputTokens 32000).ExpectedUsd | Should -Be 0.0848
+    }
+
     It 'reports a batch still processing (exit 3) and polls a bounded number of times with -Wait' {
         Set-FakeApi -ResultsText '' -Status 'in_progress'
         $run = New-SubmittedRun 'col-wait'

@@ -92,9 +92,9 @@ Every cost figure carries the label "list-price estimate; your invoice is the au
 
 - **Worst case per request.** The estimated input, all at the 1-hour cache-write rate (2x base), plus `-MaxOutputTokens` at the output rate, all times 0.5 (the Batches discount). A verify request adds every allowed fetch at its content cap (3 x 20,000 tokens) as input at 2x and every allowed search (3 x $0.01).
   - The verify figure is an estimate, not a bound. The size of search results is not capped by the API, and a continuation round re-reads its context.
-- **Expected case.** Kept apart from the worst case. Parts A and B are written to the cache at 2x by the first request of each part-B group and read at 0.1x by the others; the rest is at the base rate. A typical output is assumed: 8,000 tokens for a review, 4,000 for a verify request plus one search and 10,000 fetched tokens.
+- **Expected case.** Kept apart from the worst case. Parts A and B are written to the cache at 2x by the first request of each part-B group and read by the others at the model's cache-read rate (`CacheReadMultiplier` in `Config/ai-models.json`: 0.05x on Claude Opus 5.5 and Claude Sonnet 5.5, 0.1x on Claude Haiku 5.5 and Claude Opus 4.8); the rest is at the base rate. A typical output is assumed: 8,000 tokens for a review, 4,000 for a verify request plus one search and 10,000 fetched tokens.
   - Cache hits inside a batch are not guaranteed, so the actual cost can sit anywhere between the two.
-- **Actual cost after Collect.** Computed from each result's `usage`: `input_tokens` at base, `cache_creation_input_tokens` at 2x, `cache_read_input_tokens` at 0.1x and `output_tokens` at the output rate, all times 0.5, plus `server_tool_use.web_search_requests` x $0.01.
+- **Actual cost after Collect.** Computed from each result's `usage`: `input_tokens` at base, `cache_creation_input_tokens` at 2x, `cache_read_input_tokens` at the model's `CacheReadMultiplier` and `output_tokens` at the output rate, all times 0.5, plus `server_tool_use.web_search_requests` x $0.01.
   - A served model with no listed price is priced as the requested one.
   - Errored, canceled and expired requests are not billed.
 
@@ -113,7 +113,7 @@ Every cost figure carries the label "list-price estimate; your invoice is the au
 
    Open `manifest.json` (the files, the groups, any truncation) and `estimate.json`. Other selections are `-ControlId`, `-EvaluatorFunction` and `-ChangedSince <git ref>`. The last one selects the evaluators whose function body changed since the merge base with that ref, whose collector file changed, or that call a `Lib/` function whose body changed; the reason is recorded per request. The filters combine: a function must match every filter given.
 2. **Set a spend limit** on the Console workspace that owns the key.
-3. **Configure the key** as for the AI commentary ([Setup](TP-AI-COMMENTARY.md#setup)): a configuration file outside the repository with `"Enabled": true` and a `KeySource`, the key in an environment variable or a SecretManagement vault. The commentary's `MaxRequestsPerRun` and `MaxCostUsdPerRun` are not used here; the cap is `-MaxCostUsd`.
+3. **Configure the key** as for the AI commentary ([Setup](TP-AI-COMMENTARY.md#setup)): a configuration file outside the repository with `"Enabled": true` and a `KeySource`, the key in an environment variable or a SecretManagement vault. The file is found at the same default location, or where `-ConfigPath` or `$env:TP_AI_CONFIG` names it; a file that is present but refused (inside the repository, holding a key, or invalid) stops Submit and Collect with exit 4. The review reads only `Enabled`, `KeySource`, `MaxRetries` and `TimeoutSeconds` from it. The commentary's `Model`, `Effort`, `MaxOutputTokens`, `MaxRequestsPerRun`, `MaxCostUsdPerRun`, `MaxInputTokensPerRequest`, `AllowTenantTier` and `UseRefusalFallback` are not used here: the model, effort and output allowance are `-Model`, `-Effort` and `-MaxOutputTokens`, and the cap is `-MaxCostUsd`.
 4. **Submit** the planned run as one batch. The request file must be byte-identical to what was planned (its SHA-256 is checked), and a run is never submitted twice:
 
    ```powershell
@@ -139,9 +139,9 @@ Every cost figure carries the label "list-price estimate; your invoice is the au
 Exit codes:
 
 - **0** done or planned;
-- **1** the AI configuration is off, or the key is missing or refused;
-- **3** incomplete: a request not reviewed, a batch still processing, or a submit whose outcome is unknown;
-- **4** fatal: bad input, a refused run folder, or over the cost cap.
+- **1** the AI configuration is off, the key is missing or refused, or the API refused the batch for a spend limit;
+- **3** incomplete: a request not reviewed, a batch still processing, a submit whose outcome is unknown, a batch the API did not create, or whose status or results could not be read, for another reason, or a run with no saved results;
+- **4** fatal: bad input, an AI configuration that is present but rejected, a refused run folder, or over the cost cap.
 
 ## Limitations
 

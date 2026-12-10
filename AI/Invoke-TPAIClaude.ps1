@@ -144,10 +144,12 @@ function Get-TPAIModelRate {
     <#
     .SYNOPSIS
         A model's list price (USD per million tokens) for a request of this
-        many input tokens: InputPerMTok and OutputPerMTok, or $null for a
+        many input tokens: InputPerMTok, OutputPerMTok and CacheReadMultiplier
+        (a prompt-cache read as a fraction of InputPerMTok), or $null for a
         model Config/ai-models.json does not list. The one definition of the
-        long-prompt rule, used by Get-TPAICost and by the code review's
-        estimates (AI/New-TPCodeReviewRequest.ps1).
+        long-prompt and cache-read rules, used by Get-TPAICost and by the code
+        review's estimates and actual cost (AI/New-TPCodeReviewRequest.ps1,
+        AI/Read-TPCodeReviewResult.ps1).
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Prices, [string] $Model, [long] $InputTokens)
@@ -156,7 +158,11 @@ function Get-TPAIModelRate {
     # A model with a second rate card for long prompts (Haiku 5.5 above 100K
     # input tokens) is priced at it once the input passes the threshold;
     # pricing such a request at the short rate would understate the spend cap.
-    $rate = [ordered]@{ InputPerMTok = [double]$p['InputPerMTok']; OutputPerMTok = [double]$p['OutputPerMTok'] }
+    # A cache read costs 0.05x input on Claude Opus 5.5 and Claude Sonnet 5.5
+    # and 0.1x on the others; a model that does not state it is priced at 0.1x,
+    # Anthropic's general rate, which can only overstate a cheaper model.
+    $cacheRead = if ($p.Contains('CacheReadMultiplier')) { [double]$p['CacheReadMultiplier'] } else { 0.1 }
+    $rate = [ordered]@{ InputPerMTok = [double]$p['InputPerMTok']; OutputPerMTok = [double]$p['OutputPerMTok']; CacheReadMultiplier = $cacheRead }
     if ($p.Contains('LongPromptAboveTokens') -and $InputTokens -gt [long]$p['LongPromptAboveTokens']) {
         $rate.InputPerMTok = [double]$p['LongInputPerMTok']; $rate.OutputPerMTok = [double]$p['LongOutputPerMTok']
     }

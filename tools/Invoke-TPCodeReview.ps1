@@ -32,10 +32,13 @@
              with their git blob ids, in manifest.json.
     Graph scopes / cmdlets: none. Network: https://api.anthropic.com/v1/messages/batches,
              only with -Action Submit or Collect.
-    Exit codes: 0 done (or planned), 1 AI off or API key missing or refused,
-             3 incomplete (a request not reviewed, a batch still processing, a
-             submit whose outcome is unknown), 4 fatal (bad input, a refused
-             run folder, over the cost cap).
+    Exit codes: 0 done (or planned), 1 AI off, API key missing or refused,
+             or a spend limit, 3 incomplete (a request not reviewed, a batch
+             still processing, a submit whose outcome is unknown, a batch not
+             created or not read for another reason, a run with no saved
+             results), 4 fatal (bad input, an AI
+             configuration present but rejected, a refused run folder, over the
+             cost cap).
 
 .PARAMETER Stage
     Review (default) or Verify (with -FromRun).
