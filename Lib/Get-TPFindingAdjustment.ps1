@@ -28,6 +28,41 @@
 # (owner's decision 2026-10-15); a baseline exception is a disposition and does not. The
 # selection filter is not an adjustment: it removes findings, it does not rewrite them.
 
+function Get-TPLicenseGatedDetail {
+    <#
+    .SYNOPSIS
+        The license-gating part of Get-TPFindingAdjustment: whether a Detail
+        carries the license marker and, when license gating wrapped it, the
+        evaluator's state and detail before the check.
+    .DESCRIPTION
+        The one parser of the gating wrapper; Get-TPFindingAdjustment returns
+        its three fields unchanged. It reads no marker defined in another Lib
+        file, so Invoke-TPAIAnalysis.ps1, which dot-sources a few Lib files
+        without importing the module, can call it through
+        Test-TPSecurityDefaultsVerdictDetail. Never throws.
+    .OUTPUTS
+        An ordered dictionary with LicenseGated, GatedState and GatedDetail,
+        as Get-TPFindingAdjustment documents them.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Position = 0)] [AllowNull()] [AllowEmptyString()] [string] $Detail)
+
+    $result = [ordered]@{ LicenseGated = $false; GatedState = $null; GatedDetail = $null }
+    if ([string]::IsNullOrEmpty($Detail)) { return $result }
+    # License gating (Set-TPLicenseGating) and the evaluators that gate themselves both
+    # write the same marker; only gating adds the "Result before" wrapper. Single-line
+    # mode, so an evaluator detail that spans lines is still read whole.
+    if ($Detail -match 'upgrade opportunity') {
+        $result.LicenseGated = $true
+        if ($Detail -match '(?s)Result before the license check: (\w+)(?: — (.*))?$') {
+            $result.GatedState  = $Matches[1]
+            $result.GatedDetail = $(if ($Matches.Count -gt 2 -and $Matches[2]) { $Matches[2] } else { '' })
+        }
+    }
+    return $result
+}
+
 function Get-TPFindingAdjustment {
     <#
     .SYNOPSIS
@@ -75,16 +110,10 @@ function Get-TPFindingAdjustment {
     }
     if ($Detail.Length -eq 0) { return $result }
 
-    # License gating (Set-TPLicenseGating) and the evaluators that gate themselves both
-    # write the same marker; only gating adds the "Result before" wrapper. Single-line
-    # mode, so an evaluator detail that spans lines is still read whole.
-    if ($Detail -match 'upgrade opportunity') {
-        $result.LicenseGated = $true
-        if ($Detail -match '(?s)Result before the license check: (\w+)(?: — (.*))?$') {
-            $result.GatedState  = $Matches[1]
-            $result.GatedDetail = $(if ($Matches.Count -gt 2 -and $Matches[2]) { $Matches[2] } else { '' })
-        }
-    }
+    $gating = Get-TPLicenseGatedDetail -Detail $Detail
+    $result.LicenseGated = $gating.LicenseGated
+    $result.GatedState   = $gating.GatedState
+    $result.GatedDetail  = $gating.GatedDetail
 
     $edr       = $script:TPThirdPartyEdrMarker
     $awareness = $script:TPThirdPartyAwarenessMarker

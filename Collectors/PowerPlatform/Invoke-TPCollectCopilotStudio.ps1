@@ -505,6 +505,9 @@ function Invoke-TPCollectCopilotStudio {
             # environment id. Collected / Failed / NotRun / Truncated.
             SectionStatus         = [ordered]@{ Environments = 'NotRun' }
             SectionErrors         = [ordered]@{}
+            # Reason codes for a section deliberately left NotRun
+            # (Get-TPSectionNotRunReasonCode); SectionErrors keeps the sentence.
+            SectionNotRunReason   = [ordered]@{}
         }
     }
     foreach ($k in $lim.Keys) { $result.Data.Limits[$k] = $lim[$k] }
@@ -624,6 +627,7 @@ function Invoke-TPCollectCopilotStudio {
                 $why = "Not read: the cap of $($lim.MaxEnvironments) Dataverse environments per run was reached."
                 $rec.Reason = $why
                 $result.Data.SectionStatus[$e.Id] = 'NotRun'; $result.Data.SectionErrors[$e.Id] = $why
+                $result.Data.SectionNotRunReason[$e.Id] = 'CapReached'
                 continue
             }
 

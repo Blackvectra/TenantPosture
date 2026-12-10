@@ -22,6 +22,8 @@
 function Invoke-TPCollectSharePoint {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'SharePoint'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             TenantSettings = $null
