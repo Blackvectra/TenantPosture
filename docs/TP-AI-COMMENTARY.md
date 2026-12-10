@@ -4,6 +4,8 @@
 
 It writes up to three reports: developer and performance diagnostics, tenant and framework advice, and an explanation of the tool's own AI deployment readiness review. The readiness decision is never the model's. `Get-TPAiUseReview` (the code behind `New-TPAiUseReview.ps1`) computes the Copilot deployment gate from the approved blocker list, and the model restates that outcome and suggests next steps around it.
 
+The same configuration and key also serve a separate development tool, the code review of this tool's own source (`tools/Invoke-TPCodeReview.ps1`, [`docs/TP-AI-CODE-REVIEW.md`](TP-AI-CODE-REVIEW.md)). It sends repository source only, never a results file, and is outside this commentary and ADR 0002's tiers.
+
 ## What it produces
 
 Each run writes the following files, next to the results file or in `-OutputPath` (a path with a `..` segment is refused, exit 4; the folder is resolved by `Resolve-TPEntryOutputPath` in `Lib/Initialize-TPEntryScript.ps1`, as for the other entry scripts). Every file is written through `Set-TPSensitiveFileContent`, so only the operator can read it.
