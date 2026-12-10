@@ -51,6 +51,8 @@ function Get-TPIntuneEndpointBucket {
 function Invoke-TPCollectIntuneEndpointSecurity {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'Intune-EndpointSecurity'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             LAPSPolicies              = @()

@@ -54,6 +54,8 @@ function Invoke-TPCollectAADAppPermissions {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-AppPermissions'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = [ordered]@{
             # Per-resource collection outcome: NotRun / Collected / Failed.

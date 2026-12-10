@@ -16,6 +16,8 @@ function Invoke-TPCollectEXOMailboxConfig {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'EXO-MailboxConfig'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             TransportConfig          = $null
