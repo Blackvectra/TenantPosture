@@ -533,6 +533,20 @@ Describe 'The What If collector' {
             Clear-TPState
         }
     }
+    It 'says whether the user read was not run or failed (Get-TPSectionNotRunReasonCode)' {
+        & $script:Mod {
+            Clear-TPState
+            $r = Invoke-TPCollectAADCAWhatIf
+            $r.Data.SectionNotRunReason['Regular'] | Should -BeExactly 'PrerequisiteNotRun' -Because 'no AAD-Users key: the read was not run in this assessment'
+            $r.Data.SectionPrerequisite['Regular'] | Should -BeExactly 'AAD-Users'
+            Clear-TPState
+            Set-TPRawData -Key 'AAD-Users' -Data ([ordered]@{ CollectorId = 'AAD-Users'; CollectedAt = (Get-Date).ToString('o'); Success = $false; Data = [ordered]@{ Users = @() } })
+            $r = Invoke-TPCollectAADCAWhatIf
+            $r.Data.SectionNotRunReason['Regular'] | Should -BeExactly 'PrerequisiteFailed' -Because 'the AAD-Users read ran and did not succeed'
+            $r.Data.SectionPrerequisite['Regular'] | Should -BeExactly 'AAD-Users'
+            Clear-TPState
+        }
+    }
 }
 
 Describe 'The referenced-object read' {
