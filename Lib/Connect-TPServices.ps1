@@ -453,7 +453,7 @@ function Connect-TPServices {
                     # Printed after the '[+] Graph' line below, so the notice
                     # reads as a note on the connection rather than before it.
                     $consentNotice.Add(@("  [!] Graph permissions not granted in this tenant: $($missingScopes -join ', ')", 'Yellow'))
-                    $consentScopes = @(Get-TPConsentScopeMap)
+                    $consentScopes = @(Get-TPConsentScopeMap -Mode $consentMode)
                     $blocked = @($consentScopes | Where-Object { $_.Scope -in $missingScopes } | ForEach-Object { $_.ControlId })
                     if ($blocked.Count -gt 0) {
                         $consentNotice.Add(@("      Not assessed until consented: $($blocked -join ', ')", 'Yellow'))
