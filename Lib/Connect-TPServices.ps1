@@ -11,7 +11,8 @@
 #      Organization.Read.All, Sites.Read.All, DeviceManagementConfiguration.Read.All,
 #      DeviceManagementApps.Read.All, UserAuthenticationMethod.Read.All,
 #      IdentityRiskyServicePrincipal.Read.All, AttackSimulation.Read.All,
-#      AccessReview.Read.All.
+#      AccessReview.Read.All, RoleManagementAlert.Read.Directory,
+#      CustomDetection.Read.All.
 #      EXO: Exchange.ManageAsApp + Global Reader role. See README, "Unattended runs
 #      need app-only sign-in" (Onboard/Register-TPTenantApp.ps1 requests
 #      Exchange.ManageAsApp; the Global Reader role is assigned by hand).
@@ -53,7 +54,7 @@
 # not vulnerable.
 #
 
-# The delegated Microsoft Graph scopes the assessment requests (24). One list,
+# The delegated Microsoft Graph scopes the assessment requests (26). One list,
 # used by Connect-TPServices and Grant-TPGraphConsent.ps1; the batch runner
 # carries a copy (it signs in before the module loads) that
 # TP.TenantPinning.Tests.ps1 pins to this one.
@@ -83,9 +84,18 @@ function Get-TPGraphScopeList {
         #   AccessReview.Read.All → AAD-8.2 (access reviews for privileged
         #     roles; needs Entra ID P2). Until re-consented the collector
         #     gets 403 and AAD-8.2 reports NotApplicable.
+        #   RoleManagementAlert.Read.Directory → AAD-8.1 (PIM security
+        #     alert configurations and alert states; needs Entra ID P2)
+        #   CustomDetection.Read.All → AAD-10.3 (Defender XDR custom
+        #     detection rules matched against the emergency access accounts)
+        #   Until re-consented each read gets 403, its section is Failed
+        #   naming the permission, and the control reports NotApplicable.
+        #   Read variants only: never the ReadWrite permissions.
         'IdentityRiskyServicePrincipal.Read.All',
         'AttackSimulation.Read.All',
-        'AccessReview.Read.All'
+        'AccessReview.Read.All',
+        'RoleManagementAlert.Read.Directory',
+        'CustomDetection.Read.All'
     )
     return $scopes
 }
@@ -329,9 +339,10 @@ function Connect-TPServices {
         # silently switch context to the operator's home tenant. A force-reload of
         # Microsoft.Graph.Authentication would also drop the active session. So when
         # a context already exists that holds the core read scopes, reuse it and skip
-        # the reconnect. The two re-consent-only scopes (IdentityRiskyServicePrincipal
-        # / AttackSimulation) simply stay absent → AAD-11.3 / DEF-4.6 report
-        # NotApplicable in batch, which is the already-documented behavior.
+        # the reconnect. The re-consent-only scopes (IdentityRiskyServicePrincipal,
+        # AttackSimulation, AccessReview, RoleManagementAlert, CustomDetection)
+        # simply stay absent → AAD-11.3 / DEF-4.6 / AAD-8.2 / AAD-8.1 / AAD-10.3
+        # report NotApplicable in batch, which is the already-documented behavior.
         $reuseGraphContext = $false
         if (-not $isAppOnly) {
             try {

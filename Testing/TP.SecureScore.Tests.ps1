@@ -6,7 +6,9 @@
 # peer benchmark (averageComparativeScores) — at/above the peer average is
 # Satisfied, below is Gap — with a threshold fallback when no benchmark is
 # returned, and NotApplicable when Secure Score wasn't collected or carries no
-# maximum score.
+# maximum score. The Secure Score control profiles the tenant set to ThirdParty
+# or Ignored are context only: read by the real inventory collector, they add a
+# sentence to the Detail and never move the verdict (present, failed, absent).
 
 Describe 'AAD-13.1 Secure Score control discriminates on the peer benchmark' {
 
@@ -104,5 +106,91 @@ Describe 'AAD-13.1 Secure Score control discriminates on the peer benchmark' {
         $f = Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-13.1' } | Select-Object -First 1
         $f.State  | Should -Be 'NotApplicable'
         $f.Detail | Should -Not -Match 'Critical'
+    }
+}
+
+Describe 'AAD-13.1 Secure Score control profile states are context, never the verdict (real inventory collector)' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+        $script:Mod  = Get-Module 'TenantPosture'
+        $script:Orig = & $script:Mod { ${function:Invoke-TPGraphRequest} }
+        # Raw Graph v1.0 shapes. secureScore: tenant 60 of 100, all-tenant average 45.
+        $script:Score = @{ value = @(@{ id = 't_2026-12-01'; createdDateTime = '2026-12-01T00:00:00Z'; currentScore = 60.0; maxScore = 100.0; activeUserCount = 10
+                                       averageComparativeScores = @(@{ basis = 'AllTenants'; averageScore = 45.0 }); controlScores = @() }) }
+        function script:Upd([string] $State, [string] $When) {
+            @{ assignedTo = ''; comment = 'Covered by our other vendor, ticket 4411'; state = $State; updatedBy = 'secadmin@contoso.example'; updatedDateTime = $When }
+        }
+        function script:Prof([string] $Id, [string] $Title, [object[]] $Updates) {
+            @{ id = $Id; azureTenantId = '00000000-0000-0000-0000-0000000000aa'; title = $Title; actionType = 'Config'; controlCategory = 'Identity'; service = 'AzureAD'
+               maxScore = 10.0; tier = 'Core'; deprecated = $false; rank = 1; controlStateUpdates = @($Updates); complianceInformation = $null
+               vendorInformation = @{ provider = 'SecureScore'; vendor = 'Microsoft' } }
+        }
+        $script:Profiles = @{ value = @(
+            (Prof 'MFARegistrationV2' 'Ensure all users can complete multifactor authentication' @(Upd 'Default' '2026-10-01T00:00:00Z'; Upd 'ThirdParty' '2026-11-01T00:00:00Z')),
+            (Prof 'BlockLegacyAuthentication' 'Enable policy to block legacy authentication' @(Upd 'ignored' '2026-11-02T00:00:00Z')),
+            (Prof 'SelfServicePasswordReset' 'Enable self-service password reset' @(Upd 'Ignored' '2026-09-01T00:00:00Z'; Upd 'Default' '2026-11-03T00:00:00Z')),
+            (Prof 'DLPEnabled' 'Turn on DLP' @(Upd 'Default' '2026-11-04T00:00:00Z')),
+            (Prof 'NoUpdates' 'A profile nobody touched' @())) }
+        # $Mode: Collected (one page), Failed (403), Endless (nextLink forever).
+        function script:Run([string] $Mode = 'Collected') {
+            & $script:Mod { param($score, $profiles, $mode)
+                $script:T_Score = $score; $script:T_Prof = $profiles; $script:T_Mode = $mode
+                Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -match '/security/secureScores\?') { return $script:T_Score }
+                    if ($Uri -match '/security/secureScoreControlProfiles') {
+                        if ($script:T_Mode -eq 'Failed') { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                        if ($script:T_Mode -eq 'Endless') { return @{ value = $script:T_Prof.value; '@odata.nextLink' = 'https://graph.microsoft.com/v1.0/security/secureScoreControlProfiles?$skip=50' } }
+                        return $script:T_Prof }
+                    throw "no route: $Uri" } } $script:Score $script:Profiles $Mode
+            Clear-TPState
+            Invoke-TPCollectAADInventory 3>$null | Out-Null
+            Test-TPControlInventorySecureScore
+            Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-13.1' } | Select-Object -First 1
+        }
+    }
+    AfterAll { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:Orig }
+
+    It 'counts the latest state of each profile, case-insensitively, and keeps only counts and titles' {
+        $f = Run
+        $d = (Get-TPRawData -Key 'AAD-Inventory').Data
+        $d.SectionStatus.SecureScoreStates | Should -Be 'Collected'
+        $d.SecureScoreStates.ProfileCount | Should -Be 5
+        $d.SecureScoreStates.ThirdPartyCount | Should -Be 1
+        $d.SecureScoreStates.IgnoredCount | Should -Be 1 -Because 'lower-case "ignored" counts; an Ignored later set back to Default does not'
+        @($d.SecureScoreStates.IgnoredTitles) | Should -Be @('Enable policy to block legacy authentication')
+        $json = $d.SecureScoreStates | ConvertTo-Json -Depth 5
+        $json | Should -Not -Match 'secadmin|ticket 4411|assignedTo|updatedBy|comment' -Because 'the owner asked for titles and state only'
+        $f.State | Should -Be 'Satisfied'
+        $f.Detail | Should -Match 'Secure Score context: 1 control profile\(s\) carry the tenant-set state ThirdParty \(Ensure all users can complete multifactor authentication\) and 1 carry Ignored \(Enable policy to block legacy authentication\)\. These are self-attested states that Microsoft cannot verify\.'
+        $f.Detail | Should -Not -Match 'points|Risk accepted|Resolved through'
+    }
+    It 'a failed profile read leaves the verdict and Detail as they were, and records only the status' {
+        $ref = Run
+        $f = Run 'Failed'
+        (Get-TPRawData -Key 'AAD-Inventory').Data.SectionStatus.SecureScoreStates | Should -Be 'Failed'
+        $f.State | Should -Be $ref.State
+        $f.Detail | Should -Not -Match 'Secure Score context'
+        $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-SecureScoreProfiles' })
+        $ex.Count | Should -Be 1; $ex[0].Message | Should -Match 'HTTP 403'; $ex[0].Message | Should -Not -Match 'does not indicate success'
+    }
+    It 'a results file from before the read (section absent) gives the same verdict with no context sentence' {
+        $ref = Run
+        $raw = Get-TPRawData -Key 'AAD-Inventory'
+        $raw.Data.Remove('SecureScoreStates'); $raw.Data.SectionStatus.Remove('SecureScoreStates')
+        Clear-TPState; Set-TPRawData -Key 'AAD-Inventory' -Data $raw
+        Test-TPControlInventorySecureScore
+        $f = Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-13.1' } | Select-Object -First 1
+        $f.State | Should -Be $ref.State
+        $f.Detail | Should -Not -Match 'Secure Score context'
+    }
+    It 'a list cut at the page cap is Truncated, its counts lower bounds, and the verdict unchanged' {
+        $ref = Run
+        $f = Run 'Endless'
+        (Get-TPRawData -Key 'AAD-Inventory').Data.SectionStatus.SecureScoreStates | Should -Be 'Truncated'
+        $f.State | Should -Be $ref.State
+        $f.Detail | Should -Match 'at least 20 control profile\(s\) carry the tenant-set state ThirdParty'
+        $f.Detail | Should -Match 'Counted from 20 pages, truncated\.'
     }
 }

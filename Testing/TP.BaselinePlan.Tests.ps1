@@ -334,6 +334,27 @@ Describe 'NRG baseline plan — catalog and entry point integrity' {
         @(Get-TPWorkloadSkipMap).Count | Should -Be ([regex]::Matches($script:Entry, '@\{ On = \$Skip\w+;\s+Flag = ')).Count
     }
 
+    # The standalone plan reads each skip flag by name (Get-Variable -Name $sf.Flag)
+    # under ErrorActionPreference Stop, so a map flag that is not one of its
+    # parameters stops the script before it prints anything (it did for
+    # -SkipSignInEvidence). Get-Command parses the script without running it.
+    It 'every Get-TPWorkloadSkipMap flag is a switch of the standalone Get-TPBaselinePlan.ps1' {
+        $params = (Get-Command -Name (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1')).Parameters
+        foreach ($sf in Get-TPWorkloadSkipMap) {
+            $params.ContainsKey($sf.Flag) | Should -BeTrue -Because "Get-TPBaselinePlan.ps1 reads `$$($sf.Flag) by name"
+            $params[$sf.Flag].ParameterType | Should -Be ([switch])
+        }
+    }
+
+    It 'the standalone Get-TPBaselinePlan.ps1 runs to the end and writes the plan (was: stopped on the missing SkipSignInEvidence variable)' {
+        $out = Join-Path $TestDrive 'plan.json'
+        $log = & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1') -BaselineTier Standard -OutputPath $out 2>&1 | Out-String
+        $LASTEXITCODE | Should -Be 0 -Because $log
+        Test-Path -LiteralPath $out | Should -BeTrue -Because $log
+        $plan = Get-Content -LiteralPath $out -Raw | ConvertFrom-Json -Depth 20
+        @($plan.Controls).Count | Should -BeGreaterThan 0
+    }
+
     It 'the standalone entry point and the library connect to nothing' {
         foreach ($src in @($script:Wrapper, $script:Lib)) {
             foreach ($forbidden in 'Invoke-TPGraphRequest', 'graph\.microsoft', 'Invoke-RestMethod', 'Invoke-WebRequest',

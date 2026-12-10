@@ -982,7 +982,9 @@ function Test-TPControlAADNoPermanentAdmins {
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
     $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
     if (-not $pim -or -not $pim.Success) {
-        if ($pim -and $pim.PIMAvailable -eq $false) {
+        # A failed probe also leaves PIMAvailable $false; only a probe that
+        # answered 403 or 404 means no P2 (Get-TPPIMAvailability).
+        if ((Get-TPPIMAvailability -Raw $pim) -eq 'NotAvailable') {
             Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM not available (requires Entra P2 license)'; return
         }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM data not collected'; return
@@ -1413,24 +1415,87 @@ function Test-TPControlAADSSPR {
     [CmdletBinding()] param()
     $cid = 'AAD-5.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
-    if (-not $auth -or -not $auth.Success) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'Auth policy data not collected'; return
+    # Microsoft Graph has no documented read of the tenant setting (None /
+    # Selected / All; authorizationPolicy.allowedToUseSSPR is the ADMINISTRATOR
+    # switch). userRegistrationDetails.isSsprEnabled is "whether the user is
+    # allowed to perform self-service password reset by policy", so the verdict
+    # is inferred from the per-user flags of member users who are not admins
+    # (admins have their own SSPR policy; guests are out of scope), and the
+    # Detail says so. Every caveat of the report goes into every Detail.
+    $basis = 'Microsoft Graph has no documented read of the tenant SSPR setting (None, Selected or All), so this is inferred from each user''s isSsprEnabled flag in the authentication methods registration report, which lags by up to 36 hours and omits disabled users.'
+    $users = Get-TPRawData -Key 'AAD-Users'
+    if (-not $users -or -not $users.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'User data (AAD-Users) was not collected; not assessed.'; return
     }
-    # Empty is not clean. AuthorizationPolicy is an independent sub-query from
-    # the collector's overall Success flag — a failed read leaves it $null
-    # while Success stays $true, and defaulting AllowedToUseSSPR to $false in
-    # that case reported "SSPR is disabled" on tenants where it is enabled.
-    if (-not (Test-TPSectionCollected $auth 'AuthorizationPolicy')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AuthorizationPolicy was not collected; not assessed.'
+    if (-not (Test-TPSectionCollected $users 'MFARegistration')) {
+        $why = if ([string](Get-TPNestedProperty -Object $users -Path 'Data.MFARegistrationFailure' -Default '') -eq 'PremiumLicenseRequired') {
+            ' Microsoft refused the registration report because the tenant has no Microsoft Entra ID P1 or P2 license, which the report requires.'
+        } else { '' }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The authentication methods registration report (userRegistrationDetails) was not collected; not assessed.$why"
         return
     }
-    # authorizationPolicy.allowedToUseSSPR is documented as whether
-    # ADMINISTRATORS can use SSPR, not users. The user SSPR setting
-    # (None / Selected / All) is not exposed by a supported Graph read, so the
-    # old verdict answered a different question.
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title "$($ctrl.Title) (Manual review required)" -FrameworkIds $cit `
-        -Detail 'This control requires manual verification — the user self-service password reset setting is not exposed by a supported read API. Check Entra ID > Protection > Password reset > Properties (Selected or All).'
+    $rows = @(Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.RegistrationDetails' -Default @() | Where-Object { $null -ne $_ })
+    # Judged only when a boolean came back. Absent means a results file from
+    # before the flag, whose rows also lack isSsprEnabled and are not assessed
+    # below, so an absent flag never turns into a pass.
+    $truncFlag = Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.Truncated' -Default $null
+    $truncated = $truncFlag -is [bool] -and $truncFlag
+    # A row without the flag (or a results file from before this check) is
+    # unknown, never "disabled".
+    $flagRead = @($rows | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsSsprEnabled' -Default $null)) -is [bool] })
+    if ($rows.Count -gt 0 -and $flagRead.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The registration report rows carry no isSsprEnabled flag (not returned, or a results file from before this check); not assessed.'
+        return
+    }
+    $inScope = [System.Collections.Generic.List[object]]::new(); $unclassified = [System.Collections.Generic.List[object]]::new()
+    $admins = 0; $guests = 0
+    foreach ($r in $rows) {
+        $type    = [string](Get-TPObjectField -Item $r -Key 'UserType' -Default '')
+        $isAdmin = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsAdmin' -Default $null)
+        if ($type -ieq 'guest') { $guests++ }
+        elseif ($isAdmin -eq $true) { $admins++ }
+        elseif ($type -ieq 'member' -and $isAdmin -eq $false) { $inScope.Add($r) }
+        else { $unclassified.Add($r) }
+    }
+    $flagOf = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsSsprEnabled' -Default $null) }
+    $enabled  = @($inScope | Where-Object { (& $flagOf $_) -eq $true })
+    $disabled = @($inScope | Where-Object { (& $flagOf $_) -eq $false })
+    $unknown  = @($inScope | Where-Object { (& $flagOf $_) -isnot [bool] })
+    $registered = @($enabled | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsSsprRegistered' -Default $null)) -eq $true }).Count
+    # Rows whose user type or admin flag was not returned could be member
+    # non-admins: one not positively enabled blocks "every user", and one not
+    # positively disabled blocks "no user".
+    $unclassNotOn  = @($unclassified | Where-Object { (& $flagOf $_) -ne $true }).Count
+    $unclassNotOff = @($unclassified | Where-Object { (& $flagOf $_) -ne $false }).Count
+    $excluded = "$admins administrator(s) (a separate administrator SSPR policy applies) and $guests guest(s) are excluded."
+    $unclassNote = if ($unclassified.Count) { " $($unclassified.Count) row(s) without a user type or admin flag could not be placed." } else { '' }
+    $unknownNote = if ($unknown.Count) { " $($unknown.Count) in-scope user(s) have no isSsprEnabled flag." } else { '' }
+    $truncNote   = if ($truncated) { ' The report was read only to the collector''s page cap, so it does not list every user.' } else { '' }
+    $counts = "$($enabled.Count) of $($inScope.Count) member user(s) who are not administrators have SSPR enabled by policy ($registered of them have registered the methods it requires), $($disabled.Count) do not."
+    $cv = "$($enabled.Count) of $($inScope.Count) member non-admin users SSPR-enabled"
+    $rv = 'Self service password reset enabled = All (every member user)'
+    if ($enabled.Count -gt 0 -and $disabled.Count -gt 0) {
+        # Consistent with "Selected" covering a subset; a capped read still shows both.
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "SSPR is enabled for some member users but not all, consistent with the Selected setting covering a subset. $counts $excluded$unclassNote$unknownNote$truncNote $basis" `
+            -CurrentValue $cv -RequiredValue $rv -Remediation $ctrl.Remediation
+    } elseif ($inScope.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The registration report lists no member user who is not an administrator, so SSPR coverage was not assessed. $excluded$unclassNote$truncNote $basis"
+    } elseif ($truncated -or $unknown.Count -gt 0 -or ($disabled.Count -eq 0 -and $unclassNotOn -gt 0) -or ($enabled.Count -eq 0 -and $unclassNotOff -gt 0)) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Whether SSPR covers every member user was not established, so not assessed. $counts $excluded$unclassNote$unknownNote$truncNote $basis" -CurrentValue $cv
+    } elseif ($disabled.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Every listed member user who is not an administrator has SSPR enabled by policy, consistent with the All setting (or Selected covering all of them; the report cannot tell the two apart). $counts $excluded $basis" `
+            -CurrentValue $cv
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "No listed member user who is not an administrator has SSPR enabled by policy, consistent with the None setting (or Selected naming a group these users are not in). Password resets go through the helpdesk, the social-engineering target. $counts $excluded $basis" `
+            -CurrentValue $cv -RequiredValue $rv -Remediation $ctrl.Remediation
+    }
 }
 
 # ── AAD-5.2 SSPR Requires Multiple Auth Methods ───────────────────────────────
@@ -1537,8 +1602,12 @@ function Test-TPControlAADUserConsent {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The user-consent setting (permissionGrantPoliciesAssigned) was not returned, so it was not assessed.'
         return
     }
-    $consentPolicies = @(@($raw) | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'ManagePermissionGrantsForSelf.*' })
-    # Microsoft's built-in user consent policies (Manage app consent policies, Learn):
+    # Get-TPUserConsentPolicyId: the prefix in any case, owned-resource entries left out.
+    # Assigned directly: it hands back the list itself, and an empty list (no user consent) matters.
+    $policyIds = Get-TPUserConsentPolicyId @($raw)
+    $consentPolicies = @($policyIds | ForEach-Object { "ManagePermissionGrantsForSelf.$_" })
+    # Microsoft's built-in user consent policies (Manage app consent policies, Learn); the
+    # "microsoft-" id prefix is reserved for built-ins:
     #   microsoft-user-default-legacy        users can consent to ANY app permission.
     #   microsoft-user-default-low           verified publishers, low-impact permissions only.
     #   microsoft-user-default-recommended   the Microsoft-managed policy ("Let Microsoft manage your
@@ -1550,31 +1619,87 @@ function Test-TPControlAADUserConsent {
     #   microsoft-user-default-allow-consent-apps  companion policy, on by default: named mail clients
     #                                        (Apple Mail, Thunderbird, ...) may be consented for mail scopes.
     # Reading the managed policy as "custom" filed every new tenant as not assessed; it is a documented,
-    # partial restriction and is judged as one. A policy that is none of these allows whatever it defines,
-    # which this tool cannot evaluate, so it is not called restricted.
-    $unrestrictedConsent = $consentPolicies | Where-Object { $_ -match 'legacy|ByDefault' }
-    $managed  = @($consentPolicies | Where-Object { $_ -match 'microsoft-user-default-recommended$' })
-    $mailApps = @($consentPolicies | Where-Object { $_ -match 'microsoft-user-(default-allow|allow-default)-consent-apps$' })
-    $custom   = @($consentPolicies | Where-Object { $_ -notmatch 'microsoft-user-default-(legacy|low|recommended)$' -and $_ -notmatch 'microsoft-user-(default-allow|allow-default)-consent-apps$' })
+    # partial restriction and is judged as one. A custom policy (an id without the "microsoft-" prefix)
+    # is judged from its condition sets (Get-TPConsentPolicyEquivalence): the same as the built-in low
+    # policy passes, the same as legacy is a Gap, and anything else stays manual review. Another
+    # Microsoft built-in assigned to users is not judged here and stays manual review too.
+    $mailRx   = '^microsoft-user-(default-allow|allow-default)-consent-apps$'
+    $legacy   = @($policyIds | Where-Object { $_ -eq 'microsoft-user-default-legacy' })
+    $managed  = @($policyIds | Where-Object { $_ -eq 'microsoft-user-default-recommended' })
+    $mailApps = @($policyIds | Where-Object { $_ -match $mailRx })
+    $customIds    = Get-TPUserConsentPolicyId @($raw) -CustomOnly
+    $builtInOther = @($policyIds | Where-Object { $_ -notin $customIds -and $_ -notmatch '^microsoft-user-default-(legacy|low|recommended)$' -and $_ -notmatch $mailRx })
     $mailNote = if ($mailApps.Count -gt 0) { " The companion mail-client policy ($($mailApps -join ', ')) also lets users consent to the mail clients Microsoft names (Apple Mail, Thunderbird and others) for mail scopes." } else { '' }
+
+    # Custom policies, from the condition sets the collector read. Unread
+    # definitions (section failed, or a results file from before the read)
+    # are a collection gap, never a pass and never a Gap.
+    $customLegacy = @(); $customLow = @(); $customReview = @(); $customUnread = @()
+    if ($customIds.Count -gt 0) {
+        $defsRead = Test-TPSectionCollected $gov 'PermissionGrantPolicyConditions'
+        $defs = @(); $tenantId = ''
+        if ($defsRead) {
+            # Assigned, not wrapped in @(): Get-TPRuleList hands back the list itself.
+            $defs = Get-TPRuleList -Item (Get-TPObjectField -Item $gov -Key 'Data' -Default $null) -Key 'PermissionGrantPolicyConditions'
+            if ($null -eq $defs) { $defs = @() }
+            # "Registered in your tenant" (the built-in low policy) needs this tenant's id; it comes
+            # from the app-permissions collector's /organization read and is used only when it is a GUID.
+            $appPerm = Get-TPRawData -Key 'AAD-AppPermissions'
+            $tid = [string](Get-TPNestedProperty -Object $appPerm -Path 'Data.TenantId' -Default '')
+            if ($tid -match '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { $tenantId = $tid }
+        }
+        foreach ($id in $customIds) {
+            if (-not $defsRead) { $customUnread += $id; continue }
+            $def = @($defs | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') -eq $id }) | Select-Object -First 1
+            $j = Get-TPConsentPolicyEquivalence -Policy $def -TenantId $tenantId
+            switch ($j.Kind) {
+                'Legacy' { $customLegacy += $j }
+                'Low'    { $customLow += $j }
+                default  { $customReview += [ordered]@{ Id = $id; Summary = $j.Summary } }
+            }
+        }
+    }
+
     # Expected state: users cannot consent freely (disabled, or limited to low-impact permissions from
     # verified publishers). The admin consent workflow is a different safeguard that AAD-6.3 owns; it is
     # shown here as related context and never decides this verdict, so one disabled workflow costs one
-    # baseline failure (AAD-6.3), not two.
+    # baseline failure (AAD-6.3), not two. A user needs only one assigned policy to approve a consent
+    # ("each policy is evaluated separately"), so the most permissive one decides.
     $verified = @(); $short = @(); $unknown = @()
+    $unrestricted = ($legacy.Count + $customLegacy.Count) -gt 0
     if ($consentPolicies.Count -eq 0) {
         $verified += 'Users cannot consent to applications (no user consent policy assigned).'
-    } elseif ($unrestrictedConsent) {
-        $short += 'Users can consent to any app permissions. Consent phishing attacks grant attacker apps access to mailbox, files, and contacts without admin awareness.'
-    } elseif ($custom.Count -gt 0) {
-        $unknown += "what user consent allows, because it is governed by a custom permission grant policy ($($custom -join ', ')) that requires manual verification."
+    } elseif ($unrestricted) {
+        if ($legacy.Count -gt 0) {
+            $short += 'Users can consent to any app permissions. Consent phishing attacks grant attacker apps access to mailbox, files, and contacts without admin awareness.'
+        }
+        foreach ($c in $customLegacy) {
+            $short += "Custom permission grant policy $($c.Id) lets users consent to any delegated permission for any app, as the built-in microsoft-user-default-legacy policy does: an include condition set covers every permission (classification all), resource, client, client tenant and publisher without requiring a verified publisher, and no exclude condition set narrows delegated permissions.$(if ($c.CertifiedUnread) { ' Microsoft Graph v1.0 does not return certifiedClientApplicationsOnly (beta only), so a limit to Microsoft 365 certified apps was not read; users can consent to any permission for the apps it covers either way.' })"
+        }
+    } elseif ($customUnread.Count -gt 0 -or $customReview.Count -gt 0 -or $builtInOther.Count -gt 0) {
+        if ($customUnread.Count -gt 0) {
+            $why = if ($null -eq (Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.PermissionGrantPolicyConditions' -Default $null)) { 'a results file from before this read' } else { "section $([string](Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.PermissionGrantPolicyConditions' -Default ''))" }
+            $unknown += "what user consent allows, because the condition sets of the custom permission grant policy ($($customUnread -join ', ')) were not read ($why)."
+        }
+        foreach ($r in $customReview) {
+            $unknown += "what user consent allows under the custom permission grant policy $($r.Id), which matches neither the built-in low policy nor the legacy one and requires manual verification. Its condition sets: $($r.Summary)"
+        }
+        if ($builtInOther.Count -gt 0) {
+            $unknown += "what user consent allows under the Microsoft built-in permission grant policy ($($builtInOther -join ', ')) assigned to users, which this check does not judge and requires manual verification."
+        }
     } elseif ($managed.Count -gt 0) {
         # Partial on purpose: the managed policy is a real, Microsoft-maintained restriction (verified),
         # and still lets users consent to every other delegated permission from any publisher (shortfall).
         $verified += "The Microsoft-managed consent policy ($($managed -join ', ')) blocks user consent to the file, site, mail, calendar, chat, online-meeting, contacts, tasks and people scopes and the legacy mail-protocol scopes Microsoft lists.$mailNote"
         $short += 'Users can still consent to every other user-consentable delegated permission, from any publisher; the baseline expects user consent disabled, or limited to low-impact permissions from verified publishers.'
     } else {
-        $verified += "User consent is limited to low-impact permissions for apps from verified publishers ($($consentPolicies -join ', ')).$mailNote"
+        $builtInLow = @($policyIds | Where-Object { $_ -eq 'microsoft-user-default-low' })
+        if ($builtInLow.Count -gt 0 -or $customLow.Count -eq 0) {
+            $verified += "User consent is limited to low-impact permissions for apps from verified publishers ($($consentPolicies -join ', ')).$mailNote"
+        }
+        foreach ($c in $customLow) {
+            $verified += "Custom permission grant policy $($c.Id) limits user consent to delegated permissions classified low impact, for apps from verified publishers or apps registered in this tenant, as the built-in microsoft-user-default-low policy does (every include condition set read).$(if ($builtInLow.Count -eq 0) { $mailNote })"
+        }
     }
     $context = ''
     if (Test-TPSectionCollected $gov 'ConsentPolicy') {
@@ -1584,11 +1709,113 @@ function Test-TPControlAADUserConsent {
     }
     # Unrestricted consent is a Gap outright; the Microsoft-managed policy's shortfall sits beside a
     # verified restriction and takes the helper's Partial.
-    $shortfallState = if ($managed.Count -gt 0 -and -not $unrestrictedConsent) { 'Auto' } else { 'Gap' }
+    $shortfallState = if ($managed.Count -gt 0 -and -not $unrestricted) { 'Auto' } else { 'Gap' }
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown `
         -ShortfallState $shortfallState -Context $context `
         -CurrentValue $(if ($consentPolicies.Count) { $consentPolicies -join ', ' } else { 'No user consent policy assigned' }) `
         -RequiredValue 'User consent disabled, or limited to low-impact permissions from verified publishers'
+}
+
+# One custom permission grant policy (AAD-6.2) compared with the two built-ins
+# whose meaning Learn documents. A consent matches a policy when it matches at
+# least one include condition set and no exclude condition set; within a set,
+# every condition must hold (permissionGrantPolicy and
+# permissionGrantConditionSet resources, Graph v1.0).
+#   Legacy  an include set allows any delegated permission (permissions all,
+#           classification all, resource any) for any client (client ids,
+#           client tenants and publishers all, verified publisher not
+#           required), and every exclude set is about application
+#           permissions, so none narrows delegated consent.
+#   Low     every include set is delegated, classification low, and limited
+#           to verified publishers or to clients registered in this tenant
+#           (the built-in low policy: "apps from verified publishers and apps
+#           that are registered in your tenant"); exclude sets only narrow it.
+#   Review  anything else, including definitions not returned.
+# A list or flag Graph did not return is unknown, never its documented
+# default. certifiedClientApplicationsOnly is beta only: absent is unknown and
+# does not stop the Legacy match (any permission is allowed either way); a
+# positive true does (the clients are then limited) and leaves the policy for
+# review.
+function Get-TPConsentPolicyEquivalence {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [AllowNull()] [object] $Policy,
+        [AllowEmptyString()] [string] $TenantId = ''
+    )
+    Set-StrictMode -Version Latest
+    $id  = [string](Get-TPObjectField -Item $Policy -Key 'Id' -Default '')
+    $out = [ordered]@{ Id = $id; Kind = 'Review'; CertifiedUnread = $false; Summary = '' }
+    if ($null -eq $Policy) { $out.Summary = 'its definition was not returned by the permission grant policy list.'; return $out }
+    $inc = Get-TPRuleList -Item $Policy -Key 'Includes'
+    $exc = Get-TPRuleList -Item $Policy -Key 'Excludes'
+    $out.Summary = Get-TPConsentConditionSummary -Includes $inc -Excludes $exc -TenantId $TenantId
+    if ($null -eq $inc -or @($inc).Count -eq 0) { return $out }
+
+    $delegated = @('delegated', 'delegatedUserConsentable')
+    $str  = { param($set, $k) [string](Get-TPObjectField -Item $set -Key $k -Default '') }
+    $flag = { param($set, $k) $v = Get-TPObjectField -Item $set -Key $k -Default $null; if ($v -is [bool]) { $v } else { $null } }
+    $all  = { param($set, $k) $v = Get-TPRuleList -Item $set -Key $k; $null -ne $v -and @($v).Count -eq 1 -and [string]@($v)[0] -eq 'all' }
+
+    $wide = @(@($inc) | Where-Object {
+        (& $str $_ 'PermissionType') -in $delegated -and (& $str $_ 'PermissionClassification') -eq 'all' -and
+        (& $all $_ 'Permissions') -and (& $str $_ 'ResourceApplication') -eq 'any' -and
+        (& $all $_ 'ClientApplicationIds') -and (& $all $_ 'ClientApplicationTenantIds') -and (& $all $_ 'ClientApplicationPublisherIds') -and
+        ((& $flag $_ 'ClientApplicationsFromVerifiedPublisherOnly') -eq $false) -and
+        ((& $flag $_ 'CertifiedClientApplicationsOnly') -ne $true)
+    })
+    # $null -eq $exc: the exclude sets were not returned, so nothing is known about what they remove.
+    $narrowing = if ($null -eq $exc) { -1 } else { @(@($exc) | Where-Object { (& $str $_ 'PermissionType') -ne 'application' }).Count }
+    if ($wide.Count -gt 0 -and $narrowing -eq 0) {
+        $out.Kind = 'Legacy'
+        $out.CertifiedUnread = @($wide | Where-Object { $null -eq (& $flag $_ 'CertifiedClientApplicationsOnly') }).Count -gt 0
+        return $out
+    }
+
+    $low = @(@($inc) | Where-Object {
+        $tids = Get-TPRuleList -Item $_ -Key 'ClientApplicationTenantIds'
+        $inTenant = [bool]($TenantId -and $null -ne $tids -and @($tids).Count -gt 0 -and @(@($tids) | Where-Object { [string]$_ -ne $TenantId }).Count -eq 0)
+        (& $str $_ 'PermissionType') -in $delegated -and (& $str $_ 'PermissionClassification') -eq 'low' -and
+        (((& $flag $_ 'ClientApplicationsFromVerifiedPublisherOnly') -eq $true) -or $inTenant)
+    })
+    if ($low.Count -eq @($inc).Count) { $out.Kind = 'Low' }
+    return $out
+}
+
+# A short readable account of a custom policy's condition sets, for the
+# manual-review detail of AAD-6.2. Lists of ids are counted, not printed.
+function Get-TPConsentConditionSummary {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] [object[]] $Includes,
+        [AllowNull()] [object[]] $Excludes,
+        [AllowEmptyString()] [string] $TenantId = ''
+    )
+    Set-StrictMode -Version Latest
+    $list = { param($set, $k)
+        $v = Get-TPRuleList -Item $set -Key $k
+        if ($null -eq $v) { 'not returned' }
+        elseif (@($v).Count -eq 0) { 'none' }
+        elseif (@($v).Count -eq 1 -and [string]@($v)[0] -eq 'all') { 'all' }
+        elseif ($k -eq 'ClientApplicationTenantIds' -and $TenantId -and @(@($v) | Where-Object { [string]$_ -ne $TenantId }).Count -eq 0) { 'this tenant' }
+        else { "$(@($v).Count) listed" } }
+    $one = { param($set)
+        $pt = [string](Get-TPObjectField -Item $set -Key 'PermissionType' -Default '')
+        $cl = [string](Get-TPObjectField -Item $set -Key 'PermissionClassification' -Default '')
+        $ra = [string](Get-TPObjectField -Item $set -Key 'ResourceApplication' -Default '')
+        $vp = Get-TPObjectField -Item $set -Key 'ClientApplicationsFromVerifiedPublisherOnly' -Default $null
+        $raTxt = if (-not $ra) { 'not returned' } elseif ($ra -eq 'any') { 'any' } else { 'one API' }
+        $vpTxt = if ($vp -is [bool]) { if ($vp) { 'yes' } else { 'no' } } else { 'not returned' }
+        "$(if ($pt) { $pt } else { 'type not returned' }) (classification $(if ($cl) { $cl } else { 'not returned' }); permissions $(& $list $set 'Permissions'); resource $raTxt; clients $(& $list $set 'ClientApplicationIds'); client tenants $(& $list $set 'ClientApplicationTenantIds'); publishers $(& $list $set 'ClientApplicationPublisherIds'); verified publishers only $vpTxt)" }
+    $side = { param($sets, $label)
+        if ($null -eq $sets) { return "$label not returned" }
+        $a = @($sets)
+        if ($a.Count -eq 0) { return "$label none" }
+        $shown = @($a | Select-Object -First 3 | ForEach-Object { & $one $_ })
+        $more = if ($a.Count -gt 3) { "; and $($a.Count - 3) more" } else { '' }
+        "$label $($shown -join '; ')$more" }
+    return "$(& $side $Includes 'includes'). $(& $side $Excludes 'excludes')."
 }
 
 # ── AAD-6.3 Admin Consent Workflow Enabled ────────────────────────────────────
@@ -1838,7 +2065,9 @@ function Test-TPControlAADBreakGlass {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'BreakGlassIndicators was not collected (role or Conditional Access data missing); not assessed.'
         return
     }
-    $bgAccounts = @($gov.Data['BreakGlassIndicators'] | Where-Object { $_.CAExcluded -eq $true -and -not $_.Synced })
+    # Get-TPBreakGlassAccounts is the one definition AAD-10.3 and the
+    # detection-rule match also use.
+    $bgAccounts = @(Get-TPBreakGlassAccounts -Indicators $gov.Data['BreakGlassIndicators'])
     $unknownBg  = @($gov.Data['BreakGlassIndicators'] | Where-Object { $null -eq $_.CAExcluded -and -not $_.Synced })
     $allGAs     = @($gov.Data['BreakGlassIndicators'])
     # The requirement is unchanged: excluded from EVERY enabled Conditional
@@ -1878,25 +2107,133 @@ function Test-TPControlAADBreakGlass {
 }
 
 # ── AAD-8.1 PIM Alerts Configured ────────────────────────────────────────────
+# Judges the four PIM security alerts for Microsoft Entra roles that the
+# control names (Get-TPPIMAlertCatalog, RequiredByAAD81) by their alert
+# configuration's isEnabled, read from beta
+# /identityGovernance/roleManagementAlerts/alertConfigurations:
+#   Satisfied     the read completed and all four are present and enabled.
+#   Partial       all four present with a known state, some enabled, some not.
+#   Gap           all four present and disabled.
+#   NotApplicable PIM not available, or whether it is available not recorded;
+#                 the read failed or never ran (a 403 names
+#                 RoleManagementAlert.Read.Directory); an older results file;
+#                 any of the four missing or with no boolean isEnabled; a
+#                 truncated read with all four enabled; or PIM's own
+#                 invalid-license alert active, which says PIM is not licensed
+#                 to raise the others.
+# The alert states (beta /alerts: isActive, incidentCount) are reported, never
+# judged: an active alert is a finding of PIM's, not of this control.
 function Test-TPControlAADPIMAlerts {
     [CmdletBinding()] param()
     $cid = 'AAD-8.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    if (-not $pim -or -not $pim.PIMAvailable) {
+    # Absent, unread or a failed probe means unknown, never "PIM not
+    # available" (Get-TPPIMAvailability).
+    $pimAvailability = Get-TPPIMAvailability -Raw $pim
+    if ($pimAvailability -ne 'Available') {
+        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available (requires Entra P2)' }
+               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -Detail 'PIM not available (requires Entra P2)'; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
     }
-    # PIM alert configuration (Roles assigned outside PIM / Redundant roles /
-    # Stale assignments) requires GET /beta/privilegedAccess/aadRoles/alerts,
-    # which is not collected — this control has no programmatic check today.
-    # It must emit NotApplicable, never Partial: Partial is worth 0.5 toward
-    # the compliance score, so an unconditional Partial here handed every
-    # Entra P2 tenant free credit for a verdict the tool never computed.
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-        -Title "$($ctrl.Title) (Manual review required)" -Severity 'Medium' -FrameworkIds $cit `
-        -Detail 'This control requires manual verification — PIM alert configuration is not exposed to the APIs this assessment uses. Verify in PIM > Alerts: Roles assigned outside PIM, Redundant roles, Stale assignments.' `
-        -Remediation $ctrl.Remediation
+    $perm   = 'RoleManagementAlert.Read.Directory'
+    $common = @{ Category = $ctrl.Category; Title = $ctrl.Title; FrameworkIds = $cit }
+    $catalog = @(Get-TPPIMAlertCatalog)
+    $nameOf  = { param($type) $hit = @($catalog | Where-Object { $_.AlertType -eq $type }) | Select-Object -First 1; if ($hit) { [string]$hit.PortalName } else { $type } }
+
+    # What a section's read established: Collected, Truncated, '' (a results
+    # file from before the read, which has no such section) or a failure.
+    $stateOf = {
+        param($section)
+        $s = [string](Get-TPNestedProperty -Object $pim -Path "Data.SectionStatus.$section" -Default '')
+        if (-not $s -and (Test-TPSectionCollected $pim $section)) { $s = 'Collected' }
+        $s
+    }
+    $whyNot = {
+        param($section, $source, $state)
+        if (-not $state) { return "$section was not read: this results file predates the PIM alert read; not assessed." }
+        if ($state -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope $perm)) { return (Get-TPConsentMissingDetail -Scope $perm) }
+        Get-TPSectionNotCollectedDetail -Raw $pim -Section $section -CollectorSource $source
+    }
+
+    # Alert states, for the Detail. Read separately; a failure here does not
+    # block the verdict on the configurations.
+    $alertState = & $stateOf 'PIMAlerts'
+    $alerts = @()
+    $alertNote = ''
+    if ($alertState -in @('Collected', 'Truncated')) {
+        $alerts = @(@(Get-TPNestedProperty -Object $pim -Path 'Data.PIMAlerts' -Default @()) | Where-Object { $null -ne $_ })
+        $activeRows = @($alerts | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsActive' -Default $null) -eq $true })
+        $activeText = @($activeRows | ForEach-Object {
+            $n = Get-TPObjectField -Item $_ -Key 'IncidentCount' -Default $null
+            $label = & $nameOf ([string](Get-TPObjectField -Item $_ -Key 'AlertType' -Default ''))
+            if (-not $label) { $label = 'an alert this assessment does not recognize' }
+            if ($null -ne $n) { "$label ($n incident(s))" } else { "$label (incident count not returned)" }
+        })
+        $alertNote = if ($activeText.Count -gt 0) { " Active PIM alerts: $($activeText -join '; ')." }
+                     else { " No PIM alert is active$(if ($alertState -eq 'Truncated') { ' on the pages read (the alert list was cut at the page cap)' })." }
+        # PIM's own license alert: while it is active, PIM says the tenant is
+        # not licensed for the alerts this control judges.
+        $invalid = @($activeRows | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'AlertType' -Default '') -eq 'InvalidLicenseAlert' })
+        if ($invalid.Count -gt 0) {
+            Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
+                -Detail "PIM reports its own alert as active: '$(& $nameOf 'InvalidLicenseAlert')'. PIM security alerts need Microsoft Entra ID P2 or Microsoft Entra ID Governance, so whether the four alerts this control names are configured is not assessed until the license is in place.$alertNote"
+            return
+        }
+    } else {
+        $alertWhy = if (-not $alertState) { 'this results file predates the read' }
+                    elseif ($alertState -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope $perm)) { "admin consent for $perm has not been granted" }
+                    else { [string](Get-TPNestedProperty -Object $pim -Path 'Data.SectionErrors.PIMAlerts' -Default '') }
+        $alertNote = " Alert states were not read$(if ($alertWhy) { " ($($alertWhy.TrimEnd('.')))" })."
+    }
+
+    $cfgState = & $stateOf 'PIMAlertConfigurations'
+    if ($cfgState -notin @('Collected', 'Truncated')) {
+        Add-TPFinding -ControlId $cid @common -State 'NotApplicable' -Detail (& $whyNot 'PIMAlertConfigurations' 'AAD-PIM-AlertConfigurations' $cfgState)
+        return
+    }
+    $rows = @(@(Get-TPNestedProperty -Object $pim -Path 'Data.PIMAlertConfigurations' -Default @()) | Where-Object { $null -ne $_ })
+    $enabled = @(); $disabled = @(); $unknown = @(); $missing = @()
+    foreach ($c in @($catalog | Where-Object { $_.RequiredByAAD81 })) {
+        $match = @($rows | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'AlertType' -Default '') -eq $c.AlertType })
+        if ($match.Count -eq 0) { $missing += $c.PortalName; continue }
+        $values = @($match | ForEach-Object { Get-TPObjectField -Item $_ -Key 'IsEnabled' -Default $null })
+        if (@($values | Where-Object { $_ -isnot [bool] }).Count -gt 0 -or $values.Count -eq 0) { $unknown += $c.PortalName }
+        elseif (@($values | Where-Object { -not $_ }).Count -eq 0) { $enabled += $c.PortalName }
+        elseif (@($values | Where-Object { $_ }).Count -eq 0) { $disabled += $c.PortalName }
+        else { $unknown += $c.PortalName }
+    }
+    $quote = { param($list) (@($list | ForEach-Object { "'$_'" })) -join ', ' }
+    $required = "All four PIM alerts enabled: $(& $quote @($catalog | Where-Object { $_.RequiredByAAD81 } | ForEach-Object PortalName))"
+    $offNote = ' PIM does not raise a disabled alert, so the condition it watches for goes unreported.'
+    if ($missing.Count -gt 0 -or $unknown.Count -gt 0) {
+        $parts = @()
+        if ($missing.Count -gt 0) { $parts += "no configuration was returned for $(& $quote $missing)$(if ($cfgState -eq 'Truncated') { ' (the list was cut at the page cap)' })" }
+        if ($unknown.Count -gt 0) { $parts += "the enabled state of $(& $quote $unknown) was not returned" }
+        Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
+            -Detail "PIM alert configurations were read ($($rows.Count) returned), but $($parts -join ', and '), so whether all four alerts are enabled could not be determined; not assessed.$alertNote"
+        return
+    }
+    $current = "Enabled: $(if ($enabled.Count) { & $quote $enabled } else { 'none' }). Disabled: $(if ($disabled.Count) { & $quote $disabled } else { 'none' })."
+    if ($disabled.Count -eq 0) {
+        if ($cfgState -ne 'Collected') {
+            Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
+                -Detail "The four PIM alerts read are enabled, but the configuration list was cut at the page cap, so the read did not complete; not assessed.$alertNote"
+            return
+        }
+        Add-TPFinding -ControlId $cid @common -State 'Satisfied' -Severity 'Informational' `
+            -Detail "All four PIM security alerts for Microsoft Entra roles are enabled: $(& $quote $enabled). PIM scans for these conditions and raises an alert when one occurs.$alertNote" `
+            -CurrentValue $current
+    } elseif ($enabled.Count -gt 0) {
+        Add-TPFinding -ControlId $cid @common -State 'Partial' -Severity $ctrl.Severity `
+            -Detail "$($enabled.Count) of the four PIM security alerts are enabled; $(& $quote $disabled) $(if ($disabled.Count -eq 1) { 'is' } else { 'are' }) disabled.$offNote$alertNote" `
+            -CurrentValue $current -RequiredValue $required -Remediation $ctrl.Remediation
+    } else {
+        Add-TPFinding -ControlId $cid @common -State 'Gap' -Severity $ctrl.Severity `
+            -Detail "All four PIM security alerts this control names are disabled: $(& $quote $disabled).$offNote$alertNote" `
+            -CurrentValue $current -RequiredValue $required -Remediation $ctrl.Remediation
+    }
 }
 
 # ── AAD-8.2 Access Reviews for Privileged Roles ───────────────────────────────
@@ -1905,9 +2242,12 @@ function Test-TPControlAADAccessReviews {
     $cid = 'AAD-8.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    if (-not $pim -or -not $pim.PIMAvailable) {
+    $pimAvailability = Get-TPPIMAvailability -Raw $pim
+    if ($pimAvailability -ne 'Available') {
+        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available — access reviews require Entra P2' }
+               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -Detail 'PIM not available — access reviews require Entra P2'; return
+            -Title $ctrl.Title -Detail $why; return
     }
     # Access review definitions need the AccessReview.Read.All scope, which is a
     # re-consent scope (like AAD-11.3 / DEF-4.6). Until the enterprise app is
@@ -2035,14 +2375,50 @@ function Test-TPControlAADPasswordless {
     }
 }
 
+# AAD-10.1 context: how many users Identity Protection lists as at risk or
+# confirmed compromised (AAD-AuthPolicies Data.RiskyUsers). A sentence only
+# when the list was read (Collected, or Truncated with the counts as lower
+# bounds and the pages named); '' otherwise. Counts only, never an account. It
+# never changes the verdict.
+function Get-TPRiskyUserNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    Set-StrictMode -Version Latest
+    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
+    $status = [string](Get-TPNestedProperty -Object $auth -Path 'Data.SectionStatus.RiskyUsers' -Default '')
+    if ($status -notin @('Collected', 'Truncated')) { return '' }
+    $ru = Get-TPNestedProperty -Object $auth -Path 'Data.RiskyUsers' -Default $null
+    if ($null -eq $ru) { return '' }
+    $byLevel = { param($key)
+        $c = Get-TPObjectField -Item $ru -Key $key -Default $null
+        $parts = @(foreach ($l in @('high', 'medium', 'low', 'hidden', 'none', 'other')) {
+            $n = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $c -Key $l -Default $null)
+            if ($n) { "$l $n" } })
+        if ($parts.Count) { " ($($parts -join ', '))" } else { '' } }
+    $atRisk = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'AtRiskTotal' -Default $null)
+    $comp   = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'ConfirmedCompromisedTotal' -Default $null)
+    if ($null -eq $atRisk -or $null -eq $comp) { return '' }
+    $lower = if ($status -eq 'Truncated') { 'at least ' } else { '' }
+    $text = "Identity Protection context: $lower$atRisk user(s) are at risk$(& $byLevel 'AtRisk') and $lower$comp confirmed compromised$(& $byLevel 'ConfirmedCompromised') in the risky users list (counts only)."
+    if ($status -eq 'Truncated') {
+        $pages = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'Pages' -Default $null)
+        $text += " Counted from $(if ($null -ne $pages) { "$pages page$(if ($pages -ne 1) { 's' })" } else { 'the pages read' }), truncated."
+    }
+    return $text
+}
+
 # ── AAD-10.1 Identity Protection Risky User Workflow ─────────────────────────
 function Test-TPControlAADIdentityProtection {
     [CmdletBinding()] param()
     $cid = 'AAD-10.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
+    # Context only: appended to the Detail, never part of the verdict.
+    $riskNote = Get-TPRiskyUserNote
+    $riskNote = if ($riskNote) { " $riskNote" } else { '' }
     if ((Get-TPSecurityDefaultsState) -eq $true) {
         Add-TPSecurityDefaultsFinding -ControlId $cid -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -State 'Gap' -Severity $ctrl.Severity `
-            -Detail 'No Conditional Access user risk policy can be turned on while Security Defaults is enabled, and Security Defaults has no configurable user risk policy of its own (Microsoft lists user and sign-in risk-based policies as what organizations with Microsoft Entra ID P2 add after moving to Conditional Access), so neither provides an automated response to user risk. The legacy Identity Protection user risk policy (retiring October 1, 2026) is not read by this tool.' `
+            -Detail "No Conditional Access user risk policy can be turned on while Security Defaults is enabled, and Security Defaults has no configurable user risk policy of its own (Microsoft lists user and sign-in risk-based policies as what organizations with Microsoft Entra ID P2 add after moving to Conditional Access), so neither provides an automated response to user risk. The legacy Identity Protection user risk policy (retiring October 1, 2026) is not read by this tool.$riskNote" `
             -CurrentValue 'Security Defaults enabled; no Conditional Access user risk policy in force' -RequiredValue 'Enabled CA policy with a user risk condition' `
             -Remediation $ctrl.Remediation -NeedsConditionalAccess
         return
@@ -2059,12 +2435,12 @@ function Test-TPControlAADIdentityProtection {
     if ($userRiskPolicies.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.' `
+            -Detail "User risk CA policy is active — Identity Protection risk signals are actioned automatically.$riskNote" `
             -CurrentValue "Enabled user risk policies: $((@($userRiskPolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)' `
+            -Detail "No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)$riskNote" `
             -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue 'An enabled user risk Conditional Access policy' `
             -Remediation $ctrl.Remediation
     }
@@ -2184,6 +2560,33 @@ function Test-TPControlAADPrivCloudOnly {
 }
 
 # ── AAD-10.3 Emergency Access Account Monitoring ─────────────────────────────
+# Judges whether an enabled alert rule names each emergency access account the
+# assessment identifies (AAD-7.2's definition, Get-TPBreakGlassAccounts), on
+# three surfaces: Microsoft Defender XDR custom detection rules (Graph,
+# AAD-IdentityGovernance Data.DetectionRules), and Microsoft Sentinel analytics
+# rules and Azure Monitor log search alert rules (Azure Resource Manager,
+# Azure-Monitoring). Each collector matched the rules' query text against each
+# account's object ID and user principal name (Get-TPQueryAccountMention) and
+# kept only the result, never the query. A rule counts for an account when it
+# names the account in a counted position, is enabled (Defender XDR status
+# 'enabled'; Sentinel and Azure Monitor enabled returned as $true), came from a
+# list read in full, is of a kind that alerts on a query (Sentinel Scheduled;
+# Azure Monitor LogAlert, the default when no kind is returned) and, for Azure
+# Monitor, names at least one action group. A rule of a kind the API version
+# read does not document is counted and reported, never credited.
+#   Satisfied     every identified account is named by a counting rule on some
+#                 surface; the rules and their surfaces are named.
+#   Partial       some accounts are, the others are named by no rule that could
+#                 count, no account is undecided, and every surface was either
+#                 read in full or not read at all (each one not read is named).
+#   NotApplicable everything else, never a Gap: no account identified; the
+#                 accounts not read; an account named by a rule that could not
+#                 be judged (enabled state or action group not returned, an
+#                 undocumented kind, a list not read in full); a surface read
+#                 in part; or no account named. A surface read in full still
+#                 shows only what the signed-in account or app may see, so "no
+#                 rule here" is not "no alert" (owner decision pending on
+#                 whether a tenant read in full with no rule becomes a Gap).
 function Test-TPControlAADBreakGlassMonitoring {
     [CmdletBinding()] param()
     $cid = 'AAD-10.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
@@ -2191,14 +2594,175 @@ function Test-TPControlAADBreakGlassMonitoring {
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
     if (-not $gov -or -not $gov.Success) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -Detail 'Identity governance data not collected'; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail 'Identity governance data not collected'; return
     }
-    # Whether an alert fires on a break-glass sign-in is configured in
-    # Sentinel / Defender XDR / a log-analytics rule, none of which this tool
-    # reads. It used to PASS whenever two break-glass accounts existed —
-    # "Verify sign-in alerts are configured" beside a Satisfied verdict.
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title "$($ctrl.Title) (Manual review required)" -FrameworkIds $cit `
-        -Detail 'This control requires manual verification — sign-in alerting for break-glass accounts lives in Microsoft Sentinel, Defender XDR or Azure Monitor, which this assessment does not read. Confirm an alert rule fires on any sign-in by each break-glass account.'
+    $common = @{ Category = $ctrl.Category; Title = $ctrl.Title; FrameworkIds = $cit }
+    if (-not (Test-TPSectionCollected $gov 'BreakGlassIndicators')) {
+        Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
+            -Detail 'BreakGlassIndicators was not collected (role or Conditional Access data missing), so the emergency access accounts could not be identified; sign-in monitoring not assessed.'
+        return
+    }
+    # One entry per account (the indicator rows repeat per role assignment),
+    # keyed as the collectors key their checked IDs: the object ID as a
+    # lowercase GUID.
+    $accounts = [ordered]@{}
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($row in @(Get-TPBreakGlassAccounts -Indicators @(Get-TPNestedProperty -Object $gov -Path 'Data.BreakGlassIndicators' -Default @()))) {
+        $raw = [string](Get-TPObjectField -Item $row -Key 'PrincipalId' -Default '')
+        $g = [guid]::Empty
+        $key = if ([guid]::TryParse($raw, [ref]$g)) { $g.ToString() } else { $raw.ToLowerInvariant() }
+        if (-not $key -or -not $seen.Add($key)) { continue }
+        $dn  = [string](Get-TPObjectField -Item $row -Key 'DisplayName' -Default '')
+        $upn = [string](Get-TPObjectField -Item $row -Key 'UPN' -Default '')
+        $accounts[$key] = if ($dn -and $upn) { "$dn ($upn)" } elseif ($upn) { $upn } elseif ($dn) { $dn } else { $key }
+    }
+    if ($accounts.Count -eq 0) {
+        Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
+            -Detail 'No emergency access account was identified (a Global Administrator not synchronized from on-premises and excluded from every enabled Conditional Access policy that reaches it), so there is no account whose sign-in monitoring to judge. AAD-7.2 reports whether such accounts exist.'
+        return
+    }
+
+    # Per account: the rules that count, the reasons it could not be decided,
+    # and notes (a rule not enabled, a mention that is not counted, a rule
+    # that cannot alert).
+    $covered   = @{}; $undecided = @{}; $notes = [System.Collections.Generic.List[string]]::new()
+    foreach ($k in $accounts.Keys) { $covered[$k] = [System.Collections.Generic.List[string]]::new(); $undecided[$k] = [System.Collections.Generic.List[string]]::new() }
+    $readText   = [System.Collections.Generic.List[string]]::new()   # what each surface read
+    $partial    = [System.Collections.Generic.List[string]]::new()   # surfaces read in part (block a Partial)
+    $unreadText = [System.Collections.Generic.List[string]]::new()   # surfaces not read at all
+    $ids = { param($r, $field) @(@(Get-TPObjectField -Item $r -Key $field -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() }) }
+    $quote = { param([string] $n, [string] $fallback) if ($n) { "'$n'" } else { "'$fallback'" } }
+    # One rule's verdict for the accounts it names. $credit: it counts;
+    # $why: it would count but cannot be judged ('' when it cannot count).
+    $apply = {
+        param($r, [string] $label, [bool] $credit, [string] $why, [string] $offNote)
+        foreach ($k in @(& $ids $r 'MatchedPrincipalIds')) {
+            if (-not $accounts[$k]) { continue }
+            if ($credit) { $covered[$k].Add($label) }
+            elseif ($why) { $undecided[$k].Add("$label $why") }
+            elseif ($offNote) { $notes.Add("$($accounts[$k]) is named in $label, $offNote") }
+        }
+        foreach ($k in @(& $ids $r 'NotCountedPrincipalIds')) {
+            if ($accounts[$k]) { $notes.Add("$($accounts[$k]) is mentioned in $label only where the mention is not counted (an exclusion, not(...), or a let statement)") }
+        }
+    }
+
+    # Defender XDR custom detection rules (Graph).
+    $xState = [string](Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.DetectionRules' -Default '')
+    if ($xState -notin @('Collected', 'Truncated')) {
+        $why = if (-not $xState) { 'Defender XDR custom detection rules were not read: this results file predates the read.' }
+               elseif ($xState -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope 'CustomDetection.Read.All')) { Get-TPConsentMissingDetail -Scope 'CustomDetection.Read.All' }
+               else { Get-TPSectionNotCollectedDetail -Raw $gov -Section 'DetectionRules' -CollectorSource 'AAD-DetectionRules' }
+        $unreadText.Add($why)
+    } else {
+        $xRules = @(@(Get-TPNestedProperty -Object $gov -Path 'Data.DetectionRules' -Default @()) | Where-Object { $null -ne $_ })
+        $xChecked = @(@(Get-TPNestedProperty -Object $gov -Path 'Data.DetectionRulesCheckedIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() })
+        $readText.Add("Defender XDR: $($xRules.Count) custom detection rule(s) read$(if ($xState -eq 'Truncated') { ' (the list was cut at the page cap)' })")
+        if ($xState -eq 'Truncated') { $partial.Add('Defender XDR: the rule list was cut at the page cap') }
+        if (@($xRules | Where-Object { $q = Get-TPObjectField -Item $_ -Key 'QueryRead' -Default $null; -not ($q -is [bool] -and $q) }).Count -gt 0) {
+            $partial.Add('Defender XDR: the query of one or more rules was not returned, so those rules could not be matched')
+        }
+        foreach ($r in $xRules) {
+            $label = "$(& $quote ([string](Get-TPObjectField -Item $r -Key 'DisplayName' -Default '')) ([string](Get-TPObjectField -Item $r -Key 'Id' -Default '?'))) (Defender XDR)"
+            $on = [string](Get-TPObjectField -Item $r -Key 'Status' -Default '') -eq 'enabled'
+            $credit = $on -and $xState -eq 'Collected'
+            $why = if ($on -and -not $credit) { 'is enabled, but its list was cut at the page cap' } else { '' }
+            & $apply $r $label $credit $why 'which is not enabled'
+        }
+        foreach ($k in $accounts.Keys) { if ($xChecked -notcontains $k) { $undecided[$k].Add('not matched against the Defender XDR rules') } }
+    }
+
+    # Microsoft Sentinel analytics rules and Azure Monitor log search alert
+    # rules (Azure Resource Manager).
+    $az  = Get-TPRawData -Key 'Azure-Monitoring'
+    $sum = Get-TPAzureMonitoringSummary -Raw $az
+    if ($sum.SentinelRules.State -in @('NotRead', 'NotVisible') -and $sum.AzureMonitor.State -in @('NotRead', 'NotVisible')) {
+        $unreadText.Add("Microsoft Sentinel analytics rules and Azure Monitor log search alert rules were not read. $($sum.SentinelRules.Text)")
+    } else {
+        $azChecked = @(@(Get-TPNestedProperty -Object $az -Path 'Data.BreakGlassCheckedIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() })
+        $readText.Add("Azure: $($sum.Subscriptions.Text)")
+        $listOf = @{}
+        foreach ($w in @(Get-TPNestedProperty -Object $az -Path 'Data.Workspaces' -Default @())) { $listOf["w|$([string](Get-TPObjectField -Item $w -Key 'Workspace' -Default ''))"] = [string](Get-TPObjectField -Item $w -Key 'AlertRuleList' -Default '') }
+        foreach ($s in @(Get-TPNestedProperty -Object $az -Path 'Data.Subscriptions' -Default @())) { $listOf["s|$([string](Get-TPObjectField -Item $s -Key 'Subscription' -Default ''))"] = [string](Get-TPObjectField -Item $s -Key 'AzureMonitorRuleList' -Default '') }
+        $undocumented = [System.Collections.Generic.List[string]]::new()
+
+        foreach ($surface in @('SentinelRules', 'AzureMonitor')) {
+            $isSentinel = $surface -eq 'SentinelRules'
+            $name = if ($isSentinel) { 'Microsoft Sentinel' } else { 'Azure Monitor' }
+            if ($sum[$surface].State -in @('NotRead', 'NotVisible')) { $unreadText.Add("$name rules were not read. $($sum[$surface].Text)"); continue }
+            $readText.Add($sum[$surface].Text)
+            if ($sum[$surface].State -ne 'Complete') { $partial.Add("$name rules were not read in full") }
+            $rows = @(@(Get-TPNestedProperty -Object $az -Path $(if ($isSentinel) { 'Data.SentinelRules' } else { 'Data.AzureMonitorRules' }) -Default @()) | Where-Object { $null -ne $_ })
+            $queryMissing = $false
+            foreach ($r in $rows) {
+                $kind = [string](Get-TPObjectField -Item $r -Key 'Kind' -Default '')
+                $class = if ($isSentinel) { Get-TPSentinelRuleKindClass -Kind $kind } else { Get-TPLogAlertRuleKindClass -Kind $kind }
+                $where = if ($isSentinel) { [string](Get-TPObjectField -Item $r -Key 'Workspace' -Default '') } else { [string](Get-TPObjectField -Item $r -Key 'Subscription' -Default '') }
+                $full = $listOf[$(if ($isSentinel) { "w|$where" } else { "s|$where" })] -eq 'Collected'
+                $label = "$(& $quote ([string](Get-TPObjectField -Item $r -Key 'DisplayName' -Default '')) '(no name)') ($name, $where)"
+                $enabled = Get-TPObjectField -Item $r -Key 'Enabled' -Default $null
+                $group = if ($isSentinel) { $true } else { Get-TPObjectField -Item $r -Key 'HasActionGroup' -Default $null }
+                $alerts = if ($isSentinel) { $class -eq 'Query' } else { $class -eq 'Alert' }
+                $q = Get-TPObjectField -Item $r -Key 'QueryRead' -Default $null
+                if (-not ($q -is [bool] -and $q) -and $class -ne $(if ($isSentinel) { 'NoQuery' } else { 'NotAlert' }) -and -not ($enabled -is [bool] -and -not $enabled)) { $queryMissing = $true }
+                $credit = $false; $why = ''; $off = ''
+                if ($enabled -is [bool] -and -not $enabled) { $off = 'which is not enabled' }
+                elseif (-not $isSentinel -and $class -eq 'NotAlert') { $off = 'a LogToMetric rule, which writes a metric and raises no alert' }
+                elseif ($group -is [bool] -and -not $group) { $off = 'which names no action group, so it notifies no one' }
+                elseif ($class -eq 'Undocumented') { $why = "is of kind '$kind', which the API version read does not document, so it is not credited" }
+                elseif (-not ($enabled -is [bool])) { $why = 'did not return whether it is enabled' }
+                elseif (-not ($group -is [bool])) { $why = 'did not return its action groups' }
+                elseif (-not $full) { $why = 'is enabled, but its list was not read in full' }
+                elseif ($alerts) { $credit = $true }
+                & $apply $r $label $credit $why $off
+            }
+            if ($queryMissing) { $partial.Add("$($name): the query of one or more rules was not returned, so those rules could not be matched") }
+            $kinds = Get-TPNestedProperty -Object $az -Path $(if ($isSentinel) { 'Data.SentinelRuleKinds' } else { 'Data.AzureMonitorRuleKinds' }) -Default $null
+            if ($kinds -is [System.Collections.IDictionary]) {
+                foreach ($k in @($kinds.Keys | Sort-Object)) {
+                    $c = if ($isSentinel) { Get-TPSentinelRuleKindClass -Kind ([string]$k) } else { Get-TPLogAlertRuleKindClass -Kind $(if ($k -eq '(not returned)') { '' } else { [string]$k }) }
+                    if ($c -eq 'Undocumented') { $undocumented.Add("$name $k ($($kinds[$k]))") }
+                }
+            }
+        }
+        if ($undocumented.Count -gt 0) { $notes.Add("rules of a kind the API version read does not document were counted, not credited: $($undocumented -join ', ')") }
+        foreach ($k in $accounts.Keys) { if ($azChecked -notcontains $k) { $undecided[$k].Add('not matched against the Azure rules') } }
+    }
+
+    $yes = [System.Collections.Generic.List[string]]::new(); $no = [System.Collections.Generic.List[string]]::new(); $unsure = [System.Collections.Generic.List[string]]::new()
+    foreach ($k in $accounts.Keys) {
+        if ($covered[$k].Count -gt 0) { $yes.Add("$($accounts[$k]) by $(@($covered[$k] | Select-Object -Unique) -join ', ')") }
+        elseif ($undecided[$k].Count -gt 0) { $unsure.Add("$($accounts[$k]) ($(@($undecided[$k] | Select-Object -Unique) -join '; '))") }
+        else { $no.Add($accounts[$k]) }
+    }
+    $read     = "Read: $($readText -join '. ')"
+    if ($readText.Count -eq 0) { $read = 'No alert rule surface was read' }
+    $current  = "Emergency access accounts named in an enabled alert rule: $($yes.Count) of $($accounts.Count)"
+    $required = 'An enabled alert rule on any sign-in by each emergency access account'
+    $caveat   = ' The match reads each rule''s query text for the account''s object ID or user principal name; a rule that names the account concerns its activity, so confirm in the portal that it alerts on every sign-in, and for a Microsoft Sentinel or Azure Monitor rule that its workspace receives the Microsoft Entra sign-in logs.'
+    $sight    = ' Each list shows only the rules the signed-in account or app is permitted to see, so an alert configured out of its sight is not seen here.'
+    $noteText = if ($notes.Count -gt 0) { " $(@($notes | Select-Object -Unique) -join '; ')." } else { '' }
+    $unread   = if ($unreadText.Count -gt 0) { " Not read: $($unreadText -join ' ')" } else { '' }
+    $role     = if ($sum.RoleHint) { " $($sum.RoleHint)" } else { '' }
+    if ($yes.Count -eq $accounts.Count) {
+        Add-TPFinding -ControlId $cid @common -State 'Satisfied' -Severity 'Informational' `
+            -Detail "Every emergency access account identified is named in an enabled alert rule: $($yes -join '; '). $read.$caveat" `
+            -CurrentValue $current
+    } elseif ($yes.Count -gt 0 -and $unsure.Count -eq 0 -and $partial.Count -eq 0) {
+        Add-TPFinding -ControlId $cid @common -State 'Partial' -Severity $ctrl.Severity `
+            -Detail "Named in an enabled rule: $($yes -join '; '). Not named in any enabled rule: $($no -join '; ').$noteText A sign-in by an account no rule names raises no alert from these rules. $read.$unread$sight$role$caveat" `
+            -CurrentValue $current -RequiredValue $required -Remediation $ctrl.Remediation
+    } else {
+        $parts = @()
+        if ($yes.Count -gt 0) { $parts += "named in an enabled rule: $($yes -join '; ')" }
+        if ($no.Count -gt 0 -and $readText.Count -gt 0) { $parts += "not named in any enabled rule read: $($no -join '; ')" }
+        if ($unsure.Count -gt 0) { $parts += "not decided: $($unsure -join '; ')" }
+        foreach ($p in $partial) { $parts += $p }
+        $lead = if ($parts.Count -gt 0) { "$($parts -join '; ')." } else { '' }
+        Add-TPFinding -ControlId $cid @common -State 'NotApplicable' `
+            -Detail "$lead$noteText Whether every emergency access account's sign-in raises an alert could not be determined; not assessed. $read.$unread$sight$role".Trim() `
+            -CurrentValue $current
+    }
 }
 
 # ── AAD-10.4 User Sign-in Frequency Session Control ─────────────────────────

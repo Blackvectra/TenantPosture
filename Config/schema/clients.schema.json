@@ -79,6 +79,10 @@
         "SkipPowerPlatform": {
           "type": "boolean"
         },
+        "SkipAzure": {
+          "type": "boolean",
+          "description": "Optional. Skip the Azure Resource Manager read (Microsoft Sentinel analytics rules and data connectors, Azure Monitor log search alert rules) that AAD-10.3 and PVW-3.1 use. Absent is false."
+        },
         "SkipDNS": {
           "type": "boolean"
         },

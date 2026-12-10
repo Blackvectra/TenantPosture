@@ -335,7 +335,7 @@ Unified audit logs are forwarded to a SIEM (Microsoft Sentinel, Splunk, etc.) fo
 Portal-only audit log access is limited to 90-180 days and requires manual querying. SIEM export enables long-term retention, correlation, and automated alerting.
 
 **Remediation:**
-Connect Microsoft Sentinel M365 data connector, or use Defender XDR > Settings > Microsoft Defender XDR > Audit log export.
+In Microsoft Sentinel, connect the Microsoft 365 (formerly Office 365) data connector with the Exchange, SharePoint and Teams data types enabled, or forward the audit log to another SIEM. The assessment reads the Sentinel connector through Azure Resource Manager when the custom Azure role in Onboard/TenantPosture-AzureMonitoringReader.json is assigned; another SIEM is confirmed manually.
 
 **Framework mappings:**
 
