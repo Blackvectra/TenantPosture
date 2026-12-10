@@ -48,12 +48,13 @@ function Test-TPRoleSectionCollected {
 #
 # Invoke-TPCollectAADRoles builds $roleMap from a SEPARATE roleDefinitions
 # sub-query; when that query fails, the catch only registers an exception (no
-# SectionStatus flag for it), RoleDefinitionName falls back to the bare GUID
-# for every assignment, and IsPriv is computed against that GUID so it never
-# matches a role name — every name-based privileged-role filter then matches
-# nothing while RoleAssignments itself still reports 'Collected', because the
-# assignments read succeeded. The GUID-shaped name is the only evaluator-side
-# signal of that failure without a collector change.
+# SectionStatus flag for it) and RoleDefinitionName falls back to the bare GUID
+# for every assignment, while RoleAssignments itself still reports 'Collected',
+# because the assignments read succeeded. IsPriv does not depend on the name
+# (the collector keys it on the role template id), but every filter that
+# matches a role by display name (AAD-11.2's name list, AAD-3.6, the
+# 'Global Administrator' checks) then matches nothing. The GUID-shaped name is
+# the only evaluator-side signal of that failure without a collector change.
 function Test-TPRoleNamesResolved {
     [CmdletBinding()]
     param([AllowNull()] $Assignments)

@@ -49,7 +49,7 @@ function Get-TPAccountLifecycleCatalog {
             Why = 'A role left on a disabled account comes back with it the moment the account is re-enabled, by mistake or by an attacker who can re-enable it.' }
         [ordered]@{ Id = 'L3'; Group = 'Leaver'; Title = 'Disabled accounts whose mailbox still forwards mail'
             Why = 'Mail sent to a person who has left keeps flowing to wherever their mailbox forwards it, which may be outside the organization.' }
-        [ordered]@{ Id = 'L4'; Group = 'Leaver'; Title = 'Enabled member accounts with no sign-in in 35 days'
+        [ordered]@{ Id = 'L4'; Group = 'Leaver'; Title = "Enabled member accounts with no sign-in in $(Get-TPInactiveAccountDays) days"
             Why = 'An account nobody signs in to is often a departure that was not processed; while enabled it can still be signed in to with its password.' }
         [ordered]@{ Id = 'D1'; Group = 'DirectAccess'; Title = 'Licenses assigned directly rather than through a group'
             Why = 'A license assigned directly is not removed when the person leaves the group that should grant it, so it is easy to miss when they change role or leave.' }
@@ -283,18 +283,19 @@ function Get-TPAccountLifecycle {
     } else {
         $invData = Get-TPObjectField -Item $inv -Key 'Data' -Default $null
         $threshold = [string](Get-TPObjectField -Item $invData -Key 'StaleMembersThresholdDays' -Default '')
-        $current = ($threshold -eq '35')
+        $limit = Get-TPInactiveAccountDays
+        $current = ($threshold -eq [string]$limit)
         $undetermined = 0
         [void][int]::TryParse([string](Get-TPObjectField -Item $invData -Key 'StaleMembersUndetermined' -Default '0'), [ref]$undetermined)
         $rows = foreach ($s in @(& $list $invData 'StaleMembers')) {
             $lic = if ((Get-TPObjectField -Item $s -Key 'HasLicense' -Default $null) -eq $true) { 'Licensed' } else { 'Unlicensed or not known' }
-            $basis = [string](Get-TPObjectField -Item $s -Key 'LastSignInBasis' -Default '')
+            $basis = if ($current) { Get-TPStaleMemberEvidence -Row $s } else { [string](Get-TPObjectField -Item $s -Key 'LastSignInBasis' -Default '') }
             & $acct ([string](Get-TPObjectField -Item $s -Key 'DisplayName' -Default '')) ([string](Get-TPObjectField -Item $s -Key 'UPN' -Default '')) ("$lic. " + $(if ($basis) { $basis.Substring(0, 1).ToUpperInvariant() + $basis.Substring(1) + '.' } else { '' })).Trim()
         }
         $notes = [System.Collections.Generic.List[string]]::new()
-        if (-not $current) { $notes.Add('This results file predates the 35-day read and recorded only accounts idle for 90 days or more, so accounts inactive for 36 to 90 days may be missing.') }
+        if (-not $current) { $notes.Add("This results file predates the $limit-day read and recorded only accounts idle for 90 days or more, so accounts inactive for $($limit + 1) to 90 days may be missing.") }
         if ($undetermined -gt 0) { $notes.Add("$undetermined account(s) have no sign-in and no readable creation date, so whether they are inactive is not known; they are not listed.") }
-        $notes.Add('An account counts when its last sign-in, or its last successful sign-in, is more than 35 days old, or it never signed in and was created more than 35 days ago (DISA Microsoft Entra ID STIG V-270204, the rule AAD-12.3 applies).')
+        $notes.Add("An account counts when its last sign-in, or its last successful sign-in, is more than $limit days old, or it never signed in and was created more than $limit days ago (DISA Microsoft Entra ID STIG V-270204, the rule AAD-12.3 applies). Each account also states its last successful sign-in.")
         $notes.Add($l4Scope)
         $checks.Add((& $check 'L4' @($rows) $true ($current -and $undetermined -eq 0) ($notes -join ' ')))
     }
