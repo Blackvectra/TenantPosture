@@ -500,7 +500,7 @@ function Invoke-TPCollectAADIdentityGovernance {
                     $result.Data.SectionErrors['DetectionRules'] = Get-TPGraphReadFailureNote -ErrorRecord $_ `
                         -Permission 'CustomDetection.Read.All' -DelegatedRoles 'Security Reader or Global Reader'
                     if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                        Register-TPException -Source 'AAD-DetectionRules' -Message ('Defender XDR custom detection rules not read: ' + (Get-TPGraphErrorSummary -ErrorRecord $_).Text)
+                        Register-TPException -Source 'AAD-DetectionRules' -Message ('Defender XDR custom detection rules not read: ' + (Format-TPGraphError -ErrorRecord $_))
                     }
                 }
             }

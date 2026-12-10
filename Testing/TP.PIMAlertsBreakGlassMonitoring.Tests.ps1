@@ -199,7 +199,7 @@ return @{ value = @() }
         }
 
         It 'the configurations decide even when the alert-state read failed' {
-            Set-Scenario -Cfg (AllCfg) -AlertError 'Service unavailable (503)'
+            Set-Scenario -Cfg (AllCfg) -AlertError 'Response status code does not indicate success: ServiceUnavailable (Service Unavailable).'
             $f = Run-PIM
             $f.State  | Should -Be 'Satisfied'
             $f.Detail | Should -Match 'Alert states were not read \(HTTP 503\)'

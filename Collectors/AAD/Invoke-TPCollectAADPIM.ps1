@@ -221,7 +221,7 @@ function Invoke-TPCollectAADPIM {
             $result.Data.SectionErrors['PIMAlertConfigurations'] = Get-TPGraphReadFailureNote -ErrorRecord $_ `
                 -Permission 'RoleManagementAlert.Read.Directory' -DelegatedRoles $pimAlertRoles
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-PIM-AlertConfigurations' -Message ('PIM alert configurations not read: ' + (Get-TPGraphErrorSummary -ErrorRecord $_).Text)
+                Register-TPException -Source 'AAD-PIM-AlertConfigurations' -Message ('PIM alert configurations not read: ' + (Format-TPGraphError -ErrorRecord $_))
             }
         }
         try {
@@ -253,7 +253,7 @@ function Invoke-TPCollectAADPIM {
             $result.Data.SectionErrors['PIMAlerts'] = Get-TPGraphReadFailureNote -ErrorRecord $_ `
                 -Permission 'RoleManagementAlert.Read.Directory' -DelegatedRoles $pimAlertRoles
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-PIM-Alerts' -Message ('PIM alerts not read: ' + (Get-TPGraphErrorSummary -ErrorRecord $_).Text)
+                Register-TPException -Source 'AAD-PIM-Alerts' -Message ('PIM alerts not read: ' + (Format-TPGraphError -ErrorRecord $_))
             }
         }
 

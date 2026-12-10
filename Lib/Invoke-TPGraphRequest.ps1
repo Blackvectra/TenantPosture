@@ -24,11 +24,12 @@
 #          Get-TPGraphAllPages reads a whole paged collection through it.
 #          Get-TPGraphErrorInfo / Format-TPGraphError turn a failure into its
 #          HTTP status and Graph error code only, never a message body, header
-#          or token. Throttling is not retried here: the Microsoft Graph
-#          PowerShell SDK's own retry handler (Get-MgRequestContext: MaxRetry,
-#          RetryDelay) waits out a 429 by its Retry-After header before the
-#          error reaches the caller, so a second retry layer would only
-#          multiply the requests.
+#          or token; Get-TPGraphReadFailureNote adds, on a 401 or 403, the
+#          permission and roles the read needs. Throttling is not retried
+#          here: the Microsoft Graph PowerShell SDK's own retry handler
+#          (Get-MgRequestContext: MaxRetry, RetryDelay) waits out a 429 by its
+#          Retry-After header before the error reaches the caller, so a second
+#          retry layer would only multiply the requests.
 #
 # Consumes: nothing (stateless).
 # Sets:     nothing.
@@ -272,4 +273,31 @@ function Format-TPGraphError {
     }
     if ($i.ExceptionType) { return "no HTTP status ($($i.ExceptionType))" }
     return 'no HTTP status'
+}
+
+# The reason a collector records for a Graph read that failed: the status and
+# Graph error code (Format-TPGraphError), and on a 401 or 403 the permission the
+# read needs and the least privileged roles a delegated sign-in needs. A 403 is
+# never retried and never answered by a read elsewhere that needs broader
+# rights; the caller marks the section Failed.
+function Get-TPGraphReadFailureNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord,
+        # The least privileged Graph permission the read needs.
+        [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Permission,
+        # The least privileged directory roles a delegated caller needs, as prose.
+        [string] $DelegatedRoles
+    )
+    $status = (Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord).StatusCode
+    $text = Format-TPGraphError -ErrorRecord $ErrorRecord
+    if ($status -eq 403 -or $status -eq 401) {
+        $role = if ($DelegatedRoles) { " For a delegated sign-in the account also needs a role that can read it ($DelegatedRoles)." } else { '' }
+        return "${text}: Microsoft Graph refused the read. It needs the $Permission permission, granted with admin consent in this tenant.$role"
+    }
+    if ($status -eq 429) {
+        return "${text}: Microsoft Graph throttled the read and the Graph SDK's retries, which wait as long as Retry-After says, did not get an answer."
+    }
+    return $text
 }
