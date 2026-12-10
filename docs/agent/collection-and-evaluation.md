@@ -34,6 +34,8 @@ Raw data keys and their collectors: `AAD-Inventory` set by `Invoke-TPCollectAADI
 
 Three additions — `IdentityRiskyServicePrincipal.Read.All` (AAD-11.3), `AttackSimulation.Read.All` (DEF-4.6), and `AccessReview.Read.All` (AAD-8.2) — require a one-time admin re-consent in each client tenant's enterprise app before those controls collect data; until re-consented, the collectors fail gracefully (403) and the controls report NotApplicable.
 
+App-only sign-in (a certificate app or a managed identity) requests the application permissions in `Get-TPAppPermissionList` (`Lib/Get-TPAppPermissionList.ps1`), the read-only counterparts of this list. Where a read's application permission differs from its delegated scope, the application permission is listed there only: `GET /policies/deviceRegistrationPolicy` (AAD-16.3 to AAD-16.7) takes `Policy.Read.All` for delegated access but `Policy.Read.DeviceConfiguration` for application access (Microsoft Learn, "Get deviceRegistrationPolicy"). `Get-TPConsentScopeMap -Mode AppOnly` names it, so an app-only run without it names the permission and the controls it blocks.
+
 Outside the assessment, `Sync-TPClientRegistry.ps1` requests `DelegatedAdminRelationship.Read.All` (operator tenant only, consented there once) and `Organization.Read.All` (each new customer, through GDAP). Neither is added to the list above: the assessment never needs the first, and a test holds it out of `Get-TPGraphScopeList`.
 
 A new scope goes into `Connect-TPServices.ps1` and this list in the same change (the test above fails when they differ), and into the enterprise app registration in each client tenant, where it needs the one-time admin re-consent described above before its controls collect data.

@@ -35,7 +35,7 @@ App-only mode is used when `-AppId`, `-TenantId` and `-CertificateThumbprint` ar
 Run it on Windows (it uses `New-SelfSignedCertificate` and the `Cert:\` provider; `-WhatIf` previews it anywhere) with an account that can create app registrations. You sign in interactively with write scopes for this one operation. It then:
 
 1. creates a self-signed client-authentication certificate in `Cert:\CurrentUser\My` with a non-exportable private key;
-2. resolves the read-only Microsoft Graph application permissions it requests from the tenant's own Graph service principal (the list is `$wantedAppPerms` in `Onboard/Register-TPTenantApp.ps1`; it mirrors the delegated list in [the Graph scope list](agent/collection-and-evaluation.md#graph-scopes), with `RoleManagement.Read.Directory` as the application equivalent of `RoleManagement.Read.All`), and **Exchange.ManageAsApp** from the tenant's Office 365 Exchange Online service principal;
+2. resolves the read-only Microsoft Graph application permissions it requests from the tenant's own Graph service principal (the list is `$wantedAppPerms` in `Onboard/Register-TPTenantApp.ps1`; it mirrors the delegated list in [the Graph scope list](agent/collection-and-evaluation.md#graph-scopes), with `RoleManagement.Read.Directory` as the application equivalent of `RoleManagement.Read.All`, plus `Policy.Read.DeviceConfiguration`, which the device registration policy needs for application access because Microsoft accepts `Policy.Read.All` there only for delegated access), and **Exchange.ManageAsApp** from the tenant's Office 365 Exchange Online service principal;
 3. creates the app registration and its service principal with that certificate;
 4. grants admin consent for all of them, `Exchange.ManageAsApp` included, when you add `-GrantConsent` (Global Administrator or Privileged Role Administrator), or prints the admin-consent URL to hand to one;
 5. records `ClientId`, `TenantId`, `CertThumbprint` and the `.onmicrosoft.com` domain (`DelegatedOrg`) in `Config/clients.json`.
@@ -48,6 +48,10 @@ For Exchange Online app-only sign-in, Microsoft requires two things in the clien
 - a directory role on the app's service principal. **Global Reader** is the read-only role this tool uses (Entra admin center > Roles and administrators > Global Reader > Add assignments > the app). The script does not assign it, because that needs a role-management write scope its sign-in does not request; it prints this reminder when it finishes.
 
 Graph-based collectors work as soon as consent is granted; Exchange collectors work once the permission is consented and the role is assigned.
+
+### Adding a permission to an app registered earlier
+
+`Register-TPTenant.ps1` refuses to change an app that already exists, so a permission added to the list after a tenant was registered is added by hand: Entra admin center > App registrations > the app > API permissions > Add a permission > Microsoft Graph > Application permissions > the permission > Add, then **Grant admin consent**. The run says which one is missing: the Graph line prints "Graph permissions not granted in this tenant" and the controls it blocks, and each of those controls is reported as not assessed with the same fix, never as a pass. For a managed identity, run `Onboard/Grant-TPManagedIdentityAccess.ps1` again; it grants only what is missing.
 
 ### Registering the app by hand instead
 
