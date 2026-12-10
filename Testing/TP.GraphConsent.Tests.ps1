@@ -85,6 +85,15 @@ Describe 'Graph consent is named, never guessed' {
         foreach ($m in $map) { $script:AllScopes | Should -Contain $m.Scope }
     }
 
+    It 'app-only adds the application-only permission and the five device registration controls it blocks' {
+        $map = @(& $script:Mod { Get-TPConsentScopeMap -Mode AppOnly })
+        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-11.3,AAD-16.3,AAD-16.4,AAD-16.5,AAD-16.6,AAD-16.7,AAD-8.2,DEF-4.6'
+        $app = @(& $script:Mod { Get-TPAppPermissionList })
+        foreach ($m in $map) { $app | Should -Contain $m.Scope -Because 'app-only onboarding grants every scope it compares' }
+        $script:AllScopes | Should -Not -Contain 'Policy.Read.DeviceConfiguration' -Because 'a delegated token reads the policy under Policy.Read.All'
+        $script:AllScopes | Should -Contain 'Policy.Read.All'
+    }
+
     It 'the missing list reaches the console as scope names, not "System.Object[]"' {
         # Connect-TPServices wraps the call in @(); a function that returned
         # ,$missing handed it a one-element array holding the array, so the
@@ -124,5 +133,49 @@ Describe 'Graph consent is named, never guessed' {
         $src | Should -Not -Match '\b(New|Update|Remove|Set)-Mg'
         $src | Should -Not -Match 'Invoke-(MgGraphRequest|RestMethod|WebRequest)'
         $src | Should -Match 'Get-TPGraphScopeList'
+    }
+
+    # Found by tracing the reads against Microsoft Learn ("Get
+    # deviceRegistrationPolicy", Permissions): the application permission is
+    # Policy.Read.DeviceConfiguration; Policy.Read.All is listed for delegated
+    # access only. App-only and managed-identity runs requested neither, so
+    # AAD-16.3 to AAD-16.7 fell to a generic "not collected".
+    Context 'device registration policy (AAD-16.3 to AAD-16.7)' {
+        BeforeEach {
+            Set-TPRawData -Key 'AAD-DirectorySettings' -Data ([ordered]@{
+                CollectorId = 'AAD-DirectorySettings'; CollectedAt = '2026-12-10T00:00:00Z'; Success = $true
+                Data = [ordered]@{
+                    SectionStatus = [ordered]@{ AuthorizationPolicy = 'Collected'; GroupSettings = 'Collected'; DeviceRegistrationPolicy = 'Failed' }
+                    SectionErrors = [ordered]@{ DeviceRegistrationPolicy = 'Response status code does not indicate success: Forbidden (Forbidden).' }
+                } })
+        }
+        $dr = @(
+            @{ Cid = 'AAD-16.3'; Fn = 'Test-TPControlEntraDeviceJoinRestricted' }
+            @{ Cid = 'AAD-16.4'; Fn = 'Test-TPControlEntraDeviceQuota' }
+            @{ Cid = 'AAD-16.5'; Fn = 'Test-TPControlEntraJoinGlobalAdminLocalAdmin' }
+            @{ Cid = 'AAD-16.6'; Fn = 'Test-TPControlEntraJoinRegisteringUserLocalAdmin' }
+            @{ Cid = 'AAD-16.7'; Fn = 'Test-TPControlEntraLapsEnabled' }
+        )
+        It '<Cid>: an app-only token without the permission names it and the app registration fix' -TestCases $dr {
+            Set-Consent -Mode AppOnly -Granted @('Directory.Read.All', 'Policy.Read.All')
+            $f = Get-Detail $Fn $Cid
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match ([regex]::Escape('has not granted admin consent for the Policy.Read.DeviceConfiguration'))
+            $f.Detail | Should -Match 'APPLICATION permission'
+        }
+        It '<Cid>: a delegated token never blames that permission (Policy.Read.All covers the read)' -TestCases $dr {
+            Set-Consent -Granted @($script:AllScopes)
+            (Get-Detail $Fn $Cid).Detail | Should -Not -Match 'Policy\.Read\.DeviceConfiguration'
+        }
+        It '<Cid>: an app-only token that holds it keeps the generic section message' -TestCases $dr {
+            Set-Consent -Mode AppOnly -Granted @('Directory.Read.All', 'Policy.Read.DeviceConfiguration')
+            (Get-Detail $Fn $Cid).Detail | Should -Not -Match 'has not granted admin consent'
+        }
+        It 'the app-only sign-in record lists it as missing; a delegated one does not' {
+            $m = @(& $script:Mod { @(Set-TPGraphConsentState -Mode AppOnly -GrantedScopes @('Directory.Read.All') -RequestedScopes @()) })
+            $m | Should -Contain 'Policy.Read.DeviceConfiguration'
+            $d = @(& $script:Mod { param($all) @(Set-TPGraphConsentState -Mode Delegated -GrantedScopes $all -RequestedScopes $all) } $script:AllScopes)
+            $d | Should -Not -Contain 'Policy.Read.DeviceConfiguration'
+        }
     }
 }

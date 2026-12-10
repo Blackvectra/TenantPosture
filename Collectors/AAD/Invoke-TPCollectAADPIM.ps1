@@ -225,8 +225,12 @@ function Invoke-TPCollectAADPIM {
 
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'AAD-PIM' -Status 'Collected' `
+            # From the sections, never a literal Collected: each schedule read
+            # has its own try/catch, so this path runs when they failed. Access
+            # reviews without consent stay NotRun (their own family says so).
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus `
                 -Note "Eligible=$($result.Data.EligibleSchedules.Count) Active=$($result.Data.ActiveSchedules.Count)"
+            Register-TPCoverage -Family 'AAD-PIM' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {
