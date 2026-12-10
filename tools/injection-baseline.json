@@ -242,6 +242,13 @@
       "Reason": "Test harness: the script block is built from code written in the test or from this repository's own parsed source, to stand in for a command or bind a parameter; no tenant or external input reaches it."
     },
     {
+      "Path": "Testing/TP.ExoSessionCommands.Tests.ps1",
+      "Rule": "InjectionRisk.Create",
+      "Text": "[scriptblock]::Create($body + [Environment]::NewLine + 'Export-ModuleMember -Function *')",
+      "Count": 1,
+      "Reason": "Test harness: builds a stand-in Exchange module with one empty function per cmdlet name, so the session check sees every listed cmdlet exported. The names come from Get-TPExoSessionCommand -Session ExchangeOnline, a fixed list of cmdlet names in this repository (Lib/Get-TPExoSessionCommand.ps1); no tenant or external input reaches it."
+    },
+    {
       "Path": "Testing/TP.FrameworkAccuracy.Tests.ps1",
       "Rule": "InjectionRisk.StaticPropertyInjection",
       "Text": "$c.$fld",
