@@ -264,3 +264,36 @@ Describe 'Test-TPFieldPresent has no inline copy' {
         $hits | Should -BeNullOrEmpty -Because 'call Test-TPFieldPresent (Lib/Get-TPObjectField.ps1) instead of an inline IDictionary/PSObject presence check'
     }
 }
+
+# The raw-data lookups that called .Contains on a value tested as IDictionary
+# now go through Get-TPObjectField. A generic Dictionary implements
+# IDictionary.Contains only explicitly, so the old inline call threw on one.
+# Get-TPChangeImpactRaw is the change-impact view's lookup into module raw
+# data or a restored results file.
+Describe 'Raw-data lookups read every map shape through the shared reader' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+        $script:Mod = Get-Module 'TenantPosture'
+        $script:Entry = [ordered]@{ CollectorId = 'x'; Success = $true; Data = @{} }
+    }
+    It 'Get-TPChangeImpactRaw reads a <Kind>' -TestCases @(
+        @{ Kind = 'Hashtable' }
+        @{ Kind = 'PSCustomObject' }
+        @{ Kind = 'GenericDictionary' }
+    ) {
+        param($Kind)
+        $map = switch ($Kind) {
+            'Hashtable' { @{ 'AAD-CAPolicies' = $script:Entry } }
+            'PSCustomObject' { [pscustomobject]@{ 'AAD-CAPolicies' = $script:Entry } }
+            'GenericDictionary' { $d = [System.Collections.Generic.Dictionary[string, object]]::new(); $d['AAD-CAPolicies'] = $script:Entry; $d }
+        }
+        $got = & $script:Mod { param($m) Get-TPChangeImpactRaw -RawData $m -Key 'AAD-CAPolicies' } $map
+        $got.CollectorId | Should -Be 'x'
+        $missing = & $script:Mod { param($m) Get-TPChangeImpactRaw -RawData $m -Key 'EXO-MailboxConfig' } $map
+        $null -eq $missing | Should -BeTrue -Because 'an absent key is not read, never an entry'
+    }
+    It 'Get-TPChangeImpactRaw returns $null for no map' {
+        $null -eq (& $script:Mod { Get-TPChangeImpactRaw -RawData $null -Key 'AAD-CAPolicies' }) | Should -BeTrue
+    }
+}

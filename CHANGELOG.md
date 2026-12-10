@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **[Refactor] The inline `.Contains` reads on dictionaries now go through the shared readers.** Fifteen sites called `.Contains` directly on a value they had tested as `IDictionary`. A generic `Dictionary` implements `IDictionary.Contains` only explicitly, so each of those calls threw on one. Every input these sites receive today is a hashtable or `[ordered]` dictionary, so no verdict or view changes; the defect was latent. They now call the shared readers in `Lib/Get-TPObjectField.ps1`:
+  - `Get-TPObjectField` for value reads:
+    - `Lib/Get-TPBaseline.ps1`, three: run coverage, raw data, and sign-in coverage;
+    - `Lib/Get-TPChangeImpact.ps1`, two: the `Get-TPChangeImpactRaw` lookup and the account-risk catalog;
+    - `Lib/Get-TPSignInEffectiveness.ps1`;
+    - `Lib/Get-TPConditionalAccessView.ps1`. Its two branches for a dictionary and an object are now one;
+    - `Lib/Start-TPWebServer.ps1`, two: the branding logo and the viewer's `key` query value;
+    - `tools/Invoke-TPBaselineValidation.ps1`, three.
+  - `Test-TPFieldPresent` for presence checks:
+    - `AI/Test-TPAIResponse.ps1`, the response's `items` field;
+    - `Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1`, `IPAllowListReturned`;
+    - `Lib/Get-TPBaselinePlan.ps1`, an approved exception;
+    - the baseline-validation tool's contract check. There it also corrects a field present with a `$null` value on an object row, which used to be reported as missing; it now dot-sources `Lib/Get-TPObjectField.ps1`, because `Test-TPFieldPresent` is not exported.
+
+  `TP.ObjectField.Tests.ps1` pins `Get-TPChangeImpactRaw` for a hashtable, an object and a generic `Dictionary`. The generic case fails on the old code.
+
+  Left as they are:
+  - `TenantPosture.psm1`'s brand check, which runs before `Lib/` is loaded;
+  - `tools/Invoke-TPTestGate.ps1`'s own reader, which judges the module without loading it;
+  - `Get-TPNestedProperty` and `Test-TPSectionCollected`, which are listed exceptions in the presence guard;
+  - three private readers whose result shape differs from the shared readers: `Get-TPAIFieldValue` and `Get-TPMcpField` return an array without unrolling it, and `Get-TPRemediationRoadmap` has a fallback for when the helper is not loaded.
+
 - **[Fix] DNS-2.2, DNS-2.3 and DNS-2.4 lost every domain after one with no recorded results.** A `$null` entry in `Data.Domains` made each evaluator throw on its `PSObject.Properties` read, and `Invoke-TPEvaluatorSafe` adds an `Error` finding only to a control that has none yet, so the domains after it went unreported. Now that those reads go through `Get-TPObjectField`, the same entry would instead read as "lookup did not complete" (DNS-2.2) or "no data collected" (DNS-2.3, DNS-2.4). A new private guard, `Add-TPDnsEntryMissingFinding` (`Evaluators/Test-TPControlDNS.ps1`), records `NotApplicable` for that one domain with the actual reason and moves on. The collector always writes an entry, so only a hand-edited or damaged results file reaches it; `TP.DnsCollectorShape.Tests.ps1` pins it for all three controls and fails on the code before the fold.
 - **[Test] The field-presence guard finds a copy however it is split, and the twelve it newly found are folded.** The guard in `TP.ObjectField.Tests.ps1` read a two-line window, so a copy spread over an `if`/`else` block was not seen. It now parses each script and flags the smallest `if` statement or `-and`/`-or` expression that tests `IDictionary`, calls `.Contains(` and reads `PSObject.Properties[` anywhere inside it; its own cases cover the one-line, `if`/`elseif`, block, multi-line `-or` and `Where-Object` forms. The copies it found beyond the two-line ones now call the shared readers:
   - `Get-TPRuleList` (with `Test-TPFieldPresent` where a present `$null` list must still count as read): the Graph page `value` in `Lib/Invoke-TPGraphRequest.ps1` (2 sites) and `Collectors/AAD/Invoke-TPCollectAADSignInEvidence.ps1`; the Intune `assignments` (2 sites in the device-compliance collector, 1 in app protection); `Applications` in `Lib/Get-TPRetentionCoverage.ps1`;

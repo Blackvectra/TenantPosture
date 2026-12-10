@@ -75,8 +75,6 @@ function Get-TPChangeImpactCatalog {
 function Get-TPChangeImpactRaw {
     [CmdletBinding()]
     param([AllowNull()] [object] $RawData, [Parameter(Mandatory)] [string] $Key)
-    if ($null -eq $RawData) { return $null }
-    if ($RawData -is [System.Collections.IDictionary]) { if ($RawData.Contains($Key)) { return $RawData[$Key] } else { return $null } }
     return (Get-TPObjectField -Item $RawData -Key $Key -Default $null)
 }
 
@@ -563,7 +561,7 @@ function Get-TPChangeImpact {
             $it['Reason'] = if ($licenseRead) { 'Not licensed: the tenant''s subscriptions do not include what this control needs.' } else { 'Licensing was not read in this run, so whether the tenant holds what this control needs is not confirmed.' }
             $tiers.LicenseDecision.Add($it); continue
         }
-        $entry = if ($risk -is [System.Collections.IDictionary] -and $risk.Contains($cid)) { $risk[$cid] } else { $null }
+        $entry = Get-TPObjectField -Item $risk -Key $cid -Default $null
         if ($null -ne $entry -or $null -eq $impact) {
             $blocks = [System.Collections.Generic.List[object]]::new()
             $ea = $null
