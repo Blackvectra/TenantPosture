@@ -2260,14 +2260,50 @@ function Test-TPControlAADPasswordless {
     }
 }
 
+# AAD-10.1 context: how many users Identity Protection lists as at risk or
+# confirmed compromised (AAD-AuthPolicies Data.RiskyUsers). A sentence only
+# when the list was read (Collected, or Truncated with the counts as lower
+# bounds and the pages named); '' otherwise. Counts only, never an account. It
+# never changes the verdict.
+function Get-TPRiskyUserNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    Set-StrictMode -Version Latest
+    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
+    $status = [string](Get-TPNestedProperty -Object $auth -Path 'Data.SectionStatus.RiskyUsers' -Default '')
+    if ($status -notin @('Collected', 'Truncated')) { return '' }
+    $ru = Get-TPNestedProperty -Object $auth -Path 'Data.RiskyUsers' -Default $null
+    if ($null -eq $ru) { return '' }
+    $byLevel = { param($key)
+        $c = Get-TPObjectField -Item $ru -Key $key -Default $null
+        $parts = @(foreach ($l in @('high', 'medium', 'low', 'hidden', 'none', 'other')) {
+            $n = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $c -Key $l -Default $null)
+            if ($n) { "$l $n" } })
+        if ($parts.Count) { " ($($parts -join ', '))" } else { '' } }
+    $atRisk = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'AtRiskTotal' -Default $null)
+    $comp   = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'ConfirmedCompromisedTotal' -Default $null)
+    if ($null -eq $atRisk -or $null -eq $comp) { return '' }
+    $lower = if ($status -eq 'Truncated') { 'at least ' } else { '' }
+    $text = "Identity Protection context: $lower$atRisk user(s) are at risk$(& $byLevel 'AtRisk') and $lower$comp confirmed compromised$(& $byLevel 'ConfirmedCompromised') in the risky users list (counts only)."
+    if ($status -eq 'Truncated') {
+        $pages = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'Pages' -Default $null)
+        $text += " Counted from $(if ($null -ne $pages) { "$pages page$(if ($pages -ne 1) { 's' })" } else { 'the pages read' }), truncated."
+    }
+    return $text
+}
+
 # ── AAD-10.1 Identity Protection Risky User Workflow ─────────────────────────
 function Test-TPControlAADIdentityProtection {
     [CmdletBinding()] param()
     $cid = 'AAD-10.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
+    # Context only: appended to the Detail, never part of the verdict.
+    $riskNote = Get-TPRiskyUserNote
+    $riskNote = if ($riskNote) { " $riskNote" } else { '' }
     if ((Get-TPSecurityDefaultsState) -eq $true) {
         Add-TPSecurityDefaultsFinding -ControlId $cid -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -State 'Gap' -Severity $ctrl.Severity `
-            -Detail 'No Conditional Access user risk policy can be turned on while Security Defaults is enabled, and Security Defaults has no configurable user risk policy of its own (Microsoft lists user and sign-in risk-based policies as what organizations with Microsoft Entra ID P2 add after moving to Conditional Access), so neither provides an automated response to user risk. The legacy Identity Protection user risk policy (retiring October 1, 2026) is not read by this tool.' `
+            -Detail "No Conditional Access user risk policy can be turned on while Security Defaults is enabled, and Security Defaults has no configurable user risk policy of its own (Microsoft lists user and sign-in risk-based policies as what organizations with Microsoft Entra ID P2 add after moving to Conditional Access), so neither provides an automated response to user risk. The legacy Identity Protection user risk policy (retiring October 1, 2026) is not read by this tool.$riskNote" `
             -CurrentValue 'Security Defaults enabled; no Conditional Access user risk policy in force' -RequiredValue 'Enabled CA policy with a user risk condition' `
             -Remediation $ctrl.Remediation -NeedsConditionalAccess
         return
@@ -2284,12 +2320,12 @@ function Test-TPControlAADIdentityProtection {
     if ($userRiskPolicies.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.' `
+            -Detail "User risk CA policy is active — Identity Protection risk signals are actioned automatically.$riskNote" `
             -CurrentValue "Enabled user risk policies: $((@($userRiskPolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)' `
+            -Detail "No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)$riskNote" `
             -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue 'An enabled user risk Conditional Access policy' `
             -Remediation $ctrl.Remediation
     }

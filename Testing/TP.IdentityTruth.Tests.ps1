@@ -21,6 +21,8 @@
 #   - SSPR, break-glass alerting: verdicts from data that answers a different
 #     question — break-glass alerting is manual review; SSPR (AAD-5.1) is
 #     inferred from the per-user isSsprEnabled flags of the registration report.
+#   - AAD-10.1 adds Identity Protection's risky-user counts as context (paced,
+#     capped, counts only) without moving its verdict.
 #   - Literal NIST ids on AAD-1.2 / AAD-3.1 kept both out of the NIST rollup
 #     and the SSP.
 
@@ -2023,6 +2025,123 @@ Describe 'Benchmark gap fixes (AAD)' {
 
     # AAD-10.2 (CIS 1.1.1): every role whose catalog name contains "Administrator",
     # plus Global Reader, judged on onPremisesSyncEnabled, through the real collector.
+    Context 'AAD-10.1 risky users are context, never the verdict (real auth policies collector)' {
+        BeforeAll {
+            # Raw riskyUser rows as Graph v1.0 returns them. The collector asks for
+            # riskLevel and riskState alone; identity fields are included here to
+            # prove they are never kept.
+            function script:RU([string] $Level, [string] $State, [string] $Upn = 'someone@contoso.example') {
+                @{ id = [guid]::NewGuid().ToString(); isDeleted = $false; isProcessing = $false; riskLevel = $Level; riskState = $State; riskDetail = 'none'
+                   riskLastUpdatedDateTime = '2026-12-01T00:00:00Z'; userDisplayName = 'Some One'; userPrincipalName = $Upn }
+            }
+            $script:RuBase = 'https://graph.microsoft.com/v1.0/identityProtection/riskyUsers'
+            # $Pages: the list's pages in order. $Script: per-request answers by request number ('429', '403' or 'page').
+            function script:Risky([object[]] $Pages, [string[]] $Script = @(), [string] $LastLink = '') {
+                # The stub below is created here, so its $script: variables are this file's.
+                $script:T_RuPages = $Pages; $script:T_RuScript = $Script; $script:T_RuLast = $LastLink; $script:T_RuBase = $script:RuBase
+                $script:T_RuCalls = [System.Collections.Generic.List[string]]::new(); $script:T_RuServed = 0
+                Set-Graph {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -notmatch '/identityProtection/riskyUsers') { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                    $script:T_RuCalls.Add($Uri)
+                    $n = $script:T_RuCalls.Count
+                    $act = if ($n -le @($script:T_RuScript).Count) { @($script:T_RuScript)[$n - 1] } else { 'page' }
+                    if ($act -eq '429') { throw [System.Exception]::new('Response status code does not indicate success: TooManyRequests (Too Many Requests).') }
+                    if ($act -eq '403') { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                    $i = $script:T_RuServed; $script:T_RuServed++
+                    $page = @{ '@odata.context' = 'https://graph.microsoft.com/v1.0/$metadata#identityProtection/riskyUsers(riskLevel,riskState)'; value = @(@($script:T_RuPages)[[math]::Min($i, @($script:T_RuPages).Count - 1)]) }
+                    if ($i -lt @($script:T_RuPages).Count - 1) { $page['@odata.nextLink'] = "$($script:T_RuBase)?`$select=riskLevel,riskState&`$top=500&`$skiptoken=p$($i + 1)" }
+                    elseif ($script:T_RuLast) { $page['@odata.nextLink'] = $script:T_RuLast }
+                    return $page
+                }
+                Clear-TPState
+                Invoke-TPCollectAADAuthPolicies 3>$null | Out-Null
+            }
+            # The verdict input: an enabled user risk policy (Satisfied) or none (Gap).
+            function script:Verdict101([switch] $NoPolicy) {
+                $p = Pol -Grant @('passwordChange', 'mfa'); $p.Conditions.UserRiskLevels = @('high')
+                if ($NoPolicy) { Ca @() } else { Ca @($p) }
+                V 'Test-TPControlAADIdentityProtection' 'AAD-10.1'
+            }
+            function script:Calls { , @($script:T_RuCalls) }
+            $script:Page1 = @((RU 'high' 'atRisk' 'victim1@contoso.example'), (RU 'high' 'atRisk'), (RU 'Medium' 'AtRisk'), (RU 'high' 'remediated'), (RU 'low' 'dismissed'))
+            $script:Page2 = @((RU 'high' 'confirmedCompromised' 'victim2@contoso.example'), (RU 'hidden' 'atRisk'), (RU 'none' 'confirmedSafe'))
+        }
+        BeforeEach { Mock -ModuleName TenantPosture Start-Sleep { } }
+        AfterAll { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:OrigGraph }
+
+        It 'counts at-risk and confirmed-compromised users by level, stores counts only, and paces every request' {
+            Risky @($script:Page1, $script:Page2)
+            $d = (Get-TPRawData -Key 'AAD-AuthPolicies').Data
+            $d.SectionStatus.RiskyUsers | Should -BeExactly 'Collected'
+            $d.RiskyUsers.AtRiskTotal | Should -Be 4
+            $d.RiskyUsers.AtRisk.high | Should -Be 2; $d.RiskyUsers.AtRisk.medium | Should -Be 1; $d.RiskyUsers.AtRisk.hidden | Should -Be 1
+            $d.RiskyUsers.ConfirmedCompromisedTotal | Should -Be 1
+            $d.RiskyUsers.ConfirmedCompromised.high | Should -Be 1
+            $d.RiskyUsers.Pages | Should -Be 2
+            ($d.RiskyUsers | ConvertTo-Json -Depth 5) | Should -Not -Match 'victim|contoso|Some One|riskLastUpdated|[0-9a-f]{8}-[0-9a-f]{4}-' -Because 'counts only: no id, UPN or display name'
+            $c = Calls
+            $c.Count | Should -Be 2
+            $c[0] | Should -BeExactly "$($script:RuBase)?`$select=riskLevel,riskState&`$top=500"
+            $c[0] | Should -Not -Match 'filter'
+            Should -Invoke -ModuleName TenantPosture Start-Sleep -Times 2 -Exactly -ParameterFilter { $Milliseconds -ge 1000 } -Because 'one request per second per tenant, shared with every app'
+        }
+        It 'adds the counts to the Detail and never moves the verdict' {
+            Risky @($script:Page1, $script:Page2)
+            $with = Verdict101; $gapWith = Verdict101 -NoPolicy
+            $with.Detail | Should -Match 'Identity Protection context: 4 user\(s\) are at risk \(high 2, medium 1, hidden 1\) and 1 confirmed compromised \(high 1\) in the risky users list \(counts only\)\.'
+            $with.Detail | Should -Not -Match 'victim'
+            $raw = Get-TPRawData -Key 'AAD-AuthPolicies'
+            $raw.Data.Remove('RiskyUsers'); $raw.Data.SectionStatus.Remove('RiskyUsers')
+            Clear-TPState; Set-TPRawData -Key 'AAD-AuthPolicies' -Data $raw
+            $without = Verdict101; $gapWithout = Verdict101 -NoPolicy
+            $with.State | Should -BeExactly $without.State; $with.State | Should -BeExactly 'Satisfied'
+            $gapWith.State | Should -BeExactly $gapWithout.State; $gapWith.State | Should -BeExactly 'Gap'
+            $without.Detail | Should -Not -Match 'Identity Protection context' -Because 'a results file from before the read says nothing about risky users'
+        }
+        It 'a refusal (no Entra ID P2, or no consent) is Failed, never "no risky users", is not retried, and records only the status' {
+            Risky @($script:Page1) -Script @('403')
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Failed'
+            (Calls).Count | Should -Be 1 -Because 'a 403 is never retried'
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-RiskyUsers' })
+            $ex.Count | Should -Be 1; $ex[0].Message | Should -Match 'HTTP 403'; $ex[0].Message | Should -Not -Match 'does not indicate success'
+            $v = Verdict101
+            $v.State | Should -BeExactly 'Satisfied'
+            $v.Detail | Should -Not -Match 'Identity Protection context|0 user'
+        }
+        It 'a 429 gets one retry after a fixed backoff; a second 429 stops the read' {
+            Risky @($script:Page1, $script:Page2) -Script @('429')
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Collected'
+            (Calls).Count | Should -Be 3
+            Should -Invoke -ModuleName TenantPosture Start-Sleep -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 5000 }
+            # Two 429s before anything was read: Failed, after exactly two requests.
+            Risky @($script:Page1) -Script @('429', '429')
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Failed'
+            (Calls).Count | Should -Be 2
+            # A 429 after the retry was spent, with a page read: Truncated, counts are lower bounds.
+            Risky @($script:Page1, $script:Page2, $script:Page2) -Script @('page', '429', 'page', '429')
+            $d = (Get-TPRawData -Key 'AAD-AuthPolicies').Data
+            $d.SectionStatus.RiskyUsers | Should -BeExactly 'Truncated'
+            (Calls).Count | Should -Be 4
+            $v = Verdict101
+            $v.State | Should -BeExactly 'Satisfied'
+            $v.Detail | Should -Match 'at least 4 user\(s\) are at risk'
+            $v.Detail | Should -Match 'Counted from 2 pages, truncated\.'
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-RiskyUsers' })[0].Message | Should -Match 'throttled \(HTTP 429\) after one retry'
+        }
+        It 'the page count is capped, and a next-page link off the list is never followed' {
+            Risky @($script:Page1) -LastLink "$($script:RuBase)?`$select=riskLevel,riskState&`$top=500&`$skiptoken=again"
+            $d = (Get-TPRawData -Key 'AAD-AuthPolicies').Data
+            $d.SectionStatus.RiskyUsers | Should -BeExactly 'Truncated'
+            (Calls).Count | Should -Be 10
+            (Verdict101).Detail | Should -Match 'Counted from 10 pages, truncated\.'
+            Risky @($script:Page1) -LastLink 'https://attacker.example/v1.0/identityProtection/riskyUsers?$skiptoken=x'
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Truncated'
+            @(Calls | Where-Object { $_ -match 'attacker' }).Count | Should -Be 0
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-RiskyUsers' })[0].Message | Should -Match 'not followed'
+        }
+    }
+
     Context 'AAD-10.2 cloud-only administrators (real roles collector, CIS 1.1.1)' {
         BeforeAll {
             $script:GR  = 'f2ef992c-3afb-46b9-b7cf-a126ee74c451'

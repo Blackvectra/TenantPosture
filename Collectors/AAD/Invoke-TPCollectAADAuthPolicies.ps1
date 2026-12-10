@@ -9,11 +9,93 @@
 # domain password validity periods (AAD-7.5), beta Authentication Methods Policy
 # (system-preferred MFA and Authenticator on companion apps, AAD-17.4 / AAD-17.6).
 #
-# Required Graph scopes: Policy.Read.All, Directory.Read.All
+# Also counts Identity Protection's risky users (AAD-10.1 context, never its
+# verdict): GET /v1.0/identityProtection/riskyUsers?$select=riskLevel,riskState,
+# counts by risk level only (Data.RiskyUsers, section RiskyUsers).
+#
+# Required Graph scopes: Policy.Read.All, Directory.Read.All,
+#                        IdentityRiskyServicePrincipal.Read.All,
+#                        IdentityRiskyUser.Read.All (risky users)
+# Least-privileged operator role for risky users: Security Reader or Global Reader
 #
 # NIST SP 800-53: IA-2 (MFA), IA-5 (authenticator management), AC-3 (access enforcement)
 # MITRE ATT&CK:   T1078 (Valid Accounts), T1110 (Brute Force), T1621 (MFA Request Gen)
 #
+
+# Counts the users Identity Protection lists as at risk or confirmed
+# compromised, by risk level, for AAD-10.1 context. Only counts leave this
+# function: $select asks for riskLevel and riskState alone, and no id, UPN or
+# display name is kept. riskyUser is limited to one request per second per
+# tenant, shared with every other app in it, and its 429 carries no
+# Retry-After (Learn, throttling limits), so every request is paced, the pages
+# are capped, and a 429 gets one retry after a fixed backoff and then stops.
+# A 403 or any other error is never retried. Returns Complete = $false when
+# the cap or a stop left pages unread (counts are then lower bounds); throws
+# when nothing was read, so the caller records Failed, never "no risky users".
+# A next-page link is followed only when it is the same list on Microsoft
+# Graph. riskState is counted locally (Learn shows no riskState $filter).
+function Get-TPRiskyUserCount {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [ValidateRange(1, 50)] [int] $MaxPages = 10,
+        [ValidateRange(0, 60000)] [int] $PaceMilliseconds = 1100,
+        [ValidateRange(0, 120000)] [int] $BackoffMilliseconds = 5000
+    )
+    Set-StrictMode -Version Latest
+    $base   = 'https://graph.microsoft.com/v1.0/identityProtection/riskyUsers'
+    $levels = @('high', 'medium', 'low', 'hidden', 'none')
+    $newCounts = { $c = [ordered]@{}; foreach ($l in @($levels + 'other')) { $c[$l] = 0 }; $c }
+    $atRisk = & $newCounts; $compromised = & $newCounts
+    $next = $base + '?$select=riskLevel,riskState&$top=500'
+    $pages = 0; $rows = 0; $retried = $false; $stoppedBy = ''
+    while ($next -and $pages -lt $MaxPages) {
+        Start-Sleep -Milliseconds $PaceMilliseconds
+        try {
+            $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
+        } catch {
+            $info = Get-TPGraphErrorInfo $_
+            if ($info.Status -ne 429) { throw }
+            if (-not $retried) { $retried = $true; Start-Sleep -Milliseconds $BackoffMilliseconds; continue }
+            if ($pages -eq 0) { throw }
+            $stoppedBy = "throttled ($($info.Text)) after one retry"
+            break
+        }
+        # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
+        $raw = $null
+        if ($resp -is [System.Collections.IDictionary]) { if ($resp.Contains('value')) { $raw = $resp['value'] } }
+        elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) { $raw = $resp.PSObject.Properties['value'].Value }
+        if ($null -eq $raw) { throw 'Graph returned no value collection for the risky users list.' }
+        foreach ($u in @($raw)) {
+            if ($null -eq $u) { continue }
+            $rows++
+            $state = [string](Get-TPObjectField -Item $u -Key 'riskState' -Default '')
+            $target = if ($state -ieq 'atRisk') { $atRisk } elseif ($state -ieq 'confirmedCompromised') { $compromised } else { $null }
+            if ($null -eq $target) { continue }
+            $lvl = ([string](Get-TPObjectField -Item $u -Key 'riskLevel' -Default '')).ToLowerInvariant()
+            if ($lvl -notin $levels) { $lvl = 'other' }
+            $target[$lvl] = $target[$lvl] + 1
+        }
+        $pages++
+        # Never Get-TPNestedProperty here: it splits '@odata.nextLink' on '.'.
+        $next = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '')
+        if ($next -and -not $next.StartsWith("${base}?", [System.StringComparison]::OrdinalIgnoreCase)) {
+            $stoppedBy = 'a next-page link outside the risky users list was not followed'
+            break
+        }
+    }
+    $sum = { param($c) $t = 0; foreach ($v in $c.Values) { $t += [int]$v }; $t }
+    return [ordered]@{
+        Complete             = (-not $next)
+        Pages                = $pages
+        RowsRead             = $rows
+        AtRiskTotal          = (& $sum $atRisk)
+        ConfirmedCompromisedTotal = (& $sum $compromised)
+        AtRisk               = $atRisk
+        ConfirmedCompromised = $compromised
+        StoppedBy            = $stoppedBy
+    }
+}
 
 function Invoke-TPCollectAADAuthPolicies {
     [CmdletBinding()] param()
@@ -29,10 +111,11 @@ function Invoke-TPCollectAADAuthPolicies {
             ConsentPolicies         = $null
             CrossTenantAccess       = $null
             RiskyServicePrincipals  = $null
+            RiskyUsers              = $null
             Domains                 = @()
             AgentBlueprintCreation  = $null
             AuthMethodsPolicyBeta   = $null
-            SectionStatus           = @{ Domains = 'NotRun'; AgentBlueprintCreation = 'NotRun'; AuthMethodsPolicyBeta = 'NotRun' }
+            SectionStatus           = @{ Domains = 'NotRun'; AgentBlueprintCreation = 'NotRun'; AuthMethodsPolicyBeta = 'NotRun'; RiskyUsers = 'NotRun' }
         }
     }
 
@@ -430,6 +513,32 @@ function Invoke-TPCollectAADAuthPolicies {
         } catch {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-RiskyServicePrincipals' -Message $_.Exception.Message
+            }
+        }
+
+        # ── Risky users (AAD-10.1 context, never its verdict) ────────────────
+        # Read whatever the license looks like: Graph needs Entra ID P2 for it,
+        # and what it returns without P2 is not documented, so a refusal is
+        # Failed (not read), never "no risky users". Counts only; past the page
+        # cap or a stop the section is Truncated and the counts lower bounds.
+        try {
+            $ru = Get-TPRiskyUserCount
+            $result.Data.RiskyUsers = [ordered]@{
+                Pages                     = $ru.Pages
+                RowsRead                  = $ru.RowsRead
+                AtRiskTotal               = $ru.AtRiskTotal
+                ConfirmedCompromisedTotal = $ru.ConfirmedCompromisedTotal
+                AtRisk                    = $ru.AtRisk
+                ConfirmedCompromised      = $ru.ConfirmedCompromised
+            }
+            $result.Data.SectionStatus.RiskyUsers = if ($ru.Complete) { 'Collected' } else { 'Truncated' }
+            if ($ru.StoppedBy -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
+                Register-TPException -Source 'AAD-RiskyUsers' -Message "The risky users list was read in part ($($ru.Pages) page$(if ($ru.Pages -ne 1) { 's' })): $($ru.StoppedBy)."
+            }
+        } catch {
+            $result.Data.SectionStatus.RiskyUsers = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'AAD-RiskyUsers' -Message "The risky users list was not read ($((Get-TPGraphErrorInfo $_).Text))."
             }
         }
 
