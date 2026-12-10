@@ -452,7 +452,7 @@ Describe 'Group hygiene: a view, not a verdict' {
         @($with.IncompleteCollectors).Count | Should -Be 0
         $other = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Users = 'Truncated' } } } }
         (Get-TPMaturityTier -Findings $findings -Coverage @{} -RawData $other).Label | Should -Match 'provisional'
-        & $script:Mod { Get-TPViewOnlyRawDataKeys } | Should -Be @('AAD-Groups')
+        & $script:Mod { Get-TPViewOnlyRawDataKeys } | Should -Be @('AAD-Groups', 'DefenderEndpoint-Devices')
     }
     It 'adds no control: no control and no evaluator reads the view or its raw data' {
         $controls = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw

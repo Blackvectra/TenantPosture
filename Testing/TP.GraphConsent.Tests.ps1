@@ -3,7 +3,7 @@
 # TP.GraphConsent.Tests.ps1
 # TenantPosture
 #
-# AAD-8.2, AAD-11.3 and DEF-4.6 need a Graph permission that each client
+# AAD-8.1, AAD-8.2, AAD-10.3, AAD-11.3 and DEF-4.6 need a Graph permission that each client
 # tenant must consent to once. Without it they reported a generic "not
 # collected" that did not say which permission, why, or how to fix it.
 # Connect-TPServices now records the token's granted scopes, and these
@@ -24,9 +24,19 @@ Describe 'Graph consent is named, never guessed' {
             & $script:Mod { param($g, $m, $all) Set-TPGraphConsentState -Mode $m -GrantedScopes $g -RequestedScopes $all | Out-Null } $Granted $Mode $script:AllScopes
         }
         function script:Set-Unreadable {
+            # The PIM alert reads and the detection-rule read failed (a 403
+            # leaves them Failed); the break-glass account they match is known.
             Set-TPRawData -Key 'AAD-PIMSchedules' -Data ([ordered]@{
                 CollectorId = 'AAD-PIM'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
-                PIMAvailable = $true; AccessReviewsCollected = $false; Data = @{ AccessReviews = @() } })
+                PIMAvailable = $true; AccessReviewsCollected = $false
+                Data = @{ AccessReviews = @(); PIMAlertConfigurations = $null; PIMAlerts = $null
+                          SectionStatus = @{ PIMAlertConfigurations = 'Failed'; PIMAlerts = 'Failed' } } })
+            Set-TPRawData -Key 'AAD-IdentityGovernance' -Data ([ordered]@{
+                CollectorId = 'AAD-IdentityGovernance'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                Data = @{
+                    BreakGlassIndicators = @(@{ PrincipalId = '0d6f3c1e-1f0a-4c55-9a43-5f7e9b2a6c11'; DisplayName = 'Emergency 1'; UPN = 'bg1@contoso.example'; CAExcluded = $true; Synced = $false })
+                    DetectionRules = $null; DetectionRulesCheckedIds = @()
+                    SectionStatus = @{ BreakGlassIndicators = 'Collected'; DetectionRules = 'Failed' } } })
             Set-TPRawData -Key 'AAD-AuthPolicies' -Data ([ordered]@{
                 CollectorId = 'AAD-AuthPolicies'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true; Data = @{} })
             Set-TPRawData -Key 'Defender-Policies' -Data ([ordered]@{
@@ -45,6 +55,8 @@ Describe 'Graph consent is named, never guessed' {
         @{ Cid = 'AAD-8.2';  Fn = 'Test-TPControlAADAccessReviews';          Scope = 'AccessReview.Read.All' }
         @{ Cid = 'AAD-11.3'; Fn = 'Test-TPControlAADRiskyServicePrincipals'; Scope = 'IdentityRiskyServicePrincipal.Read.All' }
         @{ Cid = 'DEF-4.6';  Fn = 'Test-TPControlDefenderAttackSim';         Scope = 'AttackSimulation.Read.All' }
+        @{ Cid = 'AAD-8.1';  Fn = 'Test-TPControlAADPIMAlerts';              Scope = 'RoleManagementAlert.Read.Directory' }
+        @{ Cid = 'AAD-10.3'; Fn = 'Test-TPControlAADBreakGlassMonitoring';   Scope = 'CustomDetection.Read.All' }
     )
 
     It '<Cid>: names the missing consent and how to fix it when the token lacks <Scope>' -TestCases $cases {
@@ -79,15 +91,15 @@ Describe 'Graph consent is named, never guessed' {
         (@((Get-Detail $Fn $Cid).FrameworkIds) -join ' ') | Should -Match 'NIST:'
     }
 
-    It 'the scope-to-control map covers exactly the three consent controls' {
+    It 'the scope-to-control map covers exactly the five consent controls' {
         $map = @(& $script:Mod { Get-TPConsentScopeMap })
-        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-11.3,AAD-8.2,DEF-4.6'
+        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-10.3,AAD-11.3,AAD-8.1,AAD-8.2,DEF-4.6'
         foreach ($m in $map) { $script:AllScopes | Should -Contain $m.Scope }
     }
 
     It 'app-only adds the application-only permission and the five device registration controls it blocks' {
         $map = @(& $script:Mod { Get-TPConsentScopeMap -Mode AppOnly })
-        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-11.3,AAD-16.3,AAD-16.4,AAD-16.5,AAD-16.6,AAD-16.7,AAD-8.2,DEF-4.6'
+        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-10.3,AAD-11.3,AAD-16.3,AAD-16.4,AAD-16.5,AAD-16.6,AAD-16.7,AAD-8.1,AAD-8.2,DEF-4.6'
         $app = @(& $script:Mod { Get-TPAppPermissionList })
         foreach ($m in $map) { $app | Should -Contain $m.Scope -Because 'app-only onboarding grants every scope it compares' }
         $script:AllScopes | Should -Not -Contain 'Policy.Read.DeviceConfiguration' -Because 'a delegated token reads the policy under Policy.Read.All'
@@ -110,10 +122,10 @@ Describe 'Graph consent is named, never guessed' {
         $connect | Should -Match '\$missingScopes = @\(Set-TPGraphConsentState'
     }
 
-    It 'app-only onboarding (certificate app and managed identity) requests the three consent permissions' {
+    It 'app-only onboarding (certificate app and managed identity) requests the five consent permissions' {
         # One list, Lib/Get-TPAppPermissionList.ps1, feeds both onboarding scripts.
         $perms = @(& $script:Mod { Get-TPAppPermissionList })
-        foreach ($s in 'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All') {
+        foreach ($s in 'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All', 'RoleManagementAlert.Read.Directory', 'CustomDetection.Read.All') {
             $perms | Should -Contain $s
         }
         foreach ($file in 'Onboard/Register-TPTenantApp.ps1', 'Onboard/Grant-TPManagedIdentityAccess.ps1') {
@@ -126,6 +138,14 @@ Describe 'Graph consent is named, never guessed' {
         $perms = @(& $script:Mod { Get-TPAppPermissionList })
         $perms.Count | Should -BeGreaterThan 0
         $perms | Where-Object { $_ -notmatch '\.Read(\.|$)' } | Should -BeNullOrEmpty
+    }
+
+    It 'the delegated list asks only to read, and the PIM alert and detection rule reads use the Read permissions' {
+        $script:AllScopes | Where-Object { $_ -notmatch '\.Read(\.|$)' } | Should -BeNullOrEmpty
+        foreach ($s in 'RoleManagementAlert.Read.Directory', 'CustomDetection.Read.All') { $script:AllScopes | Should -Contain $s }
+        foreach ($list in @($script:AllScopes), @(& $script:Mod { Get-TPAppPermissionList })) {
+            $list | Where-Object { $_ -match '^(RoleManagementAlert|CustomDetection)\.ReadWrite' } | Should -BeNullOrEmpty
+        }
     }
 
     It 'Grant-TPGraphConsent.ps1 only signs in and reads — no Graph write cmdlets' {

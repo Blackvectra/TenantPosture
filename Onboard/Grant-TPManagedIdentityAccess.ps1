@@ -11,10 +11,19 @@
 #      (Lib/Get-TPAppPermissionList.ps1, every one *.Read.*).
 #   2. Exchange.ManageAsApp on Office 365 Exchange Online (app-only Exchange
 #      sign-in).
-#   3. The Global Reader directory role (what Exchange Online checks the
+#   3. The application permissions on other APIs in
+#      Get-TPAppResourcePermissionList (Lib/Get-TPAppPermissionList.ps1): Machine.Read.All on
+#      WindowsDefenderATP, the Defender for Endpoint device list read as
+#      context on INT-2.1. A tenant without a WindowsDefenderATP service
+#      principal (Learn does not say when Microsoft creates it) has the grant
+#      reported as not found, and nothing else changes.
+#   4. The Global Reader directory role (what Exchange Online checks the
 #      managed identity's rights against).
 # Every role ID is resolved at runtime from the tenant's own service
 # principals; nothing is hardcoded but Microsoft's fixed first-party app IDs.
+# WindowsDefenderATP's application ID is not published on Microsoft Learn, so
+# that service principal is found by display name and kept only when it is
+# owned by Microsoft's first-party tenant (Select-TPFirstPartyServicePrincipal).
 #
 # Why a script: the Azure portal cannot grant API permissions to a managed
 # identity; Microsoft documents doing it with New-MgServicePrincipalAppRoleAssignment
@@ -40,7 +49,8 @@
 #   (<guid>: Automation account > Identity > System assigned > Object (principal) ID)
 #
 # Data keys: none (not part of an assessment).
-# Graph cmdlets: Get-MgContext, Get-MgServicePrincipal,
+# Graph cmdlets: Get-MgContext, Get-MgServicePrincipal (by appId, and by
+#   displayName for WindowsDefenderATP),
 #   Get-MgServicePrincipalAppRoleAssignment, New-MgServicePrincipalAppRoleAssignment,
 #   Get-MgRoleManagementDirectoryRoleDefinition,
 #   Get-MgRoleManagementDirectoryRoleAssignment, New-MgRoleManagementDirectoryRoleAssignment.
@@ -97,8 +107,27 @@ foreach ($perm in @(Get-TPAppPermissionList)) {
 $exoRole = if ($exoSp) { @($exoSp.AppRoles | Where-Object { $_.Value -eq 'Exchange.ManageAsApp' -and @($_.AllowedMemberTypes) -contains 'Application' }) | Select-Object -First 1 } else { $null }
 if ($exoRole) { $wanted.Add([pscustomobject]@{ Name = 'Exchange.ManageAsApp'; ResourceId = $exoSp.Id; RoleId = $exoRole.Id }) }
 else { $unresolved.Add('Exchange.ManageAsApp') }
+# APIs other than Graph (Get-TPAppResourcePermissionList), each resolved by
+# display name and confirmed as Microsoft's own before any role is read.
+foreach ($api in @(Get-TPAppResourcePermissionList)) {
+    $apiSp = $null
+    try {
+        # The name is the module's own constant; one that is not plain
+        # letters and digits is refused rather than quoted into the filter.
+        if ([string]$api.DisplayName -cnotmatch '^[A-Za-z0-9]{1,64}$') { throw "the display name '$($api.DisplayName)' is not plain letters and digits" }
+        $apiSp = Select-TPFirstPartyServicePrincipal -DisplayName $api.DisplayName -OwnerOrganizationId $api.OwnerOrganizationId `
+            -Candidates @(Get-MgServicePrincipal -Filter "displayName eq '$($api.DisplayName)'" -All -ErrorAction Stop)
+    } catch {
+        Write-Warning "Could not read the $($api.Api) service principal: $($_.Exception.Message)"
+    }
+    foreach ($perm in @($api.Permissions)) {
+        $role = if ($apiSp) { @($apiSp.AppRoles | Where-Object { $_.Value -eq $perm -and @($_.AllowedMemberTypes) -contains 'Application' }) | Select-Object -First 1 } else { $null }
+        if ($role) { $wanted.Add([pscustomobject]@{ Name = "$($api.Api) $perm"; ResourceId = $apiSp.Id; RoleId = $role.Id }) }
+        else { $unresolved.Add("$($api.Api) $perm") }
+    }
+}
 if ($unresolved.Count -gt 0) {
-    Write-Warning "No application role found in this tenant for: $($unresolved -join ', '). Those are not granted; the controls that need them stay not assessed."
+    Write-Warning "No application role found in this tenant for: $($unresolved -join ', '). Those are not granted; the controls that need them stay not assessed (WindowsDefenderATP Machine.Read.All: without it INT-2.1 says the Defender for Endpoint device counts were not read; its verdict does not depend on them)."
 }
 
 $readerDef = $null

@@ -1,0 +1,19 @@
+{
+  "Name": "TenantPosture Azure Monitoring Reader",
+  "IsCustom": true,
+  "Description": "Read-only. Lets TenantPosture list subscriptions and Log Analytics workspaces, read the Microsoft Sentinel onboarding state, analytics rules and data connectors, and read Azure Monitor log search alert rules. No data action: it cannot query log data.",
+  "Actions": [
+    "Microsoft.Resources/subscriptions/read",
+    "Microsoft.OperationalInsights/workspaces/read",
+    "Microsoft.SecurityInsights/onboardingStates/read",
+    "Microsoft.SecurityInsights/alertRules/read",
+    "Microsoft.SecurityInsights/dataConnectors/read",
+    "Microsoft.Insights/ScheduledQueryRules/Read"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "/subscriptions/REPLACE-WITH-SUBSCRIPTION-ID"
+  ]
+}

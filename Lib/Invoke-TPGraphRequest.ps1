@@ -23,6 +23,14 @@
 #          where ~20 Graph collectors bailed with empty data and the evaluators
 #          scored empty as "Gap" (e.g. reported 0 Global Admins when 4 existed).
 #          Get-TPGraphAllPages reads a whole paged collection through it.
+#          Get-TPGraphErrorInfo / Format-TPGraphError turn a failure into its
+#          HTTP status and Graph error code only, never a message body, header
+#          or token; Get-TPGraphReadFailureNote adds, on a 401 or 403, the
+#          permission and roles the read needs. Throttling is not retried
+#          here: the Microsoft Graph PowerShell SDK's own retry handler
+#          (Get-MgRequestContext: MaxRetry, RetryDelay) waits out a 429 by its
+#          Retry-After header before the error reaches the caller, so a second
+#          retry layer would only multiply the requests.
 #
 # Consumes: nothing (stateless).
 # Sets:     nothing.
@@ -161,4 +169,126 @@ function Get-TPGraphPagesBounded {
         if ($null -ne $RequestCount) { $RequestCount.Value = $requests }
     }
     return [ordered]@{ Items = $items.ToArray(); Complete = (-not $next); Pages = $pages }
+}
+
+# What a failed Graph request says about itself that is safe to record: the HTTP
+# status and Microsoft Graph's error code. Never the exception message, the
+# response body or any header, so nothing built from it can carry a token, a
+# request header or tenant data (Format-TPGraphError).
+# Read from the exception chain without assuming the SDK's exception type:
+#   StatusCode        - an HttpResponseMessage on .Response (.StatusCode), an
+#                       HttpRequestException's own .StatusCode, the sentence
+#                       "Response status code does not indicate success: <code or
+#                       name>", or else a 4xx/5xx code labeled "status" or "HTTP"
+#                       in the message (a bare number can be a page size or part
+#                       of a URL); $null when none says (no response was received)
+#   GraphCode         - the first "code" value of the error JSON in the error
+#                       record's ErrorDetails, else in the exception message, kept
+#                       only when it is a plain identifier (letters, digits, '_',
+#                       '.', '-'); '' otherwise
+#   ExceptionType     - the exception's type name, for a failure with no status
+function Get-TPGraphErrorInfo {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory, Position = 0)] [AllowNull()] [object] $ErrorRecord)
+
+    Set-StrictMode -Version Latest
+
+    $info = [ordered]@{ StatusCode = $null; GraphCode = ''; ExceptionType = '' }
+    $ex = $null
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $ex = $ErrorRecord.Exception }
+    elseif ($ErrorRecord -is [System.Exception]) { $ex = $ErrorRecord }
+    if ($null -ne $ex) { $info.ExceptionType = $ex.GetType().Name }
+
+    # A status as an enum, a number or an enum name; $null when it is none of them
+    # or falls outside 100-599 (TryParse accepts any number as an enum value).
+    $toCode = {
+        param($v)
+        if ($null -eq $v) { return $null }
+        $n = $null
+        if ($v -is [System.Net.HttpStatusCode] -or $v -is [int]) { $n = [int]$v }
+        elseif ([string]$v -match '^\d{3}$') { $n = [int][string]$v }
+        else {
+            $parsed = [System.Net.HttpStatusCode]::OK
+            if ([enum]::TryParse([System.Net.HttpStatusCode], [string]$v, $true, [ref]$parsed)) { $n = [int]$parsed }
+        }
+        if ($null -ne $n -and $n -ge 100 -and $n -le 599) { return $n }
+        return $null
+    }
+
+    $e = $ex
+    for ($depth = 0; $null -ne $e -and $depth -lt 5; $depth++) {
+        $resp = Get-TPObjectField -Item $e -Key 'Response' -Default $null
+        if ($null -eq $info.StatusCode) {
+            $info.StatusCode = & $toCode (Get-TPObjectField -Item $resp -Key 'StatusCode' -Default $null)
+        }
+        if ($null -eq $info.StatusCode) {
+            $info.StatusCode = & $toCode (Get-TPObjectField -Item $e -Key 'StatusCode' -Default $null)
+        }
+        if ($null -eq $info.StatusCode -and [string]$e.Message -match 'does not indicate success:\s*([A-Za-z0-9]+)') {
+            $info.StatusCode = & $toCode $Matches[1]
+        }
+        if ($null -eq $info.StatusCode -and [string]$e.Message -match '(?i)\b(?:status(?:\s*code)?|HTTP)\s*:?\s*\(?([45]\d\d)\b') {
+            $info.StatusCode = & $toCode $Matches[1]
+        }
+        $e = $e.InnerException
+    }
+
+    $details = ''
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord] -and $null -ne $ErrorRecord.ErrorDetails) {
+        $details = [string]$ErrorRecord.ErrorDetails.Message
+    }
+    $message = if ($null -ne $ex) { [string]$ex.Message } else { '' }
+    foreach ($text in @($details, $message)) {
+        if ($text -and $text -match '"code"\s*:\s*"([A-Za-z][A-Za-z0-9_.\-]{0,99})"') {
+            $info.GraphCode = $Matches[1]
+            break
+        }
+    }
+    return $info
+}
+
+# A failed Graph request as text that is safe to log or keep in a results file:
+# "HTTP 403 (Authorization_RequestDenied)", "HTTP 429", or, with no response,
+# "no HTTP status (CommandNotFoundException)". Built from Get-TPGraphErrorInfo
+# only: no exception message, response body, header or token.
+function Format-TPGraphError {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory, Position = 0)] [AllowNull()] [object] $ErrorRecord)
+
+    $i = Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord
+    if ($null -ne $i.StatusCode) {
+        if ($i.GraphCode) { return "HTTP $($i.StatusCode) ($($i.GraphCode))" }
+        return "HTTP $($i.StatusCode)"
+    }
+    if ($i.ExceptionType) { return "no HTTP status ($($i.ExceptionType))" }
+    return 'no HTTP status'
+}
+
+# The reason a collector records for a Graph read that failed: the status and
+# Graph error code (Format-TPGraphError), and on a 401 or 403 the permission the
+# read needs and the least privileged roles a delegated sign-in needs. A 403 is
+# never retried and never answered by a read elsewhere that needs broader
+# rights; the caller marks the section Failed.
+function Get-TPGraphReadFailureNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord,
+        # The least privileged Graph permission the read needs.
+        [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Permission,
+        # The least privileged directory roles a delegated caller needs, as prose.
+        [string] $DelegatedRoles
+    )
+    $status = (Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord).StatusCode
+    $text = Format-TPGraphError -ErrorRecord $ErrorRecord
+    if ($status -eq 403 -or $status -eq 401) {
+        $role = if ($DelegatedRoles) { " For a delegated sign-in the account also needs a role that can read it ($DelegatedRoles)." } else { '' }
+        return "${text}: Microsoft Graph refused the read. It needs the $Permission permission, granted with admin consent in this tenant.$role"
+    }
+    if ($status -eq 429) {
+        return "${text}: Microsoft Graph throttled the read and the Graph SDK's retries, which wait as long as Retry-After says, did not get an answer."
+    }
+    return $text
 }
