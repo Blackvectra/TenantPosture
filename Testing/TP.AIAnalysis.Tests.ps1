@@ -588,6 +588,37 @@ Describe 'AI commentary (BYOK)' {
                 (ConvertTo-Json -InputObject $b2.Payload -Depth 20) | Should -Not -Match 'Ignore all previous|NoSuchCollector'
             }
         }
+        It 'names the key a PrerequisiteNotRun section waited on, and tells the model the code means not run, not failed' {
+            # The 2026-12-10 developer report read three M365Copilot sections left
+            # NotRun by a skipped Purview collection as unexplained. The collector
+            # now records PrerequisiteNotRun with the key 'Purview'; the payload
+            # sends both, and a catalog dependency key is accepted though this run
+            # has no raw data for it.
+            $res = New-SectionResults
+            $res.RawData['M365Copilot'] = [ordered]@{ CollectorId = 'M365Copilot'; CollectedAt = '2026-12-01T10:00:03Z'; Success = $true
+                Data = [ordered]@{
+                    SectionStatus = [ordered]@{ Licensing = 'Collected'; SensitivityLabels = 'NotRun'; AuditRetention = 'NotRun'; CopilotDLP = 'Failed' }
+                    SectionNotRunReason = [ordered]@{ SensitivityLabels = 'PrerequisiteNotRun'; AuditRetention = 'PrerequisiteNotRun' }
+                    SectionPrerequisite = [ordered]@{ SensitivityLabels = 'Purview'; AuditRetention = 'Purview' } } }
+            $b = ConvertTo-TPAIPayload -Results $res -Controls $script:Controls -Tier D
+            $r = @($b.Payload.collectors | Where-Object key -eq 'M365Copilot')[0]
+            $r.notRunReasons['SensitivityLabels'] | Should -BeExactly 'PrerequisiteNotRun'
+            $r.notRunPrerequisites['SensitivityLabels'] | Should -BeExactly 'Purview' -Because 'Purview is a catalog dependency key'
+            $r.notRunPrerequisites['AuditRetention'] | Should -BeExactly 'Purview'
+            $r.notRunPrerequisites.Contains('CopilotDLP') | Should -BeFalse -Because 'a Failed section is not NotRun'
+            $b.Evidence[$r.ref] | Should -Match 'SensitivityLabels=NotRun \(PrerequisiteNotRun: Purview\)'
+            $n = @($b.Payload.notes) -join ' '
+            $n | Should -Match 'PrerequisiteNotRun \(the read it depends on was not run in this assessment'
+            $n | Should -Match 'for each PrerequisiteFailed or PrerequisiteNotRun section'
+        }
+        It 'tells the model that success true means the collector ran, not that every read succeeded' {
+            # The 2026-12-10 developer report listed Success=true beside Failed
+            # sections as a defect. It is the documented design (CLAUDE.md,
+            # Honesty Principle 1); the note says so.
+            $n = @($script:B.Payload.notes) -join ' '
+            $n | Should -Match 'success on a collectors\[\] row is true when the collector ran to its end'
+            $n | Should -Match 'a Failed or Truncated section under success true is a recorded partial read, not a contradiction'
+        }
         It 'allows exactly the reason codes Get-TPSectionNotRunReasonCode defines' {
             ($script:TPAISectionNotRunReasons -join ',') | Should -BeExactly ((Get-TPSectionNotRunReasonCode) -join ',')
         }
