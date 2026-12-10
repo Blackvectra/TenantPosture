@@ -355,8 +355,11 @@ function Invoke-TPCollectAADRoles {
         $result.Success = ($assignmentsOk -or $eligibilityOk)
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
             if ($result.Success) {
-                Register-TPCoverage -Family 'AAD-Roles' -Status 'Collected' `
+                # From the sections, never a literal Collected: one source
+                # succeeding makes Success true while the other may have failed.
+                $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus `
                     -Note "$($result.Data.RoleAssignments.Count) permanent, $($result.Data.RoleEligibilitySchedules.Count) eligible"
+                Register-TPCoverage -Family 'AAD-Roles' -Status $cov.Status -Note $cov.Note
             } else {
                 Register-TPCoverage -Family 'AAD-Roles' -Status 'Failed' -Note 'role assignments + eligibility both failed — see exceptions'
             }

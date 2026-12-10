@@ -435,9 +435,27 @@ function Invoke-TPCollectAADAuthPolicies {
             }
         }
 
+        # The reads that set no section status of their own: each leaves its
+        # value $null unless it completed (every catch leaves it, and an empty
+        # answer sets nothing), which is what Test-TPSectionCollected already
+        # reads. Published, so a consumer can tell which reads failed, and so
+        # coverage comes from the reads. A Security Defaults answer without a
+        # boolean isEnabled was not read (Get-TPSecurityDefaultsState).
+        # TP.CoverageFromSections.Tests.ps1 holds this list to the keys the
+        # collector initializes.
+        foreach ($k in @('AuthMethodsPolicy', 'AuthorizationPolicy', 'SecurityDefaults', 'AdminConsentPolicy',
+                         'PasswordProtection', 'CrossTenantAccess', 'RiskyServicePrincipals')) {
+            $read = $null -ne $result.Data[$k]
+            if ($k -eq 'SecurityDefaults' -and $read) { $read = (Get-TPObjectField -Item $result.Data[$k] -Key 'IsEnabled' -Default $null) -is [bool] }
+            $result.Data.SectionStatus[$k] = if ($read) { 'Collected' } else { 'Failed' }
+        }
+
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'AAD-AuthPolicies' -Status 'Collected'
+            # From the reads, never a literal Collected: each has its own
+            # try/catch, so this path runs when every one of them failed.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            Register-TPCoverage -Family 'AAD-AuthPolicies' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {

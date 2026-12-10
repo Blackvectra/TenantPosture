@@ -471,7 +471,10 @@ function Invoke-TPCollectAADIdentityGovernance {
 
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'AAD-IdentityGovernance' -Status 'Collected'
+            # From the sections, never a literal Collected: each read has its
+            # own try/catch, so this path runs when every one of them failed.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            Register-TPCoverage -Family 'AAD-IdentityGovernance' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {
