@@ -8,7 +8,9 @@
 #   the alert ID suffix Microsoft's documented examples show, its name in the
 #   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
 #   The collector (Invoke-TPCollectAADPIM) and the evaluator
-#   (Test-TPControlAADPIMAlerts) both read it.
+#   (Test-TPControlAADPIMAlerts) both read it. Also the one reading of
+#   whether PIM is available (Get-TPPIMAvailability), which AAD-3.2, AAD-8.1
+#   and AAD-8.2 share.
 #
 # Sets:     nothing (pure functions)
 # Consumes: nothing.
@@ -60,4 +62,30 @@ function Resolve-TPPIMAlertType {
         }
     }
     return ''
+}
+
+function Get-TPPIMAvailability {
+    <#
+    .SYNOPSIS
+        Whether PIM is available, from the AAD-PIMSchedules raw data:
+        'Available', 'NotAvailable' or 'Unknown'.
+    .DESCRIPTION
+        Invoke-TPCollectAADPIM starts PIMAvailable at $false. Its probe sets it
+        $true when the eligibility list answers, and on a 403 or 404 (what
+        Entra ID returns without a P2 license) it returns with Success $true
+        and PIMAvailable still $false. Any other probe error reaches the outer
+        catch with Success $false, so PIMAvailable $false alone does not mean
+        "no P2": it is 'NotAvailable' only when Success is $true. Both fields
+        are read only as booleans; absent, a string or a failed read is
+        'Unknown', never "PIM not available".
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Raw)
+    if ($null -eq $Raw) { return 'Unknown' }
+    $available = Get-TPObjectField -Item $Raw -Key 'PIMAvailable' -Default $null
+    $success   = Get-TPObjectField -Item $Raw -Key 'Success' -Default $null
+    if ($available -is [bool] -and $available) { return 'Available' }
+    if ($available -is [bool] -and $success -is [bool] -and $success) { return 'NotAvailable' }
+    return 'Unknown'
 }

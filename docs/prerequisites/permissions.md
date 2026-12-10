@@ -19,8 +19,8 @@ The complete delegated list is `Get-TPGraphScopeList` (`Lib/Connect-TPServices.p
 | `Organization.Read.All` | Delegated | Tenant config, auth settings |
 | `ReportSettings.Read.All` | Delegated | Audit log settings |
 | `PrivilegedAccess.Read.AzureAD` | Delegated | PIM role assignments |
-| `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); the signed-in account needs Security Reader or Global Reader |
-| `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); the signed-in account needs Security Reader or Global Reader |
+| `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); a delegated sign-in also needs Security Reader or Global Reader |
+| `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); a delegated sign-in also needs Security Reader or Global Reader |
 
 ---
 
