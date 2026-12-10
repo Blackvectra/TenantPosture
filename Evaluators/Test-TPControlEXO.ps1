@@ -732,15 +732,10 @@ function Test-TPControlEXOCustomerLockbox {
         return
     }
 
-    # CustomerLockBoxEnabled may not be present if E5 not licensed.
-    # The collector stores OrganizationConfig as a hashtable, so use
-    # ContainsKey rather than PSObject.Properties (which works on both but
-    # is the wrong idiom for a hashtable).
-    $lockboxEnabled = if ($orgConfig -is [System.Collections.IDictionary]) {
-        if ($orgConfig.Contains('CustomerLockBoxEnabled')) { $orgConfig['CustomerLockBoxEnabled'] } else { $null }
-    } elseif ($orgConfig.PSObject.Properties['CustomerLockBoxEnabled']) {
-        $orgConfig.PSObject.Properties['CustomerLockBoxEnabled'].Value
-    } else { $null }
+    # CustomerLockBoxEnabled may not be present if E5 not licensed; an absent
+    # field reads as $null (the hashtable from a live run and the object from a
+    # replayed results file alike).
+    $lockboxEnabled = Get-TPObjectField -Item $orgConfig -Key 'CustomerLockBoxEnabled' -Default $null
     if ($lockboxEnabled -eq $true) {
         Add-TPFinding -ControlId $controlId -State 'Satisfied' -Category $control.Category `
             -Title $control.Title -Severity 'Informational' -FrameworkIds $citations `
@@ -1479,9 +1474,7 @@ function Test-TPControlEXOSafeSenderOverride {
     # so this control passed on every tenant).
     # Key presence, not value: an empty list comes back from the field
     # helper as $null, indistinguishable from "not collected".
-    $unread = @($policies | Where-Object {
-        if ($_ -is [System.Collections.IDictionary]) { -not $_.Contains('AllowedSenderDomains') }
-        else { -not $_.PSObject.Properties['AllowedSenderDomains'] } })
+    $unread = @($policies | Where-Object { -not (Test-TPFieldPresent -Item $_ -Key 'AllowedSenderDomains') })
     if ($policies.Count -eq 0 -or $unread.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The allowed sender and domain lists of the anti-spam policies were not collected; not assessed.'; return
     }
