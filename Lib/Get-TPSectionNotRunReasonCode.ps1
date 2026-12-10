@@ -4,8 +4,9 @@
 #
 # Purpose: The closed set of reasons a collector records when it deliberately
 #   leaves a section NotRun, so a reader (and the AI payload, which may send
-#   only closed-set values) can tell "the prerequisite read failed" from "there
-#   was nothing to read" from "a cap stopped it" without guessing.
+#   only closed-set values) can tell "the prerequisite read failed" from "the
+#   prerequisite read was not run" from "there was nothing to read" from "a cap
+#   stopped it" without guessing.
 #
 # Sets:     nothing (pure function)
 # Consumes: nothing. Collectors write one of these codes to
@@ -24,12 +25,19 @@ function Get-TPSectionNotRunReasonCode {
     .SYNOPSIS
         The reasons a section may be recorded as deliberately not run.
     .OUTPUTS
-        PrerequisiteFailed: the read this section depends on did not succeed.
+        PrerequisiteFailed: the read this section depends on ran and did not
+                            succeed (its raw-data key has Success false).
+        PrerequisiteNotRun: the read this section depends on was not run in
+                            this assessment (its raw-data key is absent: a
+                            -Skip flag, an app-only run or a control selection
+                            that left it out).
         NoInput:            there was nothing to read (an empty input list).
         CapReached:         a per-run cap stopped the read before this section.
+        A collector recording either Prerequisite code names the raw-data key
+        it waited on in Data.SectionPrerequisite.<Section>.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
-    return @('PrerequisiteFailed', 'NoInput', 'CapReached')
+    return @('PrerequisiteFailed', 'PrerequisiteNotRun', 'NoInput', 'CapReached')
 }
