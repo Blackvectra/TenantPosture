@@ -15,6 +15,8 @@ function Invoke-TPCollectAADPIM {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-PIMSchedules'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success  = $false
         PIMAvailable = $false
         # AAD-8.2: set $true only when the access-review definitions were actually

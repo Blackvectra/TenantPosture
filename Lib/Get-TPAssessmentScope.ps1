@@ -411,7 +411,7 @@ function Get-TPAssessmentScope {
         if ($row.Collector) {
             $failedDep  = $null
             $skippedDep = $null
-            foreach ($depKey in @($row.Collector -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            foreach ($depKey in @(Split-TPCollectorDependency $row.Collector)) {
                 if ($sdVerdict -and $depKey -eq 'AAD-CAPolicies') { continue }
                 if ($skippedCollectors.Contains($depKey)) { $skippedDep = $depKey; break }
                 if (-not $haveRawData) { continue }

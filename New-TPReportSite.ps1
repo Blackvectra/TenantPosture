@@ -23,7 +23,14 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'TenantPosture.psm1') -Force
+# Through the shared entry helper (Lib/Initialize-TPEntryScript.ps1) with -Loader: the
+# psm1, not the manifest, whose RequiredModules (the Graph module) this script does not
+# need. A profile name that is not a profile is refused before anything loads, and
+# TP_PROFILE is put back. A failed import is thrown, as Import-Module's error was.
+. (Join-Path $PSScriptRoot 'Lib' 'Resolve-TPProfilePath.ps1')
+. (Join-Path $PSScriptRoot 'Lib' 'Initialize-TPEntryScript.ps1')
+$entryImport = Import-TPEntryModule -ScriptDir $PSScriptRoot -ProfileName '' -Loader
+if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 $j = Get-Content -LiteralPath $ResultsPath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -Depth 60
 $meta = if ($j.ContainsKey('Metadata')) { [hashtable]$j.Metadata } else { @{} }
 # Two statements: an if-statement that yields an empty array assigns null (see CLAUDE.md).

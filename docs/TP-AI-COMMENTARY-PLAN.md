@@ -1,6 +1,6 @@
 # Run diagnostics and AI commentary: phased plan
 
-This is a working plan, not a commitment, in the same sense as [`ROADMAP.md`](ROADMAP.md). The decision it carries out is [ADR 0002](adr/0002-ai-commentary.md), and the tracking issue is Blackvectra/TenantPosture#353. Nothing described here is implemented yet.
+This is a working plan, not a commitment, in the same sense as [`ROADMAP.md`](ROADMAP.md). The decision it carries out is [ADR 0002](adr/0002-ai-commentary.md), and the tracking issue is Blackvectra/TenantPosture#353. Nothing described here is implemented yet. Update 2026-12-09: a first slice of the AI commentary (Phase 2 and 3 in part: the allowlist by tier, the manifest, the bring-your-own-key client and the validated developer and tenant reports) is implemented as `Invoke-TPAIAnalysis.ps1`; see [`TP-AI-COMMENTARY.md`](TP-AI-COMMENTARY.md). Phase 1 is not.
 
 ## Goal
 
