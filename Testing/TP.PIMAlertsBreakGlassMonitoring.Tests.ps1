@@ -274,6 +274,31 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
             $f.Detail | Should -Match 'PIM not available'
             (Uris '*roleManagementAlerts*').Count | Should -Be 0
         }
+
+        # The collector starts PIMAvailable at $false, and an unexpected probe
+        # error (not a 403 or 404) leaves it there with Success $false. That is
+        # a failed read, not a tenant without P2: AAD-3.2, AAD-8.1 and AAD-8.2
+        # all said "PIM not available (requires Entra P2)" for it.
+        It 'an unexpected PIM probe failure is not read, never "PIM not available", on AAD-3.2, AAD-8.1 and AAD-8.2' {
+            Set-Scenario
+            & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Invoke-TPGraphRequest' @'
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+throw 'Response status code does not indicate success: BadGateway (Bad Gateway).'
+'@
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Success      | Should -BeFalse
+            $raw.PIMAvailable | Should -BeFalse
+            Test-TPControlAADNoPermanentAdmins; Test-TPControlAADPIMAlerts; Test-TPControlAADAccessReviews
+            foreach ($cid in 'AAD-3.2', 'AAD-8.1', 'AAD-8.2') {
+                $f = Find $cid
+                $f.State  | Should -Be 'NotApplicable' -Because $cid
+                $f.Detail | Should -Not -Match 'PIM not available|requires Entra P2' -Because "$cid was not read, which is not a tenant without P2"
+                $f.Detail | Should -Match 'not read|not collected' -Because $cid
+            }
+        }
     }
 }
 

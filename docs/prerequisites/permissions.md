@@ -1,6 +1,6 @@
 # Required Permissions
 
-The NRG Assessment Tool requires read-only permissions across Microsoft Graph, Exchange Online, SharePoint, and Teams. **No write permissions are required or requested.**
+The NRG Assessment Tool requires read-only permissions across Microsoft Graph, Exchange Online, SharePoint and Teams, and, in app-only and managed-identity runs, one application permission on the Microsoft Defender for Endpoint API (`Machine.Read.All`). **No write permissions are required or requested.**
 
 ---
 
@@ -19,8 +19,8 @@ The complete delegated list is `Get-TPGraphScopeList` (`Lib/Connect-TPServices.p
 | `Organization.Read.All` | Delegated | Tenant config, auth settings |
 | `ReportSettings.Read.All` | Delegated | Audit log settings |
 | `PrivilegedAccess.Read.AzureAD` | Delegated | PIM role assignments |
-| `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); the signed-in account needs Security Reader or Global Reader |
-| `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); the signed-in account needs Security Reader or Global Reader |
+| `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); a delegated sign-in also needs Security Reader or Global Reader |
+| `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); a delegated sign-in also needs Security Reader or Global Reader |
 
 ---
 

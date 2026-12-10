@@ -982,7 +982,9 @@ function Test-TPControlAADNoPermanentAdmins {
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
     $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
     if (-not $pim -or -not $pim.Success) {
-        if ($pim -and $pim.PIMAvailable -eq $false) {
+        # A failed probe also leaves PIMAvailable $false; only a probe that
+        # answered 403 or 404 means no P2 (Get-TPPIMAvailability).
+        if ((Get-TPPIMAvailability -Raw $pim) -eq 'NotAvailable') {
             Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM not available (requires Entra P2 license)'; return
         }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM data not collected'; return
@@ -2126,12 +2128,12 @@ function Test-TPControlAADPIMAlerts {
     $cid = 'AAD-8.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    # PIMAvailable is judged only as a [bool]: absent or unread means unknown,
-    # never "PIM not available".
-    $pimAvailable = if ($pim) { Get-TPObjectField -Item $pim -Key 'PIMAvailable' -Default $null } else { $null }
-    if (-not ($pimAvailable -is [bool] -and $pimAvailable)) {
-        $why = if ($pimAvailable -is [bool]) { 'PIM not available (requires Entra P2)' }
-               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing or did not record it); not assessed.' }
+    # Absent, unread or a failed probe means unknown, never "PIM not
+    # available" (Get-TPPIMAvailability).
+    $pimAvailability = Get-TPPIMAvailability -Raw $pim
+    if ($pimAvailability -ne 'Available') {
+        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available (requires Entra P2)' }
+               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
     }
@@ -2240,9 +2242,12 @@ function Test-TPControlAADAccessReviews {
     $cid = 'AAD-8.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    if (-not $pim -or -not $pim.PIMAvailable) {
+    $pimAvailability = Get-TPPIMAvailability -Raw $pim
+    if ($pimAvailability -ne 'Available') {
+        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available — access reviews require Entra P2' }
+               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -Detail 'PIM not available — access reviews require Entra P2'; return
+            -Title $ctrl.Title -Detail $why; return
     }
     # Access review definitions need the AccessReview.Read.All scope, which is a
     # re-consent scope (like AAD-11.3 / DEF-4.6). Until the enterprise app is
