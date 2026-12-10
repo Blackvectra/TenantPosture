@@ -43,6 +43,9 @@ param(
     [switch] $SkipIntune,
     [switch] $SkipPowerPlatform,
     [switch] $SkipDNS,
+    # Every flag of Get-TPWorkloadSkipMap is a parameter here: the plan reads
+    # them by name.
+    [switch] $SkipSignInEvidence,
     [string] $ResultsPath = '',
     [string] $OutputPath = '',
     [switch] $PassThru
