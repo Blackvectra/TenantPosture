@@ -1413,24 +1413,84 @@ function Test-TPControlAADSSPR {
     [CmdletBinding()] param()
     $cid = 'AAD-5.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
-    if (-not $auth -or -not $auth.Success) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'Auth policy data not collected'; return
+    # Microsoft Graph has no documented read of the tenant setting (None /
+    # Selected / All; authorizationPolicy.allowedToUseSSPR is the ADMINISTRATOR
+    # switch). userRegistrationDetails.isSsprEnabled is "whether the user is
+    # allowed to perform self-service password reset by policy", so the verdict
+    # is inferred from the per-user flags of member users who are not admins
+    # (admins have their own SSPR policy; guests are out of scope), and the
+    # Detail says so. Every caveat of the report goes into every Detail.
+    $basis = 'Microsoft Graph has no documented read of the tenant SSPR setting (None, Selected or All), so this is inferred from each user''s isSsprEnabled flag in the authentication methods registration report, which lags by up to 36 hours and omits disabled users.'
+    $users = Get-TPRawData -Key 'AAD-Users'
+    if (-not $users -or -not $users.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'User data (AAD-Users) was not collected; not assessed.'; return
     }
-    # Empty is not clean. AuthorizationPolicy is an independent sub-query from
-    # the collector's overall Success flag — a failed read leaves it $null
-    # while Success stays $true, and defaulting AllowedToUseSSPR to $false in
-    # that case reported "SSPR is disabled" on tenants where it is enabled.
-    if (-not (Test-TPSectionCollected $auth 'AuthorizationPolicy')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AuthorizationPolicy was not collected; not assessed.'
+    if (-not (Test-TPSectionCollected $users 'MFARegistration')) {
+        $why = if ([string](Get-TPNestedProperty -Object $users -Path 'Data.MFARegistrationFailure' -Default '') -eq 'PremiumLicenseRequired') {
+            ' Microsoft refused the registration report because the tenant has no Microsoft Entra ID P1 or P2 license, which the report requires.'
+        } else { '' }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The authentication methods registration report (userRegistrationDetails) was not collected; not assessed.$why"
         return
     }
-    # authorizationPolicy.allowedToUseSSPR is documented as whether
-    # ADMINISTRATORS can use SSPR, not users. The user SSPR setting
-    # (None / Selected / All) is not exposed by a supported Graph read, so the
-    # old verdict answered a different question.
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title "$($ctrl.Title) (Manual review required)" -FrameworkIds $cit `
-        -Detail 'This control requires manual verification — the user self-service password reset setting is not exposed by a supported read API. Check Entra ID > Protection > Password reset > Properties (Selected or All).'
+    $rows = @(Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.RegistrationDetails' -Default @() | Where-Object { $null -ne $_ })
+    # Absent from an older results file: read as complete, as SectionStatus is.
+    $truncated = (Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.Truncated' -Default $false) -eq $true
+    # A row without the flag (or a results file from before this check) is
+    # unknown, never "disabled".
+    $flagRead = @($rows | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsSsprEnabled' -Default $null)) -is [bool] })
+    if ($rows.Count -gt 0 -and $flagRead.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The registration report rows carry no isSsprEnabled flag (not returned, or a results file from before this check); not assessed.'
+        return
+    }
+    $inScope = [System.Collections.Generic.List[object]]::new(); $unclassified = [System.Collections.Generic.List[object]]::new()
+    $admins = 0; $guests = 0
+    foreach ($r in $rows) {
+        $type    = [string](Get-TPObjectField -Item $r -Key 'UserType' -Default '')
+        $isAdmin = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsAdmin' -Default $null)
+        if ($type -ieq 'guest') { $guests++ }
+        elseif ($isAdmin -eq $true) { $admins++ }
+        elseif ($type -ieq 'member' -and $isAdmin -eq $false) { $inScope.Add($r) }
+        else { $unclassified.Add($r) }
+    }
+    $flagOf = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsSsprEnabled' -Default $null) }
+    $enabled  = @($inScope | Where-Object { (& $flagOf $_) -eq $true })
+    $disabled = @($inScope | Where-Object { (& $flagOf $_) -eq $false })
+    $unknown  = @($inScope | Where-Object { (& $flagOf $_) -isnot [bool] })
+    $registered = @($enabled | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsSsprRegistered' -Default $null)) -eq $true }).Count
+    # Rows whose user type or admin flag was not returned could be member
+    # non-admins: one not positively enabled blocks "every user", and one not
+    # positively disabled blocks "no user".
+    $unclassNotOn  = @($unclassified | Where-Object { (& $flagOf $_) -ne $true }).Count
+    $unclassNotOff = @($unclassified | Where-Object { (& $flagOf $_) -ne $false }).Count
+    $excluded = "$admins administrator(s) (a separate administrator SSPR policy applies) and $guests guest(s) are excluded."
+    $unclassNote = if ($unclassified.Count) { " $($unclassified.Count) row(s) without a user type or admin flag could not be placed." } else { '' }
+    $unknownNote = if ($unknown.Count) { " $($unknown.Count) in-scope user(s) have no isSsprEnabled flag." } else { '' }
+    $truncNote   = if ($truncated) { ' The report was read only to the collector''s page cap, so it does not list every user.' } else { '' }
+    $counts = "$($enabled.Count) of $($inScope.Count) member user(s) who are not administrators have SSPR enabled by policy ($registered of them have registered the methods it requires), $($disabled.Count) do not."
+    $cv = "$($enabled.Count) of $($inScope.Count) member non-admin users SSPR-enabled"
+    $rv = 'Self service password reset enabled = All (every member user)'
+    if ($enabled.Count -gt 0 -and $disabled.Count -gt 0) {
+        # Consistent with "Selected" covering a subset; a capped read still shows both.
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "SSPR is enabled for some member users but not all, consistent with the Selected setting covering a subset. $counts $excluded$unclassNote$unknownNote$truncNote $basis" `
+            -CurrentValue $cv -RequiredValue $rv -Remediation $ctrl.Remediation
+    } elseif ($inScope.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The registration report lists no member user who is not an administrator, so SSPR coverage was not assessed. $excluded$unclassNote$truncNote $basis"
+    } elseif ($truncated -or $unknown.Count -gt 0 -or ($disabled.Count -eq 0 -and $unclassNotOn -gt 0) -or ($enabled.Count -eq 0 -and $unclassNotOff -gt 0)) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Whether SSPR covers every member user was not established, so not assessed. $counts $excluded$unclassNote$unknownNote$truncNote $basis" -CurrentValue $cv
+    } elseif ($disabled.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Every listed member user who is not an administrator has SSPR enabled by policy, consistent with the All setting (or Selected covering all of them; the report cannot tell the two apart). $counts $excluded $basis" `
+            -CurrentValue $cv
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "No listed member user who is not an administrator has SSPR enabled by policy, consistent with the None setting (or Selected naming a group these users are not in). Password resets go through the helpdesk, the social-engineering target. $counts $excluded $basis" `
+            -CurrentValue $cv -RequiredValue $rv -Remediation $ctrl.Remediation
+    }
 }
 
 # ── AAD-5.2 SSPR Requires Multiple Auth Methods ───────────────────────────────

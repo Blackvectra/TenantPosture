@@ -17,7 +17,8 @@
 #     access; eligible guests / synced accounts were invisible; a failed
 #     roleDefinitions read hid a permanent Global Administrator.
 #   - SSPR, break-glass alerting: verdicts from data that answers a different
-#     question — now manual review.
+#     question — break-glass alerting is manual review; SSPR (AAD-5.1) is
+#     inferred from the per-user isSsprEnabled flags of the registration report.
 #   - Literal NIST ids on AAD-1.2 / AAD-3.1 kept both out of the NIST rollup
 #     and the SSP.
 
@@ -256,11 +257,13 @@ Describe 'Identity controls report what the tenant is configured to do' {
     }
 
     Context 'controls whose data answers a different question are manual review' {
-        It 'AAD-5.1, AAD-5.2 and AAD-10.3 never pass or fail from unrelated data' {
+        It 'AAD-5.2 and AAD-10.3 never pass or fail from unrelated data; AAD-5.1 never from the administrator SSPR switch' {
             Clear-TPState
             Set-TPRawData -Key 'AAD-AuthPolicies' -Data (Bag @{ AuthorizationPolicy = @{ AllowedToUseSSPR = $true }; SectionStatus = @{ AuthorizationPolicy = 'Collected' } })
             Set-TPRawData -Key 'AAD-IdentityGovernance' -Data (Bag @{ SSPRPolicy = @{ MethodsConfigured = @(@{ State = 'enabled' }, @{ State = 'enabled' }) }; BreakGlassIndicators = @(@{ PrincipalId = 'a'; CAExcluded = $true }, @{ PrincipalId = 'b'; CAExcluded = $true }) })
-            foreach ($p in @(@('Test-TPControlAADSSPR','AAD-5.1'), @('Test-TPControlAADSSPRMethods','AAD-5.2'), @('Test-TPControlAADBreakGlassMonitoring','AAD-10.3'))) {
+            # allowedToUseSSPR is the administrators' switch: with no per-user report AAD-5.1 is not assessed.
+            (V 'Test-TPControlAADSSPR' 'AAD-5.1').State | Should -Be 'NotApplicable'
+            foreach ($p in @(@('Test-TPControlAADSSPRMethods','AAD-5.2'), @('Test-TPControlAADBreakGlassMonitoring','AAD-10.3'))) {
                 $f = V $p[0] $p[1]
                 $f.State  | Should -Be 'NotApplicable' -Because $p[1]
                 $f.Detail | Should -Match 'requires manual verification'
@@ -1583,6 +1586,88 @@ Describe 'Benchmark gap fixes (AAD)' {
     BeforeEach { Clear-TPState }
     AfterEach  { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:OrigGraph }
     AfterAll   { Clear-TPState }
+
+    Context 'AAD-5.1 SSPR inferred from the registration report (real users collector)' {
+        BeforeAll {
+            # One userRegistrationDetails row as Microsoft Graph v1.0 documents it.
+            function script:Reg([string] $Upn, $Sspr = $true, [string] $Type = 'member', $Admin = $false, [switch] $NoSsprField) {
+                $r = [ordered]@{ id = [guid]::NewGuid().ToString(); userPrincipalName = $Upn; userDisplayName = $Upn; userType = $Type; isAdmin = $Admin
+                    isSsprRegistered = $true; isSsprCapable = [bool]$Sspr; isMfaRegistered = $true; isMfaCapable = $true; isPasswordlessCapable = $false
+                    isSystemPreferredAuthenticationMethodEnabled = $false; methodsRegistered = @('microsoftAuthenticatorPush'); systemPreferredAuthenticationMethods = @()
+                    userPreferredMethodForSecondaryAuthentication = 'push'; lastUpdatedDateTime = '2026-12-09T00:00:00Z' }
+                if (-not $NoSsprField) { $r.isSsprEnabled = $Sspr }
+                $r
+            }
+            function script:Run-Sspr([object[]] $Rows, [string] $Throw = '', [switch] $Endless) {
+                Clear-TPState
+                $script:T_Reg = @($Rows); $script:T_RegThrow = $Throw; $script:T_Endless = [bool]$Endless
+                Set-Graph {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -match 'userRegistrationDetails') {
+                        if ($script:T_RegThrow) { throw $script:T_RegThrow }
+                        $page = @{ value = @($script:T_Reg) }
+                        if ($script:T_Endless) { $page['@odata.nextLink'] = 'https://graph.microsoft.com/v1.0/reports/authenticationMethods/userRegistrationDetails?$skiptoken=x' }
+                        return $page
+                    }
+                    return @{ value = @() }
+                }
+                Invoke-TPCollectAADUsers 3>$null | Out-Null
+                V 'Test-TPControlAADSSPR' 'AAD-5.1'
+            }
+        }
+        It 'every member non-admin enabled is Satisfied; admins and guests are excluded, and the Detail states the inference and the report''s limits' {
+            $f = Run-Sspr @((Reg 'a@corp.example'), (Reg 'b@corp.example'), (Reg 'admin@corp.example' $false -Admin $true), (Reg 'g#EXT#@corp.example' $false -Type 'guest'))
+            $f.State  | Should -Be 'Satisfied'
+            $f.Detail | Should -Match '2 of 2 member user'
+            $f.Detail | Should -Match '1 administrator\(s\).*1 guest\(s\) are excluded'
+            $f.Detail | Should -Match 'no documented read of the tenant SSPR setting \(None, Selected or All\)'
+            $f.Detail | Should -Match 'up to 36 hours'
+            $f.Detail | Should -Match 'omits disabled users'
+            $row = @((Get-TPRawData -Key 'AAD-Users').Data.MFARegistration.RegistrationDetails)[0]
+            $row.IsSsprEnabled | Should -BeExactly $true
+            $row.UserType      | Should -Be 'member'
+            $row.ContainsKey('IsSsprCapable') | Should -BeFalse -Because 'only the fields a control reads are kept'
+        }
+        It 'some enabled and some not is Partial (Selected covering a subset); none enabled is a Gap' {
+            $p = Run-Sspr @((Reg 'a@corp.example'), (Reg 'b@corp.example' $false))
+            $p.State  | Should -Be 'Partial'
+            $p.Detail | Should -Match '1 of 2 member user'
+            $g = Run-Sspr @((Reg 'a@corp.example' $false), (Reg 'b@corp.example' $false), (Reg 'admin@corp.example' $true -Admin $true))
+            $g.State  | Should -Be 'Gap' -Because 'an enabled administrator follows the separate admin policy'
+            $g.Detail | Should -Match '0 of 2'
+        }
+        It 'a flag absent on every row, a failed or unlicensed read, and an empty list are not assessed, never a Gap' {
+            $f = Run-Sspr @((Reg 'a@corp.example' -NoSsprField), (Reg 'b@corp.example' -NoSsprField))
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'no isSsprEnabled flag'
+            (Run-Sspr @() -Throw 'Response status code does not indicate success: Forbidden (Forbidden).').State | Should -Be 'NotApplicable'
+            $l = Run-Sspr @() -Throw 'Neither tenant is B2C or tenant doesn''t have premium license'
+            $l.State  | Should -Be 'NotApplicable'
+            $l.Detail | Should -Match 'Entra ID P1 or P2'
+            (Run-Sspr @()).State | Should -Be 'NotApplicable' -Because 'an empty report is not "no user lacks SSPR"'
+            (Run-Sspr @((Reg 'admin@corp.example' $false -Admin $true))).State | Should -Be 'NotApplicable'
+        }
+        It 'a row without a user type or admin flag blocks Satisfied and Gap unless its own flag agrees' {
+            $u = Reg 'x@corp.example' $false; $u.Remove('userType')
+            (Run-Sspr @((Reg 'a@corp.example'), $u)).State | Should -Be 'NotApplicable'
+            $u2 = Reg 'x@corp.example' $true; $u2.Remove('isAdmin')
+            (Run-Sspr @((Reg 'a@corp.example'), $u2)).State | Should -Be 'Satisfied' -Because 'the unplaced row is enabled either way'
+            (Run-Sspr @((Reg 'a@corp.example' $false), $u2)).State | Should -Be 'NotApplicable'
+        }
+        It 'a report read only to the page cap supports Partial but never "every user" or "no user"' {
+            $f = Run-Sspr @((Reg 'a@corp.example')) -Endless
+            (Get-TPRawData -Key 'AAD-Users').Data.MFARegistration.Truncated | Should -BeTrue
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'page cap'
+            (Run-Sspr @((Reg 'a@corp.example'), (Reg 'b@corp.example' $false)) -Endless).State | Should -Be 'Partial'
+        }
+        It 'a results file from before this check (no UserType or IsSsprEnabled) is not assessed' {
+            Clear-TPState
+            Set-TPRawData -Key 'AAD-Users' -Data (Bag @{ SectionStatus = @{ MFARegistration = 'Collected' }
+                MFARegistration = @{ RegistrationDetails = @(@{ Id = 'u1'; UserPrincipalName = 'a@corp.example'; IsAdmin = $false; IsMfaRegistered = $true }) } })
+            (V 'Test-TPControlAADSSPR' 'AAD-5.1').State | Should -Be 'NotApplicable'
+        }
+    }
 
     Context 'AAD-7.1 to AAD-7.5 password settings (real collector)' {
         BeforeAll {
