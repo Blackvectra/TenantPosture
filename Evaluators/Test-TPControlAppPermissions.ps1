@@ -141,6 +141,7 @@ function Get-TPAppPermissionContext {
         if ($o) { $msOrgs[[string]$o] = $true }
     }
     $tenantId = [string](Get-TPObjectField -Item $data -Key 'TenantId' -Default '')
+    $principals = Get-TPObjectField -Item $data -Key 'Principals' -Default $null
 
     $scored      = [System.Collections.Generic.List[object]]::new()
     $firstParty  = [System.Collections.Generic.List[object]]::new()
@@ -149,7 +150,19 @@ function Get-TPAppPermissionContext {
         $owner = [string](Get-TPObjectField -Item $g -Key 'OwnerOrgId' -Default '')
         # Owner attribution, conservative by default: an unknown owner is
         # treated as third-party and scored, never set aside as Microsoft's.
-        $origin = if ($owner -and $msOrgs.ContainsKey($owner)) { 'Microsoft' }
+        # An Entra agent identity (servicePrincipalType ServiceIdentity, Learn
+        # "servicePrincipal resource type") is created in this tenant and acts
+        # for an agent; Learn does not document the appOwnerOrganizationId it
+        # carries, so whatever owner tenant it reports it is scored as an
+        # agent identity, never set aside as Microsoft first-party. The type
+        # comes from the collector's principal directory (Data.Principals,
+        # keyed by object id, in older results files too).
+        $pid0 = [string](Get-TPObjectField -Item $g -Key 'PrincipalId' -Default '')
+        $spType = if ($pid0 -and $null -ne $principals) {
+            [string](Get-TPObjectField -Item (Get-TPObjectField -Item $principals -Key $pid0 -Default $null) -Key 'Type' -Default '')
+        } else { '' }
+        $origin = if ($spType -eq 'ServiceIdentity') { 'Agent identity' }
+                  elseif ($owner -and $msOrgs.ContainsKey($owner)) { 'Microsoft' }
                   elseif ($owner -and $tenantId -and $owner -eq $tenantId) { 'This tenant' }
                   elseif ($owner) { 'External' }
                   else { 'Unknown' }

@@ -54,6 +54,10 @@ if ($Uri -like '*servicePrincipals?*$select=id,appId,displayName,appOwnerOrganiz
         @{ id='sp-own';   appId='bbbb'; displayName='Our Backup Tool';    appOwnerOrganizationId='11111111-1111-1111-1111-111111111111'; servicePrincipalType='Application'; accountEnabled=$true }
         @{ id='sp-ext';   appId='cccc'; displayName='ThirdParty Connect'; appOwnerOrganizationId='99999999-9999-9999-9999-999999999999'; servicePrincipalType='Application'; accountEnabled=$true }
         @{ id='sp-noown'; appId='dddd'; displayName='Mystery App';        servicePrincipalType='Application'; accountEnabled=$true }
+        # Entra agent identities (servicePrincipalType ServiceIdentity). Learn does not say what
+        # appOwnerOrganizationId an agent identity carries, so one is given Microsoft's tenant and one none.
+        @{ id='sp-agent-ms'; appId='eeee'; displayName='Copilot Agent';  appOwnerOrganizationId='f8cdef31-a31e-4b4a-93e4-5f571e91255a'; servicePrincipalType='ServiceIdentity'; accountEnabled=$true }
+        @{ id='sp-agent';    displayName='Helpdesk Agent';               servicePrincipalType='ServiceIdentity'; accountEnabled=$true }
     ) }
 }
 if ($Uri -like "*appId eq '*'*") {
@@ -92,6 +96,8 @@ if ($Uri -like '*appRoleAssignedTo*') {
     if ($s -eq 'ExternalTakeover') { $v += @{ principalId='sp-ext'; principalDisplayName='ThirdParty Connect'; principalType='ServicePrincipal'; appRoleId='role-rmrw';   createdDateTime='2026-09-18T00:00:00Z' } }
     if ($s -eq 'ExternalData')     { $v += @{ principalId='sp-ext'; principalDisplayName='ThirdParty Connect'; principalType='ServicePrincipal'; appRoleId='role-mailrw'; createdDateTime='2026-09-01T00:00:00Z' } }
     if ($s -eq 'UnknownOwner')     { $v += @{ principalId='sp-noown'; principalDisplayName='Mystery App';      principalType='ServicePrincipal'; appRoleId='role-rmrw';   createdDateTime='2026-09-18T00:00:00Z' } }
+    if ($s -eq 'AgentMsOwner')     { $v += @{ principalId='sp-agent-ms'; principalDisplayName='Copilot Agent'; principalType='ServicePrincipal'; appRoleId='role-rmrw';   createdDateTime='2026-11-02T00:00:00Z' } }
+    if ($s -eq 'AgentNoOwner')     { $v += @{ principalId='sp-agent'; principalDisplayName='Helpdesk Agent';   principalType='ServicePrincipal'; appRoleId='role-mailrw'; createdDateTime='2026-11-02T00:00:00Z' } }
     return @{ value = $v }
 }
 return @{ value = @() }
@@ -233,6 +239,21 @@ return @{ value = @() }
             $o = Run 'UnknownOwner'
             $o.T1.State | Should -Be 'Gap'
             ($o.T1.AffectedObjects -join ' ') | Should -Match 'Mystery App'
+        }
+
+        # An Entra agent identity (servicePrincipalType ServiceIdentity, Learn "servicePrincipal
+        # resource type") is created in this tenant and acts for an agent; Learn does not say what
+        # appOwnerOrganizationId it carries. Its grants are this tenant's to review, so it is never
+        # set aside as a Microsoft first-party app, whatever owner tenant it reports.
+        It 'scores an agent identity that reports Microsoft''s owner tenant (was: set aside as first-party, Satisfied)' {
+            $o = Run 'AgentMsOwner'
+            $o.T1.State | Should -Be 'Gap'
+            ($o.T1.AffectedObjects -join ' ') | Should -Match 'Copilot Agent \[Agent identity\] — RoleManagement\.ReadWrite\.Directory'
+        }
+        It 'labels an agent identity with no owner tenant as an agent identity, and still scores it' {
+            $o = Run 'AgentNoOwner'
+            $o.T2.State | Should -Be 'Gap'
+            ($o.T2.AffectedObjects -join ' ') | Should -Match 'Helpdesk Agent \[Agent identity\] — Mail\.ReadWrite'
         }
     }
 

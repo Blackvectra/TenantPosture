@@ -26,7 +26,7 @@
     "AAD-11.9": "CA policy for workload identities; no v7 recommendation covers it.",
     "AAD-11.10": "CA policy blocking agent identities at high agent risk; no v7 recommendation covers it.",
     "AAD-12.2": "Guests with no sign-in in 90 days; no v7 recommendation covers stale guests (5.3.2 audits guest access-review configuration).",
-    "AAD-12.3": "Licensed members with no sign-in in 90 days; no v7 recommendation covers it.",
+    "AAD-12.3": "Enabled members, licensed or not, with no sign-in in 35 days (DISA Entra ID STIG V-270204); no v7 recommendation covers it.",
     "AAD-12.4": "Inventory of tenant-wide (AllPrincipals) delegated consent grants; no v7 recommendation covers existing grants (5.1.5.1 audits the user consent setting).",
     "AAD-13.1": "Microsoft Secure Score against peer average; no v7 recommendation covers it.",
     "AAD-15.1": "No non-Microsoft app holds a tier-1 application permission; no v7 recommendation covers app role assignments.",

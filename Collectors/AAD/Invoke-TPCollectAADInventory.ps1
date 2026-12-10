@@ -3,7 +3,8 @@
 # Invoke-TPCollectAADInventory.ps1  (v4.5.5)
 # Collects per-object inventory data for named findings:
 #   - Guest users with last sign-in date
-#   - Stale member accounts (no sign-in 90+ days)
+#   - Inactive member accounts (AAD-12.3: no sign-in for more than
+#     Get-TPInactiveAccountDays days, DISA Entra ID STIG V-270204)
 #   - Service principals with AllPrincipals OAuth grants
 #   - Microsoft Secure Score (/security/secureScores?$top=1) and, for AAD-13.1
 #     context, how many Secure Score control profiles the tenant itself set to
@@ -199,7 +200,7 @@ function Invoke-TPCollectAADInventory {
                 $p = [datetime]::MinValue
                 if ($v -and [datetime]::TryParse([string]$v, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$p)) { $p.ToUniversalTime() } else { $null } }
             $now = [datetime]::UtcNow
-            $limitDays = 35
+            $limitDays = Get-TPInactiveAccountDays
             $undetermined = 0
             # Without the license no account can be called stale; the evaluator reads SignInActivityLicensed.
             $stale = @(foreach ($u in $(if ($result.Data.SignInActivityLicensed -eq $false) { @() } else { $staleRows })) {
@@ -224,6 +225,11 @@ function Invoke-TPCollectAADInventory {
                     LastSignIn      = $(if ($last) { $last.ToString('o') } else { 'Never' })
                     LastSignInBasis = ($reasons -join '; ')
                     DaysSinceSignIn = $(if ($last) { [int]($now - $last).TotalDays } else { 9999 })
+                    # The last successful sign-in, stated with every listed account so a
+                    # reader can tell an unused account from one listed on an old
+                    # interactive attempt ('' when Graph recorded none).
+                    LastSuccessfulSignIn      = $(if ($success) { $success.ToString('o') } else { '' })
+                    DaysSinceSuccessfulSignIn = $(if ($success) { [int]($now - $success).TotalDays } else { $null })
                     HasLicense      = (@(Get-TPObjectField -Item $u -Key 'assignedLicenses' -Default @()).Count -gt 0)
                 }
             })
