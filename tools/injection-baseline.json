@@ -137,6 +137,13 @@
       "Reason": "Reads one connection flag; $svc iterates the literal list 'Graph','EXO','IPPSSession','Teams','SharePoint'."
     },
     {
+      "Path": "Testing/TP.AIAnalysis.Tests.ps1",
+      "Rule": "InjectionRisk.ForeachObjectInjection",
+      "Text": "& {",
+      "Count": 1,
+      "Reason": "Test code: a script block run in its own scope to dot-source Lib/Get-TPExoSessionCommand.ps1 and stub Get-TPExoSessionMissingCommand with literal cmdlet names; the only loop variables iterate the literal lists 'ExchangeOnline','SecurityCompliance' and 'Opened','Reused'. There is no ForEach-Object and no input chooses a command or a member."
+    },
+    {
       "Path": "Testing/TP.AccessReviews.Tests.ps1",
       "Rule": "InjectionRisk.Create",
       "Text": "[scriptblock]::Create($b)",
