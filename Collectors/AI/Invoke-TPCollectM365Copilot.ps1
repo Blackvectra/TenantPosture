@@ -14,6 +14,8 @@
 # holds each seat count with its availability, source and completeness
 # (Lib/Get-TPCopilotLicensingState.ps1). The other sections (labels, DLP,
 # Copilot Studio name match, audit) do not publish a status yet.
+# Data.SectionNotRunReason and Data.SectionPrerequisite (set only when needed)
+# say why a section fed by the Purview collector was left NotRun.
 #
 # Required Graph scopes (already requested by Connect-TPServices):
 #   Organization.Read.All     — /subscribedSkus
@@ -487,6 +489,38 @@ function Invoke-TPCollectM365Copilot {
     } catch {
         $result.Errors += "Audit/retention collection error: $($_.Exception.Message)"
         $result.Data.SectionStatus.AuditRetention = 'Failed'
+    }
+
+    # ── Why a Purview-fed section did not run ────────────────────────────────
+    # SensitivityLabels and AuditRetention read only the Purview collector's raw
+    # data, and AutoLabelPolicies needs the Security & Compliance session that
+    # is opened for that collector. A section left NotRun records why, from the
+    # closed set (Get-TPSectionNotRunReasonCode), and names the key it waited
+    # on: PrerequisiteNotRun when the Purview collector did not run in this
+    # assessment (its key is absent: -SkipPurview, an app-only run, or a
+    # control selection without Purview), PrerequisiteFailed when it ran and
+    # did not succeed. AutoLabelPolicies gets a code only when Purview did not
+    # run: once the Purview collector ran, the session was open, and a cmdlet
+    # missing from it is a role question this cannot tell, so no reason is
+    # recorded. DLP is not here: it records the missing source as a failed read
+    # (section 4). No exception is registered for a skipped source: nothing
+    # was called.
+    if (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) {
+        $purviewRaw = Get-TPRawData -Key 'Purview'
+        $purviewRan = $null -ne $purviewRaw
+        if (-not ($purviewRan -and $purviewRaw.Success -eq $true)) {
+            foreach ($sec in @('SensitivityLabels', 'AutoLabelPolicies', 'AuditRetention')) {
+                if ([string]$result.Data.SectionStatus[$sec] -cne 'NotRun') { continue }
+                if ($sec -ceq 'AutoLabelPolicies' -and $purviewRan) { continue }
+                if (-not $result.Data.Contains('SectionNotRunReason')) {
+                    $result.Data['SectionNotRunReason'] = [ordered]@{}
+                    $result.Data['SectionPrerequisite'] = [ordered]@{}
+                }
+                if ($purviewRan) { $result.Data.SectionNotRunReason[$sec] = 'PrerequisiteFailed' }
+                else             { $result.Data.SectionNotRunReason[$sec] = 'PrerequisiteNotRun' }
+                $result.Data.SectionPrerequisite[$sec] = 'Purview'
+            }
+        }
     }
 
     # ── Finalize ─────────────────────────────────────────────────────────────

@@ -41,7 +41,7 @@ $script:TPAICoverageStates = @('Collected', 'Partial', 'NotCollected', 'Failed',
 # Defined by Get-TPSectionNotRunReasonCode (Lib/); TP.AIAnalysis.Tests.ps1 pins
 # this allowlist to it. A NotRun section with no valid code is sent as
 # 'NotRecorded', never given a guessed reason.
-$script:TPAISectionNotRunReasons = @('PrerequisiteFailed', 'NoInput', 'CapReached')
+$script:TPAISectionNotRunReasons = @('PrerequisiteFailed', 'PrerequisiteNotRun', 'NoInput', 'CapReached')
 # Raw-data keys the run itself records, which are not collectors. Defined by
 # Get-TPRunProvidedRawDataKeys (Lib/Resolve-TPControlSelection.ps1);
 # TP.AIAnalysis.Tests.ps1 pins this list to it. Success=false on Graph-Consent
@@ -118,7 +118,7 @@ function Get-TPAIErrorClass {
 }
 
 function Format-TPAISectionState {
-    <# One section for the evidence index: 'Name=State', with the recorded reason for NotRun and, for PrerequisiteFailed, the key it waited on. #>
+    <# One section for the evidence index: 'Name=State', with the recorded reason for NotRun and, for PrerequisiteFailed or PrerequisiteNotRun, the key it waited on. #>
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $State, [System.Collections.IDictionary] $NotRun,
@@ -400,7 +400,7 @@ function ConvertTo-TPAIPayload {
                 if ($st -ceq 'NotRun') {
                     $why = [string](Get-TPAIFieldValue -Item $reasons -Key $s.Name)
                     $notRun[$s.Name] = if ($why -cin $script:TPAISectionNotRunReasons) { $why } else { 'NotRecorded' }
-                    if ($notRun[$s.Name] -ceq 'PrerequisiteFailed') {
+                    if ($notRun[$s.Name] -cin @('PrerequisiteFailed', 'PrerequisiteNotRun')) {
                         $pre = [string](Get-TPAIFieldValue -Item $prereqs -Key $s.Name)
                         if ($pre -and -not $prereqKeys.Contains($pre)) { $dropped++ }
                         $notRunPre[$s.Name] = if ($pre -and $prereqKeys.Contains($pre)) { $pre } else { 'NotRecorded' }
@@ -548,8 +548,9 @@ function ConvertTo-TPAIPayload {
         $payload.notes = @(
             'Coverage status Skipped means the operator left that workload out of this run with a -Skip flag. It is not a failure, a license decision or a tier decision.'
             'A raw-data key named in a signal but absent from collectors[] was not collected in this run. The data does not record why.'
-            'notRunReasons is the reason the collector recorded for each NotRun section: PrerequisiteFailed (the read it depends on did not succeed), NoInput (there was nothing to read), CapReached (a per-run cap stopped it), NotRecorded (the collector recorded no reason, so none is known).'
-            'notRunPrerequisites names, for each PrerequisiteFailed section, the raw-data key of the read it waited on, or NotRecorded. That key''s own collectors[] row says whether it succeeded; a key absent from collectors[] was not collected in this run.'
+            'notRunReasons is the reason the collector recorded for each NotRun section: PrerequisiteFailed (the read it depends on ran and did not succeed), PrerequisiteNotRun (the read it depends on was not run in this assessment, for example a workload the operator skipped), NoInput (there was nothing to read), CapReached (a per-run cap stopped it), NotRecorded (the collector recorded no reason, so none is known).'
+            'notRunPrerequisites names, for each PrerequisiteFailed or PrerequisiteNotRun section, the raw-data key of the read it waited on, or NotRecorded. That key''s own collectors[] row says whether it succeeded; a key absent from collectors[] was not collected in this run.'
+            'success on a collectors[] row is true when the collector ran to its end and saved its data, whether or not each of its reads succeeded. It is not a verdict on the reads: sections gives the status of each read, so a Failed or Truncated section under success true is a recorded partial read, not a contradiction. success false means the collector itself did not finish.'
             'sectionsWithheld counts, by status, sections whose names the allowlist did not send. They exist; only their names are withheld.'
             'A collectors[] row with runRecord true is a record the run writes itself (the Graph consent read at sign-in, the configured monitoring addresses), not a collector. Its Success=false is not a failed read.'
         )

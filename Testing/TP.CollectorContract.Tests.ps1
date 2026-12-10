@@ -196,17 +196,22 @@ Describe 'NotRun reason codes come from the one closed set' {
         @($script:Written | Where-Object { $_.Code -cnotin $script:Codes } | ForEach-Object { "$($_.Where) '$($_.Code)'" }) -join ', ' | Should -BeNullOrEmpty
     }
 
-    It 'a collector that writes PrerequisiteFailed names the raw-data key it waited on, and that key is one a collector sets' {
+    It 'a collector that writes PrerequisiteFailed or PrerequisiteNotRun names the raw-data key it waited on, and that key is one a collector sets' {
         # The AI payload sends the key (Data.SectionPrerequisite) only when it is
         # one the tool knows; a reason without it leaves the model to guess.
+        # The key is read from either form a collector writes: a literal
+        # [ordered]@{ Section = 'Key' } or SectionPrerequisite[$section] = 'Key'.
         $setKeys = @(Get-ChildItem (Join-Path $script:RepoRoot 'Collectors') -Filter '*.ps1' -Recurse -File |
             Select-String -Pattern "Set-TPRawData -Key '([^']+)'" -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-        $files = @($script:Written | Where-Object Code -ceq 'PrerequisiteFailed' | ForEach-Object { ($_.Where -split ':')[0] } | Sort-Object -Unique)
-        $files.Count | Should -BeGreaterOrEqual 3
+        $files = @($script:Written | Where-Object Code -cin @('PrerequisiteFailed', 'PrerequisiteNotRun') | ForEach-Object { ($_.Where -split ':')[0] } | Sort-Object -Unique)
+        $files.Count | Should -BeGreaterOrEqual 4
         foreach ($name in $files) {
             $src = Get-Content -Raw -LiteralPath (Get-ChildItem (Join-Path $script:RepoRoot 'Collectors') -Filter $name -Recurse -File)[0].FullName
-            $named = @([regex]::Matches($src, "SectionPrerequisite'?\]?\s*=\s*\[ordered\]@\{\s*\w+\s*=\s*'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
-            $named.Count | Should -BeGreaterThan 0 -Because "$name writes PrerequisiteFailed"
+            $named = @(
+                [regex]::Matches($src, "SectionPrerequisite'?\]?\s*=\s*\[ordered\]@\{\s*\w+\s*=\s*'([^']+)'")
+                [regex]::Matches($src, "SectionPrerequisite\[[^\]]+\]\s*=\s*'([^']+)'")
+            ) | ForEach-Object { $_.Groups[1].Value }
+            $named.Count | Should -BeGreaterThan 0 -Because "$name writes a Prerequisite reason code"
             foreach ($k in $named) { $k | Should -BeIn $setKeys -Because "$name names $k" }
         }
     }
