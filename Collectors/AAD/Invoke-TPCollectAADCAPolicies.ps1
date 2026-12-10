@@ -371,11 +371,17 @@ function Invoke-TPCollectAADCAPolicies {
         $sd = if (Get-Command Get-TPSecurityDefaultsState -ErrorAction SilentlyContinue) { Get-TPSecurityDefaultsState } else { $null }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
             if ($policiesCollected) {
-                if ($sd -eq $true) {
-                    Register-TPCoverage -Family 'AAD-CAPolicies' -Status 'Collected' -Note "Security Defaults on: CA policies cannot be turned on ($(@($result.Data.Policies).Count) found)"
-                } else {
-                    Register-TPCoverage -Family 'AAD-CAPolicies' -Status 'Collected'
-                }
+                # The policies were read; the named location, authentication
+                # strength and beta reads have their own try/catch, so coverage
+                # comes from their sections, never a literal Collected.
+                # The policy read itself has no section status (Success carries
+                # it), so it is counted here: policies read with every other
+                # section failed is Partial, never Failed.
+                $sdNote = if ($sd -eq $true) { "Security Defaults on: CA policies cannot be turned on ($(@($result.Data.Policies).Count) found)" } else { '' }
+                $reads = [ordered]@{ Policies = 'Collected' }
+                foreach ($k in @($result.Data.SectionStatus.Keys)) { $reads[[string]$k] = $result.Data.SectionStatus[$k] }
+                $cov = Get-TPSectionCoverageStatus -SectionStatus $reads -Note $sdNote
+                Register-TPCoverage -Family 'AAD-CAPolicies' -Status $cov.Status -Note $cov.Note
             } elseif ($sd -eq $true) {
                 Register-TPCoverage -Family 'AAD-CAPolicies' -Status 'Failed' -Note 'CA read failed; Security Defaults is on (see Exceptions)'
             } else {

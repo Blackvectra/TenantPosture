@@ -453,7 +453,7 @@ function Connect-TPServices {
                     # Printed after the '[+] Graph' line below, so the notice
                     # reads as a note on the connection rather than before it.
                     $consentNotice.Add(@("  [!] Graph permissions not granted in this tenant: $($missingScopes -join ', ')", 'Yellow'))
-                    $consentScopes = @(Get-TPConsentScopeMap)
+                    $consentScopes = @(Get-TPConsentScopeMap -Mode $consentMode)
                     $blocked = @($consentScopes | Where-Object { $_.Scope -in $missingScopes } | ForEach-Object { $_.ControlId })
                     if ($blocked.Count -gt 0) {
                         $consentNotice.Add(@("      Not assessed until consented: $($blocked -join ', ')", 'Yellow'))
@@ -553,17 +553,9 @@ function Connect-TPServices {
                 # A session this run did not open may have been opened with a narrower
                 # -CommandName (or by an older TenantPosture). Name what it lacks, so the
                 # sections that need those cmdlets fail with a reason instead of one
-                # "not recognized" each. $null means the session's cmdlets could not be read.
-                $exoMissing = Get-TPExoSessionMissingCommand -Session ExchangeOnline
-                if ($null -eq $exoMissing) {
-                    Write-Verbose 'Could not read which cmdlets the reused Exchange Online session exports.'
-                } elseif (@($exoMissing).Count -gt 0) {
-                    $exoMissingText = "The reused Exchange Online session lacks $(@($exoMissing).Count) cmdlet(s) this assessment uses: $(@($exoMissing) -join ', '). Sections that need them will not be collected. Run Disconnect-ExchangeOnline and start the run again so TenantPosture opens its own session."
-                    Write-Host "      $exoMissingText" -ForegroundColor Yellow
-                    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                        Register-TPException -Source 'Connect-EXO' -Message $exoMissingText
-                    }
-                }
+                # "not recognized" each.
+                $exoGap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Reused
+                if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             }
             elseif ($isAppOnly) {
                 $orgDomain = if ($OrganizationDomain) {
@@ -584,6 +576,9 @@ function Connect-TPServices {
                 Connect-ExchangeOnline @exoAppParams | Out-Null
                 $result['EXO'] = $true
                 Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
+                # The app's Exchange roles decide which listed cmdlets the session has.
+                $exoGap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened
+                if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             } else {
                 # Interactive browser MFA (matches ScubaGear). The WAM broker is disabled
                 # at the top of this function, so modern-auth sign-in uses the system
@@ -610,6 +605,9 @@ function Connect-TPServices {
                 }
                 $result['EXO'] = $true
                 Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
+                # The signed-in account's Exchange roles decide which listed cmdlets the session has.
+                $exoGap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened
+                if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             }
         } catch {
             Write-Host "  [!] EXO: $($_.Exception.Message)" -ForegroundColor Yellow
