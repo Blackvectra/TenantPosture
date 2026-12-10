@@ -23,6 +23,11 @@ function Invoke-TPCollectDefender {
         Data       = @{}
     }
 
+    # The reads nested inside another (a rule list read after its policies, the
+    # priority-account switch read after the VIP list), named here when they
+    # fail; see the coverage note at the end.
+    $nestedFailed = [System.Collections.Generic.List[string]]::new()
+
     try {
         # ── Safe Attachments ──────────────────────────────────────────────
         # SI-3: Attachment sandboxing — Defender for Office 365 P1+
@@ -240,6 +245,7 @@ function Invoke-TPCollectDefender {
                 else { $protError = 'EnablePriorityAccountProtection was not returned' }
             } catch {
                 $protError = $_.Exception.Message
+                $nestedFailed.Add('PriorityAccountProtection')
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'Defender-PriorityAccountProtection' -Message $_.Exception.Message
                 }
@@ -346,6 +352,7 @@ function Invoke-TPCollectDefender {
             # list, so the evaluator cannot mistake it for "no custom rules".
             $mfRules = $null
             try { $mfRules = @(Get-MalwareFilterRule -ErrorAction Stop) } catch {
+                $nestedFailed.Add('MalwareFilterRules')
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'Defender-MalwareFilterRules' -Message $_.Exception.Message
                 }
@@ -399,6 +406,7 @@ function Invoke-TPCollectDefender {
             $tpPolicies = @(Get-TeamsProtectionPolicy -ErrorAction Stop)
             $tpRules = $null
             try { $tpRules = @(Get-TeamsProtectionPolicyRule -ErrorAction Stop) } catch {
+                $nestedFailed.Add('TeamsProtectionRules')
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'Defender-TeamsProtectionRule' -Message $_.Exception.Message
                 }
@@ -470,8 +478,23 @@ function Invoke-TPCollectDefender {
         }
 
         $result.Success = $true
+        # Data.SectionStatus: each read below leaves Available = $true only when it
+        # completed (every catch sets $false), and a nested read is named only when
+        # it fails. Published so a consumer can tell which reads failed (coverage
+        # alone cannot), and coverage is derived from it, never a literal Collected:
+        # Success is true even when every read failed.
+        # TP.CoverageFromSections.Tests.ps1 holds this list to the keys the
+        # collector writes.
+        $reads = [ordered]@{}
+        foreach ($k in @('SafeAttachments', 'SafeLinks', 'AtpPolicyForO365', 'AntiPhishing', 'PriorityAccounts',
+                         'ReportSubmissionPolicy', 'PresetRules', 'MalwareFilter', 'TeamsProtection', 'AttackSimulations')) {
+            $reads[$k] = if ((Get-TPObjectField -Item $result.Data[$k] -Key 'Available' -Default $null) -eq $true) { 'Collected' } else { 'Failed' }
+        }
+        foreach ($k in $nestedFailed) { $reads[$k] = 'Failed' }
+        $result.Data.SectionStatus = $reads
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'Defender' -Status 'Collected'
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $reads
+            Register-TPCoverage -Family 'Defender' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {

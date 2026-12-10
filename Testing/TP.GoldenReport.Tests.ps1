@@ -21,7 +21,10 @@
              Gap, AAD-6.2); weak smart-lockout settings; the Conditional Access
              policy read refused with 403 (a FAILED collector); Copilot reads
              that come back partial (a PARTIAL collector); DNS and four other
-             workloads skipped by flag (SKIPPED collectors).
+             workloads skipped by flag (SKIPPED collectors). Exchange Online
+             connects, but the stub module exports no read cmdlet, so every
+             Exchange and Defender read fails and no Exchange or Defender
+             control gets a verdict.
     Known defects: an invariant still red because its fix has not landed is
              listed in $script:KnownDefects with the ticket that fixes it. Its
              failure reports as Skipped with that ticket's link (Pester 6 has no
@@ -116,9 +119,23 @@ function Invoke-MgGraphRequest {
 }
 '@
         New-StubModule 'ExchangeOnlineManagement' $exoVersion 'c0c0c0c0-1111-4222-8333-555555555555' @'
-function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, [switch] $SkipLoadingFormatData) }
-function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
-function Get-ConnectionInformation { @() }
+function Connect-ExchangeOnline {
+    # Every parameter Connect-TPServices passes, under the real module's names.
+    [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, [switch] $SkipLoadingFormatData,
+        [string[]] $CommandName, $DelegatedOrganization, $AppId, $CertificateThumbprint, [switch] $ManagedIdentity)
+    $script:GoldenExoConnected = $true
+}
+function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) $script:GoldenExoConnected = $false }
+# No session before the connect (so the run opens its own, not reuses one), and
+# one afterwards, for the Graph stub's tenant, whose module is this stub. It
+# exports no read cmdlet, so the session check after the connect names every
+# listed cmdlet as missing, as it would for an account whose roles grant none.
+function Get-ConnectionInformation {
+    if (-not $script:GoldenExoConnected) { return @() }
+    [pscustomobject]@{ State = 'Connected'; Name = 'ExchangeOnline_1'; ModuleName = 'ExchangeOnlineManagement'
+        ConnectionUri = 'https://outlook.office365.com'; TenantID = '00000000-0000-0000-0000-0000000060d1'
+        IsEopSession = $false; UserPrincipalName = 'admin@golden.example' }
+}
 '@
         New-StubModule 'MicrosoftTeams' '5.9.0' 'd0d0d0d0-1111-4222-8333-666666666666' '# stand-in'
 
@@ -174,6 +191,26 @@ function Get-ConnectionInformation { @() }
             [string]$script:Results.Coverage['AAD-CAPolicies'].Status   | Should -Be 'Failed'
             [string]$script:Results.Coverage['M365Copilot'].Status      | Should -Be 'Partial'
             [string]$script:Results.Coverage['DNS-EmailRecords'].Status | Should -Be 'Skipped'
+        }
+        It 'connects Exchange Online through the stub, so the Exchange and Defender collectors run' {
+            # The stub must accept every parameter Connect-TPServices passes. When it
+            # fell behind (-CommandName), the connect threw a parameter-binding error,
+            # no Exchange or Defender collector ran, and the run still exited 3.
+            # The only Connect-EXO record allowed is the session check below.
+            $exoConnect = @($script:Results.Exceptions | Where-Object {
+                    $_['Source'] -eq 'Connect-EXO' -and [string]$_['Message'] -notmatch '^The Exchange Online session this run opened lacks \d+ cmdlet' })
+            $exoConnect.Count | Should -Be 0 -Because (@($exoConnect | ForEach-Object { $_['Message'] }) -join '; ')
+            @($script:Results.RawData.Keys) | Should -Contain 'EXO-MailboxConfig'
+        }
+        It 'names, once, the listed cmdlets the session it opened lacks (Register-TPExoSessionGap)' {
+            # Every section that needs a missing cmdlet still fails on its own; this
+            # record names the common cause once, as a real tenant run would.
+            $gap = @($script:Results.Exceptions | Where-Object {
+                    $_['Source'] -eq 'Connect-EXO' -and [string]$_['Message'] -match '^The Exchange Online session this run opened lacks (\d+) cmdlet' })
+            $gap.Count | Should -Be 1
+            $listed = @(& (Get-Module TenantPosture) { Get-TPExoSessionCommand -Session ExchangeOnline }).Count
+            [string]$gap[0]['Message'] | Should -Match "lacks $listed cmdlet\(s\)"
+            [string]$gap[0]['Message'] | Should -Match '\bGet-TransportConfig\b'
         }
         It 'has at least one Critical-severity Gap and a score low enough to show the Critical Risk posture' {
             $script:CriticalGaps | Should -BeGreaterThan 0
