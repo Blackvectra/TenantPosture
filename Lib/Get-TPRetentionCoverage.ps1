@@ -100,14 +100,9 @@ function Get-TPCopilotRetentionCoverage {
         # Enabled can be a string in replayed JSON; 'True' covers, 'False' never does, anything else is unread.
         $en = "$(Get-TPObjectField -Item $a -Key 'Enabled' -Default $null)"
         if ($en -eq 'False') { continue }
-        # Read the field directly and assign inside each branch: a function's output, or an
-        # if-expression's, unrolls an empty list to $null.
-        $apps = $null
-        if ($a -is [System.Collections.IDictionary]) {
-            if ($a.Contains('Applications')) { $apps = $a['Applications'] }
-        } elseif ($null -ne $a.PSObject.Properties['Applications']) {
-            $apps = $a.PSObject.Properties['Applications'].Value
-        }
+        # Get-TPRuleList, not Get-TPObjectField: a function's output unrolls an
+        # empty list to $null, and Get-TPRuleList keeps it a list.
+        $apps = Get-TPRuleList -Item $a -Key 'Applications'
         if ($null -eq $apps) { $unread = $true; continue }
         if (@(@($apps) | Where-Object { "$_" -match '(^|:)M365Copilot$' }).Count -gt 0) {
             if ($en -eq 'True') { return 'copilot-location' }
