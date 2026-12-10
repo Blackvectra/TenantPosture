@@ -489,7 +489,7 @@ Mcp/                              Local MCP server (stdio JSON-RPC, tools, reade
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
 
-AI/      (6 files)                Optional AI commentary: allowlisted payloads (run evidence, control states, AI readiness review), configuration and key, Claude request, answer validation, reports; NOT loaded by the module
+AI/      (10 files)               Optional AI commentary: allowlisted payloads (run evidence, control states, AI readiness review), configuration and key, Claude request, answer validation, reports; and the development-time code review's source reader, request builder, result reader and Batches client (tools/Invoke-TPCodeReview.ps1); NOT loaded by the module
 
 Publishers/                       (34 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
@@ -511,7 +511,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          188 Pester suites — the FULL suite gates every PR
+Testing/                          189 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -930,7 +930,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **188 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **189 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -939,6 +939,8 @@ The full Pester suite — **188 suites** — covers all of the above plus framew
 # reports no failures, so a FailedCount check passes it.
 ./tools/Invoke-TPTestGate.ps1 -Output Detailed
 ```
+
+An optional development-time review of the evaluators by the Claude API, `tools/Invoke-TPCodeReview.ps1`, sends tracked repository source only (never results or client data), plans and prices a batch before anything is sent, and writes findings that stay unverified until a failing test reproduces them. It is not part of CI. See [`docs/TP-AI-CODE-REVIEW.md`](docs/TP-AI-CODE-REVIEW.md).
 
 ---
 
@@ -988,7 +990,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (188 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (189 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1024,4 +1026,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 552 exported functions · full Pester suite (188 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 552 exported functions · full Pester suite (189 suites) gating CI*

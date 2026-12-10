@@ -6,7 +6,7 @@
 # Purpose: Mutation fuzzing of every parser that reads untrusted input (a
 #   results JSON from another workstation, an MCP client's JSON-RPC line, a
 #   SCAP or ScubaGear file, an endpoint result file, a DoH TXT answer, a web
-#   request's path segments) and of the escapers that write tenant text into a
+#   request's path segments, the code review's batch results) and of the escapers that write tenant text into a
 #   deliverable. Each parser has a contract the fuzzer checks on every case:
 #   it answers or refuses with its own fixed sentence, never echoes the input
 #   in an error, never crashes on a property the input left out, and never
@@ -163,6 +163,68 @@ Describe 'Fuzzing: readers of untrusted files' {
             $null = Invoke-TPCollectDeviceCompliance -ResultsPath $d
             $raw = Get-TPRawData -Key 'Device-Compliance'
             if ($null -eq $raw) { throw 'stored no result' }
+        }
+        $bad | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Fuzzing: the code review''s reader of batch results' {
+    # The batch results of tools/Invoke-TPCodeReview.ps1 carry model text and API
+    # answers: untrusted. A malformed line is never reviewed, never crashes Collect.
+    BeforeAll {
+        foreach ($f in 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Get-TPCodeReviewSource.ps1', 'New-TPCodeReviewRequest.ps1', 'Read-TPCodeReviewResult.ps1') { . (Join-Path $script:RepoRoot 'AI' $f) }
+        $models = Get-TPAISupportedModels -RepoRoot $script:RepoRoot
+        $script:CrSettings = [ordered]@{ Model = [string]$models['DefaultModel']; Effort = 'high'; MaxOutputTokens = 32000; Prices = $models['Models'] }
+        $line = {
+            param([string] $Id, [object[]] $Content, [string] $Stop)
+            ConvertTo-Json -Compress -Depth 20 -InputObject ([ordered]@{ custom_id = $Id; result = [ordered]@{ type = 'succeeded'; message = [ordered]@{
+                            id = 'msg_1'; type = 'message'; role = 'assistant'; model = $script:CrSettings.Model; content = @($Content); stop_reason = $Stop
+                            usage = [ordered]@{ input_tokens = 10; cache_creation_input_tokens = 7; cache_read_input_tokens = 5; output_tokens = 3; server_tool_use = [ordered]@{ web_search_requests = 1 } } } } })
+        }
+        $answer = ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ function_name = 'Test-TPFuzzA'; control_ids = @('AAD-1.1')
+                verdict_paths_examined = @([ordered]@{ state = 'Gap'; on_input = "x $script:Marker" })
+                findings = @([ordered]@{ title = "t $script:Marker"; defect_class = 'crash'; verdict_effect = 'false_pass'; file = 'Evaluators/x.ps1'; line = 3; code_quote = 'q'
+                        failure_scenario = 'f'; depends_on_microsoft_behavior = ''; suggested_test = 's'; confidence = 'high' })
+                not_assessed = @() })
+        $script:CrReviewSeed = (& $line 'rv-a' @([ordered]@{ type = 'text'; text = $answer }) 'end_turn') + "`n" +
+            '{"custom_id":"rv-b","result":{"type":"errored","error":{"type":"error","error":{"type":"invalid_request_error","message":"bad ' + $script:Marker + '"}}}}'
+        $search = [ordered]@{ type = 'server_tool_use'; id = 'srvtoolu_1'; name = 'web_search'; input = [ordered]@{ query = 'q' } }
+        $found = [ordered]@{ type = 'web_search_tool_result'; tool_use_id = 'srvtoolu_1'; content = @([ordered]@{ type = 'web_search_result'; url = 'https://learn.microsoft.com/en-us/x'; title = 't'; encrypted_content = 'abc' }) }
+        $verdict = [ordered]@{ type = 'tool_use'; id = 'toolu_1'; name = 'record_verdict'; input = [ordered]@{ verdict = 'confirmed'; reason = "r $script:Marker"
+                evidence_lines = @('Evaluators/x.ps1:3'); learn_urls = @('https://learn.microsoft.com/en-us/x', 'https://evil.example/x'); corrected_failure_scenario = '' } }
+        $script:CrVerifySeed = & $line 'vf-a' @($search, $found, $verdict) 'tool_use'
+        $script:CrStatuses = @('reviewed', 'errored', 'expired', 'canceled', 'refused', 'truncated', 'invalid', 'missing', 'other')
+    }
+
+    It 'Read-TPCodeReviewJsonl and Get-TPCodeReviewReviewOutcome never throw, and only a valid answer about the function sent is reviewed' {
+        $bad = & $script:Run 'codereview' @($script:CrReviewSeed) {
+            param([string] $Case, [int] $I)
+            $r = Read-TPCodeReviewJsonl -Text $Case -ExpectedIds @('rv-a', 'rv-b')
+            foreach ($id in 'rv-a', 'rv-b') {
+                $l = if ($r.ById.ContainsKey($id)) { $r.ById[$id] } else { $null }
+                $o = Get-TPCodeReviewReviewOutcome -Line $l -Entry ([ordered]@{ CustomId = $id; Function = 'Test-TPFuzzA' }) -Settings $script:CrSettings
+                if ($o.Status -cnotin $script:CrStatuses) { throw "a status outside the set: $($o.Status)" }
+                if ($o.Status -ceq 'reviewed') {
+                    if (-not $o.Answer -or -not [string]::Equals($o.Answer.function_name, 'Test-TPFuzzA', [System.StringComparison]::OrdinalIgnoreCase)) { throw 'reviewed without a valid answer about the function sent' }
+                } elseif ($null -ne $o.Answer) { throw "an answer kept on a request that was not reviewed ($($o.Status))" }
+                if ($o.CostUsd -isnot [double] -or [double]::IsNaN($o.CostUsd) -or $o.CostUsd -lt 0) { throw "the cost is not a non-negative number: $($o.CostUsd)" }
+            }
+        }
+        $bad | Should -BeNullOrEmpty
+    }
+
+    It 'Get-TPCodeReviewVerifyOutcome never throws, keeps the verdict in its closed set and keeps only Microsoft Learn https URLs' {
+        $bad = & $script:Run 'codeverify' @($script:CrVerifySeed) {
+            param([string] $Case, [int] $I)
+            $r = Read-TPCodeReviewJsonl -Text $Case -ExpectedIds @('vf-a')
+            $l = if ($r.ById.ContainsKey('vf-a')) { $r.ById['vf-a'] } else { $null }
+            foreach ($round in 1, 2) {
+                $o = Get-TPCodeReviewVerifyOutcome -Line $l -Settings $script:CrSettings -Round $round
+                if ($o.Verdict -cnotin @('confirmed', 'refuted', 'unresolved')) { throw "a verdict outside the set: $($o.Verdict)" }
+                if ($o.Status -cne 'checked' -and $o.Verdict -cne 'unresolved') { throw "a verdict without a checked answer ($($o.Status))" }
+                foreach ($u in @($o.LearnUrls)) { if (-not (Test-TPCodeReviewLearnUrl -Url $u.Url)) { throw "kept a URL that is not https on Microsoft Learn: $($u.Url)" } }
+                if ($o.NeedsContinuation -and $round -eq 2) { throw 'asked for a second continuation round' }
+            }
         }
         $bad | Should -BeNullOrEmpty
     }

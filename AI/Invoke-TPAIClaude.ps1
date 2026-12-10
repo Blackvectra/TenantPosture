@@ -11,15 +11,23 @@
 #   type (closed set) and its message, one line, capped and with the key and
 #   any key-shaped string removed (ConvertTo-TPAIApiErrorMessage); a network
 #   exception's text is never kept, because it can echo request headers.
+#   The HTTPS call itself (headers, bounded retries, error classification)
+#   is Invoke-TPAIHttp, which the Message Batches client of the code review
+#   (AI/Invoke-TPAIBatch.ps1) calls too, so both share one definition.
 #
 # Data consumed: an allowlisted payload (ConvertTo-TPAIPayload) and the
 #   configuration (Get-TPAIConfig).
-# Network: POST https://api.anthropic.com/v1/messages only.
+# Network: POST https://api.anthropic.com/v1/messages; the batch endpoint
+#   below only through AI/Invoke-TPAIBatch.ps1 (tools/Invoke-TPCodeReview.ps1).
 # Graph scopes / cmdlets: none.
 
 Set-StrictMode -Version Latest
 
 $script:TPAIEndpoint   = 'https://api.anthropic.com/v1/messages'
+# The Message Batches endpoint: create (POST), status (GET /{id}), results
+# (GET /{id}/results) and delete (DELETE /{id}). Used only by the
+# development-time code review (tools/Invoke-TPCodeReview.ps1).
+$script:TPAIBatchEndpoint = 'https://api.anthropic.com/v1/messages/batches'
 $script:TPAIApiVersion = '2026-10-21'
 $script:TPAIFallbackBeta = 'server-side-fallback-2026-07-01'
 # The error types the API documents (HTTP 400 to 529). Any other value is
@@ -132,19 +140,35 @@ function Get-TPAIInputEstimate {
     return [int][math]::Ceiling([System.Text.Encoding]::UTF8.GetByteCount($Json) / 2.0)
 }
 
-function Get-TPAICost {
+function Get-TPAIModelRate {
+    <#
+    .SYNOPSIS
+        A model's list price (USD per million tokens) for a request of this
+        many input tokens: InputPerMTok and OutputPerMTok, or $null for a
+        model Config/ai-models.json does not list. The one definition of the
+        long-prompt rule, used by Get-TPAICost and by the code review's
+        estimates (AI/New-TPCodeReviewRequest.ps1).
+    #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Prices, [string] $Model, [long] $InputTokens, [long] $OutputTokens)
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Prices, [string] $Model, [long] $InputTokens)
     if (-not $Model -or -not $Prices.Contains($Model)) { return $null }
     $p = $Prices[$Model]
     # A model with a second rate card for long prompts (Haiku 5.5 above 100K
     # input tokens) is priced at it once the input passes the threshold;
     # pricing such a request at the short rate would understate the spend cap.
-    $inRate = [double]$p['InputPerMTok']; $outRate = [double]$p['OutputPerMTok']
+    $rate = [ordered]@{ InputPerMTok = [double]$p['InputPerMTok']; OutputPerMTok = [double]$p['OutputPerMTok'] }
     if ($p.Contains('LongPromptAboveTokens') -and $InputTokens -gt [long]$p['LongPromptAboveTokens']) {
-        $inRate = [double]$p['LongInputPerMTok']; $outRate = [double]$p['LongOutputPerMTok']
+        $rate.InputPerMTok = [double]$p['LongInputPerMTok']; $rate.OutputPerMTok = [double]$p['LongOutputPerMTok']
     }
-    return [math]::Round(($InputTokens * $inRate + $OutputTokens * $outRate) / 1e6, 6)
+    return $rate
+}
+
+function Get-TPAICost {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Prices, [string] $Model, [long] $InputTokens, [long] $OutputTokens)
+    $rate = Get-TPAIModelRate -Prices $Prices -Model $Model -InputTokens $InputTokens
+    if ($null -eq $rate) { return $null }
+    return [math]::Round(($InputTokens * $rate.InputPerMTok + $OutputTokens * $rate.OutputPerMTok) / 1e6, 6)
 }
 
 function ConvertTo-TPAIApiErrorMessage {
@@ -164,6 +188,92 @@ function ConvertTo-TPAIApiErrorMessage {
     $m = (($m -replace '[\x00-\x1F\x7F]+', ' ') -replace '\s{2,}', ' ').Trim()
     if ($m.Length -gt 300) { $m = $m.Substring(0, 300) + '...' }
     return $m
+}
+
+function Invoke-TPAIHttp {
+    <#
+    .SYNOPSIS
+        One HTTPS call to the Claude API: the shared headers (x-api-key and
+        anthropic-version), bounded retries honoring retry-after, and the
+        error classification. Returns an ordered result: Response (the last
+        response, or $null), HttpStatus, Attempts, ErrorKind (auth|rate_limit|
+        spend_limit|overloaded|server|timeout|network|invalid_request, $null on
+        HTTP 200), RequestId, ApiErrorType (the documented type, or 'other') and
+        ApiErrorMessage (ConvertTo-TPAIApiErrorMessage). An exception's text is
+        never kept: it can echo request headers.
+    .PARAMETER RetryOn
+        The error kinds that are retried. A batch create retries only
+        rate_limit and overloaded, which the API returns before it accepts a
+        request: a lost answer to a create that did succeed would otherwise
+        create a second batch and bill it twice.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [ValidateSet('Get', 'Post', 'Delete')] [string] $Method,
+        [Parameter(Mandatory)] [string] $Uri,
+        [Parameter(Mandatory)] [string] $ApiKey,
+        [AllowNull()] [AllowEmptyString()] [string] $Json,
+        [System.Collections.IDictionary] $ExtraHeaders = @{},
+        [ValidateRange(0, 10)] [int] $MaxRetries = 2,
+        [ValidateRange(1, 3600)] [int] $TimeoutSeconds = 300,
+        [string[]] $RetryOn = @('rate_limit', 'overloaded', 'server', 'timeout', 'network')
+    )
+    $out = [ordered]@{ Response = $null; HttpStatus = $null; Attempts = 0; ErrorKind = $null; RequestId = $null; ApiErrorType = $null; ApiErrorMessage = $null }
+    $headers = @{ 'x-api-key' = $ApiKey; 'anthropic-version' = $script:TPAIApiVersion }
+    foreach ($k in $ExtraHeaders.Keys) { $headers[$k] = $ExtraHeaders[$k] }
+    # A redirect is never followed: the x-api-key header would go with it to wherever it points.
+    $req = @{ Uri = $Uri; Method = $Method; Headers = $headers; TimeoutSec = $TimeoutSeconds; SkipHttpErrorCheck = $true; MaximumRetryCount = 0; MaximumRedirection = 0; ErrorAction = 'Stop' }
+    if ($Json) { $req.ContentType = 'application/json'; $req.Body = [System.Text.Encoding]::UTF8.GetBytes($Json) }
+    $resp = $null
+    for ($attempt = 1; $attempt -le ($MaxRetries + 1); $attempt++) {
+        $out.Attempts = $attempt
+        $retryAfter = $null
+        try {
+            $resp = Invoke-WebRequest @req
+        } catch {
+            # Only the class of failure is kept: an exception message can echo request headers.
+            $isTimeout = ($_.Exception -is [System.TimeoutException]) -or ($_.Exception -is [System.Threading.Tasks.TaskCanceledException]) -or ($_.Exception.InnerException -is [System.TimeoutException]) -or ("$($_.Exception.Message)" -match '(?i)timed? ?out|Timeout')
+            $out.ErrorKind = if ($isTimeout) { 'timeout' } else { 'network' }
+            $resp = $null
+        }
+        if ($resp) {
+            $out.HttpStatus = [int]$resp.StatusCode
+            $rid = $resp.Headers['request-id']
+            if ($rid) { $out.RequestId = [string](@($rid)[0]) }
+            $code = $out.HttpStatus
+            $errType = $null; $errCode = $null; $errMsg = $null
+            $out.ApiErrorType = $null; $out.ApiErrorMessage = $null
+            if ($code -ne 200) {
+                try {
+                    $e = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+                    $errType = [string]$e['error']['type']
+                    if ($e['error'] -is [System.Collections.IDictionary]) { $errMsg = [string]$e['error']['message'] }
+                    if ($e['error'] -is [System.Collections.IDictionary] -and $e['error']['details'] -is [System.Collections.IDictionary]) { $errCode = [string]$e['error']['details']['error_code'] }
+                } catch { $errType = $null }
+                $out.ApiErrorType = if ($errType -cin $script:TPAIApiErrorTypes) { $errType } elseif ($errType) { 'other' } else { $null }
+                $out.ApiErrorMessage = ConvertTo-TPAIApiErrorMessage -Message $errMsg -ApiKey $ApiKey
+            }
+            if ($code -eq 200) { $out.ErrorKind = $null; break }
+            elseif ($code -in 401, 403) { $out.ErrorKind = 'auth'; break }
+            elseif ($code -eq 429 -and $errCode -eq 'enforced_spend_limit_reached') { $out.ErrorKind = 'spend_limit'; break }
+            # A spend limit the operator set (organization or workspace) returns 400
+            # invalid_request_error with no error_code; only the message prefix identifies it.
+            elseif ($code -eq 400 -and $errType -eq 'invalid_request_error' -and $errMsg -match '^You have reached your specified (workspace )?API usage limits') { $out.ErrorKind = 'spend_limit'; break }
+            elseif ($code -eq 429) { $out.ErrorKind = 'rate_limit' }
+            elseif ($code -eq 529 -or $errType -eq 'overloaded_error') { $out.ErrorKind = 'overloaded' }
+            elseif ($code -ge 500) { $out.ErrorKind = 'server' }
+            else { $out.ErrorKind = 'invalid_request'; break }
+            $ra = $resp.Headers['retry-after']
+            if ($ra) { $v = 0; if ([int]::TryParse([string](@($ra)[0]), [ref]$v)) { $retryAfter = $v } }
+        }
+        if ($out.ErrorKind -cnotin $RetryOn) { break }
+        if ($attempt -le $MaxRetries) {
+            $wait = if ($null -ne $retryAfter) { [math]::Min([math]::Max($retryAfter, 1), 60) } else { [math]::Min([math]::Pow(2, $attempt), 30) }
+            Start-Sleep -Seconds $wait
+        }
+    }
+    $out.Response = $resp
+    return $out
 }
 
 function Invoke-TPAIClaudeRequest {
@@ -193,59 +303,14 @@ function Invoke-TPAIClaudeRequest {
     $result.MaxCostUsd = Get-TPAICost -Prices $Config.Prices -Model $Config.Model -InputTokens $result.EstimatedInputTokens -OutputTokens $Config.MaxOutputTokens
     if ($null -eq $result.MaxCostUsd -or ($SpentUsd + $result.MaxCostUsd) -gt $Config.MaxCostUsdPerRun) { $result.ErrorKind = 'over_budget'; return $result }
 
-    $headers = @{ 'x-api-key' = $ApiKey; 'anthropic-version' = $script:TPAIApiVersion }
-    if ($Body.Contains('fallbacks')) { $headers['anthropic-beta'] = $script:TPAIFallbackBeta }
+    $extra = @{}
+    if ($Body.Contains('fallbacks')) { $extra['anthropic-beta'] = $script:TPAIFallbackBeta }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $resp = $null
-    for ($attempt = 1; $attempt -le ($Config.MaxRetries + 1); $attempt++) {
-        $result.Attempts = $attempt
-        $retryAfter = $null
-        try {
-            $resp = Invoke-WebRequest -Uri $script:TPAIEndpoint -Method Post -Headers $headers -ContentType 'application/json' `
-                -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec $Config.TimeoutSeconds -SkipHttpErrorCheck -MaximumRetryCount 0 -ErrorAction Stop
-        } catch {
-            # Only the class of failure is kept: an exception message can echo request headers.
-            $isTimeout = ($_.Exception -is [System.TimeoutException]) -or ($_.Exception -is [System.Threading.Tasks.TaskCanceledException]) -or ($_.Exception.InnerException -is [System.TimeoutException]) -or ("$($_.Exception.Message)" -match '(?i)timed? ?out|Timeout')
-            $result.ErrorKind = if ($isTimeout) { 'timeout' } else { 'network' }
-            $resp = $null
-        }
-        if ($resp) {
-            $result.HttpStatus = [int]$resp.StatusCode
-            $rid = $resp.Headers['request-id']
-            if ($rid) { $result.RequestId = [string](@($rid)[0]) }
-            $code = $result.HttpStatus
-            $errType = $null; $errCode = $null; $errMsg = $null
-            $result.ApiErrorType = $null; $result.ApiErrorMessage = $null
-            if ($code -ne 200) {
-                try {
-                    $e = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop
-                    $errType = [string]$e['error']['type']
-                    if ($e['error'] -is [System.Collections.IDictionary]) { $errMsg = [string]$e['error']['message'] }
-                    if ($e['error'] -is [System.Collections.IDictionary] -and $e['error']['details'] -is [System.Collections.IDictionary]) { $errCode = [string]$e['error']['details']['error_code'] }
-                } catch { $errType = $null }
-                $result.ApiErrorType = if ($errType -cin $script:TPAIApiErrorTypes) { $errType } elseif ($errType) { 'other' } else { $null }
-                $result.ApiErrorMessage = ConvertTo-TPAIApiErrorMessage -Message $errMsg -ApiKey $ApiKey
-            }
-            if ($code -eq 200) { $result.ErrorKind = $null; break }
-            elseif ($code -in 401, 403) { $result.ErrorKind = 'auth'; break }
-            elseif ($code -eq 429 -and $errCode -eq 'enforced_spend_limit_reached') { $result.ErrorKind = 'spend_limit'; break }
-            # A spend limit the operator set (organization or workspace) returns 400
-            # invalid_request_error with no error_code; only the message prefix identifies it.
-            elseif ($code -eq 400 -and $errType -eq 'invalid_request_error' -and $errMsg -match '^You have reached your specified (workspace )?API usage limits') { $result.ErrorKind = 'spend_limit'; break }
-            elseif ($code -eq 429) { $result.ErrorKind = 'rate_limit' }
-            elseif ($code -eq 529 -or $errType -eq 'overloaded_error') { $result.ErrorKind = 'overloaded' }
-            elseif ($code -ge 500) { $result.ErrorKind = 'server' }
-            else { $result.ErrorKind = 'invalid_request'; break }
-            $ra = $resp.Headers['retry-after']
-            if ($ra) { $v = 0; if ([int]::TryParse([string](@($ra)[0]), [ref]$v)) { $retryAfter = $v } }
-        }
-        if ($attempt -le $Config.MaxRetries) {
-            $wait = if ($null -ne $retryAfter) { [math]::Min([math]::Max($retryAfter, 1), 60) } else { [math]::Min([math]::Pow(2, $attempt), 30) }
-            Start-Sleep -Seconds $wait
-        }
-    }
+    $http = Invoke-TPAIHttp -Method Post -Uri $script:TPAIEndpoint -ApiKey $ApiKey -Json $json -ExtraHeaders $extra -MaxRetries $Config.MaxRetries -TimeoutSeconds $Config.TimeoutSeconds
     $sw.Stop()
+    foreach ($k in 'ErrorKind', 'HttpStatus', 'Attempts', 'RequestId', 'ApiErrorType', 'ApiErrorMessage') { $result[$k] = $http[$k] }
     $result.DurationMs = [int]$sw.Elapsed.TotalMilliseconds
+    $resp = $http.Response
     if (-not $resp -or $result.HttpStatus -ne 200) { return $result }
 
     try { $msg = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { $result.ErrorKind = 'invalid_response'; return $result }
