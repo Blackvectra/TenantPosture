@@ -22,6 +22,8 @@
 #          where ~20 Graph collectors bailed with empty data and the evaluators
 #          scored empty as "Gap" (e.g. reported 0 Global Admins when 4 existed).
 #          Get-TPGraphAllPages reads a whole paged collection through it.
+#          Get-TPGraphErrorStatusText describes a failed request by its HTTP
+#          status code for an exception message, never by its response body.
 #
 # Consumes: nothing (stateless).
 # Sets:     nothing.
@@ -63,6 +65,39 @@ function Invoke-TPGraphRequest {
     if ($PSBoundParameters.ContainsKey('Headers')) { $splat['Headers'] = $Headers }
 
     return Invoke-MgGraphRequest @splat
+}
+
+# A short, safe description of why a Graph request failed, for an exception message:
+# the HTTP status code when the error carries a response (Invoke-MgGraphRequest's
+# HttpResponseException, or an inner exception), otherwise the exception's type name.
+# Never the exception text: Invoke-MgGraphRequest puts the response body there, and a
+# response body or header has no place in a diagnostic. Throttling is not handled here:
+# the Microsoft Graph PowerShell SDK's retry handler (Get-MgRequestContext: MaxRetry,
+# RetryDelay) waits out a 429 using its Retry-After header before the error reaches the
+# caller, and does not retry a 403.
+function Get-TPGraphErrorStatusText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Position = 0)] [AllowNull()] [object] $ErrorRecord)
+
+    $ex = if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $ErrorRecord.Exception } else { $ErrorRecord }
+    $typeName = if ($ex -is [System.Exception]) { $ex.GetType().Name } else { '' }
+    $depth = 0
+    while ($ex -is [System.Exception] -and $depth -lt 5) {
+        $resp = $ex.PSObject.Properties['Response']
+        if ($null -ne $resp -and $null -ne $resp.Value) {
+            $sc = $resp.Value.PSObject.Properties['StatusCode']
+            if ($null -ne $sc -and $null -ne $sc.Value) {
+                $code = 0
+                try { $code = [int]$sc.Value } catch { $code = 0 }
+                if ($code -gt 0) { return "HTTP $code" }
+            }
+        }
+        $ex = $ex.InnerException
+        $depth++
+    }
+    if ($typeName) { return $typeName }
+    return 'unknown error'
 }
 
 # Returns every item of a Graph collection, following @odata.nextLink. A list

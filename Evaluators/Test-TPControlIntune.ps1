@@ -1211,39 +1211,209 @@ function Test-TPControlIntuneWindowsLAPS {
 }
 
 # ── INT-4.2 Windows Hello for Business Deployed ───────────────────────────────
+# Whom one policy that sets Use Windows Hello For Business reaches, from the assignment
+# summary the collector stores (Get-TPAssignmentTargetScope): Full (all users or all
+# devices, unfiltered, with no exclusion group), Narrowed (groups, or all users or all
+# devices with an exclusion group or an assignment filter), None (exclusion groups only:
+# it reaches nobody), Unknown (the assignments were not returned, a filter on an all-users
+# or all-devices target was not returned, or a target type is not recognized).
+function Get-TPWhfbPolicyReach {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Policy)
+    $a = Get-TPObjectField -Item $Policy -Key 'Assignment' -Default $null
+    if ($null -eq $a) { return 'Unknown' }
+    $all    = @([string](Get-TPObjectField -Item $a -Key 'AllUsers' -Default ''), [string](Get-TPObjectField -Item $a -Key 'AllDevices' -Default ''))
+    $groups = [int](Get-TPObjectField -Item $a -Key 'IncludedGroups' -Default 0)
+    $excl   = [int](Get-TPObjectField -Item $a -Key 'ExclusionGroups' -Default 0)
+    $other  = [int](Get-TPObjectField -Item $a -Key 'OtherTargets' -Default 0)
+    if ($other -gt 0 -or @($all | Where-Object { $_ -notin @('None', 'Unfiltered', 'Filtered', 'FilterUnread') }).Count -gt 0) { return 'Unknown' }
+    if ($all -contains 'Unfiltered') { if ($excl -gt 0) { return 'Narrowed' } else { return 'Full' } }
+    if ($all -contains 'FilterUnread') { if ($excl -gt 0) { return 'Narrowed' } else { return 'Unknown' } }
+    if ($all -contains 'Filtered' -or $groups -gt 0) { return 'Narrowed' }
+    return 'None'
+}
+
+# "Name (all devices)", "Name (2 group(s))", "Name (all users, excluding 1 group(s))".
+function Get-TPWhfbPolicyLabel {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Policy)
+    $n = [string](Get-TPObjectField -Item $Policy -Key 'DisplayName' -Default '')
+    if (-not $n) { $n = [string](Get-TPObjectField -Item $Policy -Key 'Id' -Default 'unnamed policy') }
+    $a = Get-TPObjectField -Item $Policy -Key 'Assignment' -Default $null
+    if ($null -eq $a) { return "$n (assignments not returned)" }
+    $parts = @()
+    foreach ($pair in @(@('AllUsers', 'all users'), @('AllDevices', 'all devices'))) {
+        switch ([string](Get-TPObjectField -Item $a -Key $pair[0] -Default '')) {
+            'Unfiltered'   { $parts += $pair[1] }
+            'Filtered'     { $parts += "$($pair[1]) through an assignment filter" }
+            'FilterUnread' { $parts += "$($pair[1]) (assignment filter not returned)" }
+        }
+    }
+    $groups = [int](Get-TPObjectField -Item $a -Key 'IncludedGroups' -Default 0)
+    $excl   = [int](Get-TPObjectField -Item $a -Key 'ExclusionGroups' -Default 0)
+    $other  = [int](Get-TPObjectField -Item $a -Key 'OtherTargets' -Default 0)
+    if ($groups -gt 0) { $parts += "$groups group(s)" }
+    if ($other -gt 0)  { $parts += "$other unrecognized assignment target(s)" }
+    $text = if ($parts.Count) { $parts -join ', ' } else { 'no inclusion' }
+    if ($excl -gt 0) { $text += ", excluding $excl group(s)" }
+    return "$n ($text)"
+}
+
 function Test-TPControlIntuneWindowsHello {
     [CmdletBinding()] param()
     $cid = 'INT-4.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $int = Get-TPRawData -Key 'Intune-DeviceCompliance'
-    if (-not $int -or -not $int.Success -or -not (Test-TPSectionCollected $int 'WindowsHelloPolicies')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Windows Hello for Business enrollment configuration was not collected; not assessed.'; return
+    $required = 'A policy in force sets Use Windows Hello For Business to true for all users or all devices with no exclusion (or the tenant-wide enrollment policy is Enabled), and no policy sets it to false'
+    # What could also set it and is not read (Config/evidence-limits.json records the same).
+    $legacy = 'The legacy Identity protection device configuration profile, custom (OMA-URI) device configuration profiles and the settings of legacy endpoint-security intents are not read, and on-premises Group Policy, which Windows applies ahead of the PassportForWork CSP, is not visible to Microsoft Graph.'
+
+    # 1. The tenant-wide enrollment policy. Microsoft (Configure Windows Hello for Business):
+    #    it applies only at enrollment, to every device, and "is usually disabled", with Windows
+    #    Hello for Business enabled through a policy targeted to a group. Every tenant has the
+    #    default configuration; its State is the setting, never its presence.
+    $dc = Get-TPRawData -Key 'Intune-DeviceCompliance'
+    $enroll = ''
+    if ($dc -and $dc.Success -and (Test-TPSectionCollected $dc 'WindowsHelloPolicies')) {
+        $rows = @(Get-TPObjectField -Item $dc.Data -Key 'WindowsHelloPolicies' -Default @() | Where-Object { $null -ne $_ })
+        $states = @($rows | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') })
+        if ($states -contains 'enabled') { $enroll = 'enabled' }
+        elseif ($states -contains 'disabled') { $enroll = 'disabled' }
+        elseif ($states -contains 'notConfigured') { $enroll = 'notConfigured' }
     }
-    # Every tenant has the default WHfB enrollment configuration; its State
-    # (enabled / disabled / notConfigured) is the setting. Its mere presence
-    # passed every tenant.
-    $rows = @(Get-TPObjectField -Item $int.Data -Key 'WindowsHelloPolicies' -Default @() | Where-Object { $null -ne $_ })
-    $states = @($rows | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') })
-    if (@($states | Where-Object { $_ -eq 'enabled' }).Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Windows Hello for Business is enabled in the Intune enrollment configuration — devices are provisioned with phishing-resistant sign-in.'
-    } elseif (@($states | Where-Object { $_ }).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The Windows Hello for Business enrollment state was not returned; not assessed.'
-    } else {
-        # Never a Gap from this read alone. Microsoft's own guidance (Configure
-        # Windows Hello for Business, Intune section): the tenant-wide policy
-        # "is only applied at enrollment time", "applies to all devices", and
-        # "for this reason, the policy is usually disabled and Windows Hello for
-        # Business is enabled using a policy targeted to a security group" (an
-        # endpoint-security Account protection profile, or the settings
-        # catalog). This assessment does not read those policies yet, so a
-        # disabled or unconfigured tenant policy is the documented default of a
-        # tenant that enables Windows Hello elsewhere, not evidence that it is
-        # off. Scoring it as a Gap was a false Gap on every tenant following
-        # Microsoft's pattern; the limit is recorded in Config/evidence-limits.json.
-        $how = if ($states -contains 'disabled') { 'disabled' } else { 'not configured' }
+    $enrollText = switch ($enroll) { 'enabled' { 'Enabled' } 'disabled' { 'Disabled' } 'notConfigured' { 'Not configured' } default { 'not read' } }
+    $enrollSentence = if ($enroll) { "The tenant-wide enrollment policy is $enrollText (it applies only when a device enrolls)." } else { 'The tenant-wide enrollment policy was not read.' }
+
+    # 2. The assigned Windows policies that set Use Windows Hello For Business (Account
+    #    protection, Settings Catalog, security baselines), with whom each reaches.
+    $es = Get-TPRawData -Key 'Intune-EndpointSecurity'
+    $polStatus = 'NotRead'
+    if ($es -and $es.Success) {
+        $s = [string](Get-TPNestedProperty -Object $es -Path 'Data.SectionStatus.WindowsHelloSettingPolicies' -Default '')
+        if ($s) { $polStatus = $s }
+        elseif (Test-TPSectionCollected $es 'WindowsHelloSettingPolicies') { $polStatus = 'Collected' }
+    }
+    $polRead = $polStatus -in @('Collected', 'Truncated')
+    $onFull = @(); $onNarrow = @(); $offFull = @(); $offNarrow = @(); $notEst = @()
+    $readCount = 0
+    if ($polRead) {
+        $readCount = [int](Get-TPObjectField -Item $es.Data -Key 'WindowsHelloPoliciesRead' -Default 0)
+        $why = @{ SettingsReadFailed = 'its settings could not be read'; SettingsIncomplete = 'its settings were not read in full'
+                  SettingsNotRead = 'its settings were not read'; InvalidPolicyId = 'its id is not a GUID, so its settings were not requested'
+                  UnrecognizedValue = 'it sets a value that is neither true nor false'; DeviceAndUserDiffer = 'its device and user values differ' }
+        foreach ($p in @(Get-TPObjectField -Item $es.Data -Key 'WindowsHelloSettingPolicies' -Default @() | Where-Object { $null -ne $_ })) {
+            $label = Get-TPWhfbPolicyLabel -Policy $p
+            $value = [string](Get-TPObjectField -Item $p -Key 'WhfbValue' -Default '')
+            $reach = Get-TPWhfbPolicyReach -Policy $p
+            if ($reach -eq 'None') { continue }
+            if ($value -notin @('On', 'Off')) {
+                $r = [string](Get-TPObjectField -Item $p -Key 'UnreadReason' -Default '')
+                $notEst += "the Use Windows Hello For Business value of $label, because $(if ($why.ContainsKey($r)) { $why[$r] } else { 'it was not read' })"
+                continue
+            }
+            if ($reach -eq 'Unknown') { $notEst += "whom $label reaches, which sets it $(if ($value -eq 'On') { 'on' } else { 'off' })"; continue }
+            if ($value -eq 'On') { if ($reach -eq 'Full') { $onFull += $label } else { $onNarrow += $label } }
+            else { if ($reach -eq 'Full') { $offFull += $label } else { $offNarrow += $label } }
+        }
+        if ($polStatus -eq 'Truncated') { $notEst += 'the policies beyond the configuration policy list''s page cap, which were not read' }
+    }
+    $anyOn = $onFull.Count + $onNarrow.Count
+    $anyOff = $offFull.Count + $offNarrow.Count
+    $found = @()
+    if ($onFull.Count)    { $found += "Turned on by: $($onFull -join '; ')." }
+    if ($onNarrow.Count)  { $found += "Turned on only for part of the tenant by: $($onNarrow -join '; ')." }
+    if ($offFull.Count -or $offNarrow.Count) { $found += "Turned off by: $(@($offFull + $offNarrow) -join '; ')." }
+    $foundText = $found -join ' '
+    $current = "$(if ($found.Count) { "$foundText " } else { '' })Enrollment policy: $enrollText."
+
+    # Neither half was read.
+    if (-not $polRead -and -not $enroll) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "Windows Hello for Business is $how in the tenant-wide Intune enrollment configuration. Microsoft's documented pattern leaves that policy disabled and enables Windows Hello for Business through an endpoint-security Account protection or settings-catalog policy targeted to a security group, which this assessment does not read, so whether Windows Hello for Business is enabled for enrolled devices is not established; not assessed. Confirm in Intune > Endpoint security > Account protection (or the settings catalog) that a policy with Use Windows Hello for Business = Enabled is assigned to the users or devices in scope." `
-            -CurrentValue "Tenant-wide enrollment policy state = $($states -join ', ')"
+            -Detail 'Windows Hello for Business enrollment configuration and the Intune policies that set Use Windows Hello For Business were not collected; not assessed.'
+        return
+    }
+    # The policies were not read in full: nothing that depends on them is concluded. A
+    # policy whose value or reach is unknown could be the one that covers everyone, or the
+    # one that turns it off, so no verdict stands on the rest.
+    if (-not $polRead -or $notEst.Count) {
+        $whyPol = switch ($polStatus) {
+            'Failed'    { 'the Intune configuration policy list could not be read, so the Account protection, settings-catalog and security baseline policies that set Use Windows Hello For Business are not established' }
+            'Collected' { '' }
+            'Truncated' { '' }
+            default     { 'the Account protection, settings-catalog and security baseline policies that set Use Windows Hello For Business were not read (Intune endpoint security data not collected, or a results file from before that read)' }
+        }
+        $items = @($notEst); if ($whyPol) { $items = @($whyPol) + $items }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed: $($items -join '; '). $(if ($foundText) { "Read so far: $foundText " })$enrollSentence" `
+            -CurrentValue $current -RequiredValue $required
+        return
+    }
+    $checked = "The settings of $readCount assigned Windows Account protection, settings-catalog or security baseline policy(ies) were read."
+    # Policies that disagree, or an Enabled enrollment policy and a policy that turns it off:
+    # Microsoft states no rule for which applies on an enrolled device.
+    if ($anyOff -gt 0 -and ($anyOn -gt 0 -or $enroll -eq 'enabled')) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed: policies disagree on Use Windows Hello For Business. $foundText $enrollSentence Microsoft documents no rule for which applies when they conflict on an enrolled device, so whether it is on for the users in scope is not established. Set it in one policy assigned to all users or all devices and remove the other value." `
+            -CurrentValue $current -RequiredValue $required
+        return
+    }
+    if ($onFull.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Use Windows Hello For Business is set to true for all users or all devices, with no exclusion, and no policy read sets it to false. $foundText $enrollSentence $checked" `
+            -CurrentValue $current -RequiredValue $required
+        return
+    }
+    if ($enroll -eq 'enabled') {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Windows Hello for Business is enabled in the tenant-wide Intune enrollment configuration, so every device that enrolls provisions it, and no policy read sets Use Windows Hello For Business to false. $(if ($foundText) { "$foundText " })$checked" `
+            -CurrentValue $current -RequiredValue $required
+        return
+    }
+    if ($onNarrow.Count -gt 0) {
+        if (-not $enroll) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Not assessed: the tenant-wide enrollment policy was not read, and it would provision Windows Hello for Business on every enrolling device if Enabled. $foundText $checked" `
+                -CurrentValue $current -RequiredValue $required
+            return
+        }
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit `
+            -Detail "Use Windows Hello For Business is turned on only for part of the tenant: every policy that turns it on is assigned to groups, or to all users or all devices with an exclusion group or an assignment filter. $foundText $enrollSentence $checked" `
+            -CurrentValue $current -RequiredValue $required -Remediation $ctrl.Remediation
+        return
+    }
+    # Nothing in force turns it on from here on.
+    if ($offFull.Count -gt 0 -and $enroll -in @('disabled', 'notConfigured')) {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "Windows Hello for Business is turned off for all users or all devices: $($offFull -join '; ') sets Use Windows Hello For Business to false, and no policy read turns it on. $enrollSentence $checked $legacy" `
+            -CurrentValue $current -RequiredValue $required -Remediation $ctrl.Remediation
+        return
+    }
+    if ($anyOff -gt 0) {
+        $whyOff = if (-not $enroll) { 'the tenant-wide enrollment policy was not read' } else { 'the users outside those assignments get the enrollment policy or the Windows default, which is not established for them' }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed: $foundText No policy read turns Use Windows Hello For Business on, and $whyOff. $enrollSentence $checked" `
+            -CurrentValue $current -RequiredValue $required
+        return
+    }
+    # No policy read sets it at all.
+    switch ($enroll) {
+        'disabled' {
+            # A Gap here needs every surface that could turn it on read; the legacy surfaces are not.
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Not assessed: Windows Hello for Business is Disabled in the tenant-wide enrollment policy, and no Account protection, settings-catalog or security baseline policy read sets Use Windows Hello For Business. $checked $legacy Any of these could still turn it on, so a disabled enrollment policy is not evidence that it is off. Set Use Windows Hello For Business = true in an Account protection policy assigned to all users or all devices." `
+                -CurrentValue $current -RequiredValue $required
+        }
+        'notConfigured' {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Not assessed: the tenant-wide enrollment policy is Not configured and no Account protection, settings-catalog or security baseline policy read sets Use Windows Hello For Business, so the Windows default applies. Microsoft documents Windows Hello for Business as enabled by default on Microsoft Entra joined devices, and the PassportForWork CSP as provisioning it when the policy is not configured; which devices are Microsoft Entra joined is not read, so whether that default reaches the devices in scope is not established. $checked $legacy Set Use Windows Hello For Business = true in an Account protection policy assigned to all users or all devices to have it judged." `
+                -CurrentValue $current -RequiredValue $required
+        }
+        default {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "Not assessed: no Account protection, settings-catalog or security baseline policy read sets Use Windows Hello For Business, and the tenant-wide enrollment policy was not read. $checked" `
+                -CurrentValue $current -RequiredValue $required
+        }
     }
 }
 
