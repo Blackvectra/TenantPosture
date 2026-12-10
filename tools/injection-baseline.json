@@ -144,6 +144,13 @@
       "Reason": "Test harness: the script block is built from code written in the test or from this repository's own parsed source, to stand in for a command or bind a parameter; no tenant or external input reaches it."
     },
     {
+      "Path": "Testing/TP.AIAnalysis.Tests.ps1",
+      "Rule": "InjectionRisk.ForeachObjectInjection",
+      "Text": "& {",
+      "Count": 1,
+      "Reason": "Test harness: a script block literal written in the test dot-sources this repository's Lib/Get-TPExoSessionCommand.ps1 in a child scope and loops over the literal lists 'ExchangeOnline','SecurityCompliance' and 'Opened','Reused'; no input chooses a command or a member."
+    },
+    {
       "Path": "Testing/TP.AppPermissions.Tests.ps1",
       "Rule": "InjectionRisk.Create",
       "Text": "[scriptblock]::Create($b)",
@@ -240,6 +247,13 @@
       "Text": "[scriptblock]::Create($b)",
       "Count": 3,
       "Reason": "Test harness: the script block is built from code written in the test or from this repository's own parsed source, to stand in for a command or bind a parameter; no tenant or external input reaches it."
+    },
+    {
+      "Path": "Testing/TP.ExoSessionCommands.Tests.ps1",
+      "Rule": "InjectionRisk.Create",
+      "Text": "[scriptblock]::Create($body + [Environment]::NewLine + 'Export-ModuleMember -Function *')",
+      "Count": 1,
+      "Reason": "Test harness: the module body is built from the cmdlet names in this repository's own list (Get-TPExoSessionCommand), each written as an empty function, to stand in for an Exchange session; no tenant or external input reaches it."
     },
     {
       "Path": "Testing/TP.FrameworkAccuracy.Tests.ps1",
