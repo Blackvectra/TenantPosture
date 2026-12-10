@@ -2,7 +2,8 @@
 #
 # Invoke-TPGraphRequest.ps1  (v4.12.2)
 #
-# Dependencies: Microsoft.Graph.Authentication (Invoke-MgGraphRequest)
+# Dependencies: Microsoft.Graph.Authentication (Invoke-MgGraphRequest),
+#               Get-TPRuleList (Lib/Get-TPObjectField.ps1)
 #
 # TenantPosture
 # Purpose: Thin, shape-pinning proxy over Invoke-MgGraphRequest. Forces
@@ -107,14 +108,9 @@ function Get-TPGraphAllPages {
         $splat = @{ Uri = $next; Method = 'GET'; ErrorAction = 'Stop' }
         if ($Headers) { $splat['Headers'] = $Headers }
         $resp = Invoke-TPGraphRequest @splat
-        # Read 'value' by index, not through Get-TPObjectField: its return
-        # unrolls an empty array to $null, which would read as "absent".
-        $raw = $null
-        if ($resp -is [System.Collections.IDictionary]) {
-            if ($resp.Contains('value')) { $raw = $resp['value'] }
-        } elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) {
-            $raw = $resp.PSObject.Properties['value'].Value
-        }
+        # Get-TPRuleList, not Get-TPObjectField: the latter's return unrolls an
+        # empty array to $null, which would read as "absent".
+        $raw = Get-TPRuleList -Item $resp -Key 'value'
         if ($null -eq $raw) { throw "Graph returned no 'value' collection for $next." }
         foreach ($v in @($raw)) { if ($null -ne $v) { $items.Add($v) } }
         # Never Get-TPNestedProperty here: it splits on '.' and reads
@@ -162,13 +158,8 @@ function Get-TPGraphPagesBounded {
         while ($next -and $pages -lt $MaxPages) {
             $requests++
             $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
-            # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
-            $raw = $null
-            if ($resp -is [System.Collections.IDictionary]) {
-                if ($resp.Contains('value')) { $raw = $resp['value'] }
-            } elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) {
-                $raw = $resp.PSObject.Properties['value'].Value
-            }
+            # As in Get-TPGraphAllPages: an empty 'value' is not absent.
+            $raw = Get-TPRuleList -Item $resp -Key 'value'
             if ($null -eq $raw) { throw "Graph returned no 'value' collection for $next." }
             foreach ($v in @($raw)) { if ($null -ne $v) { $items.Add($v) } }
             $next = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '')
