@@ -250,8 +250,7 @@ function Get-TPAppProtectionSettingSnapshot {
     $out = [ordered]@{}
     if ($null -eq $Policy) { return $out }
     foreach ($n in $names) {
-        $present = Test-TPFieldPresent -Item $Policy -Key $n
-        if ($present) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
+        if (Test-TPFieldPresent -Item $Policy -Key $n) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
     }
     return $out
 }
@@ -262,14 +261,8 @@ function Get-TPAppProtectionInclusionCount {
     [CmdletBinding()]
     param([AllowNull()] $Policy)
     if ($null -eq $Policy) { return $null }
-    if ($Policy -is [System.Collections.IDictionary]) {
-        if (-not $Policy.Contains('assignments')) { return $null }
-        $list = $Policy['assignments']
-    } else {
-        $prop = $Policy.PSObject.Properties['assignments']
-        if ($null -eq $prop) { return $null }
-        $list = $prop.Value
-    }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     return @(@($list) | Where-Object { $null -ne $_ } | Where-Object {
             $t = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $_ -Key 'target' -Default $null) -Key '@odata.type' -Default '')
             $t -and $t -notmatch '(^|\.)exclusion'
