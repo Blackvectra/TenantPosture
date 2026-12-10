@@ -141,6 +141,11 @@ say what is not assessed:
   log actually holds events for that long.
 - **Forwarding (EXO-7.1 / EXO-6.1, EXO-7.2).** Mailbox forwarding and inbox rules are read;
   a rule whose recipient cannot be resolved leaves EXO-7.2 not assessed rather than clean.
+- **Self-service password reset (AAD-5.1).** Graph has no documented read of the tenant
+  setting (None / Selected / All), so the verdict is inferred from each listed member user's
+  `isSsprEnabled` flag in the registration report, administrators and guests excluded. A pass
+  is consistent with All, and also with Selected naming a group that holds every listed user.
+  The report omits disabled users and can lag up to 36 hours.
 
 ## Incident-response tools (`Invoke-TPSignInTriage`, `Invoke-TPEmailAssessment`)
 
@@ -174,8 +179,8 @@ noncompliant, with its grace period, retires, wipes, locks it or removes its acc
 policy's only actions notify, and Not assessed when the actions were not read. The boundary that
 remains is stated in the finding itself: the configured actions are read from the policy; whether
 Intune applied them to a given device is not, and Conditional Access (AAD-2.3 / INT-1.2) is what
-turns device state into restricted access. `Config/evidence-limits.json` is empty today; the
-mechanism stays for the next component the tool cannot read.
+turns device state into restricted access. The components the tool cannot read for a control are
+listed in `Config/evidence-limits.json`, and each is described in this document.
 
 **AAD-10.3 — Break-Glass Account Sign-In Monitoring.** AAD-10.3 reads Microsoft Defender XDR custom
 detection rules (Graph `security/rules/detectionRules`, `CustomDetection.Read.All`) and matches each
@@ -219,7 +224,7 @@ display name returned by `$expand=settingDefinitions` (or the ADMX policy name, 
 Enabled or Disabled by the option's display name before the `_1` / `_0` suffix; the VBA notification
 option is judged by its display name only. Unverified against a live tenant.
 
-**INT-4.2 — Windows Hello for Business Enabled.** Microsoft's own guidance says the tenant-wide
+**INT-4.2 — Windows Hello for Business Deployed.** Microsoft's own guidance says the tenant-wide
 Intune enrollment policy applies only at enrollment time, to every device, and "is usually
 disabled", with Windows Hello for Business enabled through an endpoint-security Account protection
 profile or a settings-catalog policy targeted to a security group; reading that disabled tenant
