@@ -1413,24 +1413,87 @@ function Test-TPControlAADSSPR {
     [CmdletBinding()] param()
     $cid = 'AAD-5.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
-    if (-not $auth -or -not $auth.Success) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'Auth policy data not collected'; return
+    # Microsoft Graph has no documented read of the tenant setting (None /
+    # Selected / All; authorizationPolicy.allowedToUseSSPR is the ADMINISTRATOR
+    # switch). userRegistrationDetails.isSsprEnabled is "whether the user is
+    # allowed to perform self-service password reset by policy", so the verdict
+    # is inferred from the per-user flags of member users who are not admins
+    # (admins have their own SSPR policy; guests are out of scope), and the
+    # Detail says so. Every caveat of the report goes into every Detail.
+    $basis = 'Microsoft Graph has no documented read of the tenant SSPR setting (None, Selected or All), so this is inferred from each user''s isSsprEnabled flag in the authentication methods registration report, which lags by up to 36 hours and omits disabled users.'
+    $users = Get-TPRawData -Key 'AAD-Users'
+    if (-not $users -or -not $users.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'User data (AAD-Users) was not collected; not assessed.'; return
     }
-    # Empty is not clean. AuthorizationPolicy is an independent sub-query from
-    # the collector's overall Success flag — a failed read leaves it $null
-    # while Success stays $true, and defaulting AllowedToUseSSPR to $false in
-    # that case reported "SSPR is disabled" on tenants where it is enabled.
-    if (-not (Test-TPSectionCollected $auth 'AuthorizationPolicy')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'AuthorizationPolicy was not collected; not assessed.'
+    if (-not (Test-TPSectionCollected $users 'MFARegistration')) {
+        $why = if ([string](Get-TPNestedProperty -Object $users -Path 'Data.MFARegistrationFailure' -Default '') -eq 'PremiumLicenseRequired') {
+            ' Microsoft refused the registration report because the tenant has no Microsoft Entra ID P1 or P2 license, which the report requires.'
+        } else { '' }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The authentication methods registration report (userRegistrationDetails) was not collected; not assessed.$why"
         return
     }
-    # authorizationPolicy.allowedToUseSSPR is documented as whether
-    # ADMINISTRATORS can use SSPR, not users. The user SSPR setting
-    # (None / Selected / All) is not exposed by a supported Graph read, so the
-    # old verdict answered a different question.
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title "$($ctrl.Title) (Manual review required)" -FrameworkIds $cit `
-        -Detail 'This control requires manual verification — the user self-service password reset setting is not exposed by a supported read API. Check Entra ID > Protection > Password reset > Properties (Selected or All).'
+    $rows = @(Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.RegistrationDetails' -Default @() | Where-Object { $null -ne $_ })
+    # Judged only when a boolean came back. Absent means a results file from
+    # before the flag, whose rows also lack isSsprEnabled and are not assessed
+    # below, so an absent flag never turns into a pass.
+    $truncFlag = Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.Truncated' -Default $null
+    $truncated = $truncFlag -is [bool] -and $truncFlag
+    # A row without the flag (or a results file from before this check) is
+    # unknown, never "disabled".
+    $flagRead = @($rows | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsSsprEnabled' -Default $null)) -is [bool] })
+    if ($rows.Count -gt 0 -and $flagRead.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The registration report rows carry no isSsprEnabled flag (not returned, or a results file from before this check); not assessed.'
+        return
+    }
+    $inScope = [System.Collections.Generic.List[object]]::new(); $unclassified = [System.Collections.Generic.List[object]]::new()
+    $admins = 0; $guests = 0
+    foreach ($r in $rows) {
+        $type    = [string](Get-TPObjectField -Item $r -Key 'UserType' -Default '')
+        $isAdmin = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsAdmin' -Default $null)
+        if ($type -ieq 'guest') { $guests++ }
+        elseif ($isAdmin -eq $true) { $admins++ }
+        elseif ($type -ieq 'member' -and $isAdmin -eq $false) { $inScope.Add($r) }
+        else { $unclassified.Add($r) }
+    }
+    $flagOf = { param($r) ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'IsSsprEnabled' -Default $null) }
+    $enabled  = @($inScope | Where-Object { (& $flagOf $_) -eq $true })
+    $disabled = @($inScope | Where-Object { (& $flagOf $_) -eq $false })
+    $unknown  = @($inScope | Where-Object { (& $flagOf $_) -isnot [bool] })
+    $registered = @($enabled | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'IsSsprRegistered' -Default $null)) -eq $true }).Count
+    # Rows whose user type or admin flag was not returned could be member
+    # non-admins: one not positively enabled blocks "every user", and one not
+    # positively disabled blocks "no user".
+    $unclassNotOn  = @($unclassified | Where-Object { (& $flagOf $_) -ne $true }).Count
+    $unclassNotOff = @($unclassified | Where-Object { (& $flagOf $_) -ne $false }).Count
+    $excluded = "$admins administrator(s) (a separate administrator SSPR policy applies) and $guests guest(s) are excluded."
+    $unclassNote = if ($unclassified.Count) { " $($unclassified.Count) row(s) without a user type or admin flag could not be placed." } else { '' }
+    $unknownNote = if ($unknown.Count) { " $($unknown.Count) in-scope user(s) have no isSsprEnabled flag." } else { '' }
+    $truncNote   = if ($truncated) { ' The report was read only to the collector''s page cap, so it does not list every user.' } else { '' }
+    $counts = "$($enabled.Count) of $($inScope.Count) member user(s) who are not administrators have SSPR enabled by policy ($registered of them have registered the methods it requires), $($disabled.Count) do not."
+    $cv = "$($enabled.Count) of $($inScope.Count) member non-admin users SSPR-enabled"
+    $rv = 'Self service password reset enabled = All (every member user)'
+    if ($enabled.Count -gt 0 -and $disabled.Count -gt 0) {
+        # Consistent with "Selected" covering a subset; a capped read still shows both.
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "SSPR is enabled for some member users but not all, consistent with the Selected setting covering a subset. $counts $excluded$unclassNote$unknownNote$truncNote $basis" `
+            -CurrentValue $cv -RequiredValue $rv -Remediation $ctrl.Remediation
+    } elseif ($inScope.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The registration report lists no member user who is not an administrator, so SSPR coverage was not assessed. $excluded$unclassNote$truncNote $basis"
+    } elseif ($truncated -or $unknown.Count -gt 0 -or ($disabled.Count -eq 0 -and $unclassNotOn -gt 0) -or ($enabled.Count -eq 0 -and $unclassNotOff -gt 0)) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Whether SSPR covers every member user was not established, so not assessed. $counts $excluded$unclassNote$unknownNote$truncNote $basis" -CurrentValue $cv
+    } elseif ($disabled.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Every listed member user who is not an administrator has SSPR enabled by policy, consistent with the All setting (or Selected covering all of them; the report cannot tell the two apart). $counts $excluded $basis" `
+            -CurrentValue $cv
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "No listed member user who is not an administrator has SSPR enabled by policy, consistent with the None setting (or Selected naming a group these users are not in). Password resets go through the helpdesk, the social-engineering target. $counts $excluded $basis" `
+            -CurrentValue $cv -RequiredValue $rv -Remediation $ctrl.Remediation
+    }
 }
 
 # ── AAD-5.2 SSPR Requires Multiple Auth Methods ───────────────────────────────
@@ -1537,8 +1600,12 @@ function Test-TPControlAADUserConsent {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The user-consent setting (permissionGrantPoliciesAssigned) was not returned, so it was not assessed.'
         return
     }
-    $consentPolicies = @(@($raw) | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'ManagePermissionGrantsForSelf.*' })
-    # Microsoft's built-in user consent policies (Manage app consent policies, Learn):
+    # Get-TPUserConsentPolicyId: the prefix in any case, owned-resource entries left out.
+    # Assigned directly: it hands back the list itself, and an empty list (no user consent) matters.
+    $policyIds = Get-TPUserConsentPolicyId @($raw)
+    $consentPolicies = @($policyIds | ForEach-Object { "ManagePermissionGrantsForSelf.$_" })
+    # Microsoft's built-in user consent policies (Manage app consent policies, Learn); the
+    # "microsoft-" id prefix is reserved for built-ins:
     #   microsoft-user-default-legacy        users can consent to ANY app permission.
     #   microsoft-user-default-low           verified publishers, low-impact permissions only.
     #   microsoft-user-default-recommended   the Microsoft-managed policy ("Let Microsoft manage your
@@ -1550,31 +1617,87 @@ function Test-TPControlAADUserConsent {
     #   microsoft-user-default-allow-consent-apps  companion policy, on by default: named mail clients
     #                                        (Apple Mail, Thunderbird, ...) may be consented for mail scopes.
     # Reading the managed policy as "custom" filed every new tenant as not assessed; it is a documented,
-    # partial restriction and is judged as one. A policy that is none of these allows whatever it defines,
-    # which this tool cannot evaluate, so it is not called restricted.
-    $unrestrictedConsent = $consentPolicies | Where-Object { $_ -match 'legacy|ByDefault' }
-    $managed  = @($consentPolicies | Where-Object { $_ -match 'microsoft-user-default-recommended$' })
-    $mailApps = @($consentPolicies | Where-Object { $_ -match 'microsoft-user-(default-allow|allow-default)-consent-apps$' })
-    $custom   = @($consentPolicies | Where-Object { $_ -notmatch 'microsoft-user-default-(legacy|low|recommended)$' -and $_ -notmatch 'microsoft-user-(default-allow|allow-default)-consent-apps$' })
+    # partial restriction and is judged as one. A custom policy (an id without the "microsoft-" prefix)
+    # is judged from its condition sets (Get-TPConsentPolicyEquivalence): the same as the built-in low
+    # policy passes, the same as legacy is a Gap, and anything else stays manual review. Another
+    # Microsoft built-in assigned to users is not judged here and stays manual review too.
+    $mailRx   = '^microsoft-user-(default-allow|allow-default)-consent-apps$'
+    $legacy   = @($policyIds | Where-Object { $_ -eq 'microsoft-user-default-legacy' })
+    $managed  = @($policyIds | Where-Object { $_ -eq 'microsoft-user-default-recommended' })
+    $mailApps = @($policyIds | Where-Object { $_ -match $mailRx })
+    $customIds    = Get-TPUserConsentPolicyId @($raw) -CustomOnly
+    $builtInOther = @($policyIds | Where-Object { $_ -notin $customIds -and $_ -notmatch '^microsoft-user-default-(legacy|low|recommended)$' -and $_ -notmatch $mailRx })
     $mailNote = if ($mailApps.Count -gt 0) { " The companion mail-client policy ($($mailApps -join ', ')) also lets users consent to the mail clients Microsoft names (Apple Mail, Thunderbird and others) for mail scopes." } else { '' }
+
+    # Custom policies, from the condition sets the collector read. Unread
+    # definitions (section failed, or a results file from before the read)
+    # are a collection gap, never a pass and never a Gap.
+    $customLegacy = @(); $customLow = @(); $customReview = @(); $customUnread = @()
+    if ($customIds.Count -gt 0) {
+        $defsRead = Test-TPSectionCollected $gov 'PermissionGrantPolicyConditions'
+        $defs = @(); $tenantId = ''
+        if ($defsRead) {
+            # Assigned, not wrapped in @(): Get-TPRuleList hands back the list itself.
+            $defs = Get-TPRuleList -Item (Get-TPObjectField -Item $gov -Key 'Data' -Default $null) -Key 'PermissionGrantPolicyConditions'
+            if ($null -eq $defs) { $defs = @() }
+            # "Registered in your tenant" (the built-in low policy) needs this tenant's id; it comes
+            # from the app-permissions collector's /organization read and is used only when it is a GUID.
+            $appPerm = Get-TPRawData -Key 'AAD-AppPermissions'
+            $tid = [string](Get-TPNestedProperty -Object $appPerm -Path 'Data.TenantId' -Default '')
+            if ($tid -match '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { $tenantId = $tid }
+        }
+        foreach ($id in $customIds) {
+            if (-not $defsRead) { $customUnread += $id; continue }
+            $def = @($defs | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') -eq $id }) | Select-Object -First 1
+            $j = Get-TPConsentPolicyEquivalence -Policy $def -TenantId $tenantId
+            switch ($j.Kind) {
+                'Legacy' { $customLegacy += $j }
+                'Low'    { $customLow += $j }
+                default  { $customReview += [ordered]@{ Id = $id; Summary = $j.Summary } }
+            }
+        }
+    }
+
     # Expected state: users cannot consent freely (disabled, or limited to low-impact permissions from
     # verified publishers). The admin consent workflow is a different safeguard that AAD-6.3 owns; it is
     # shown here as related context and never decides this verdict, so one disabled workflow costs one
-    # baseline failure (AAD-6.3), not two.
+    # baseline failure (AAD-6.3), not two. A user needs only one assigned policy to approve a consent
+    # ("each policy is evaluated separately"), so the most permissive one decides.
     $verified = @(); $short = @(); $unknown = @()
+    $unrestricted = ($legacy.Count + $customLegacy.Count) -gt 0
     if ($consentPolicies.Count -eq 0) {
         $verified += 'Users cannot consent to applications (no user consent policy assigned).'
-    } elseif ($unrestrictedConsent) {
-        $short += 'Users can consent to any app permissions. Consent phishing attacks grant attacker apps access to mailbox, files, and contacts without admin awareness.'
-    } elseif ($custom.Count -gt 0) {
-        $unknown += "what user consent allows, because it is governed by a custom permission grant policy ($($custom -join ', ')) that requires manual verification."
+    } elseif ($unrestricted) {
+        if ($legacy.Count -gt 0) {
+            $short += 'Users can consent to any app permissions. Consent phishing attacks grant attacker apps access to mailbox, files, and contacts without admin awareness.'
+        }
+        foreach ($c in $customLegacy) {
+            $short += "Custom permission grant policy $($c.Id) lets users consent to any delegated permission for any app, as the built-in microsoft-user-default-legacy policy does: an include condition set covers every permission (classification all), resource, client, client tenant and publisher without requiring a verified publisher, and no exclude condition set narrows delegated permissions.$(if ($c.CertifiedUnread) { ' Microsoft Graph v1.0 does not return certifiedClientApplicationsOnly (beta only), so a limit to Microsoft 365 certified apps was not read; users can consent to any permission for the apps it covers either way.' })"
+        }
+    } elseif ($customUnread.Count -gt 0 -or $customReview.Count -gt 0 -or $builtInOther.Count -gt 0) {
+        if ($customUnread.Count -gt 0) {
+            $why = if ($null -eq (Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.PermissionGrantPolicyConditions' -Default $null)) { 'a results file from before this read' } else { "section $([string](Get-TPNestedProperty -Object $gov -Path 'Data.SectionStatus.PermissionGrantPolicyConditions' -Default ''))" }
+            $unknown += "what user consent allows, because the condition sets of the custom permission grant policy ($($customUnread -join ', ')) were not read ($why)."
+        }
+        foreach ($r in $customReview) {
+            $unknown += "what user consent allows under the custom permission grant policy $($r.Id), which matches neither the built-in low policy nor the legacy one and requires manual verification. Its condition sets: $($r.Summary)"
+        }
+        if ($builtInOther.Count -gt 0) {
+            $unknown += "what user consent allows under the Microsoft built-in permission grant policy ($($builtInOther -join ', ')) assigned to users, which this check does not judge and requires manual verification."
+        }
     } elseif ($managed.Count -gt 0) {
         # Partial on purpose: the managed policy is a real, Microsoft-maintained restriction (verified),
         # and still lets users consent to every other delegated permission from any publisher (shortfall).
         $verified += "The Microsoft-managed consent policy ($($managed -join ', ')) blocks user consent to the file, site, mail, calendar, chat, online-meeting, contacts, tasks and people scopes and the legacy mail-protocol scopes Microsoft lists.$mailNote"
         $short += 'Users can still consent to every other user-consentable delegated permission, from any publisher; the baseline expects user consent disabled, or limited to low-impact permissions from verified publishers.'
     } else {
-        $verified += "User consent is limited to low-impact permissions for apps from verified publishers ($($consentPolicies -join ', ')).$mailNote"
+        $builtInLow = @($policyIds | Where-Object { $_ -eq 'microsoft-user-default-low' })
+        if ($builtInLow.Count -gt 0 -or $customLow.Count -eq 0) {
+            $verified += "User consent is limited to low-impact permissions for apps from verified publishers ($($consentPolicies -join ', ')).$mailNote"
+        }
+        foreach ($c in $customLow) {
+            $verified += "Custom permission grant policy $($c.Id) limits user consent to delegated permissions classified low impact, for apps from verified publishers or apps registered in this tenant, as the built-in microsoft-user-default-low policy does (every include condition set read).$(if ($builtInLow.Count -eq 0) { $mailNote })"
+        }
     }
     $context = ''
     if (Test-TPSectionCollected $gov 'ConsentPolicy') {
@@ -1584,11 +1707,113 @@ function Test-TPControlAADUserConsent {
     }
     # Unrestricted consent is a Gap outright; the Microsoft-managed policy's shortfall sits beside a
     # verified restriction and takes the helper's Partial.
-    $shortfallState = if ($managed.Count -gt 0 -and -not $unrestrictedConsent) { 'Auto' } else { 'Gap' }
+    $shortfallState = if ($managed.Count -gt 0 -and -not $unrestricted) { 'Auto' } else { 'Gap' }
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown `
         -ShortfallState $shortfallState -Context $context `
         -CurrentValue $(if ($consentPolicies.Count) { $consentPolicies -join ', ' } else { 'No user consent policy assigned' }) `
         -RequiredValue 'User consent disabled, or limited to low-impact permissions from verified publishers'
+}
+
+# One custom permission grant policy (AAD-6.2) compared with the two built-ins
+# whose meaning Learn documents. A consent matches a policy when it matches at
+# least one include condition set and no exclude condition set; within a set,
+# every condition must hold (permissionGrantPolicy and
+# permissionGrantConditionSet resources, Graph v1.0).
+#   Legacy  an include set allows any delegated permission (permissions all,
+#           classification all, resource any) for any client (client ids,
+#           client tenants and publishers all, verified publisher not
+#           required), and every exclude set is about application
+#           permissions, so none narrows delegated consent.
+#   Low     every include set is delegated, classification low, and limited
+#           to verified publishers or to clients registered in this tenant
+#           (the built-in low policy: "apps from verified publishers and apps
+#           that are registered in your tenant"); exclude sets only narrow it.
+#   Review  anything else, including definitions not returned.
+# A list or flag Graph did not return is unknown, never its documented
+# default. certifiedClientApplicationsOnly is beta only: absent is unknown and
+# does not stop the Legacy match (any permission is allowed either way); a
+# positive true does (the clients are then limited) and leaves the policy for
+# review.
+function Get-TPConsentPolicyEquivalence {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [AllowNull()] [object] $Policy,
+        [AllowEmptyString()] [string] $TenantId = ''
+    )
+    Set-StrictMode -Version Latest
+    $id  = [string](Get-TPObjectField -Item $Policy -Key 'Id' -Default '')
+    $out = [ordered]@{ Id = $id; Kind = 'Review'; CertifiedUnread = $false; Summary = '' }
+    if ($null -eq $Policy) { $out.Summary = 'its definition was not returned by the permission grant policy list.'; return $out }
+    $inc = Get-TPRuleList -Item $Policy -Key 'Includes'
+    $exc = Get-TPRuleList -Item $Policy -Key 'Excludes'
+    $out.Summary = Get-TPConsentConditionSummary -Includes $inc -Excludes $exc -TenantId $TenantId
+    if ($null -eq $inc -or @($inc).Count -eq 0) { return $out }
+
+    $delegated = @('delegated', 'delegatedUserConsentable')
+    $str  = { param($set, $k) [string](Get-TPObjectField -Item $set -Key $k -Default '') }
+    $flag = { param($set, $k) $v = Get-TPObjectField -Item $set -Key $k -Default $null; if ($v -is [bool]) { $v } else { $null } }
+    $all  = { param($set, $k) $v = Get-TPRuleList -Item $set -Key $k; $null -ne $v -and @($v).Count -eq 1 -and [string]@($v)[0] -eq 'all' }
+
+    $wide = @(@($inc) | Where-Object {
+        (& $str $_ 'PermissionType') -in $delegated -and (& $str $_ 'PermissionClassification') -eq 'all' -and
+        (& $all $_ 'Permissions') -and (& $str $_ 'ResourceApplication') -eq 'any' -and
+        (& $all $_ 'ClientApplicationIds') -and (& $all $_ 'ClientApplicationTenantIds') -and (& $all $_ 'ClientApplicationPublisherIds') -and
+        ((& $flag $_ 'ClientApplicationsFromVerifiedPublisherOnly') -eq $false) -and
+        ((& $flag $_ 'CertifiedClientApplicationsOnly') -ne $true)
+    })
+    # $null -eq $exc: the exclude sets were not returned, so nothing is known about what they remove.
+    $narrowing = if ($null -eq $exc) { -1 } else { @(@($exc) | Where-Object { (& $str $_ 'PermissionType') -ne 'application' }).Count }
+    if ($wide.Count -gt 0 -and $narrowing -eq 0) {
+        $out.Kind = 'Legacy'
+        $out.CertifiedUnread = @($wide | Where-Object { $null -eq (& $flag $_ 'CertifiedClientApplicationsOnly') }).Count -gt 0
+        return $out
+    }
+
+    $low = @(@($inc) | Where-Object {
+        $tids = Get-TPRuleList -Item $_ -Key 'ClientApplicationTenantIds'
+        $inTenant = [bool]($TenantId -and $null -ne $tids -and @($tids).Count -gt 0 -and @(@($tids) | Where-Object { [string]$_ -ne $TenantId }).Count -eq 0)
+        (& $str $_ 'PermissionType') -in $delegated -and (& $str $_ 'PermissionClassification') -eq 'low' -and
+        (((& $flag $_ 'ClientApplicationsFromVerifiedPublisherOnly') -eq $true) -or $inTenant)
+    })
+    if ($low.Count -eq @($inc).Count) { $out.Kind = 'Low' }
+    return $out
+}
+
+# A short readable account of a custom policy's condition sets, for the
+# manual-review detail of AAD-6.2. Lists of ids are counted, not printed.
+function Get-TPConsentConditionSummary {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] [object[]] $Includes,
+        [AllowNull()] [object[]] $Excludes,
+        [AllowEmptyString()] [string] $TenantId = ''
+    )
+    Set-StrictMode -Version Latest
+    $list = { param($set, $k)
+        $v = Get-TPRuleList -Item $set -Key $k
+        if ($null -eq $v) { 'not returned' }
+        elseif (@($v).Count -eq 0) { 'none' }
+        elseif (@($v).Count -eq 1 -and [string]@($v)[0] -eq 'all') { 'all' }
+        elseif ($k -eq 'ClientApplicationTenantIds' -and $TenantId -and @(@($v) | Where-Object { [string]$_ -ne $TenantId }).Count -eq 0) { 'this tenant' }
+        else { "$(@($v).Count) listed" } }
+    $one = { param($set)
+        $pt = [string](Get-TPObjectField -Item $set -Key 'PermissionType' -Default '')
+        $cl = [string](Get-TPObjectField -Item $set -Key 'PermissionClassification' -Default '')
+        $ra = [string](Get-TPObjectField -Item $set -Key 'ResourceApplication' -Default '')
+        $vp = Get-TPObjectField -Item $set -Key 'ClientApplicationsFromVerifiedPublisherOnly' -Default $null
+        $raTxt = if (-not $ra) { 'not returned' } elseif ($ra -eq 'any') { 'any' } else { 'one API' }
+        $vpTxt = if ($vp -is [bool]) { if ($vp) { 'yes' } else { 'no' } } else { 'not returned' }
+        "$(if ($pt) { $pt } else { 'type not returned' }) (classification $(if ($cl) { $cl } else { 'not returned' }); permissions $(& $list $set 'Permissions'); resource $raTxt; clients $(& $list $set 'ClientApplicationIds'); client tenants $(& $list $set 'ClientApplicationTenantIds'); publishers $(& $list $set 'ClientApplicationPublisherIds'); verified publishers only $vpTxt)" }
+    $side = { param($sets, $label)
+        if ($null -eq $sets) { return "$label not returned" }
+        $a = @($sets)
+        if ($a.Count -eq 0) { return "$label none" }
+        $shown = @($a | Select-Object -First 3 | ForEach-Object { & $one $_ })
+        $more = if ($a.Count -gt 3) { "; and $($a.Count - 3) more" } else { '' }
+        "$label $($shown -join '; ')$more" }
+    return "$(& $side $Includes 'includes'). $(& $side $Excludes 'excludes')."
 }
 
 # ── AAD-6.3 Admin Consent Workflow Enabled ────────────────────────────────────
@@ -2139,14 +2364,50 @@ function Test-TPControlAADPasswordless {
     }
 }
 
+# AAD-10.1 context: how many users Identity Protection lists as at risk or
+# confirmed compromised (AAD-AuthPolicies Data.RiskyUsers). A sentence only
+# when the list was read (Collected, or Truncated with the counts as lower
+# bounds and the pages named); '' otherwise. Counts only, never an account. It
+# never changes the verdict.
+function Get-TPRiskyUserNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    Set-StrictMode -Version Latest
+    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
+    $status = [string](Get-TPNestedProperty -Object $auth -Path 'Data.SectionStatus.RiskyUsers' -Default '')
+    if ($status -notin @('Collected', 'Truncated')) { return '' }
+    $ru = Get-TPNestedProperty -Object $auth -Path 'Data.RiskyUsers' -Default $null
+    if ($null -eq $ru) { return '' }
+    $byLevel = { param($key)
+        $c = Get-TPObjectField -Item $ru -Key $key -Default $null
+        $parts = @(foreach ($l in @('high', 'medium', 'low', 'hidden', 'none', 'other')) {
+            $n = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $c -Key $l -Default $null)
+            if ($n) { "$l $n" } })
+        if ($parts.Count) { " ($($parts -join ', '))" } else { '' } }
+    $atRisk = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'AtRiskTotal' -Default $null)
+    $comp   = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'ConfirmedCompromisedTotal' -Default $null)
+    if ($null -eq $atRisk -or $null -eq $comp) { return '' }
+    $lower = if ($status -eq 'Truncated') { 'at least ' } else { '' }
+    $text = "Identity Protection context: $lower$atRisk user(s) are at risk$(& $byLevel 'AtRisk') and $lower$comp confirmed compromised$(& $byLevel 'ConfirmedCompromised') in the risky users list (counts only)."
+    if ($status -eq 'Truncated') {
+        $pages = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $ru -Key 'Pages' -Default $null)
+        $text += " Counted from $(if ($null -ne $pages) { "$pages page$(if ($pages -ne 1) { 's' })" } else { 'the pages read' }), truncated."
+    }
+    return $text
+}
+
 # ── AAD-10.1 Identity Protection Risky User Workflow ─────────────────────────
 function Test-TPControlAADIdentityProtection {
     [CmdletBinding()] param()
     $cid = 'AAD-10.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
+    # Context only: appended to the Detail, never part of the verdict.
+    $riskNote = Get-TPRiskyUserNote
+    $riskNote = if ($riskNote) { " $riskNote" } else { '' }
     if ((Get-TPSecurityDefaultsState) -eq $true) {
         Add-TPSecurityDefaultsFinding -ControlId $cid -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -State 'Gap' -Severity $ctrl.Severity `
-            -Detail 'No Conditional Access user risk policy can be turned on while Security Defaults is enabled, and Security Defaults has no configurable user risk policy of its own (Microsoft lists user and sign-in risk-based policies as what organizations with Microsoft Entra ID P2 add after moving to Conditional Access), so neither provides an automated response to user risk. The legacy Identity Protection user risk policy (retiring October 1, 2026) is not read by this tool.' `
+            -Detail "No Conditional Access user risk policy can be turned on while Security Defaults is enabled, and Security Defaults has no configurable user risk policy of its own (Microsoft lists user and sign-in risk-based policies as what organizations with Microsoft Entra ID P2 add after moving to Conditional Access), so neither provides an automated response to user risk. The legacy Identity Protection user risk policy (retiring October 1, 2026) is not read by this tool.$riskNote" `
             -CurrentValue 'Security Defaults enabled; no Conditional Access user risk policy in force' -RequiredValue 'Enabled CA policy with a user risk condition' `
             -Remediation $ctrl.Remediation -NeedsConditionalAccess
         return
@@ -2163,12 +2424,12 @@ function Test-TPControlAADIdentityProtection {
     if ($userRiskPolicies.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'User risk CA policy is active — Identity Protection risk signals are actioned automatically.' `
+            -Detail "User risk CA policy is active — Identity Protection risk signals are actioned automatically.$riskNote" `
             -CurrentValue "Enabled user risk policies: $((@($userRiskPolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
             -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)' `
+            -Detail "No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)$riskNote" `
             -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue 'An enabled user risk Conditional Access policy' `
             -Remediation $ctrl.Remediation
     }

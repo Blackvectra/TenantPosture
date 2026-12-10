@@ -170,7 +170,7 @@ Describe 'Coverage is derived from what a collector read' {
             $cov = Run 'Invoke-TPCollectAADAuthPolicies' 'AAD-AuthPolicies'
             $cov.Status | Should -BeExactly 'Failed'
             foreach ($r in 'AuthMethodsPolicy', 'AuthorizationPolicy', 'SecurityDefaults', 'AdminConsentPolicy', 'PasswordProtection',
-                           'CrossTenantAccess', 'RiskyServicePrincipals', 'Domains', 'AgentBlueprintCreation', 'AuthMethodsPolicyBeta') {
+                           'CrossTenantAccess', 'RiskyServicePrincipals', 'Domains', 'AgentBlueprintCreation', 'AuthMethodsPolicyBeta', 'RiskyUsers') {
                 $cov.Note | Should -Match "\b$r \(Failed\)"
                 (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus[$r] | Should -BeExactly 'Failed' -Because $r
             }
@@ -260,6 +260,49 @@ Describe 'Coverage is derived from what a collector read' {
             $ss['SensitivityLabels'] | Should -BeExactly 'NotRun' -Because 'it reads only the Purview collector''s raw data, which this run has none of'
             $cov.Status | Should -BeExactly 'Partial'
             $cov.Note   | Should -BeExactly 'not completed: CopilotDLP (Failed), CopilotStudioApps (Failed)'
+        }
+    }
+
+    # The 2026-12-10 developer report read the three M365Copilot sections a
+    # skipped Purview collection leaves NotRun as unexplained. Each now records
+    # why (Get-TPSectionNotRunReasonCode) and names the key it waited on.
+    Context 'M365Copilot says why a Purview-fed section was not run' {
+        BeforeEach {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'subscribedSkus' -or $Uri -match '/users') { return @{ value = @() } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+        }
+        It 'Purview not collected in this run: PrerequisiteNotRun, waiting on Purview; DLP and coverage unchanged' {
+            $cov = Run 'Invoke-TPCollectM365Copilot' 'M365Copilot'
+            $d = (Get-TPRawData -Key 'M365Copilot').Data
+            foreach ($sec in 'SensitivityLabels', 'AutoLabelPolicies', 'AuditRetention') {
+                $d.SectionStatus[$sec]       | Should -BeExactly 'NotRun' -Because "$sec has no Purview data or session to read"
+                $d.SectionNotRunReason[$sec] | Should -BeExactly 'PrerequisiteNotRun' -Because $sec
+                $d.SectionPrerequisite[$sec] | Should -BeExactly 'Purview' -Because $sec
+            }
+            $d.SectionStatus['CopilotDLP'] | Should -BeExactly 'Failed' -Because 'DLP still records the missing source as a failed read'
+            $d.SectionNotRunReason.Contains('CopilotDLP') | Should -BeFalse
+            $cov.Note | Should -BeExactly 'not completed: CopilotDLP (Failed), CopilotStudioApps (Failed)' -Because 'a NotRun section is not counted, with or without a reason'
+        }
+        It 'Purview ran and did not succeed: PrerequisiteFailed for the sections that read its data, none for the session-fed one' {
+            & $script:Mod { Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'Purview'; CollectedAt = (Get-Date).ToString('o'); Success = $false; Data = [ordered]@{} }) }
+            $null = Run 'Invoke-TPCollectM365Copilot' 'M365Copilot'
+            $d = (Get-TPRawData -Key 'M365Copilot').Data
+            foreach ($sec in 'SensitivityLabels', 'AuditRetention') {
+                $d.SectionNotRunReason[$sec] | Should -BeExactly 'PrerequisiteFailed' -Because $sec
+                $d.SectionPrerequisite[$sec] | Should -BeExactly 'Purview' -Because $sec
+            }
+            $d.SectionNotRunReason.Contains('AutoLabelPolicies') | Should -BeFalse -Because 'once Purview ran its session was open; a missing cmdlet is not a skipped prerequisite'
+        }
+        It 'Purview collected: no reason recorded, because nothing waited on it' {
+            & $script:Mod { Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'Purview'; CollectedAt = (Get-Date).ToString('o'); Success = $true
+                Data = [ordered]@{ AuditConfig = $null; SensitivityLabels = @(); DLPPolicies = @(); RetentionPolicies = @(); AppRetentionPolicies = @() } }) }
+            $null = Run 'Invoke-TPCollectM365Copilot' 'M365Copilot'
+            $d = (Get-TPRawData -Key 'M365Copilot').Data
+            $d.SectionStatus['SensitivityLabels'] | Should -BeExactly 'Collected'
+            $d.SectionStatus['AuditRetention']    | Should -BeExactly 'Collected'
+            $d.Contains('SectionNotRunReason')    | Should -BeFalse
         }
     }
 

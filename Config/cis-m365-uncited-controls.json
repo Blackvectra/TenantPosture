@@ -124,7 +124,7 @@
     "TMS-1.7": "Judges DisableAppInteractionForAnonymousUsers on the tenant-wide meeting configuration; no v7 recommendation covers anonymous app interaction (8.5.1 is anonymous join, a different setting).",
     "TMS-2.1": "Always NotApplicable (Skype consumer interop retired); no v7 recommendation.",
     "TMS-2.5": "Always NotApplicable (enforced by the platform: externals cannot start recording); 8.5.9 is AllowCloudRecording off for everyone, a different subject.",
-    "TMS-2.6": "Judges AllowChannelMeetingScheduling; no v7 recommendation covers it.",
+    "TMS-2.6": "Judges AllowChannelMeetingScheduling against team guest membership; no v7 recommendation covers it.",
     "TMS-3.1": "Judges AllowWatermarkForScreenSharing; no v7 recommendation.",
     "TMS-3.4": "Closest is 3.2.2, but Satisfied needs only one Mode-Enable DLP policy whose Workload matches Teams; 3.2.2 also requires TeamsLocation to include All (and exceptions permitted), which the evaluator does not read, so a policy scoped to named teams passes the tool and fails R.",
     "TMS-3.5": "Judges ContentSharingInExternalMeetings (Teams Premium) in every meeting policy in force; no v7 recommendation covers content sharing in meetings other organizations host.",
