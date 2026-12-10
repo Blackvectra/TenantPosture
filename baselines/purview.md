@@ -86,7 +86,7 @@ Configure custom retention policies in Purview Compliance > Audit > Retention po
 **License required:** M365 Business Premium or E3+
 
 **Description:**
-At least one active DLP policy protects sensitive information types from unauthorized sharing.
+At least one enforced DLP policy (Mode Enable) covers Exchange, SharePoint, OneDrive or Teams and has an enabled rule, so it protects sensitive information types from unauthorized sharing. A policy with no rule, or only disabled rules, detects and blocks nothing and does not count; rules not read are not assessed.
 
 **Business risk:**
 Without DLP, PII, financial data, and PHI can be emailed externally or shared with unauthenticated recipients without detection.
@@ -480,13 +480,13 @@ Assign Microsoft 365 E5 or E5 Compliance license to users, then enable Audit Pre
 **License required:** M365 E5 or E5 Compliance add-on
 
 **Description:**
-A custom audit log retention policy preserves audit logs for at least 365 days for the highest-risk user populations.
+A custom audit log retention policy keeps the audit records of all users, record types and activities for at least 365 days, and no higher-priority policy keeps any for less (a lower Priority number wins, and every custom policy outranks the default). Without one, the Audit (Premium) default decides: one year for Exchange, SharePoint, OneDrive and Microsoft Entra records of users with the license, 180 days for everything else, which is part-way.
 
 **Business risk:**
-Breaches have a median detection time over 200 days. The default 90-day retention window means the forensic record for most breaches has been purged before the breach is even detected.
+Breaches have a median detection time over 200 days. Audit (Standard) keeps audit records for 180 days, and the Audit (Premium) default keeps only Exchange, SharePoint, OneDrive and Microsoft Entra records for a year, so the forensic record of other activity is purged before many breaches are even detected.
 
 **Remediation:**
-Purview > Audit > Audit log retention policies > New retention policy. Priority: All activities, Users: All, Duration: 1 year or longer. Requires Audit Premium.
+Purview > Audit > Audit retention policies > Create audit retention policy: leave Users and Record type blank (all users, all record types), set Duration to 1 year or longer, and give it a lower Priority number than any custom policy that keeps records for less. Records are kept beyond 180 days only for users with an Audit (Premium) license (Microsoft 365 E5, E5 Compliance or the E5 eDiscovery and Audit add-on).
 
 **Framework mappings:**
 
@@ -494,7 +494,7 @@ Purview > Audit > Audit log retention policies > New retention policy. Priority:
 |---|---|
 | NIST SP 800-53 Rev 5 | AU-11 |
 | CIS Controls v8.1 | 8.10 |
-| CISA SCuBA | MS.DEFENDER.6.3v1 |
+| CISA SCuBA | MS.SECURITYSUITE.5.2v1 |
 | CMMC 2.0 | AU.L2-3.3.2 |
 | ISO/IEC 27001:2022 | A.8.15 |
 | SOC 2 | CC7.2, A1.2 |
