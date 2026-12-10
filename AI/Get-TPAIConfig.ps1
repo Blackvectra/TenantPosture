@@ -76,7 +76,10 @@ function Get-TPAIConfig {
         KeySourceType            = [string]($ks['Type'] ?? 'Environment')
         KeySourceName            = [string]($ks['Name'] ?? 'TP_ANTHROPIC_API_KEY')
         MaxRequestsPerRun        = [int]($raw['MaxRequestsPerRun'] ?? 3)
-        MaxInputTokensPerRequest = [int]($raw['MaxInputTokensPerRequest'] ?? 60000)
+        # Above the tenant-tier request (about 54,000 by the estimate on the
+        # golden file, whose size the catalog bounds), so a run is not refused
+        # by default; the spend cap still bounds what it costs.
+        MaxInputTokensPerRequest = [int]($raw['MaxInputTokensPerRequest'] ?? 150000)
         MaxOutputTokens          = [int]($raw['MaxOutputTokens'] ?? 16000)
         TimeoutSeconds           = [int]($raw['TimeoutSeconds'] ?? 300)
         MaxRetries               = [int]($raw['MaxRetries'] ?? 2)

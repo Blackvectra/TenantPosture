@@ -94,9 +94,12 @@ function Get-TPAIErrorClass {
         # own guard when Get-Command finds nothing ("<cmdlet> is not available in
         # the Exchange Online session.", "... from the Exchange Online session.",
         # "... in this session.", "... in the Security & Compliance session, so
-        # <section> was not collected."). First, because the cmdlet name inside
-        # the message is free text (Get-ThrottlingPolicy).
-        '(?i)not recognized as (the |a )?name of a cmdlet|CommandNotFound|is not available (in|from) (the|this)\b[^.\n]{0,40}\bsession' { return 'cmdlet_missing' }
+        # <section> was not collected."), and the connection-level record that a
+        # session lacks listed cmdlets (Register-TPExoSessionGap: "The Exchange
+        # Online session this run opened lacks 3 cmdlet(s) ...", "The reused
+        # Security & Compliance session lacks ..."). First, because the cmdlet
+        # names inside the message are free text (Get-ThrottlingPolicy).
+        '(?i)not recognized as (the |a )?name of a cmdlet|CommandNotFound|is not available (in|from) (the|this)\b[^.\n]{0,40}\bsession|\bsession\b[^.\n]{0,40}\blacks \d+ cmdlet' { return 'cmdlet_missing' }
         '(?i)\b429\b|throttl|TooManyRequests|rate limit'                         { return 'throttled' }
         '(?i)\b401\b|Unauthorized|InvalidAuthenticationToken|token.*expired'      { return 'unauthenticated' }
         '(?i)\b403\b|Forbidden|Authorization_RequestDenied|Insufficient privileges|Access (is )?denied' { return 'forbidden' }
@@ -115,11 +118,15 @@ function Get-TPAIErrorClass {
 }
 
 function Format-TPAISectionState {
-    <# One section for the evidence index: 'Name=State', with the recorded reason for NotRun. #>
+    <# One section for the evidence index: 'Name=State', with the recorded reason for NotRun and, for PrerequisiteFailed, the key it waited on. #>
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $State, [System.Collections.IDictionary] $NotRun)
-    if ($State -ceq 'NotRun' -and $NotRun -and $NotRun.Contains($Name)) { return "$Name=NotRun ($($NotRun[$Name]))" }
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $State, [System.Collections.IDictionary] $NotRun,
+          [System.Collections.IDictionary] $Prerequisite)
+    if ($State -ceq 'NotRun' -and $NotRun -and $NotRun.Contains($Name)) {
+        if ($Prerequisite -and $Prerequisite.Contains($Name)) { return "$Name=NotRun ($($NotRun[$Name]): $($Prerequisite[$Name]))" }
+        return "$Name=NotRun ($($NotRun[$Name]))"
+    }
     return "$Name=$State"
 }
 
@@ -359,6 +366,18 @@ function ConvertTo-TPAIPayload {
     $collectorByKey = @{}
     $starts = @{}
     $n = 0
+    # The raw-data keys a NotRun section may name as the read it waited on
+    # (Data.SectionPrerequisite): a key the catalog depends on or one this
+    # file holds, each matched as a row key is. Any other value is dropped.
+    $prereqKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($c in $catalog.Values) {
+        foreach ($k in @(Split-TPCollectorDependency ([string](Get-TPAIFieldValue -Item $c -Key 'CollectorDependency')))) {
+            if (Test-TPAIToken -Value $k -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,59}\z') { [void]$prereqKeys.Add([string]$k) }
+        }
+    }
+    foreach ($e in (Get-TPAIEntries -Item $raw)) {
+        if (Test-TPAIToken -Value $e.Name -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,59}\z') { [void]$prereqKeys.Add([string]$e.Name) }
+    }
     foreach ($e in (Get-TPAIEntries -Item $raw | Sort-Object Name)) {
         if (-not (Test-TPAIToken -Value $e.Name -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,59}\z')) { $dropped++; continue }
         $n++
@@ -368,9 +387,11 @@ function ConvertTo-TPAIPayload {
         $sections = [ordered]@{}
         $withheld = [ordered]@{}
         $notRun = [ordered]@{}
+        $notRunPre = [ordered]@{}
         $unrecognized = 0
         $data = Get-TPAIFieldValue -Item $e.Value -Key 'Data'
         $reasons = Get-TPAIFieldValue -Item $data -Key 'SectionNotRunReason'
+        $prereqs = Get-TPAIFieldValue -Item $data -Key 'SectionPrerequisite'
         foreach ($s in (Get-TPAIEntries -Item (Get-TPAIFieldValue -Item $data -Key 'SectionStatus') | Sort-Object Name)) {
             $st = [string]$s.Value
             if ($st -cnotin $script:TPAISectionStates) { $unrecognized++; $dropped++; continue }
@@ -379,6 +400,11 @@ function ConvertTo-TPAIPayload {
                 if ($st -ceq 'NotRun') {
                     $why = [string](Get-TPAIFieldValue -Item $reasons -Key $s.Name)
                     $notRun[$s.Name] = if ($why -cin $script:TPAISectionNotRunReasons) { $why } else { 'NotRecorded' }
+                    if ($notRun[$s.Name] -ceq 'PrerequisiteFailed') {
+                        $pre = [string](Get-TPAIFieldValue -Item $prereqs -Key $s.Name)
+                        if ($pre -and -not $prereqKeys.Contains($pre)) { $dropped++ }
+                        $notRunPre[$s.Name] = if ($pre -and $prereqKeys.Contains($pre)) { $pre } else { 'NotRecorded' }
+                    }
                 }
             } else {
                 # A name that is not a plain label is withheld (a name with
@@ -394,11 +420,11 @@ function ConvertTo-TPAIPayload {
         $bytes = 0
         try { $bytes = [System.Text.Encoding]::UTF8.GetByteCount((ConvertTo-Json -InputObject $data -Depth 12 -Compress)) } catch { $bytes = -1 }
         $runRecord = $e.Name -cin $script:TPAIRunRecordKeys
-        $row = [ordered]@{ ref = $ref; key = $e.Name; runRecord = $runRecord; success = $success; sections = $sections; notRunReasons = $notRun; sectionsWithheld = $withheld; rawDataBytes = $bytes; startOffsetSec = $null }
+        $row = [ordered]@{ ref = $ref; key = $e.Name; runRecord = $runRecord; success = $success; sections = $sections; notRunReasons = $notRun; notRunPrerequisites = $notRunPre; sectionsWithheld = $withheld; rawDataBytes = $bytes; startOffsetSec = $null }
         $collectors.Add($row)
         $collectorByKey[$e.Name] = $row
         $parts = [System.Collections.Generic.List[string]]::new()
-        foreach ($p in $sections.GetEnumerator()) { $parts.Add((Format-TPAISectionState -Name $p.Key -State $p.Value -NotRun $notRun)) }
+        foreach ($p in $sections.GetEnumerator()) { $parts.Add((Format-TPAISectionState -Name $p.Key -State $p.Value -NotRun $notRun -Prerequisite $notRunPre)) }
         $withheldCount = 0; foreach ($w in $withheld.Values) { $withheldCount += [int]$w }
         if ($withheldCount) { $parts.Add("$withheldCount withheld by the allowlist ($(@($withheld.GetEnumerator() | ForEach-Object { "$($_.Value) $($_.Key)" }) -join ', '))") }
         if ($unrecognized) { $parts.Add("$unrecognized with a status outside the closed set") }
@@ -453,16 +479,25 @@ function ConvertTo-TPAIPayload {
             }
         } elseif ($row.success -eq $false) { & $addSignal 'collector_failed' @() @($row.ref) "Collector $($row.key) reported Success=false" }
         $bad = @($row.sections.GetEnumerator() | Where-Object { $_.Value -in 'Failed', 'Truncated', 'NotRun' })
-        if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { Format-TPAISectionState -Name $_.Key -State $_.Value -NotRun $row.notRunReasons }) -join ', ')" }
+        if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { Format-TPAISectionState -Name $_.Key -State $_.Value -NotRun $row.notRunReasons -Prerequisite $row.notRunPrerequisites }) -join ', ')" }
     }
     # A verdict on a control whose evidence collector failed or is absent. A
     # control can depend on several collectors; each key is judged on its own
     # (Split-TPCollectorDependency), and the signal names only the keys that
     # did not succeed.
+    # A finding reached through Security Defaults did not read the Conditional
+    # Access policies, so a failed AAD-CAPolicies read is not its evidence gap.
+    # The same rule as the Assessment Scope section (Get-TPAssessmentScope),
+    # through the same helper; the Detail is read here and never sent.
+    $sdVerdict = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($k in @($perControl.Keys)) {
+        if (Test-TPSecurityDefaultsVerdictDetail -Detail ([string](Get-TPAIFieldValue -Item $perControl[$k] -Key 'Detail'))) { [void]$sdVerdict.Add([string]$k) }
+    }
     $verdictWithoutEvidence = @{}
     $unreadDependency = @{}
     foreach ($cid in ($worst.Keys | Sort-Object)) {
         foreach ($dep in @(Split-TPCollectorDependency ([string](Get-TPAIFieldValue -Item $catalog[$cid] -Key 'CollectorDependency')))) {
+            if ($dep -ceq 'AAD-CAPolicies' -and $sdVerdict.Contains($cid)) { continue }
             $row = $collectorByKey[$dep]
             if ($null -ne $row -and $row.success -eq $true) { continue }
             if ($worst[$cid] -in 'Satisfied', 'Partial', 'Gap') {
@@ -514,6 +549,7 @@ function ConvertTo-TPAIPayload {
             'Coverage status Skipped means the operator left that workload out of this run with a -Skip flag. It is not a failure, a license decision or a tier decision.'
             'A raw-data key named in a signal but absent from collectors[] was not collected in this run. The data does not record why.'
             'notRunReasons is the reason the collector recorded for each NotRun section: PrerequisiteFailed (the read it depends on did not succeed), NoInput (there was nothing to read), CapReached (a per-run cap stopped it), NotRecorded (the collector recorded no reason, so none is known).'
+            'notRunPrerequisites names, for each PrerequisiteFailed section, the raw-data key of the read it waited on, or NotRecorded. That key''s own collectors[] row says whether it succeeded; a key absent from collectors[] was not collected in this run.'
             'sectionsWithheld counts, by status, sections whose names the allowlist did not send. They exist; only their names are withheld.'
             'A collectors[] row with runRecord true is a record the run writes itself (the Graph consent read at sign-in, the configured monitoring addresses), not a collector. Its Success=false is not a failed read.'
         )

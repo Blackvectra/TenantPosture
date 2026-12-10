@@ -117,14 +117,19 @@ function New-TPAIRequestBody {
 function Get-TPAIInputEstimate {
     <#
     .SYNOPSIS
-        A conservative input-token estimate (UTF-8 bytes / 3) used to refuse
-        an oversized request before it is sent. The recorded usage is the
-        authority after the call.
+        An input-token estimate (UTF-8 bytes / 2) used to refuse an oversized
+        request before it is sent. The recorded usage is the authority after
+        the call. It must not fall below what the API counts, or the spend
+        and input caps let through a request larger than they allow: the
+        2026-12-10 run on the synthetic golden file measured 2.21 to 2.60
+        bytes per input token on its three request bodies (JSON with long
+        identifiers), so bytes / 3 came out 13 to 26 per cent under the count
+        the API reported, and bytes / 2 is 10 to 30 per cent above it.
     #>
     [CmdletBinding()]
     [OutputType([int])]
     param([Parameter(Mandatory)] [string] $Json)
-    return [int][math]::Ceiling([System.Text.Encoding]::UTF8.GetByteCount($Json) / 3.0)
+    return [int][math]::Ceiling([System.Text.Encoding]::UTF8.GetByteCount($Json) / 2.0)
 }
 
 function Get-TPAICost {

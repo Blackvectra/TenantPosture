@@ -361,8 +361,10 @@ function Invoke-TPCollectAADCAPolicies {
             }
         } else {
             # The referenced objects come from the policy list, which did not
-            # succeed: a reason code (Get-TPSectionNotRunReasonCode), not a guess.
+            # succeed: a reason code (Get-TPSectionNotRunReasonCode), not a guess,
+            # and the read it waited on, this collector's own policy read.
             $result.Data['SectionNotRunReason'] = [ordered]@{ ReferencedObjects = 'PrerequisiteFailed' }
+            $result.Data['SectionPrerequisite'] = [ordered]@{ ReferencedObjects = 'AAD-CAPolicies' }
         }
 
         # Honest success: only if the CA-policies fetch itself succeeded. A
