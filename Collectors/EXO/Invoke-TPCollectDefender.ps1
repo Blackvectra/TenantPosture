@@ -479,19 +479,21 @@ function Invoke-TPCollectDefender {
         }
 
         $result.Success = $true
+        # Data.SectionStatus: each read below leaves Available = $true only when it
+        # completed (every catch sets $false), and a nested read is named only when
+        # it fails. Published so a consumer can tell which reads failed (coverage
+        # alone cannot), and coverage is derived from it, never a literal Collected:
+        # Success is true even when every read failed.
+        # TP.CoverageFromSections.Tests.ps1 holds this list to the keys the
+        # collector writes.
+        $reads = [ordered]@{}
+        foreach ($k in @('SafeAttachments', 'SafeLinks', 'AtpPolicyForO365', 'AntiPhishing', 'PriorityAccounts',
+                         'ReportSubmissionPolicy', 'PresetRules', 'MalwareFilter', 'TeamsProtection', 'AttackSimulations')) {
+            $reads[$k] = if ((Get-TPObjectField -Item $result.Data[$k] -Key 'Available' -Default $null) -eq $true) { 'Collected' } else { 'Failed' }
+        }
+        foreach ($k in $nestedFailed) { $reads[$k] = 'Failed' }
+        $result.Data.SectionStatus = $reads
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            # Coverage from what was read, never a literal Collected: Success is
-            # true even when every read failed. This collector publishes no
-            # Data.SectionStatus; each read below leaves Available = $true only
-            # when it completed (every catch sets $false), and the nested reads
-            # are named where they fail. TP.CoverageFromSections.Tests.ps1 holds
-            # this list to the keys the collector writes.
-            $reads = [ordered]@{}
-            foreach ($k in @('SafeAttachments', 'SafeLinks', 'AtpPolicyForO365', 'AntiPhishing', 'PriorityAccounts',
-                             'ReportSubmissionPolicy', 'PresetRules', 'MalwareFilter', 'TeamsProtection', 'AttackSimulations')) {
-                $reads[$k] = if ((Get-TPObjectField -Item $result.Data[$k] -Key 'Available' -Default $null) -eq $true) { 'Collected' } else { 'Failed' }
-            }
-            foreach ($k in $nestedFailed) { $reads[$k] = 'Failed' }
             $cov = Get-TPSectionCoverageStatus -SectionStatus $reads
             Register-TPCoverage -Family 'Defender' -Status $cov.Status -Note $cov.Note
         }

@@ -15,6 +15,13 @@
 # Onboard/Register-TPTenantApp.ps1 and Onboard/Grant-TPManagedIdentityAccess.ps1,
 # which dot-source this file because they run outside the module. A name the tenant's Graph service
 # principal offers no application role for is skipped by both and reported.
+#
+# Where a read's application permission differs from its delegated one, the
+# application permission is listed here and not in the delegated list:
+# GET /policies/deviceRegistrationPolicy (AAD-16.3 to AAD-16.7) accepts
+# Policy.Read.All only for delegated access; its application permission is
+# Policy.Read.DeviceConfiguration (Microsoft Learn, "Get
+# deviceRegistrationPolicy", Permissions).
 function Get-TPAppPermissionList {
     [CmdletBinding()] param()
     return @(
@@ -25,6 +32,7 @@ function Get-TPAppPermissionList {
         'DeviceManagementConfiguration.Read.All', 'DeviceManagementApps.Read.All', 'DeviceManagementManagedDevices.Read.All',
         'DeviceManagementServiceConfig.Read.All', 'UserAuthenticationMethod.Read.All', 'SharePointTenantSettings.Read.All',
         'PrivilegedAccess.Read.AzureAD', 'TeamSettings.Read.All', 'Policy.Read.PermissionGrant',
-        'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All'
+        'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All',
+        'Policy.Read.DeviceConfiguration'
     )
 }
