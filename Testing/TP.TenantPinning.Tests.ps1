@@ -116,7 +116,7 @@ Describe 'GDAP batch runner pins every client' {
             (Join-Path $script:RepoRoot 'Lib/Connect-TPServices.ps1'), [ref]$null, [ref]$null)
         $batch = @(Get-AssignedStrings $script:BatchAst 'batchScopes' | Sort-Object)
         $svc   = @(Get-AssignedStrings $svcAst 'scopes' | Sort-Object)
-        $batch.Count | Should -Be 24
+        $batch.Count | Should -Be 26
         ($batch -join ',') | Should -Be ($svc -join ',')
     }
 

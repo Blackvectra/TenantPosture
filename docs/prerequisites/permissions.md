@@ -6,6 +6,8 @@ The NRG Assessment Tool requires read-only permissions across Microsoft Graph, E
 
 ## Microsoft Graph API Permissions (Application or Delegated)
 
+The complete delegated list is `Get-TPGraphScopeList` (`Lib/Connect-TPServices.ps1`, listed in `docs/agent/collection-and-evaluation.md#graph-scopes`) and the application list is `Get-TPAppPermissionList`; the table below names some of them.
+
 | Permission | Scope | Used By |
 |---|---|---|
 | `Policy.Read.All` | Delegated | Conditional Access, auth policies |
@@ -17,6 +19,8 @@ The NRG Assessment Tool requires read-only permissions across Microsoft Graph, E
 | `Organization.Read.All` | Delegated | Tenant config, auth settings |
 | `ReportSettings.Read.All` | Delegated | Audit log settings |
 | `PrivilegedAccess.Read.AzureAD` | Delegated | PIM role assignments |
+| `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); the signed-in account needs Security Reader or Global Reader |
+| `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); the signed-in account needs Security Reader or Global Reader |
 
 ---
 

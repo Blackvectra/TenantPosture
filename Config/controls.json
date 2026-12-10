@@ -3614,7 +3614,7 @@
     {
       "ControlId": "AAD-8.1",
       "Title": "PIM Alerts Configured",
-      "Description": "PIM security alerts are configured to detect stale, redundant, and outside-PIM role assignments.",
+      "Description": "The four PIM security alerts for Microsoft Entra roles that watch for stale, unused, outside-PIM and excess Global Administrator assignments are enabled: Potential stale accounts in a privileged role; Administrators aren't using their privileged roles; Roles are being assigned outside of Privileged Identity Management; There are too many Global Administrators.",
       "BusinessRisk": "Without PIM alerts, over-privileged accounts, dormant admins, and bypass assignments go undetected indefinitely.",
       "Severity": "Medium",
       "Workload": "AAD",
@@ -3622,7 +3622,7 @@
       "Automated": true,
       "CollectorDependency": "AAD-PIMSchedules",
       "EvaluatorFunction": "Test-TPControlAADPIMAlerts",
-      "Remediation": "PIM > Alerts > Review and enable: Roles assigned outside PIM, Redundant assignments, Stale assignments, Too many GA admins.",
+      "Remediation": "In the Microsoft Entra admin center, open ID Governance > Privileged Identity Management > Microsoft Entra roles > Alerts > Settings and enable: Potential stale accounts in a privileged role; Administrators aren't using their privileged roles; Roles are being assigned outside of Privileged Identity Management; There are too many Global Administrators. Then review each active alert and resolve its incidents.",
       "References": {
         "CISControls": [
           "13.1"
@@ -3799,7 +3799,7 @@
     {
       "ControlId": "AAD-10.3",
       "Title": "Break-Glass Account Sign-In Monitoring",
-      "Description": "Alerts are configured to notify immediately if break-glass accounts are used.",
+      "Description": "An alert fires immediately on any sign-in by an emergency access (break-glass) account.",
       "BusinessRisk": "Break-glass accounts bypass all CA policies. Any use should be treated as an incident — either a genuine emergency or unauthorized access.",
       "Severity": "High",
       "Workload": "AAD",
@@ -3807,7 +3807,7 @@
       "Automated": true,
       "CollectorDependency": "AAD-IdentityGovernance",
       "EvaluatorFunction": "Test-TPControlAADBreakGlassMonitoring",
-      "Remediation": "Create a Sentinel or Defender XDR alert rule for sign-in from break-glass account UPNs. Notify SOC immediately on any sign-in.",
+      "Remediation": "Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules only, so an alert configured in Sentinel or Azure Monitor is confirmed manually.",
       "References": {
         "CISControls": [
           "13.1"

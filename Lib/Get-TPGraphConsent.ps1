@@ -9,7 +9,8 @@
 #
 # Data keys: sets 'Graph-Consent' (Data.Mode, Data.GrantedScopes,
 #   Data.MissingScopes). Written by Connect-TPServices after Graph connects;
-#   read by the AAD-8.2 / AAD-11.3 / DEF-4.6 / AAD-16.3 to AAD-16.7 evaluators.
+#   read by the AAD-8.1 / AAD-8.2 / AAD-10.3 / AAD-11.3 / DEF-4.6 / AAD-16.3 to
+#   AAD-16.7 evaluators.
 # Graph: none — reads Get-MgContext only.
 #
 # A scope counts as missing only when the token's scope list was actually
@@ -23,6 +24,8 @@ $script:TPConsentScopes = [ordered]@{
     'AccessReview.Read.All'                  = @('AAD-8.2')
     'IdentityRiskyServicePrincipal.Read.All' = @('AAD-11.3')
     'AttackSimulation.Read.All'              = @('DEF-4.6')
+    'RoleManagementAlert.Read.Directory'     = @('AAD-8.1')
+    'CustomDetection.Read.All'               = @('AAD-10.3')
 }
 
 # Application permissions with no delegated counterpart in the scope list,

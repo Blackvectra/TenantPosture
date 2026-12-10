@@ -1,0 +1,63 @@
+#Requires -Version 7.0
+#
+# Get-TPPIMAlertCatalog.ps1
+# TenantPosture
+#
+# Purpose: The one definition of the Privileged Identity Management security
+#   alerts for Microsoft Entra roles: each alert's Graph configuration type,
+#   the alert ID suffix Microsoft's documented examples show, its name in the
+#   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
+#   The collector (Invoke-TPCollectAADPIM) and the evaluator
+#   (Test-TPControlAADPIMAlerts) both read it.
+#
+# Sets:     nothing (pure functions)
+# Consumes: nothing.
+# Graph / cmdlets: none.
+#
+# Sources (Microsoft Learn, retrieved 2026-12-10): "List alertConfigurations"
+# (beta) names the seven derived configuration types; each resource page's
+# JSON shows its @odata.type; the documented examples show alert and
+# configuration IDs of the form DirectoryRole_<GUID>_<Suffix>, and Learn does
+# not say what the GUID is, so an alert is identified by its @odata.type or by
+# the suffix, never by the whole ID. Portal names are from "Configure security
+# alerts for Microsoft Entra roles in Privileged Identity Management";
+# redundantAssignmentAlertConfiguration "is triggered if a user goes over a
+# specified number of days without activating a role", the portal's
+# "Administrators aren't using their privileged roles".
+
+function Get-TPPIMAlertCatalog {
+    [CmdletBinding()]
+    param()
+    @(
+        [pscustomobject]@{ AlertType = 'StaleSignInAlert';                         ConfigurationType = '#microsoft.graph.staleSignInAlertConfiguration';                                        PortalName = 'Potential stale accounts in a privileged role';                                RequiredByAAD81 = $true }
+        [pscustomobject]@{ AlertType = 'RedundantAssignmentAlert';                 ConfigurationType = '#microsoft.graph.redundantAssignmentAlertConfiguration';                                PortalName = "Administrators aren't using their privileged roles";                           RequiredByAAD81 = $true }
+        [pscustomobject]@{ AlertType = 'RolesAssignedOutsidePimAlert';             ConfigurationType = '#microsoft.graph.rolesAssignedOutsidePrivilegedIdentityManagementAlertConfiguration'; PortalName = 'Roles are being assigned outside of Privileged Identity Management';            RequiredByAAD81 = $true }
+        [pscustomobject]@{ AlertType = 'TooManyGlobalAdminsAssignedToTenantAlert'; ConfigurationType = '#microsoft.graph.tooManyGlobalAdminsAssignedToTenantAlertConfiguration';                PortalName = 'There are too many Global Administrators';                                     RequiredByAAD81 = $true }
+        [pscustomobject]@{ AlertType = 'InvalidLicenseAlert';                      ConfigurationType = '#microsoft.graph.invalidLicenseAlertConfiguration';                                     PortalName = "The organization doesn't have Microsoft Entra ID P2 or Microsoft Entra ID Governance"; RequiredByAAD81 = $false }
+        [pscustomobject]@{ AlertType = 'NoMfaOnRoleActivationAlert';               ConfigurationType = '#microsoft.graph.noMfaOnRoleActivationAlertConfiguration';                              PortalName = "Roles don't require multifactor authentication for activation";                RequiredByAAD81 = $false }
+        [pscustomobject]@{ AlertType = 'SequentialActivationRenewalsAlert';        ConfigurationType = '#microsoft.graph.sequentialActivationRenewalsAlertConfiguration';                       PortalName = 'Roles are being activated too frequently';                                     RequiredByAAD81 = $false }
+    )
+}
+
+# The catalog AlertType of a configuration or an alert: by @odata.type first,
+# then by the ID's documented suffix ('_' + AlertType at the end of the ID).
+# '' when neither identifies a known alert.
+function Resolve-TPPIMAlertType {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] [AllowEmptyString()] [string] $ODataType,
+        [AllowNull()] [AllowEmptyString()] [string] $Id
+    )
+    $catalog = @(Get-TPPIMAlertCatalog)
+    if ($ODataType) {
+        $hit = @($catalog | Where-Object { $_.ConfigurationType -eq $ODataType.Trim() }) | Select-Object -First 1
+        if ($hit) { return [string]$hit.AlertType }
+    }
+    if ($Id) {
+        foreach ($c in $catalog) {
+            if ($Id.EndsWith("_$($c.AlertType)", [System.StringComparison]::OrdinalIgnoreCase)) { return [string]$c.AlertType }
+        }
+    }
+    return ''
+}

@@ -7,9 +7,12 @@
 .DESCRIPTION
     Grant-TPGraphConsent.ps1
 
-    Purpose: close the "not granted in this tenant" gap that leaves AAD-8.2
-    (AccessReview.Read.All), AAD-11.3 (IdentityRiskyServicePrincipal.Read.All)
-    and DEF-4.6 (AttackSimulation.Read.All) unassessed.
+    Purpose: close the "not granted in this tenant" gap that leaves the
+    controls of Get-TPConsentScopeMap unassessed: AAD-8.1
+    (RoleManagementAlert.Read.Directory), AAD-8.2 (AccessReview.Read.All),
+    AAD-10.3 (CustomDetection.Read.All), AAD-11.3
+    (IdentityRiskyServicePrincipal.Read.All) and DEF-4.6
+    (AttackSimulation.Read.All).
 
     Signs in to the named tenant requesting the assessment's full read-only
     scope list. Microsoft shows its consent prompt for anything not yet
@@ -77,7 +80,8 @@ try {
     $missing = @($scopes | Where-Object { $granted -notcontains $_ })
     if ($missing.Count -eq 0) {
         Write-Host "[+] All $($scopes.Count) read permissions are granted in $TenantDomain." -ForegroundColor Green
-        Write-Host '    AAD-8.2, AAD-11.3 and DEF-4.6 will be assessed on the next run.' -ForegroundColor Green
+        $consentControls = @($consentMap | ForEach-Object { $_.ControlId } | Select-Object -Unique)
+        Write-Host "    $($consentControls -join ', ') will be assessed on the next run." -ForegroundColor Green
         exit 0
     }
     Write-Host "[!] Still not granted in ${TenantDomain}: $($missing -join ', ')" -ForegroundColor Yellow

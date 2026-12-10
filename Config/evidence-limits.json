@@ -15,6 +15,11 @@
       "Control": "INT-2.6",
       "NotEstablished": "Office settings deployed through the Office cloud policy service or on-premises Group Policy, the values of Intune Administrative Templates policies, and whether devices run Microsoft 365 Apps for enterprise",
       "Reason": "INT-2.6 reads the Office settings of the assigned Intune Settings Catalog policies (including the Microsoft 365 Apps security baseline). The Office cloud policy service (config.office.com) and on-premises Group Policy are not visible through Microsoft Graph for Intune. Administrative Templates policies are listed and checked for Office settings but their values are not read, so a tenant whose Office settings live only there is not assessed, never a Gap. Microsoft documents the Office macro policies as applying to Microsoft 365 Apps for enterprise and not to Microsoft 365 Apps for business; the edition installed on devices is not read."
+    },
+    {
+      "Control": "AAD-10.3",
+      "NotEstablished": "alert rules on an emergency access account's sign-in configured in Microsoft Sentinel or Azure Monitor, and Defender XDR custom detection rules the signed-in account or app is not permitted to see",
+      "Reason": "AAD-10.3 reads Microsoft Defender XDR custom detection rules (Graph /security/rules/detectionRules) and matches each rule's query text against the emergency access accounts' object IDs and user principal names. Microsoft Sentinel analytics rules and Azure Monitor log search alert rules live in Azure Resource Manager, which the assessment does not read, and Microsoft documents that viewing a rule can need workload-specific Defender XDR read permissions beyond the Graph permission. AAD-10.3 is therefore Satisfied or Partial only from the rules read, and a tenant whose alert lives elsewhere is not assessed, never a Gap."
     }
   ]
 }
