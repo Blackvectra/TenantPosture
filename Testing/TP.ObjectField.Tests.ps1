@@ -46,6 +46,36 @@ Describe 'Get-TPObjectField' {
         }
     }
 
+    # A generic Dictionary implements IDictionary.Contains explicitly, so
+    # $Item.Contains($Key) threw "Cannot find an overload for Contains": the
+    # reader's catch returned the default (every field read as absent), and
+    # Get-TPRuleList and Test-TPFieldPresent, which have no catch, threw.
+    Context 'Generic Dictionary inputs' {
+        BeforeAll {
+            $script:Gd = [System.Collections.Generic.Dictionary[string, object]]::new()
+            $script:Gd['A'] = 1
+            $script:Gd['Rules'] = @()
+            $script:Gd['Names'] = @('x', 'y')
+        }
+        It 'Get-TPObjectField reads a present key and returns the default for a missing one' {
+            Set-StrictMode -Version Latest
+            Get-TPObjectField -Item $script:Gd -Key 'A' | Should -Be 1
+            Get-TPObjectField -Item $script:Gd -Key 'Missing' -Default 'd' | Should -Be 'd'
+        }
+        It 'Get-TPRuleList keeps an empty list distinct from an absent one' {
+            $empty = Get-TPRuleList -Item $script:Gd -Key 'Rules'
+            $null -eq $empty | Should -BeFalse
+            @($empty).Count | Should -Be 0
+            $names = Get-TPRuleList -Item $script:Gd -Key 'Names'   # assigned, as callers do
+            ($names -join ',') | Should -BeExactly 'x,y'
+            Get-TPRuleList -Item $script:Gd -Key 'Missing' | Should -BeNullOrEmpty
+        }
+        It 'Test-TPFieldPresent tells a present key from an absent one' {
+            Test-TPFieldPresent -Item $script:Gd -Key 'Rules' | Should -BeTrue
+            Test-TPFieldPresent -Item $script:Gd -Key 'Missing' | Should -BeFalse
+        }
+    }
+
     Context 'PSCustomObject inputs (ConvertFrom-Json shape)' {
         It 'Returns the property value when present' {
             $p = [pscustomobject]@{ Foo = 'bar' }
