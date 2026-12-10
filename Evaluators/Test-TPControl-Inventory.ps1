@@ -550,6 +550,38 @@ function Test-TPControlInventorySMTPAuthUsers {
     }
 }
 
+# AAD-13.1 context: the Secure Score control profiles the tenant set to
+# ThirdParty or Ignored (Data.SecureScoreStates). A sentence only when the
+# profiles were read (Collected, or Truncated with the counts as lower bounds);
+# '' otherwise. It never changes the verdict. It names the Graph state strings
+# and says they are self-attested; it does not translate them into portal
+# statuses or say whether they earn points, which Learn does not document.
+function Get-TPSecureScoreStateNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object] $Inventory)
+    Set-StrictMode -Version Latest
+    $status = [string](Get-TPNestedProperty -Object $Inventory -Path 'Data.SectionStatus.SecureScoreStates' -Default '')
+    if ($status -notin @('Collected', 'Truncated')) { return '' }
+    $st = Get-TPNestedProperty -Object $Inventory -Path 'Data.SecureScoreStates' -Default $null
+    if ($null -eq $st) { return '' }
+    $tc = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $st -Key 'ThirdPartyCount' -Default $null)
+    $ic = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $st -Key 'IgnoredCount' -Default $null)
+    if ($null -eq $tc -or $null -eq $ic) { return '' }
+    $names = { param($key, $count)
+        $t = @(@(Get-TPObjectField -Item $st -Key $key -Default @()) | Where-Object { $_ } | Select-Object -First 5 | ForEach-Object { [string]$_ })
+        if ($t.Count -eq 0) { return '' }
+        $more = if ($count -gt $t.Count) { ", and $($count - $t.Count) more" } else { '' }
+        " ($($t -join '; ')$more)" }
+    $lower = if ($status -eq 'Truncated') { 'at least ' } else { '' }
+    $text = "Secure Score context: $lower$tc control profile(s) carry the tenant-set state ThirdParty$(& $names 'ThirdPartyTitles' $tc) and $lower$ic carry Ignored$(& $names 'IgnoredTitles' $ic). These are self-attested states that Microsoft cannot verify."
+    if ($status -eq 'Truncated') {
+        $pages = ConvertTo-TPWholeNumber (Get-TPObjectField -Item $st -Key 'Pages' -Default $null)
+        $text += " Counted from $(if ($null -ne $pages) { "$pages page$(if ($pages -ne 1) { 's' })" } else { 'the pages read' }), truncated."
+    }
+    return $text
+}
+
 # ── INV-3.1 Microsoft Secure Score ────────────────────────────────────────────
 function Test-TPControlInventorySecureScore {
     [CmdletBinding()] param()
@@ -568,6 +600,9 @@ function Test-TPControlInventorySecureScore {
     if ($max -le 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Secure Score data not collected: Microsoft returned no maximum score, so no percentage can be computed.'; return
     }
+    # Context only: appended to the Detail, never part of the verdict.
+    $stateNote = Get-TPSecureScoreStateNote -Inventory $inv
+    $stateNote = if ($stateNote) { " $stateNote" } else { '' }
 
     # Prefer Microsoft's OWN peer benchmark (averageComparativeScores) over an
     # arbitrary percentage: are you at/above the average tenant of your size?
@@ -595,12 +630,12 @@ function Test-TPControlInventorySecureScore {
         if ($pct -ge $benchPct) {
             Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title `
                 -Severity 'Informational' -FrameworkIds $cit `
-                -Detail "Microsoft Secure Score $cur / $max ($pct%) is at or above the $benchPct% average for $basisLabel. Score as of $($ss.CreatedDate)." `
+                -Detail "Microsoft Secure Score $cur / $max ($pct%) is at or above the $benchPct% average for $basisLabel. Score as of $($ss.CreatedDate).$stateNote" `
                 -CurrentValue "$pct% (peer average $benchPct%)"
         } else {
             Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title `
                 -Severity $ctrl.Severity -FrameworkIds $cit `
-                -Detail "Microsoft Secure Score $cur / $max ($pct%) is BELOW the $benchPct% average for $basisLabel. Work the ranked improvement actions in the Microsoft Secure Score portal to close the gap." `
+                -Detail "Microsoft Secure Score $cur / $max ($pct%) is BELOW the $benchPct% average for $basisLabel. Work the ranked improvement actions in the Microsoft Secure Score portal to close the gap.$stateNote" `
                 -CurrentValue "$pct% (peer average $benchPct%)" `
                 -RequiredValue "At or above the peer benchmark ($benchPct%)" `
                 -Remediation $ctrl.Remediation
@@ -611,7 +646,7 @@ function Test-TPControlInventorySecureScore {
         Add-TPFinding -ControlId $cid -State $(if ($pct -ge 70) {'Satisfied'} elseif ($pct -ge 50) {'Partial'} else {'Gap'}) `
             -Category $ctrl.Category -Title $ctrl.Title -Severity $(if ($pct -lt 30) {'High'} elseif ($pct -lt 50) {'Medium'} else {'Low'}) `
             -FrameworkIds $cit `
-            -Detail "Microsoft Secure Score: $cur / $max ($pct%) — $posture. Microsoft's own assessment of your tenant configuration across identity, data, apps, and devices (peer benchmark unavailable in this run). Score as of $($ss.CreatedDate)." `
+            -Detail "Microsoft Secure Score: $cur / $max ($pct%) — $posture. Microsoft's own assessment of your tenant configuration across identity, data, apps, and devices (peer benchmark unavailable in this run). Score as of $($ss.CreatedDate).$stateNote" `
             -CurrentValue "Score: $cur/$max ($pct%)" -RequiredValue 'Target: 70%+ (Strong posture)' -Remediation $ctrl.Remediation
     }
 }
