@@ -102,7 +102,13 @@ function Resolve-TPTeamsFederationVerdict {
         }
         $r = & $c.ModeResult $own[0] $own[1]
         if ($r.State -eq $c.Tenant.State) { return @{ State = $r.State; Value = "CommunicationWithExternalOrgs = $comm ($($r.Value)); tenant: $($c.Tenant.Value)"; Detail = $r.Detail; Severity = [string](Get-TPObjectField -Item $r -Key 'Severity' -Default '') } }
-        if ([bool](Get-TPObjectField -Item $entry -Key 'Global' -Default $false)) {
+        # Which policy this is decides the rule, so a policy not identified as Global or custom
+        # (no entry, or no Global flag) is not assessed rather than read as custom.
+        $isGlobal = Get-TPObjectField -Item $entry -Key 'Global' -Default $null
+        if ($isGlobal -isnot [bool]) {
+            return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm on a policy not identified as Global or custom; which rule applies to its users was not established" }
+        }
+        if ($isGlobal) {
             return @{ State = 'Unread'; Value = "CommunicationWithExternalOrgs = $comm on the Global policy, which Learn documents as always following the organization settings; how Teams applies it there is not documented" }
         }
         # A custom policy's own domain rule takes precedence over the organization settings.
