@@ -29,7 +29,7 @@ Describe 'AAD-8.1 and AAD-10.3 judge the PIM alert and detection rule reads' {
         # The stub lives in MODULE scope (the collectors resolve
         # Invoke-TPGraphRequest there), and so do the scenario variables it
         # reads (TP.AccessReviews.Tests.ps1 explains why).
-        & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Invoke-TPGraphRequest' @'
+        & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
 [CmdletBinding()]
 param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
 $script:TPT.Uris.Add($Uri)
@@ -45,7 +45,7 @@ if ($Uri -like '*roleManagementAlerts/alerts*') {
     return @{ value = @($script:TPT.Alerts) }
 }
 return @{ value = @() }
-'@
+} }
 
         $script:Tenant = '19356be4-7e93-4ed6-a7c6-0ae28454d125'
         # A Graph failure as Invoke-MgGraphRequest reports one: the status in
@@ -263,12 +263,12 @@ return @{ value = @() }
 
         It 'a tenant without PIM is not assessed and the alert endpoints are not called' {
             Set-Scenario
-            & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Invoke-TPGraphRequest' @'
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
 [CmdletBinding()]
 param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
 $script:TPT.Uris.Add($Uri)
 throw 'Response status code does not indicate success: Forbidden (Forbidden).'
-'@
+} }
             $f = Run-PIM
             $f.State  | Should -Be 'NotApplicable'
             $f.Detail | Should -Match 'PIM not available'
@@ -281,12 +281,12 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
         # all said "PIM not available (requires Entra P2)" for it.
         It 'an unexpected PIM probe failure is not read, never "PIM not available", on AAD-3.2, AAD-8.1 and AAD-8.2' {
             Set-Scenario
-            & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Invoke-TPGraphRequest' @'
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
 [CmdletBinding()]
 param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
 $script:TPT.Uris.Add($Uri)
 throw 'Response status code does not indicate success: BadGateway (Bad Gateway).'
-'@
+} }
             $null = Invoke-TPCollectAADPIM
             $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
             $raw.Success      | Should -BeFalse
@@ -308,7 +308,7 @@ Describe 'AAD-10.3 judges Defender XDR custom detection rules against the emerge
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
         Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
         $script:Mod = Get-Module 'TenantPosture'
-        & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Invoke-TPGraphRequest' @'
+        & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
 [CmdletBinding()]
 param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
 $script:TPT.Uris.Add($Uri)
@@ -319,7 +319,7 @@ if ($Uri -like '*/security/rules/detectionRules*') {
     return $r
 }
 return @{ value = @() }
-'@
+} }
         $script:Bg1 = '0d6f3c1e-1f0a-4c55-9a43-5f7e9b2a6c11'
         $script:Bg2 = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
         $script:Adm = '5b9e8d7c-6a5f-4e3d-2c1b-0a9f8e7d6c5b'
