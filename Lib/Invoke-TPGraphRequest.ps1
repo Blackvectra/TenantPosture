@@ -185,17 +185,20 @@ function Get-TPGraphPagesBounded {
 # request header or tenant data (Format-TPGraphError).
 # Read from the exception chain without assuming the SDK's exception type:
 #   StatusCode        - an HttpResponseMessage on .Response (.StatusCode), an
-#                       HttpRequestException's own .StatusCode, or the sentence
+#                       HttpRequestException's own .StatusCode, the sentence
 #                       "Response status code does not indicate success: <code or
-#                       name>"; $null when none says (no response was received)
-#   GraphCode         - the first "code" value of the error body in the error
-#                       record's ErrorDetails, kept only when it is a plain
-#                       identifier (letters, digits, '_', '.', '-'); '' otherwise
+#                       name>", or else a 4xx/5xx code labeled "status" or "HTTP"
+#                       in the message (a bare number can be a page size or part
+#                       of a URL); $null when none says (no response was received)
+#   GraphCode         - the first "code" value of the error JSON in the error
+#                       record's ErrorDetails, else in the exception message, kept
+#                       only when it is a plain identifier (letters, digits, '_',
+#                       '.', '-'); '' otherwise
 #   ExceptionType     - the exception's type name, for a failure with no status
 function Get-TPGraphErrorInfo {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
-    param([Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord)
+    param([Parameter(Mandatory, Position = 0)] [AllowNull()] [object] $ErrorRecord)
 
     Set-StrictMode -Version Latest
 
@@ -205,15 +208,19 @@ function Get-TPGraphErrorInfo {
     elseif ($ErrorRecord -is [System.Exception]) { $ex = $ErrorRecord }
     if ($null -ne $ex) { $info.ExceptionType = $ex.GetType().Name }
 
-    # A status as an enum, a number or an enum name; $null when it is none of them.
+    # A status as an enum, a number or an enum name; $null when it is none of them
+    # or falls outside 100-599 (TryParse accepts any number as an enum value).
     $toCode = {
         param($v)
         if ($null -eq $v) { return $null }
-        if ($v -is [System.Net.HttpStatusCode] -or $v -is [int]) { return [int]$v }
-        $s = [string]$v
-        if ($s -match '^\d{3}$') { return [int]$s }
-        $parsed = [System.Net.HttpStatusCode]::OK
-        if ([enum]::TryParse([System.Net.HttpStatusCode], $s, $true, [ref]$parsed)) { return [int]$parsed }
+        $n = $null
+        if ($v -is [System.Net.HttpStatusCode] -or $v -is [int]) { $n = [int]$v }
+        elseif ([string]$v -match '^\d{3}$') { $n = [int][string]$v }
+        else {
+            $parsed = [System.Net.HttpStatusCode]::OK
+            if ([enum]::TryParse([System.Net.HttpStatusCode], [string]$v, $true, [ref]$parsed)) { $n = [int]$parsed }
+        }
+        if ($null -ne $n -and $n -ge 100 -and $n -le 599) { return $n }
         return $null
     }
 
@@ -229,12 +236,21 @@ function Get-TPGraphErrorInfo {
         if ($null -eq $info.StatusCode -and [string]$e.Message -match 'does not indicate success:\s*([A-Za-z0-9]+)') {
             $info.StatusCode = & $toCode $Matches[1]
         }
+        if ($null -eq $info.StatusCode -and [string]$e.Message -match '(?i)\b(?:status(?:\s*code)?|HTTP)\s*:?\s*\(?([45]\d\d)\b') {
+            $info.StatusCode = & $toCode $Matches[1]
+        }
         $e = $e.InnerException
     }
 
+    $details = ''
     if ($ErrorRecord -is [System.Management.Automation.ErrorRecord] -and $null -ne $ErrorRecord.ErrorDetails) {
-        if ([string]$ErrorRecord.ErrorDetails.Message -match '"code"\s*:\s*"([A-Za-z][A-Za-z0-9_.\-]{0,99})"') {
+        $details = [string]$ErrorRecord.ErrorDetails.Message
+    }
+    $message = if ($null -ne $ex) { [string]$ex.Message } else { '' }
+    foreach ($text in @($details, $message)) {
+        if ($text -and $text -match '"code"\s*:\s*"([A-Za-z][A-Za-z0-9_.\-]{0,99})"') {
             $info.GraphCode = $Matches[1]
+            break
         }
     }
     return $info
@@ -247,7 +263,7 @@ function Get-TPGraphErrorInfo {
 function Format-TPGraphError {
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord)
+    param([Parameter(Mandatory, Position = 0)] [AllowNull()] [object] $ErrorRecord)
 
     $i = Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord
     if ($null -ne $i.StatusCode) {

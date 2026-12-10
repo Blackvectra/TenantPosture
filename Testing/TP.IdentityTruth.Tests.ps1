@@ -7,6 +7,8 @@
 #   - AAD-6.2 read permissionGrantPoliciesAssigned at the top level; Graph
 #     nests it under defaultUserRolePermissions, so every tenant — including
 #     "users can consent to any app" — scored consent restricted (Critical).
+#     A custom permission grant policy is now judged from its condition sets
+#     (the same as the built-in low policy, the same as legacy, or review).
 #   - Conditional Access: a pilot-group or EAS-only legacy block passed; an
 #     all-users MFA policy did not cover admins; block / riskRemediation risk
 #     policies were misses; "compliant OR MFA" counted as requiring a device;
@@ -17,7 +19,10 @@
 #     access; eligible guests / synced accounts were invisible; a failed
 #     roleDefinitions read hid a permanent Global Administrator.
 #   - SSPR, break-glass alerting: verdicts from data that answers a different
-#     question — now manual review.
+#     question — break-glass alerting is manual review; SSPR (AAD-5.1) is
+#     inferred from the per-user isSsprEnabled flags of the registration report.
+#   - AAD-10.1 adds Identity Protection's risky-user counts as context (paced,
+#     capped, counts only) without moving its verdict.
 #   - Literal NIST ids on AAD-1.2 / AAD-3.1 kept both out of the NIST rollup
 #     and the SSP.
 
@@ -55,17 +60,51 @@ Describe 'Identity controls report what the tenant is configured to do' {
     Context 'AAD-6.2 user consent, collected from the documented authorizationPolicy shape' {
         BeforeAll {
             $script:Orig = & $script:Mod { ${function:Invoke-TPGraphRequest} }
-            function script:Consent([string] $Assigned) {
+            $script:Tenant = 'a1b2c3d4-0000-4000-8000-00000000c0de'
+            # One permissionGrantConditionSet as Graph v1.0 returns it: every
+            # documented property, at its documented default unless overridden.
+            # certifiedClientApplicationsOnly is beta only and absent here.
+            function script:CSet([hashtable] $Over = @{}) {
+                $s = [ordered]@{ id = [guid]::NewGuid().ToString(); permissionClassification = 'all'; permissionType = 'delegated'; resourceApplication = 'any'
+                                 permissions = @('all'); clientApplicationIds = @('all'); clientApplicationTenantIds = @('all'); clientApplicationPublisherIds = @('all')
+                                 clientApplicationsFromVerifiedPublisherOnly = $false }
+                foreach ($k in $Over.Keys) { if ($null -eq $Over[$k]) { $s.Remove($k) } else { $s[$k] = $Over[$k] } }
+                $s
+            }
+            function script:Pgp([string] $Id, $Includes, $Excludes = @()) {
+                $p = [ordered]@{ id = $Id; displayName = $Id; description = ''; deletedDateTime = $null }
+                if ($null -ne $Includes) { $p['includes'] = @($Includes) }
+                if ($null -ne $Excludes) { $p['excludes'] = @($Excludes) }
+                $p
+            }
+            # $Grants: the policies the permissionGrantPolicies list returns ($null: the read is refused with 403).
+            function script:Consent([string] $Assigned, [object[]] $Grants = $null, [switch] $WithTenantId) {
                 $json = '{"id":"authorizationPolicy","allowInvitesFrom":"adminsAndGuestInviters","allowedToSignUpEmailBasedSubscriptions":false,"allowedToUseSSPR":true,"allowEmailVerifiedUsersToJoinOrganization":false,"blockMsolPowerShell":false,"guestUserRoleId":"2af84b1e-32c8-42b7-82bc-daa82404023b","defaultUserRolePermissions":{"allowedToCreateApps":false,"allowedToCreateSecurityGroups":false,"allowedToCreateTenants":false,"allowedToReadBitlockerKeysForOwnedDevice":true,"allowedToReadOtherUsers":true,"permissionGrantPoliciesAssigned":' + $Assigned + '}}'
-                & $script:Mod { param($j) $script:T_Auth = $j | ConvertFrom-Json -AsHashtable
+                $pg = if ($null -eq $Grants) { $null } else { ConvertTo-Json -Depth 8 -InputObject ([ordered]@{ '@odata.context' = 'https://graph.microsoft.com/v1.0/$metadata#policies/permissionGrantPolicies'; value = @($Grants) }) }
+                & $script:Mod { param($j, $g, $t) $script:T_Auth = $j | ConvertFrom-Json -AsHashtable
+                    $script:T_Pgp = if ($g) { $g | ConvertFrom-Json -AsHashtable } else { $null }
+                    $script:T_Org = @{ value = @(@{ id = $t }) }
                     Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
                         param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
                         if ($Uri -match 'authorizationPolicy') { return $script:T_Auth }
-                        throw "no route: $Uri" } } $json
+                        if ($Uri -match '/policies/permissionGrantPolicies') {
+                            if ($null -eq $script:T_Pgp) { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                            return $script:T_Pgp }
+                        if ($Uri -match '/v1\.0/organization\?') { return $script:T_Org }
+                        throw "no route: $Uri" } } $json $pg $script:Tenant
                 Clear-TPState
+                if ($WithTenantId) { Invoke-TPCollectAADAppPermissions 3>$null | Out-Null }
                 Invoke-TPCollectAADIdentityGovernance 3>$null | Out-Null
                 V 'Test-TPControlAADUserConsent' 'AAD-6.2'
             }
+            function script:Bucket([string] $Cid) {
+                $sc = Get-TPAssessmentScope -Findings @(Get-TPFindings)
+                if (@($sc.CollectionIncomplete | ForEach-Object { $_.ControlId }) -contains $Cid) { 'collection' }
+                elseif (@($sc.NoProgrammaticCheck | ForEach-Object { $_.ControlId }) -contains $Cid) { 'advisory' }
+                else { 'other' }
+            }
+            $script:Builtins = @((Pgp 'microsoft-user-default-low' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $true })),
+                                 (Pgp 'microsoft-user-default-legacy' @(CSet)))
         }
         AfterAll { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:Orig }
 
@@ -78,6 +117,100 @@ Describe 'Identity controls report what the tenant is configured to do' {
             $none = Consent '[]'
             $none.State | Should -Be 'Satisfied' -Because 'an empty list (no user consent) must not unroll into "not returned"'
             $none.Detail | Should -Match 'Verified: Users cannot consent'
+        }
+        It 'matches the prefix in either case and ignores managePermissionGrantsForOwnedResource entries' {
+            (Consent '["managePermissionGrantsForSelf.microsoft-user-default-legacy"]' $script:Builtins).State | Should -Be 'Gap'
+            $own = Consent '["ManagePermissionGrantsForOwnedResource.DeveloperConsent","managePermissionGrantsForOwnedResource.microsoft-dynamically-managed-permissions-for-team"]' $script:Builtins
+            $own.State | Should -Be 'Satisfied' -Because 'owned-resource entries are not user-consent policies'
+            $own.Detail | Should -Match 'Users cannot consent'
+        }
+        It 'a custom policy limited to low-classified delegated permissions from verified publishers is judged as the built-in low policy' {
+            $g = $script:Builtins + @(Pgp 'tp-verified-low' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $true }) @(CSet @{ permissions = @('e1fe6dd8-ba31-4d61-89e7-88639da4683d') }))
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-verified-low"]' $g
+            $v.State | Should -Be 'Satisfied'
+            $v.Detail | Should -Match 'Custom permission grant policy tp-verified-low limits user consent to delegated permissions classified low impact'
+            $v.Detail | Should -Not -Match 'requires manual verification'
+        }
+        It 'a custom low policy limited to apps registered in this tenant passes only when the tenant id was read' {
+            $g = @(Pgp 'tp-home-low' @(CSet @{ permissionClassification = 'low'; clientApplicationTenantIds = @($script:Tenant) }))
+            (Consent '["ManagePermissionGrantsForSelf.tp-home-low"]' $g -WithTenantId).State | Should -Be 'Satisfied'
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-home-low"]' $g
+            $v.State | Should -Be 'NotApplicable' -Because 'without the tenant id, "registered in this tenant" is not established'
+            $v.Detail | Should -Match 'requires manual verification'
+            $other = @(Pgp 'tp-home-low' @(CSet @{ permissionClassification = 'low'; clientApplicationTenantIds = @('ffffffff-0000-4000-8000-000000000001') }))
+            (Consent '["ManagePermissionGrantsForSelf.tp-home-low"]' $other -WithTenantId).State | Should -Be 'NotApplicable' -Because 'another tenant''s apps are not "registered in your tenant"'
+        }
+        It 'a custom policy that allows any permission for any client is judged as legacy: a Gap, naming the beta-only field it could not read' {
+            $g = $script:Builtins + @(Pgp 'tp-anything' @(CSet) @(CSet @{ permissionType = 'application' }))
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-anything"]' $g
+            $v.State | Should -Be 'Gap'
+            $v.Detail | Should -Match 'Shortfall: Custom permission grant policy tp-anything lets users consent to any delegated permission for any app'
+            $v.Detail | Should -Match 'certifiedClientApplicationsOnly \(beta only\)'
+        }
+        It 'anything else stays manual review, with a readable summary of its condition sets' {
+            # An exclude set on delegated permissions narrows it (like the managed policy): neither low nor legacy.
+            $g = @(Pgp 'tp-mixed' @(CSet) @(CSet @{ permissions = @('570282fd-fa5c-430d-a7fd-fc8dc98a9dca', '7427e0e9-2fba-42fe-b0c0-848c9e6a8182') }))
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-mixed"]' $g
+            $v.State | Should -Be 'NotApplicable'
+            $v.Detail | Should -Match 'custom permission grant policy tp-mixed, which matches neither the built-in low policy nor the legacy one and requires manual verification'
+            $v.Detail | Should -Match 'includes delegated \(classification all; permissions all; resource any; clients all; client tenants all; publishers all; verified publishers only no\)\. excludes delegated \(classification all; permissions 2 listed;'
+            Bucket 'AAD-6.2' | Should -Be 'advisory'
+        }
+        It 'a missing or unread field is unknown, never its documented default' {
+            # excludes not returned: nothing is known about what they remove.
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet) $null)).State | Should -Be 'NotApplicable'
+            # verified-publisher flag not returned: absence is not true (low) and not false (legacy).
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $null }))).State | Should -Be 'NotApplicable'
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet @{ clientApplicationsFromVerifiedPublisherOnly = $null }))).State | Should -Be 'NotApplicable'
+            # includes not returned, or empty, or the assigned policy absent from the list.
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' $null)).State | Should -Be 'NotApplicable'
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @())).State | Should -Be 'NotApplicable'
+            $gone = Consent '["ManagePermissionGrantsForSelf.tp-x"]' $script:Builtins
+            $gone.State | Should -Be 'NotApplicable'; $gone.Detail | Should -Match 'its definition was not returned'
+            # a positive limit to Microsoft 365 certified apps is not "any client".
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet @{ certifiedClientApplicationsOnly = $true }))).State | Should -Be 'NotApplicable'
+        }
+        It 'with several policies assigned the most permissive decides' {
+            $g = $script:Builtins + @((Pgp 'tp-anything' @(CSet)), (Pgp 'tp-mixed' @(CSet) @(CSet @{ permissions = @('570282fd-fa5c-430d-a7fd-fc8dc98a9dca') })),
+                                      (Pgp 'tp-verified-low' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $true })))
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low","ManagePermissionGrantsForSelf.tp-anything"]' $g).State | Should -Be 'Gap'
+            (Consent '["ManagePermissionGrantsForSelf.tp-mixed","ManagePermissionGrantsForSelf.tp-anything"]' $g).State | Should -Be 'Gap'
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low","ManagePermissionGrantsForSelf.tp-mixed"]' $g).State | Should -Be 'NotApplicable'
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-recommended","ManagePermissionGrantsForSelf.tp-verified-low"]' $g).State | Should -Be 'Partial'
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low","ManagePermissionGrantsForSelf.tp-verified-low"]' $g).State | Should -Be 'Satisfied'
+        }
+        It 'policy definitions that were not read are a collection gap that names the HTTP status, never the response' {
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-anything"]'
+            $v.State | Should -Be 'NotApplicable'
+            $v.Detail | Should -Match 'condition sets of the custom permission grant policy \(tp-anything\) were not read \(section Failed\)'
+            Bucket 'AAD-6.2' | Should -Be 'collection'
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-PermissionGrantPolicies' })
+            $ex.Count | Should -Be 1
+            $ex[0].Message | Should -Match 'HTTP 403'
+            $ex[0].Message | Should -Not -Match 'does not indicate success'
+            # A built-in-only assignment does not need the definitions: the list is not read at all.
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low"]').State | Should -Be 'Satisfied'
+            (Get-TPRawData -Key 'AAD-IdentityGovernance').Data.SectionStatus.PermissionGrantPolicyConditions | Should -Be 'NotRun'
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-PermissionGrantPolicies' }).Count | Should -Be 0
+        }
+        It 'a results file from before the read keeps a custom policy not assessed' {
+            Consent '["ManagePermissionGrantsForSelf.tp-anything"]' @(Pgp 'tp-anything' @(CSet)) | Out-Null
+            $raw = Get-TPRawData -Key 'AAD-IdentityGovernance'
+            $raw.Data.Remove('PermissionGrantPolicyConditions'); $raw.Data.SectionStatus.Remove('PermissionGrantPolicyConditions')
+            Clear-TPState; Set-TPRawData -Key 'AAD-IdentityGovernance' -Data $raw
+            $v = V 'Test-TPControlAADUserConsent' 'AAD-6.2'
+            $v.State | Should -Be 'NotApplicable'; $v.Detail | Should -Match 'a results file from before this read'
+        }
+        It 'keeps only the assigned custom policies, with each documented condition-set field' {
+            Consent '["ManagePermissionGrantsForSelf.tp-anything"]' ($script:Builtins + @((Pgp 'tp-anything' @(CSet)), (Pgp 'tp-unassigned' @(CSet)))) | Out-Null
+            $d = (Get-TPRawData -Key 'AAD-IdentityGovernance').Data
+            $d.SectionStatus.PermissionGrantPolicyConditions | Should -Be 'Collected'
+            @($d.PermissionGrantPolicyConditions).Count | Should -Be 1
+            $set = @($d.PermissionGrantPolicyConditions[0].Includes)[0]
+            @($set.Keys) | Should -Be @('Id', 'PermissionType', 'PermissionClassification', 'Permissions', 'ResourceApplication', 'ClientApplicationIds',
+                                        'ClientApplicationTenantIds', 'ClientApplicationPublisherIds', 'ClientApplicationsFromVerifiedPublisherOnly', 'CertifiedClientApplicationsOnly')
+            $set.CertifiedClientApplicationsOnly | Should -BeNullOrEmpty -Because 'a v1.0 read does not return it: unknown, not false'
+            @($d.PermissionGrantPolicyConditions[0].Excludes).Count | Should -Be 0
         }
     }
 
@@ -256,11 +389,13 @@ Describe 'Identity controls report what the tenant is configured to do' {
     }
 
     Context 'controls whose data answers a different question are manual review' {
-        It 'AAD-5.1, AAD-5.2 and AAD-10.3 never pass or fail from unrelated data' {
+        It 'AAD-5.2 and AAD-10.3 never pass or fail from unrelated data; AAD-5.1 never from the administrator SSPR switch' {
             Clear-TPState
             Set-TPRawData -Key 'AAD-AuthPolicies' -Data (Bag @{ AuthorizationPolicy = @{ AllowedToUseSSPR = $true }; SectionStatus = @{ AuthorizationPolicy = 'Collected' } })
             Set-TPRawData -Key 'AAD-IdentityGovernance' -Data (Bag @{ SSPRPolicy = @{ MethodsConfigured = @(@{ State = 'enabled' }, @{ State = 'enabled' }) }; BreakGlassIndicators = @(@{ PrincipalId = 'a'; CAExcluded = $true }, @{ PrincipalId = 'b'; CAExcluded = $true }) })
-            foreach ($p in @(@('Test-TPControlAADSSPR','AAD-5.1'), @('Test-TPControlAADSSPRMethods','AAD-5.2'), @('Test-TPControlAADBreakGlassMonitoring','AAD-10.3'))) {
+            # allowedToUseSSPR is the administrators' switch: with no per-user report AAD-5.1 is not assessed.
+            (V 'Test-TPControlAADSSPR' 'AAD-5.1').State | Should -Be 'NotApplicable'
+            foreach ($p in @(@('Test-TPControlAADSSPRMethods','AAD-5.2'), @('Test-TPControlAADBreakGlassMonitoring','AAD-10.3'))) {
                 $f = V $p[0] $p[1]
                 $f.State  | Should -Be 'NotApplicable' -Because $p[1]
                 $f.Detail | Should -Match 'requires manual verification'
@@ -1584,6 +1719,88 @@ Describe 'Benchmark gap fixes (AAD)' {
     AfterEach  { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:OrigGraph }
     AfterAll   { Clear-TPState }
 
+    Context 'AAD-5.1 SSPR inferred from the registration report (real users collector)' {
+        BeforeAll {
+            # One userRegistrationDetails row as Microsoft Graph v1.0 documents it.
+            function script:Reg([string] $Upn, $Sspr = $true, [string] $Type = 'member', $Admin = $false, [switch] $NoSsprField) {
+                $r = [ordered]@{ id = [guid]::NewGuid().ToString(); userPrincipalName = $Upn; userDisplayName = $Upn; userType = $Type; isAdmin = $Admin
+                    isSsprRegistered = $true; isSsprCapable = [bool]$Sspr; isMfaRegistered = $true; isMfaCapable = $true; isPasswordlessCapable = $false
+                    isSystemPreferredAuthenticationMethodEnabled = $false; methodsRegistered = @('microsoftAuthenticatorPush'); systemPreferredAuthenticationMethods = @()
+                    userPreferredMethodForSecondaryAuthentication = 'push'; lastUpdatedDateTime = '2026-12-09T00:00:00Z' }
+                if (-not $NoSsprField) { $r.isSsprEnabled = $Sspr }
+                $r
+            }
+            function script:Run-Sspr([object[]] $Rows, [string] $Throw = '', [switch] $Endless) {
+                Clear-TPState
+                $script:T_Reg = @($Rows); $script:T_RegThrow = $Throw; $script:T_Endless = [bool]$Endless
+                Set-Graph {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -match 'userRegistrationDetails') {
+                        if ($script:T_RegThrow) { throw $script:T_RegThrow }
+                        $page = @{ value = @($script:T_Reg) }
+                        if ($script:T_Endless) { $page['@odata.nextLink'] = 'https://graph.microsoft.com/v1.0/reports/authenticationMethods/userRegistrationDetails?$skiptoken=x' }
+                        return $page
+                    }
+                    return @{ value = @() }
+                }
+                Invoke-TPCollectAADUsers 3>$null | Out-Null
+                V 'Test-TPControlAADSSPR' 'AAD-5.1'
+            }
+        }
+        It 'every member non-admin enabled is Satisfied; admins and guests are excluded, and the Detail states the inference and the report''s limits' {
+            $f = Run-Sspr @((Reg 'a@corp.example'), (Reg 'b@corp.example'), (Reg 'admin@corp.example' $false -Admin $true), (Reg 'g#EXT#@corp.example' $false -Type 'guest'))
+            $f.State  | Should -Be 'Satisfied'
+            $f.Detail | Should -Match '2 of 2 member user'
+            $f.Detail | Should -Match '1 administrator\(s\).*1 guest\(s\) are excluded'
+            $f.Detail | Should -Match 'no documented read of the tenant SSPR setting \(None, Selected or All\)'
+            $f.Detail | Should -Match 'up to 36 hours'
+            $f.Detail | Should -Match 'omits disabled users'
+            $row = @((Get-TPRawData -Key 'AAD-Users').Data.MFARegistration.RegistrationDetails)[0]
+            $row.IsSsprEnabled | Should -BeExactly $true
+            $row.UserType      | Should -Be 'member'
+            $row.ContainsKey('IsSsprCapable') | Should -BeFalse -Because 'only the fields a control reads are kept'
+        }
+        It 'some enabled and some not is Partial (Selected covering a subset); none enabled is a Gap' {
+            $p = Run-Sspr @((Reg 'a@corp.example'), (Reg 'b@corp.example' $false))
+            $p.State  | Should -Be 'Partial'
+            $p.Detail | Should -Match '1 of 2 member user'
+            $g = Run-Sspr @((Reg 'a@corp.example' $false), (Reg 'b@corp.example' $false), (Reg 'admin@corp.example' $true -Admin $true))
+            $g.State  | Should -Be 'Gap' -Because 'an enabled administrator follows the separate admin policy'
+            $g.Detail | Should -Match '0 of 2'
+        }
+        It 'a flag absent on every row, a failed or unlicensed read, and an empty list are not assessed, never a Gap' {
+            $f = Run-Sspr @((Reg 'a@corp.example' -NoSsprField), (Reg 'b@corp.example' -NoSsprField))
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'no isSsprEnabled flag'
+            (Run-Sspr @() -Throw 'Response status code does not indicate success: Forbidden (Forbidden).').State | Should -Be 'NotApplicable'
+            $l = Run-Sspr @() -Throw 'Neither tenant is B2C or tenant doesn''t have premium license'
+            $l.State  | Should -Be 'NotApplicable'
+            $l.Detail | Should -Match 'Entra ID P1 or P2'
+            (Run-Sspr @()).State | Should -Be 'NotApplicable' -Because 'an empty report is not "no user lacks SSPR"'
+            (Run-Sspr @((Reg 'admin@corp.example' $false -Admin $true))).State | Should -Be 'NotApplicable'
+        }
+        It 'a row without a user type or admin flag blocks Satisfied and Gap unless its own flag agrees' {
+            $u = Reg 'x@corp.example' $false; $u.Remove('userType')
+            (Run-Sspr @((Reg 'a@corp.example'), $u)).State | Should -Be 'NotApplicable'
+            $u2 = Reg 'x@corp.example' $true; $u2.Remove('isAdmin')
+            (Run-Sspr @((Reg 'a@corp.example'), $u2)).State | Should -Be 'Satisfied' -Because 'the unplaced row is enabled either way'
+            (Run-Sspr @((Reg 'a@corp.example' $false), $u2)).State | Should -Be 'NotApplicable'
+        }
+        It 'a report read only to the page cap supports Partial but never "every user" or "no user"' {
+            $f = Run-Sspr @((Reg 'a@corp.example')) -Endless
+            (Get-TPRawData -Key 'AAD-Users').Data.MFARegistration.Truncated | Should -BeTrue
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'page cap'
+            (Run-Sspr @((Reg 'a@corp.example'), (Reg 'b@corp.example' $false)) -Endless).State | Should -Be 'Partial'
+        }
+        It 'a results file from before this check (no UserType or IsSsprEnabled) is not assessed' {
+            Clear-TPState
+            Set-TPRawData -Key 'AAD-Users' -Data (Bag @{ SectionStatus = @{ MFARegistration = 'Collected' }
+                MFARegistration = @{ RegistrationDetails = @(@{ Id = 'u1'; UserPrincipalName = 'a@corp.example'; IsAdmin = $false; IsMfaRegistered = $true }) } })
+            (V 'Test-TPControlAADSSPR' 'AAD-5.1').State | Should -Be 'NotApplicable'
+        }
+    }
+
     Context 'AAD-7.1 to AAD-7.5 password settings (real collector)' {
         BeforeAll {
             function script:Run-Pwd([object[]] $Values, [bool] $Instantiated = $true, [object[]] $Domains = @(), [bool] $DomainsFail = $false) {
@@ -1808,6 +2025,123 @@ Describe 'Benchmark gap fixes (AAD)' {
 
     # AAD-10.2 (CIS 1.1.1): every role whose catalog name contains "Administrator",
     # plus Global Reader, judged on onPremisesSyncEnabled, through the real collector.
+    Context 'AAD-10.1 risky users are context, never the verdict (real auth policies collector)' {
+        BeforeAll {
+            # Raw riskyUser rows as Graph v1.0 returns them. The collector asks for
+            # riskLevel and riskState alone; identity fields are included here to
+            # prove they are never kept.
+            function script:RU([string] $Level, [string] $State, [string] $Upn = 'someone@contoso.example') {
+                @{ id = [guid]::NewGuid().ToString(); isDeleted = $false; isProcessing = $false; riskLevel = $Level; riskState = $State; riskDetail = 'none'
+                   riskLastUpdatedDateTime = '2026-12-01T00:00:00Z'; userDisplayName = 'Some One'; userPrincipalName = $Upn }
+            }
+            $script:RuBase = 'https://graph.microsoft.com/v1.0/identityProtection/riskyUsers'
+            # $Pages: the list's pages in order. $Script: per-request answers by request number ('429', '403' or 'page').
+            function script:Risky([object[]] $Pages, [string[]] $Script = @(), [string] $LastLink = '') {
+                # The stub below is created here, so its $script: variables are this file's.
+                $script:T_RuPages = $Pages; $script:T_RuScript = $Script; $script:T_RuLast = $LastLink; $script:T_RuBase = $script:RuBase
+                $script:T_RuCalls = [System.Collections.Generic.List[string]]::new(); $script:T_RuServed = 0
+                Set-Graph {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -notmatch '/identityProtection/riskyUsers') { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                    $script:T_RuCalls.Add($Uri)
+                    $n = $script:T_RuCalls.Count
+                    $act = if ($n -le @($script:T_RuScript).Count) { @($script:T_RuScript)[$n - 1] } else { 'page' }
+                    if ($act -eq '429') { throw [System.Exception]::new('Response status code does not indicate success: TooManyRequests (Too Many Requests).') }
+                    if ($act -eq '403') { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                    $i = $script:T_RuServed; $script:T_RuServed++
+                    $page = @{ '@odata.context' = 'https://graph.microsoft.com/v1.0/$metadata#identityProtection/riskyUsers(riskLevel,riskState)'; value = @(@($script:T_RuPages)[[math]::Min($i, @($script:T_RuPages).Count - 1)]) }
+                    if ($i -lt @($script:T_RuPages).Count - 1) { $page['@odata.nextLink'] = "$($script:T_RuBase)?`$select=riskLevel,riskState&`$top=500&`$skiptoken=p$($i + 1)" }
+                    elseif ($script:T_RuLast) { $page['@odata.nextLink'] = $script:T_RuLast }
+                    return $page
+                }
+                Clear-TPState
+                Invoke-TPCollectAADAuthPolicies 3>$null | Out-Null
+            }
+            # The verdict input: an enabled user risk policy (Satisfied) or none (Gap).
+            function script:Verdict101([switch] $NoPolicy) {
+                $p = Pol -Grant @('passwordChange', 'mfa'); $p.Conditions.UserRiskLevels = @('high')
+                if ($NoPolicy) { Ca @() } else { Ca @($p) }
+                V 'Test-TPControlAADIdentityProtection' 'AAD-10.1'
+            }
+            function script:Calls { , @($script:T_RuCalls) }
+            $script:Page1 = @((RU 'high' 'atRisk' 'victim1@contoso.example'), (RU 'high' 'atRisk'), (RU 'Medium' 'AtRisk'), (RU 'high' 'remediated'), (RU 'low' 'dismissed'))
+            $script:Page2 = @((RU 'high' 'confirmedCompromised' 'victim2@contoso.example'), (RU 'hidden' 'atRisk'), (RU 'none' 'confirmedSafe'))
+        }
+        BeforeEach { Mock -ModuleName TenantPosture Start-Sleep { } }
+        AfterAll { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:OrigGraph }
+
+        It 'counts at-risk and confirmed-compromised users by level, stores counts only, and paces every request' {
+            Risky @($script:Page1, $script:Page2)
+            $d = (Get-TPRawData -Key 'AAD-AuthPolicies').Data
+            $d.SectionStatus.RiskyUsers | Should -BeExactly 'Collected'
+            $d.RiskyUsers.AtRiskTotal | Should -Be 4
+            $d.RiskyUsers.AtRisk.high | Should -Be 2; $d.RiskyUsers.AtRisk.medium | Should -Be 1; $d.RiskyUsers.AtRisk.hidden | Should -Be 1
+            $d.RiskyUsers.ConfirmedCompromisedTotal | Should -Be 1
+            $d.RiskyUsers.ConfirmedCompromised.high | Should -Be 1
+            $d.RiskyUsers.Pages | Should -Be 2
+            ($d.RiskyUsers | ConvertTo-Json -Depth 5) | Should -Not -Match 'victim|contoso|Some One|riskLastUpdated|[0-9a-f]{8}-[0-9a-f]{4}-' -Because 'counts only: no id, UPN or display name'
+            $c = Calls
+            $c.Count | Should -Be 2
+            $c[0] | Should -BeExactly "$($script:RuBase)?`$select=riskLevel,riskState&`$top=500"
+            $c[0] | Should -Not -Match 'filter'
+            Should -Invoke -ModuleName TenantPosture Start-Sleep -Times 2 -Exactly -ParameterFilter { $Milliseconds -ge 1000 } -Because 'one request per second per tenant, shared with every app'
+        }
+        It 'adds the counts to the Detail and never moves the verdict' {
+            Risky @($script:Page1, $script:Page2)
+            $with = Verdict101; $gapWith = Verdict101 -NoPolicy
+            $with.Detail | Should -Match 'Identity Protection context: 4 user\(s\) are at risk \(high 2, medium 1, hidden 1\) and 1 confirmed compromised \(high 1\) in the risky users list \(counts only\)\.'
+            $with.Detail | Should -Not -Match 'victim'
+            $raw = Get-TPRawData -Key 'AAD-AuthPolicies'
+            $raw.Data.Remove('RiskyUsers'); $raw.Data.SectionStatus.Remove('RiskyUsers')
+            Clear-TPState; Set-TPRawData -Key 'AAD-AuthPolicies' -Data $raw
+            $without = Verdict101; $gapWithout = Verdict101 -NoPolicy
+            $with.State | Should -BeExactly $without.State; $with.State | Should -BeExactly 'Satisfied'
+            $gapWith.State | Should -BeExactly $gapWithout.State; $gapWith.State | Should -BeExactly 'Gap'
+            $without.Detail | Should -Not -Match 'Identity Protection context' -Because 'a results file from before the read says nothing about risky users'
+        }
+        It 'a refusal (no Entra ID P2, or no consent) is Failed, never "no risky users", is not retried, and records only the status' {
+            Risky @($script:Page1) -Script @('403')
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Failed'
+            (Calls).Count | Should -Be 1 -Because 'a 403 is never retried'
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-RiskyUsers' })
+            $ex.Count | Should -Be 1; $ex[0].Message | Should -Match 'HTTP 403'; $ex[0].Message | Should -Not -Match 'does not indicate success'
+            $v = Verdict101
+            $v.State | Should -BeExactly 'Satisfied'
+            $v.Detail | Should -Not -Match 'Identity Protection context|0 user'
+        }
+        # The Microsoft Graph PowerShell SDK's retry handler backs off and retries
+        # a 429 below Invoke-MgGraphRequest; one that reaches the collector is
+        # final, so the collector adds no second retry.
+        It 'a 429 that reaches the collector stops the read with no retry of its own' {
+            # On the first page: nothing was read, so Failed, after one request.
+            Risky @($script:Page1) -Script @('429')
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Failed'
+            (Calls).Count | Should -Be 1
+            # After a page was read: Truncated, and the counts are lower bounds.
+            Risky @($script:Page1, $script:Page2) -Script @('page', '429')
+            $d = (Get-TPRawData -Key 'AAD-AuthPolicies').Data
+            $d.SectionStatus.RiskyUsers | Should -BeExactly 'Truncated'
+            (Calls).Count | Should -Be 2
+            Should -Invoke -ModuleName TenantPosture Start-Sleep -Times 0 -Exactly -ParameterFilter { $Milliseconds -gt 1100 } -Because 'no backoff of its own beyond the pacing'
+            $v = Verdict101
+            $v.State | Should -BeExactly 'Satisfied'
+            $v.Detail | Should -Match 'at least 3 user\(s\) are at risk'
+            $v.Detail | Should -Match 'Counted from 1 page, truncated\.'
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-RiskyUsers' })[0].Message | Should -Match 'throttled \(HTTP 429\)\.$'
+        }
+        It 'the page count is capped, and a next-page link off the list is never followed' {
+            Risky @($script:Page1) -LastLink "$($script:RuBase)?`$select=riskLevel,riskState&`$top=500&`$skiptoken=again"
+            $d = (Get-TPRawData -Key 'AAD-AuthPolicies').Data
+            $d.SectionStatus.RiskyUsers | Should -BeExactly 'Truncated'
+            (Calls).Count | Should -Be 10
+            (Verdict101).Detail | Should -Match 'Counted from 10 pages, truncated\.'
+            Risky @($script:Page1) -LastLink 'https://attacker.example/v1.0/identityProtection/riskyUsers?$skiptoken=x'
+            (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus.RiskyUsers | Should -BeExactly 'Truncated'
+            @(Calls | Where-Object { $_ -match 'attacker' }).Count | Should -Be 0
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-RiskyUsers' })[0].Message | Should -Match 'not followed'
+        }
+    }
+
     Context 'AAD-10.2 cloud-only administrators (real roles collector, CIS 1.1.1)' {
         BeforeAll {
             $script:GR  = 'f2ef992c-3afb-46b9-b7cf-a126ee74c451'

@@ -216,3 +216,48 @@ Describe 'Format-TPGraphError and the pagers on a failed request' {
             Should -Be 'no HTTP status (InvalidOperationException)'
     }
 }
+
+Describe 'Get-TPGraphErrorInfo' {
+    # An exception record keeps only the HTTP status and the Graph error code:
+    # never a token, a header or a response body.
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) {
+            Split-Path -Parent $PSScriptRoot
+        } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
+        function script:Rec([string] $Message, [string] $Details = '') {
+            $er = [System.Management.Automation.ErrorRecord]::new([System.Exception]::new($Message), 'tp', 'NotSpecified', $null)
+            if ($Details) { $er.ErrorDetails = [System.Management.Automation.ErrorDetails]::new($Details) }
+            $er
+        }
+    }
+
+    It 'reads the status the Graph SDK names in its message' {
+        $i = Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: Forbidden (Forbidden).')
+        $i.StatusCode | Should -Be 403; (Format-TPGraphError (Rec 'Response status code does not indicate success: Forbidden (Forbidden).')) | Should -Be 'HTTP 403'
+        (Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: TooManyRequests (Too Many Requests).')).StatusCode | Should -Be 429
+    }
+    It 'reads the status from an HTTP response exception' {
+        $ex = [Microsoft.PowerShell.Commands.HttpResponseException]::new('failed', [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::NotFound))
+        $er = [System.Management.Automation.ErrorRecord]::new($ex, 'tp', 'NotSpecified', $null)
+        (Get-TPGraphErrorInfo $er).StatusCode | Should -Be 404
+    }
+    It 'keeps the Graph error code, from ErrorDetails or the message, and drops the rest of the body' {
+        $body = '{"error":{"code":"Authorization_RequestDenied","message":"Insufficient privileges. Authorization: Bearer eyJ0eXAiOiJKV1Qi","innerError":{"request-id":"r1"}}}'
+        $i = Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: Forbidden (Forbidden).' $body)
+        $i.GraphCode | Should -Be 'Authorization_RequestDenied'
+        $text = Format-TPGraphError (Rec 'Response status code does not indicate success: Forbidden (Forbidden).' $body)
+        $text | Should -Be 'HTTP 403 (Authorization_RequestDenied)'
+        $text | Should -Not -Match 'eyJ|Bearer|privileges|r1'
+        (Get-TPGraphErrorInfo (Rec "Response status code does not indicate success: Forbidden (Forbidden). $body")).GraphCode | Should -Be 'Authorization_RequestDenied'
+    }
+    It 'never takes a status from a number that is not labeled as one, and never repeats the message' {
+        $i = Get-TPGraphErrorInfo (Rec 'Graph paging stopped at the 500-page cap for https://graph.microsoft.com/v1.0/x?$skiptoken=abc')
+        $i.StatusCode | Should -BeNullOrEmpty
+        (Format-TPGraphError (Rec 'Graph paging stopped at the 500-page cap for https://graph.microsoft.com/v1.0/x?$skiptoken=abc')) | Should -Be 'no HTTP status (Exception)'
+        (Get-TPGraphErrorInfo (Rec 'request failed with status code: 503')).StatusCode | Should -Be 503
+        (Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: 1234 (x).')).StatusCode | Should -BeNullOrEmpty -Because 'a number outside 100-599 is not a status'
+        (Format-TPGraphError $null) | Should -Be 'no HTTP status'
+    }
+}

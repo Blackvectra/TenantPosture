@@ -411,7 +411,7 @@ function Get-TPTeamGuestEvidence {
         State     = 'NotEstablished'; Found = ''; Reason = ''; TeamsRead = $null
         BlindSpot = 'Teams are found by the Team value of their Microsoft 365 group''s resourceProvisioningOptions; Microsoft documents that certain unused old teams do not have it set, and such teams are not read.'
     }
-    if (-not $Teams -or -not (Get-TPObjectField -Item $Teams -Key 'Success' -Default $false)) {
+    if (-not $Teams -or (Get-TPObjectField -Item $Teams -Key 'Success' -Default $null) -ne $true) {
         $out.Reason = 'the Teams collector did not return data'
         return $out
     }
