@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **[Refactor] The last nine two-shape field reads use the shared readers; the presence guard's list is empty.** Each read a field's value by hand for both a dictionary and an object, keeping an empty list apart from an absent field. They now call the shared readers in `Lib/Get-TPObjectField.ps1`:
+  - `Get-TPRuleList`, which returns `$null` when the field is absent or null and `@()` for an empty list, for the list-valued fields:
+    - `groupTypes` in `Collectors/AAD/Invoke-TPCollectAADGroups.ps1`;
+    - `GroupTypes`, twice, in `Lib/Get-TPGroupHygiene.ps1`;
+    - `PermissionGrantPolicies` in `Evaluators/Test-TPControl-AAD.ps1`;
+    - the per-domain `Errors`, twice, in `Evaluators/Test-TPControlDNS.ps1`.
+  - `Get-TPObjectField` for the DNS evaluator's `CAA`, `TLSCerts` and `CTLog`. These are objects whose first use is `-not`, so absent, null and empty already read alike.
+
+  `TP.ObjectField.Tests.ps1`'s guard now lists no remaining site. No verdict changes; the suites covering the three evaluators, the group collector and group hygiene pass unchanged.
+
 - **[Refactor] Five two-line presence checks now call `Test-TPFieldPresent`.** The plain presence checks the field-presence guard listed are folded:
   - `authenticationDetails` in `Collectors/AAD/Invoke-TPCollectAADSignInEvidence.ps1`;
   - `scheduledActionsForRule` in `Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1`;
