@@ -303,8 +303,13 @@ Describe 'Register-TPExoSessionGap records once why a session lacks cmdlets, ope
     }
     It 'a session that exports every listed cmdlet records nothing' {
         $all = @(& $script:Mod { Get-TPExoSessionCommand -Session ExchangeOnline })
-        $body = ($all | ForEach-Object { "function $_ { }" }) -join [Environment]::NewLine
-        New-Module -Name 'tmpEXO_full.abc' -ScriptBlock ([scriptblock]::Create($body + [Environment]::NewLine + 'Export-ModuleMember -Function *')) | Import-Module -Global -Force
+        # Each listed cmdlet defined by name through the function: drive, so no
+        # code is built from text ([scriptblock]::Create, InjectionHunter).
+        New-Module -Name 'tmpEXO_full.abc' -ArgumentList (, $all) -ScriptBlock {
+            param([string[]] $Names)
+            foreach ($n in $Names) { Set-Item -Path "function:script:$n" -Value { } }
+            Export-ModuleMember -Function *
+        } | Import-Module -Global -Force
         try {
             Set-Connections @([pscustomobject]@{ State = 'Connected'; IsEopSession = $false; ModuleName = '/tmp/tmpEXO_full.abc' })
             $text = & $script:Mod { Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened }
