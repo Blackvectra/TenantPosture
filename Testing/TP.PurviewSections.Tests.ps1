@@ -52,8 +52,10 @@ Describe 'Purview Security & Compliance sections' {
             @(Get-TPFindings | Where-Object ControlId -eq $Cid)[0]
         }
         $script:Full = @{
-            'Get-UnifiedAuditLogRetentionPolicy' = { @([pscustomobject]@{ Name = 'All 1y'; RetentionDuration = 'TwelveMonths'; RecordTypes = @() },
-                                                      [pscustomobject]@{ Name = 'Odd'; RetentionDuration = 'SomethingNew' }) }
+            # Get-UnifiedAuditLogRetentionPolicy rows as Learn shows them (FL Priority,Name,
+            # RecordTypes,Operations,UserIds,RetentionDuration): a blank list means all.
+            'Get-UnifiedAuditLogRetentionPolicy' = { @([pscustomobject]@{ Name = 'All 1y'; Priority = 5; RetentionDuration = 'TwelveMonths'; RecordTypes = @(); Operations = @(); UserIds = @() },
+                                                      [pscustomobject]@{ Name = 'Odd'; Priority = 10; RetentionDuration = 'SomethingNew'; RecordTypes = @('ExchangeItem'); Operations = @(); UserIds = @() }) }
             'Get-AutoSensitivityLabelPolicy'     = { @([pscustomobject]@{ Name = 'PII'; Mode = 'Enable'; Enabled = $true }) }
             'Get-LabelPolicy'                    = { @([pscustomobject]@{ Name = 'Global'; Labels = @('Confidential') }) }
             'Get-ComplianceTag'                  = { @([pscustomobject]@{ Name = 'Contract'; IsRecordLabel = $true }, [pscustomobject]@{ Name = 'Keep 7y' }) }
@@ -117,6 +119,12 @@ Describe 'Purview Security & Compliance sections' {
         }
         @($r.Data.AuditRetentionPolicies)[0].RetentionDays | Should -Be 365
         @($r.Data.AuditRetentionPolicies)[1].RetentionDays | Should -BeNullOrEmpty -Because 'an unknown duration never counts as long-term'
+        $all = @($r.Data.AuditRetentionPolicies)[0]
+        $all.Priority | Should -Be 5
+        $all.Keys | Should -Contain 'Operations' -Because 'a blank list was returned, which means all activities'
+        @($all.Operations).Count | Should -Be 0
+        $all.UserCount | Should -Be 0
+        @($r.Data.AuditRetentionPolicies)[1].RecordTypes | Should -Be @('ExchangeItem')
         @($r.Data.RetentionLabels | Where-Object { $_.IsRecordLabel }).Count | Should -Be 1
         $r.Data.InformationBarriersMode | Should -Be 'SingleSegment'
     }
@@ -175,6 +183,79 @@ Describe 'Purview Security & Compliance sections' {
         (Get-Verdict 'Test-TPControlPurviewRecordsManagement'   'PVW-4.4').State | Should -Be 'Satisfied'
         (Get-Verdict 'Test-TPControlPurviewCommCompliance'      'PVW-2.2').State | Should -Be 'Satisfied'
         (Get-Verdict 'Test-TPControlPurviewInfoBarriers'        'PVW-2.3').State | Should -Be 'Satisfied'
+    }
+
+    Context 'PVW-4.2 judges the policy that keeps each record (Learn: blank means all, a lower Priority wins, custom outranks the default)' {
+        BeforeAll {
+            function script:Ret([string] $Name, [int] $Priority, [string] $Duration, [string[]] $RecordTypes = @(), [string[]] $Operations = @(), [string[]] $UserIds = @()) {
+                [pscustomobject]@{ Name = $Name; Priority = $Priority; RetentionDuration = $Duration; RecordTypes = $RecordTypes; Operations = $Operations; UserIds = $UserIds }
+            }
+            # Licensing as the license gate reads it: AAD-Inventory SubscribedSkus with service plans.
+            function script:Pvw42([object[]] $Rows, [ValidateSet('Premium', 'Standard', 'Unread')] [string] $Licensing = 'Premium') {
+                $c = $script:Full.Clone()
+                $c['Get-UnifiedAuditLogRetentionPolicy'] = { $Rows }.GetNewClosure()
+                $r = Invoke-Purview $c
+                $plans = if ($Licensing -eq 'Premium') { @('EXCHANGE_S_ENTERPRISE', 'M365_ADVANCED_AUDITING') } else { @('EXCHANGE_S_ENTERPRISE') }
+                if ($Licensing -ne 'Unread') {
+                    Set-TPRawData -Key 'AAD-Inventory' -Data ([ordered]@{ CollectorId = 'AAD-Inventory'; CollectedAt = '2026-12-10T00:00:00Z'; Success = $true
+                        Data = @{ SubscribedSkus = @(@{ SkuPartNumber = 'TEST_SKU'; SkuId = '00000000-0000-4000-8000-000000000042'; ServicePlans = $plans }) } })
+                }
+                $f = Get-Verdict 'Test-TPControlPurviewAuditRetention' 'PVW-4.2'
+                [pscustomobject]@{ Raw = $r; Finding = $f }
+            }
+        }
+        It 'a one-year policy scoped to one user, one record type and one activity is not a pass (was: Satisfied)' {
+            $f = (Pvw42 @((Ret 'One user' 10 'TwelveMonths' @('MicrosoftTeams') @('MemberAdded') @('one.user@contoso.com')))).Finding
+            $f.State  | Should -Be 'Partial' -Because 'only that user''s Teams MemberAdded records are kept a year; the default decides the rest'
+            $f.Detail | Should -Match 'Audit \(Premium\) default'
+            $f.Detail | Should -Match 'record types MicrosoftTeams; activities MemberAdded; 1 named user'
+        }
+        It 'the collector keeps a count of UserIds, not the addresses' {
+            $r = (Pvw42 @((Ret 'One user' 10 'TwelveMonths' @('MicrosoftTeams') @() @('one.user@contoso.com', 'two@contoso.com')))).Raw
+            $row = @($r.Data.AuditRetentionPolicies)[0]
+            $row.UserCount | Should -Be 2
+            ($row | ConvertTo-Json -Compress) | Should -Not -Match 'contoso\.com'
+        }
+        It 'an all-scope one-year policy behind a shorter higher-priority one is Partial and names the carve-out (was: Satisfied)' {
+            $f = (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 1 'ThreeMonths' @('ExchangeItem')))).Finding
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Mail 90 \(Priority 1, 90 days, record types ExchangeItem\)'
+        }
+        It 'a shorter policy of LOWER priority than the all-scope one changes nothing' {
+            (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 50 'ThreeMonths' @('ExchangeItem')))).Finding.State | Should -Be 'Satisfied'
+        }
+        It 'an all-scope policy shorter than a year outranks the default and is a Gap' {
+            $f = (Pvw42 @((Ret 'All 6m' 5 'SixMonths'))).Finding
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'kept 180 days'
+        }
+        It 'no custom policy with Audit (Premium) is Partial: the default keeps four workloads a year (owner, 2026-12-10; was: Gap)' {
+            $f = (Pvw42 @()).Finding
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Exchange, SharePoint, OneDrive and Microsoft Entra'
+            $f.Detail | Should -Match '180 days'
+        }
+        It 'no custom policy without Audit (Premium) is a Gap at the 180-day Standard default' {
+            (Pvw42 @() -Licensing Standard).Finding.State | Should -Be 'Gap'
+        }
+        It 'no custom policy with the subscriptions unread is not assessed, never credited with the Premium default' {
+            $f = (Pvw42 @() -Licensing Unread).Finding
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'subscriptions were not read'
+        }
+        It 'a duration not mapped to days is not assessed when it decides the verdict (was: Gap)' {
+            (Pvw42 @((Ret 'All 3y' 5 'ThreeYears'))).Finding.State | Should -Be 'NotApplicable'
+            (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Odd' 1 'SevenDays' @('ExchangeItem')))).Finding.State | Should -Be 'NotApplicable'
+        }
+        It 'a row read without its priority or scope (an older results file) is not assessed, never a pass' {
+            $c = $script:Full.Clone()
+            $c['Get-UnifiedAuditLogRetentionPolicy'] = { @([pscustomobject]@{ Name = 'All 1y'; RetentionDuration = 'TwelveMonths'; RecordTypes = @() }) }
+            $r = Invoke-Purview $c
+            @($r.Data.AuditRetentionPolicies)[0].Keys | Should -Not -Contain 'Priority' -Because 'a field the cmdlet did not return is left out, not defaulted'
+            $f = Get-Verdict 'Test-TPControlPurviewAuditRetention' 'PVW-4.2'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'without their priority, users or activities'
+        }
     }
 
     It 'when every Security & Compliance query fails, none of them claims anything' {

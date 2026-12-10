@@ -728,7 +728,18 @@ function Test-TPControlPurviewAuditPremium {
         -AffectedObjects $(if ($affected.Count -gt 0) { $affected } else { $null })
 }
 
-# ── PVW-4.2 Audit Log Retention Extended Beyond 90 Days ──────────────────────
+# ── PVW-4.2 Audit Log Retention Policy Extends to 1 Year or More ────────────
+# Which policy keeps an audit record is decided by priority (Learn, "Manage
+# audit log retention policies"): every custom policy outranks the default, a
+# lower Priority number wins, and a blank Users, Record type or Activities box
+# means all. So a one-year policy proves one-year retention for every record
+# only when it covers all users, record types and activities and no
+# higher-priority policy keeps some records for less. Without such a policy
+# the Audit (Premium) default decides: Exchange, SharePoint, OneDrive and
+# Microsoft Entra records of users with the plan for a year, everything else
+# 180 days, which is part-way (owner's decision 2026-12-10: Partial). A policy
+# read without its priority or scope, or with a duration not mapped to days,
+# leaves the verdict not assessed whenever it could decide it.
 function Test-TPControlPurviewAuditRetention {
     [CmdletBinding()] param()
     $cid = 'PVW-4.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
@@ -743,14 +754,90 @@ function Test-TPControlPurviewAuditRetention {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail (Get-TPSectionNotCollectedDetail -Raw $pvw -Section 'AuditRetentionPolicies' -CollectorSource 'Purview-AuditRetentionPolicies')
         return
     }
-    $retentionPolicies = @($pvw.Data['AuditRetentionPolicies'] ?? @())
-    $longTerm = @($retentionPolicies | Where-Object { [int]($_.RetentionDays ?? 0) -ge 365 })
-    if ($longTerm.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($longTerm.Count) audit log retention policy(ies) extending logs ≥365 days."
-    } else {
-        # Not configured is a Gap (the default retention is what the control
-        # asks to extend), not half credit.
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No audit log retention policy keeps records for a year or more. The default policy applies: 180 days with Audit (Standard); with Audit (Premium), Exchange, SharePoint and Entra records are kept one year and everything else 180 days. Breaches discovered later than that cannot be investigated.' -Remediation $ctrl.Remediation
+    $policies = @(@(Get-TPObjectField -Item $pvw.Data -Key 'AuditRetentionPolicies' -Default @()) | Where-Object { $_ })
+    $required = 'A custom audit log retention policy of one year or more for all users, record types and activities, with no higher-priority policy keeping any records for less'
+    $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'Name' -Default '?') }
+    $daysOf = { param($p) $d = Get-TPObjectField -Item $p -Key 'RetentionDays' -Default $null; if ($null -eq $d -or "$d" -eq '') { $null } else { [int]$d } }
+    $prioOf = { param($p) [int](Get-TPObjectField -Item $p -Key 'Priority' -Default 0) }
+    $listOf = { param($p, [string] $k) @(@(Get-TPObjectField -Item $p -Key $k -Default @()) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ }) }
+    $scopeOf = { param($p)
+        $parts = @()
+        $rt = @(& $listOf $p 'RecordTypes'); $op = @(& $listOf $p 'Operations')
+        $uc = [int](Get-TPObjectField -Item $p -Key 'UserCount' -Default 0)
+        if ($rt.Count -gt 0) { $parts += "record types $($rt -join ', ')" }
+        if ($op.Count -gt 0) { $parts += "activities $($op -join ', ')" }
+        if ($uc -gt 0) { $parts += "$uc named user(s)" }
+        if ($parts.Count -eq 0) { 'all users, record types and activities' } else { $parts -join '; ' } }
+    $isAll = { param($p) (& $scopeOf $p) -eq 'all users, record types and activities' }
+    $describe = { param($p)
+        $d = & $daysOf $p
+        $len = if ($null -eq $d) { "$([string](Get-TPObjectField -Item $p -Key 'RetentionDuration' -Default '')), a duration not mapped to days" } else { "$d days" }
+        "$(& $nameOf $p) (Priority $(& $prioOf $p), $len, $(& $scopeOf $p))" }
+
+    # Not read is not a pass: a row without its priority or scope (a results
+    # file from before they were collected, or a cmdlet that did not return
+    # them) could be the policy that shortens or extends any record.
+    $unread = @($policies | Where-Object { -not ((Test-TPFieldPresent -Item $_ -Key 'Priority') -and (Test-TPFieldPresent -Item $_ -Key 'Operations') -and (Test-TPFieldPresent -Item $_ -Key 'UserCount')) })
+    if ($unread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "$($unread.Count) audit log retention policy(ies) were read without their priority, users or activities ($((@($unread | ForEach-Object { & $nameOf $_ })) -join ', ')), so which policy keeps which audit records is not known; not assessed. A results file from before these fields were collected reads this way."
+        return
+    }
+
+    $byPriority = @($policies | Sort-Object { & $prioOf $_ })
+    $broad = @($byPriority | Where-Object { & $isAll $_ }) | Select-Object -First 1
+    if ($broad) {
+        $bd = & $daysOf $broad
+        $higher = @($byPriority | Where-Object { (& $prioOf $_) -lt (& $prioOf $broad) })
+        if ($null -eq $bd) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "The highest-priority policy covering all users, record types and activities, $(& $describe $broad), has a duration this tool does not map to days, so how long it keeps audit records is not known; not assessed."
+            return
+        }
+        if ($bd -lt 365) {
+            Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+                -Detail "$(& $describe $broad) is the highest-priority policy covering every audit record. A custom policy takes priority over the one-year Audit (Premium) default, so audit records no higher-priority policy matches are kept $bd days. Breaches discovered later than that cannot be investigated." `
+                -CurrentValue (& $describe $broad) -RequiredValue $required -Remediation $ctrl.Remediation
+            return
+        }
+        $short   = @($higher | Where-Object { $d = & $daysOf $_; $null -ne $d -and $d -lt 365 })
+        $unknown = @($higher | Where-Object { $null -eq (& $daysOf $_) })
+        if ($short.Count -gt 0) {
+            $names = @($short | ForEach-Object { & $describe $_ }) -join '; '
+            Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+                -Detail "$(& $describe $broad) keeps audit records of all users, record types and activities for $bd days, but higher-priority policies keep the records they match for less than a year: $names." `
+                -CurrentValue "$(& $describe $broad); shorter, higher priority: $names" -RequiredValue $required -Remediation $ctrl.Remediation
+            return
+        }
+        if ($unknown.Count -gt 0) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "$(& $describe $broad) keeps audit records of all users, record types and activities for $bd days, but higher-priority policies have a duration this tool does not map to days ($((@($unknown | ForEach-Object { & $describe $_ })) -join '; ')), so whether they keep some records for less is not known; not assessed."
+            return
+        }
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "$(& $describe $broad) keeps audit records of all users, record types and activities for $bd days, and no higher-priority policy keeps any for less. Records are kept beyond 180 days only for users who hold an Audit (Premium) license (PVW-4.1 names any enabled member who does not)." `
+            -CurrentValue (& $describe $broad)
+        return
+    }
+
+    # No policy covers every record, so the default decides for every record
+    # no custom policy matches. What the default keeps depends on the license.
+    $others = if ($policies.Count -gt 0) { " Custom policies, each for the records it matches: $((@($byPriority | ForEach-Object { & $describe $_ })) -join '; ')." } else { ' No custom audit log retention policy was found.' }
+    switch (Get-TPControlLicenseStatus -ControlId $cid) {
+        'Met' {
+            Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+                -Detail "No custom policy keeps every audit record for a year. The Audit (Premium) default keeps Exchange, SharePoint, OneDrive and Microsoft Entra records of users with an Audit (Premium) license for one year and every other record for 180 days, so investigations of other workloads, and of users without the license, stop at 180 days.$others" `
+                -CurrentValue "Audit (Premium) default; $($policies.Count) custom policy(ies), none for all users, record types and activities" -RequiredValue $required -Remediation $ctrl.Remediation
+        }
+        'NotMet' {
+            Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+                -Detail "No subscription in this tenant carries the Audit (Premium) plan, so audit records are kept for the 180-day Audit (Standard) default, and no custom policy keeps every record for a year.$others" `
+                -CurrentValue 'Audit (Standard) default, 180 days' -RequiredValue $required -Remediation $ctrl.Remediation
+        }
+        default {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "No custom policy keeps every audit record for a year, and the tenant's subscriptions were not read, so whether the Audit (Premium) one-year default applies is not known; not assessed.$others"
+        }
     }
 }
 
