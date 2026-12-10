@@ -91,6 +91,29 @@ Describe 'DNS-2.x evaluators read what the DNS collector actually writes' {
         (Verdict 'Test-TPControlDNSCertTransparency' 'DNS-2.4').State | Should -Not -Be 'NotApplicable'
     }
 
+    It 'DNS-2.2 / 2.3 / 2.4: a $null domain entry is not assessed, and the domains after it are still judged (was: the evaluator threw and dropped them)' -TestCases @(
+        @{ Fn = 'Test-TPControlDNSCAA';              Cid = 'DNS-2.2' }
+        @{ Fn = 'Test-TPControlDNSTLSCertExpiry';    Cid = 'DNS-2.3' }
+        @{ Fn = 'Test-TPControlDNSCertTransparency'; Cid = 'DNS-2.4' }
+    ) {
+        param($Fn, $Cid)
+        $good = Collect @{ 'shape.test|CAA' = @{ Outcome = 'Answered'; Records = @('0 issue "digicert.com"') } }
+        $good.TLSCerts['MailHost'] = @{ Hostname = 'mx.shape.test'; DaysUntilExpiry = 3 }
+        $good.CTLog.TotalCerts = 1; $good.CTLog.Issuers = @("C=US, O=Let's Encrypt, CN=R3"); $good.CTLog.QueryError = $null
+        $domains = [ordered]@{ 'bad.test' = $null; 'shape.test' = $good }
+        Clear-TPState
+        Set-TPRawData -Key 'DNS-EmailRecords' -Data ([ordered]@{ Success = $true; Data = [ordered]@{ DomainCount = 2; Domains = $domains } })
+        Clear-TPFindings
+        & $Fn 3>$null | Out-Null
+        $mine = @(Get-TPFindings | Where-Object ControlId -eq $Cid)
+        $bad = @($mine | Where-Object { $_.Title -like '*: bad.test' })
+        $bad.Count | Should -Be 1
+        $bad[0].State  | Should -Be 'NotApplicable'
+        $bad[0].Detail | Should -Match "No DNS results were recorded for 'bad.test'"
+        @($mine | Where-Object { $_.Title -like '*: shape.test' -and $_.State -ne 'NotApplicable' }).Count | Should -BeGreaterThan 0
+        @($mine | Where-Object { $_.State -eq 'Error' }).Count | Should -Be 0
+    }
+
     It 'DNS-2.4 judges the issuers of certificates still valid; a CA seen only on expired certificates is history, not a finding (was: Partial for a 2005 VeriSign certificate)' {
         $d = Collect @{}
         $d.CTLog.TotalCerts = 5; $d.CTLog.QueryError = $null
