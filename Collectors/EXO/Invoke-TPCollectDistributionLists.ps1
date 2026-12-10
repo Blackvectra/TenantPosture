@@ -60,17 +60,10 @@ function Test-TPDlThrottleMessage {
     return [bool]($Message -match '(?i)throttl|too many requests|\b429\b|rate.?limit|server is busy|temporarily unavailable|exceeded .{0,40}(quota|limit)')
 }
 
-# Whether an object carries a property or key at all. Exchange and the EXO module
-# OMIT optional properties rather than nulling them, so "absent" and "empty" are
-# different answers and only the caller knows which one matters.
-function Test-TPDlHasField {
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([AllowNull()] $Item, [Parameter(Mandatory)] [string] $Key)
-    if ($null -eq $Item) { return $false }
-    if ($Item -is [System.Collections.IDictionary]) { return [bool]$Item.Contains($Key) }
-    return ($null -ne $Item.PSObject.Properties[$Key])
-}
+# Whether an object carries a property or key at all is Test-TPFieldPresent's
+# (Lib/Get-TPObjectField.ps1). Exchange and the EXO module OMIT optional
+# properties rather than nulling them, so "absent" and "empty" are different
+# answers and only the caller knows which one matters.
 
 # Strings out of a multi-valued property, dropping empties and keeping order.
 function ConvertTo-TPDlStringList {
@@ -291,7 +284,7 @@ function Invoke-TPCollectDistributionLists {
             $allowedSeen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             $allowedKnown = $false
             foreach ($ak in 'AcceptMessagesOnlyFromSendersOrMembers', 'AcceptMessagesOnlyFrom', 'AcceptMessagesOnlyFromDLMembers') {
-                if (-not (Test-TPDlHasField -Item $g -Key $ak)) { continue }
+                if (-not (Test-TPFieldPresent -Item $g -Key $ak)) { continue }
                 $allowedKnown = $true
                 foreach ($allowedEntry in @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $g -Key $ak -Default $null))) { if ($allowedSeen.Add($allowedEntry)) { $allowed.Add($allowedEntry) } }
             }
@@ -307,14 +300,14 @@ function Invoke-TPCollectDistributionLists {
                 Owners                             = @($owners)
                 OwnerCount                         = $owners.Count
                 # Exchange omits a property it does not return; absent is not the same as empty, so these say which.
-                OwnersKnown                        = (Test-TPDlHasField -Item $g -Key 'ManagedBy')
+                OwnersKnown                        = (Test-TPFieldPresent -Item $g -Key 'ManagedBy')
                 # $null means Exchange did not return the setting: not read, never defaulted to the safe value.
                 RequireSenderAuthenticationEnabled = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'RequireSenderAuthenticationEnabled' -Default $null)
                 AllowedSenders                     = @($allowed)
                 AllowedSendersKnown                = $allowedKnown
                 ModerationEnabled                  = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'ModerationEnabled' -Default $null)
                 ModeratedBy                        = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $g -Key 'ModeratedBy' -Default $null))
-                ModeratedByKnown                   = (Test-TPDlHasField -Item $g -Key 'ModeratedBy')
+                ModeratedByKnown                   = (Test-TPFieldPresent -Item $g -Key 'ModeratedBy')
                 MemberJoinRestriction              = $(if ($joinRaw) { $joinRaw } else { $null })
                 MemberDepartRestriction            = $(if ($departRaw) { $departRaw } else { $null })
                 HiddenFromAddressListsEnabled      = ConvertTo-TPTriStateBool -Value (Get-TPObjectField -Item $g -Key 'HiddenFromAddressListsEnabled' -Default $null)
@@ -409,7 +402,7 @@ function Invoke-TPCollectDistributionLists {
                     SetSCL                      = $(if ($sclParsed) { $scl } else { $null })
                     # Conditions is always returned by Exchange; its absence means the conditions were not read,
                     # which is different from a rule that has none.
-                    ConditionsKnown             = (Test-TPDlHasField -Item $r -Key 'Conditions')
+                    ConditionsKnown             = (Test-TPFieldPresent -Item $r -Key 'Conditions')
                     Predicates                  = @($predicates)
                     SenderDomainIs              = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $r -Key 'SenderDomainIs' -Default $null))
                     SenderIpRanges              = @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $r -Key 'SenderIpRanges' -Default $null))
@@ -503,7 +496,7 @@ function Invoke-TPCollectDistributionLists {
                 $ruleRows = @(@($rulesRaw) | ForEach-Object {
                     # A HasExceptions that is present but not a readable boolean stays $null (not read); Get-TPInForcePolicies
                     # credits a rule with covering everyone only on an explicit $false.
-                    $hasExc = if (Test-TPDlHasField -Item $_ -Key 'HasExceptions') { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $null) }
+                    $hasExc = if (Test-TPFieldPresent -Item $_ -Key 'HasExceptions') { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'HasExceptions' -Default $null) }
                               else { [bool]@(@(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default $null)) + @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default $null)) + @(ConvertTo-TPDlStringList -Value (Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default $null))).Count }
                     [ordered]@{
                         Name                      = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')

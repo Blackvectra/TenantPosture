@@ -18,6 +18,8 @@ function Invoke-TPCollectDefender {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'Defender-Policies'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success    = $false
         Timestamp  = [DateTime]::UtcNow.ToString('o')
         Data       = @{}
@@ -283,8 +285,7 @@ function Invoke-TPCollectDefender {
                 if ($v -is [bool]) { $v } elseif ([string]$v -in @('True', 'False')) { [string]$v -eq 'True' } else { $null } }
             # An address list: $null when the property was not returned, else the non-blank entries.
             $rspList = { param([string] $k)
-                $present = if ($rsp -is [System.Collections.IDictionary]) { $rsp.Contains($k) } else { $null -ne $rsp.PSObject.Properties[$k] }
-                if (-not $present) { return $null }
+                if (-not (Test-TPFieldPresent -Item $rsp -Key $k)) { return $null }
                 ,@(@(Get-TPObjectField -Item $rsp -Key $k -Default @()) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ }) }
             if ($null -eq $rsp) {
                 $result.Data['ReportSubmissionPolicy'] = @{ Available = $true; Exists = $false }

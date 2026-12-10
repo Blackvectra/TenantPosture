@@ -61,20 +61,15 @@ function Invoke-TPCAWhatIfEvaluation {
     # policy applies": MT.1034 passes on an empty list, so an unread shape
     # (no value collection, a row without policyApplies, a next page this
     # action is not documented to return) throws and the collector records
-    # the sign-in as not read.
-    $hasField = {
-        param($Item, [string] $Key)
-        if ($null -eq $Item) { return $false }
-        if ($Item -is [System.Collections.IDictionary]) { return [bool]$Item.Contains($Key) }
-        return ($null -ne $Item.PSObject.Properties[$Key])
-    }
-    if (-not (& $hasField $resp 'value')) { throw 'The What If evaluation returned no value collection; the result was not read.' }
+    # the sign-in as not read. Presence is Test-TPFieldPresent's
+    # (Lib/Get-TPObjectField.ps1), whatever the field's value.
+    if (-not (Test-TPFieldPresent -Item $resp -Key 'value')) { throw 'The What If evaluation returned no value collection; the result was not read.' }
     if ($null -ne (Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default $null)) { throw 'The What If evaluation returned a further page, which this action is not documented to return; the result was not read.' }
 
     $rows = [System.Collections.Generic.List[object]]::new()
     foreach ($r in @(Get-TPObjectField -Item $resp -Key 'value' -Default @())) {
         if ($null -eq $r) { continue }
-        if (-not (& $hasField $r 'policyApplies')) { throw 'A What If result row carried no policyApplies; the result was not read.' }
+        if (-not (Test-TPFieldPresent -Item $r -Key 'policyApplies')) { throw 'A What If result row carried no policyApplies; the result was not read.' }
         # appliedPoliciesOnly asks for the policies that apply; policyApplies is
         # checked again so a response that lists every policy is read right.
         if ((Get-TPObjectField -Item $r -Key 'policyApplies' -Default $false) -ne $true) { continue }
