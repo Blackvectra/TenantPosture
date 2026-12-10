@@ -219,9 +219,7 @@ function Get-TPCAGuestScope {
     # when absent the selected types are not limited to some organizations.
     $kind = [string](Get-TPObjectField -Item $Scope -Key 'ExternalTenantsMembershipKind' -Default '')
     if ($kind -ne 'enumerated') { return @{ Types = $types; AllTenants = $true; Tenants = @(); TenantsKnown = $true } }
-    $hasMembers = $false
-    if ($Scope -is [System.Collections.IDictionary]) { $hasMembers = $Scope.Contains('ExternalTenantsMembers') }
-    else { $hasMembers = $null -ne $Scope.PSObject.Properties['ExternalTenantsMembers'] }
+    $hasMembers = Test-TPFieldPresent -Item $Scope -Key 'ExternalTenantsMembers'
     $members = @(@(Get-TPObjectField -Item $Scope -Key 'ExternalTenantsMembers' -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
     return @{ Types = $types; AllTenants = $false; Tenants = $members; TenantsKnown = ($hasMembers -and $members.Count -gt 0) }
 }

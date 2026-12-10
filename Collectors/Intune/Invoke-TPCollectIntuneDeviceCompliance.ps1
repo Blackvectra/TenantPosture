@@ -30,10 +30,7 @@ function Get-TPComplianceActionList {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowNull()] $Policy)
-    $present = $false
-    if ($Policy -is [System.Collections.IDictionary]) { $present = $Policy.Contains('scheduledActionsForRule') }
-    elseif ($null -ne $Policy) { $present = $null -ne $Policy.PSObject.Properties['scheduledActionsForRule'] }
-    if (-not $present) { return @{ Read = $false; Actions = @() } }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'scheduledActionsForRule')) { return @{ Read = $false; Actions = @() } }
     $list = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($rule in @(Get-TPObjectField -Item $Policy -Key 'scheduledActionsForRule' -Default @())) {
         if ($null -eq $rule) { continue }
@@ -59,14 +56,8 @@ function Get-TPExpandedAssignmentState {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [Alias('Item')] [AllowNull()] $Policy)
     if ($null -eq $Policy) { return $null }
-    if ($Policy -is [System.Collections.IDictionary]) {
-        if (-not $Policy.Contains('assignments')) { return $null }
-        $list = $Policy['assignments']
-    } else {
-        $prop = $Policy.PSObject.Properties['assignments']
-        if ($null -eq $prop) { return $null }
-        $list = $prop.Value
-    }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     if ($null -eq $list) { return $null }
     return (@($list | Where-Object { $_ }).Count -gt 0)
 }
@@ -86,20 +77,9 @@ function Get-TPAssignmentTargetScope {
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
     param([Parameter(Mandatory, Position = 0)] [AllowNull()] $Policy)
     if ($null -eq $Policy) { return $null }
-    if ($Policy -is [System.Collections.IDictionary]) {
-        if (-not $Policy.Contains('assignments')) { return $null }
-        $list = $Policy['assignments']
-    } else {
-        $prop = $Policy.PSObject.Properties['assignments']
-        if ($null -eq $prop) { return $null }
-        $list = $prop.Value
-    }
+    # $null when 'assignments' is missing or null; an empty list stays an empty list.
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     if ($null -eq $list) { return $null }
-    $has = {
-        param($o, [string] $k)
-        if ($o -is [System.Collections.IDictionary]) { return $o.Contains($k) }
-        return ($null -ne $o -and $null -ne $o.PSObject.Properties[$k])
-    }
     # The state that reaches the most of one all-* target kind wins when it appears twice.
     $rank = @{ None = 0; Filtered = 1; FilterUnread = 2; Unfiltered = 3 }
     $out = [ordered]@{ AllUsers = 'None'; AllDevices = 'None'; IncludedGroups = 0; ExclusionGroups = 0; OtherTargets = 0 }
@@ -117,7 +97,7 @@ function Get-TPAssignmentTargetScope {
         $filterId   = [string](Get-TPObjectField -Item $t -Key 'deviceAndAppManagementAssignmentFilterId' -Default '')
         $filterType = [string](Get-TPObjectField -Item $t -Key 'deviceAndAppManagementAssignmentFilterType' -Default '')
         $state = if ($filterId -or ($filterType -and $filterType -ne 'none')) { 'Filtered' }
-                 elseif (-not (& $has $t 'deviceAndAppManagementAssignmentFilterType')) { 'FilterUnread' }
+                 elseif (-not (Test-TPFieldPresent -Item $t -Key 'deviceAndAppManagementAssignmentFilterType')) { 'FilterUnread' }
                  else { 'Unfiltered' }
         if ($rank[$state] -gt $rank[$out[$kind]]) { $out[$kind] = $state }
     }
@@ -611,14 +591,8 @@ function Get-TPComplianceInclusionCount {
     [CmdletBinding()]
     param([AllowNull()] $Policy)
     if ($null -eq $Policy) { return $null }
-    if ($Policy -is [System.Collections.IDictionary]) {
-        if (-not $Policy.Contains('assignments')) { return $null }
-        $list = $Policy['assignments']
-    } else {
-        $prop = $Policy.PSObject.Properties['assignments']
-        if ($null -eq $prop) { return $null }
-        $list = $prop.Value
-    }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     return @(@($list) | Where-Object { $null -ne $_ } | Where-Object {
             # '@odata.type' is read by name: Get-TPNestedProperty splits on dots.
             $t = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $_ -Key 'target' -Default $null) -Key '@odata.type' -Default '')
