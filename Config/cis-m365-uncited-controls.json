@@ -12,7 +12,7 @@
     "AAD-3.4": "PIM activation justification; no v7 recommendation audits it.",
     "AAD-3.6": "PIM maximum activation duration <= 8 hours; no v7 recommendation audits activation duration.",
     "AAD-6.2": "Closest 5.1.5.1: the evaluator scores Satisfied when ManagePermissionGrantsForSelf.microsoft-user-default-low is assigned (\"limited to low-impact permissions from verified publishers\"), and 5.1.5.1 fails the audit if -low (or -legacy) is present.",
-    "AAD-8.1": "Always NotApplicable manual review of PIM alerts; no v7 recommendation covers PIM alerts.",
+    "AAD-8.1": "Judges whether four PIM security alerts for Microsoft Entra roles are enabled (stale accounts, unused roles, roles assigned outside PIM, too many Global Administrators); no v7 recommendation covers PIM alerts.",
     "AAD-8.2": "Closest 5.3.3: Satisfied when any one access review that targets roles is in an active status; R requires a review for each of 6 named privileged roles, Eligible and Active scope, monthly or more frequent, <= 14 days, auto-apply, defaultDecision None, reminders and justification.",
     "AAD-9.2": "Checks that a passwordless method (FIDO2, Authenticator phone sign-in or CBA) is enabled; no v7 recommendation requires passwordless availability (5.2.3.5 is about disabling weak methods).",
     "AAD-10.1": "Closest 5.2.2.6: Satisfied for any enabled CA policy with any UserRiskLevels value, with no check of users, applications, the high level, the grant (passwordChange + mfa) or sign-in frequency everyTime.",

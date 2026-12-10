@@ -129,7 +129,7 @@ The old rule id no longer exists and the migrated range does not describe what t
 
 | NRG control | ScubaGear rule | Strength | Previously cited | Note |
 |---|---|---|---|---|
-| AAD-8.1 PIM Alerts Configured | `MS.AAD.7.7v1` | SHALL | same | NRG cannot read PIM alert configuration; the control is manual. |
+| AAD-8.1 PIM Alerts Configured | `MS.AAD.7.7v1` | SHALL | same | NRG reads whether four PIM security alerts are enabled (beta roleManagementAlerts); whether that matches this policy's requirement has not been reviewed, so the relation stays Manual. |
 | PPL-2.2 Power Automate Governance Policy Active | `MS.POWERPLATFORM.1.1v1` | SHALL | same | No documented setting; the NRG control requires manual verification. |
 | PVW-3.1 Audit Logs Exported to SIEM | `MS.SECURITYSUITE.4.2v1` | SHOULD | `MS.DEFENDER.5.2v1` (migrated) | SIEM export is not readable from Microsoft 365; the NRG control is manual. |
 

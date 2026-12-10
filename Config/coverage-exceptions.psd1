@@ -25,12 +25,10 @@
     Exceptions = @(
         # ── Manual: no supported read surface ────────────────────────────────
         @{ ControlId = 'DEF-3.3'; Kind = 'Manual'; Reason = 'Defender for Cloud Apps connection status has no supported Graph/EXO read API.' }
-        @{ ControlId = 'AAD-8.1'; Kind = 'Manual'; Reason = 'PIM alert configuration is not reliably readable across tenant PIM tiers.' }
         @{ ControlId = 'PVW-3.1'; Kind = 'Manual'; Reason = 'SIEM/audit export configuration has no supported read API.' }
         @{ ControlId = 'AAD-5.2'; Kind = 'Manual'; Reason = 'The number of methods required to reset a password lives in the legacy SSPR policy, which has no supported read API.' }
         @{ ControlId = 'PPL-3.4'; Kind = 'Manual'; Reason = 'Copilot Studio agent publishing channels are not exposed by Graph; an app registration publisherDomain is the tenant domain, not a channel.' }
         @{ ControlId = 'PPL-4.7'; Kind = 'Manual'; Reason = 'Whether a Model Context Protocol server was reviewed and approved is recorded nowhere the tool can read: MCP tools found are listed for manual review (never a pass or a Gap), and Satisfied is reported only when every environment was read and no MCP tool exists.' }
-        @{ ControlId = 'AAD-10.3'; Kind = 'Manual'; Reason = 'Break-glass sign-in alerting is configured in Sentinel / Defender XDR / Azure Monitor, which the assessment does not read.' }
         @{ ControlId = 'PVW-3.3'; Kind = 'Manual'; Reason = 'Purview Compliance Manager score has no supported programmatic read API.' }
         @{ ControlId = 'PVW-2.4'; Kind = 'Manual'; Reason = 'Insider Risk Management policies are not exposed through the Security & Compliance PowerShell or Graph surfaces this tool reads.' }
         @{ ControlId = 'TMS-2.1'; Kind = 'Manual'; Reason = 'Retired by Microsoft: Skype consumer interoperability with Teams ended May 5, 2025 and AllowPublicUsers no longer has any effect, so there is nothing to score.' }

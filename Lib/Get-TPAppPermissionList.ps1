@@ -22,6 +22,11 @@
 # Policy.Read.All only for delegated access; its application permission is
 # Policy.Read.DeviceConfiguration (Microsoft Learn, "Get
 # deviceRegistrationPolicy", Permissions).
+#
+# RoleManagementAlert.Read.Directory (AAD-8.1, PIM alerts) and
+# CustomDetection.Read.All (AAD-10.3, Defender XDR custom detection rules) are
+# the least privileged application permissions for those reads; the ReadWrite
+# variants are never requested.
 function Get-TPAppPermissionList {
     [CmdletBinding()] param()
     return @(
@@ -33,6 +38,7 @@ function Get-TPAppPermissionList {
         'DeviceManagementServiceConfig.Read.All', 'UserAuthenticationMethod.Read.All', 'SharePointTenantSettings.Read.All',
         'PrivilegedAccess.Read.AzureAD', 'TeamSettings.Read.All', 'Policy.Read.PermissionGrant',
         'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All',
+        'RoleManagementAlert.Read.Directory', 'CustomDetection.Read.All',
         'Policy.Read.DeviceConfiguration'
     )
 }

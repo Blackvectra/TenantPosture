@@ -20,6 +20,11 @@
       "Control": "TMS-2.6",
       "NotEstablished": "guest members of teams whose Microsoft 365 group lacks the Team provisioning value (some unused old teams), and the members of private and shared channels",
       "Reason": "TMS-2.6 finds teams by the Team value of their Microsoft 365 group's resourceProvisioningOptions and counts the guests among each team's members. Microsoft documents that certain unused old teams do not have that value set, so those teams are not listed or read. Private and shared channels keep their own member lists, which the assessment does not read. With channel meeting scheduling on, a pass therefore covers the teams read, and the finding names how many."
+    },
+    {
+      "Control": "AAD-10.3",
+      "NotEstablished": "alert rules on an emergency access account's sign-in configured in Microsoft Sentinel or Azure Monitor, and Defender XDR custom detection rules the signed-in account or app is not permitted to see",
+      "Reason": "AAD-10.3 reads Microsoft Defender XDR custom detection rules (Graph /security/rules/detectionRules) and matches each rule's query text against the emergency access accounts' object IDs and user principal names. Microsoft Sentinel analytics rules and Azure Monitor log search alert rules live in Azure Resource Manager, which the assessment does not read, and Microsoft documents that viewing a rule can need workload-specific Defender XDR read permissions beyond the Graph permission. AAD-10.3 is therefore Satisfied or Partial only from the rules read, and a tenant whose alert lives elsewhere is not assessed, never a Gap."
     }
   ]
 }

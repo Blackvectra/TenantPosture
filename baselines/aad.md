@@ -894,13 +894,13 @@ Keep two or more cloud-only (*.onmicrosoft.com) accounts permanently assigned Gl
 **License required:** Entra ID P2
 
 **Description:**
-PIM security alerts are configured to detect stale, redundant, and outside-PIM role assignments.
+The four PIM security alerts for Microsoft Entra roles that watch for stale, unused, outside-PIM and excess Global Administrator assignments are enabled: Potential stale accounts in a privileged role; Administrators aren't using their privileged roles; Roles are being assigned outside of Privileged Identity Management; There are too many Global Administrators.
 
 **Business risk:**
 Without PIM alerts, over-privileged accounts, dormant admins, and bypass assignments go undetected indefinitely.
 
 **Remediation:**
-PIM > Alerts > Review and enable: Roles assigned outside PIM, Redundant assignments, Stale assignments, Too many GA admins.
+In the Microsoft Entra admin center, open ID Governance > Privileged Identity Management > Microsoft Entra roles > Alerts > Settings and enable: Potential stale accounts in a privileged role; Administrators aren't using their privileged roles; Roles are being assigned outside of Privileged Identity Management; There are too many Global Administrators. Then review each active alert and resolve its incidents.
 
 **Framework mappings:**
 
@@ -1081,13 +1081,13 @@ Create dedicated cloud-only administrator accounts (for example on the .onmicros
 **License required:** Included (all plans)
 
 **Description:**
-Alerts are configured to notify immediately if break-glass accounts are used.
+An alert fires immediately on any sign-in by an emergency access (break-glass) account.
 
 **Business risk:**
 Break-glass accounts bypass all CA policies. Any use should be treated as an incident — either a genuine emergency or unauthorized access.
 
 **Remediation:**
-Create a Sentinel or Defender XDR alert rule for sign-in from break-glass account UPNs. Notify SOC immediately on any sign-in.
+Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules only, so an alert configured in Sentinel or Azure Monitor is confirmed manually.
 
 **Framework mappings:**
 

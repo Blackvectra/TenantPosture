@@ -55,17 +55,19 @@ Read each step's line:
 The run is read-only. Graph is called with GET only, except the Conditional Access What If
 evaluation, which changes nothing. Exchange, Purview and Teams are called with `Get-*` cmdlets only.
 
-**Graph (delegated).** The run requests 24 read scopes (`Get-TPGraphScopeList` in
+**Graph (delegated).** The run requests 26 read scopes (`Get-TPGraphScopeList` in
 `Lib/Connect-TPServices.ps1`, listed in `docs/agent/collection-and-evaluation.md#graph-scopes`).
 A delegated read is limited twice: by the scopes the tenant consented to, and by the signed-in
 account's directory role.
 
 - [ ] Consent once, as a Global Administrator or Privileged Role Administrator:
       `.\Grant-TPGraphConsent.ps1 -TenantDomain <tenant>.onmicrosoft.com`. Exit code 0 means every
-      scope is granted. Exit code 3 means some are still missing, and the script names them. Three
+      scope is granted. Exit code 3 means some are still missing, and the script names them. Five
       scopes are newer than older consents and need this re-consent: `AccessReview.Read.All`
-      (AAD-8.2), `IdentityRiskyServicePrincipal.Read.All` (AAD-11.3) and
-      `AttackSimulation.Read.All` (DEF-4.6).
+      (AAD-8.2), `IdentityRiskyServicePrincipal.Read.All` (AAD-11.3),
+      `AttackSimulation.Read.All` (DEF-4.6), `RoleManagementAlert.Read.Directory` (AAD-8.1) and
+      `CustomDetection.Read.All` (AAD-10.3). The signed-in account also needs a role that can read
+      the PIM alerts and the Defender XDR custom detection rules: Security Reader or Global Reader.
 - [ ] During the run, the Graph line prints "Graph permissions not granted in this tenant: ..."
       and "Not assessed until consented: <controls>" for anything still missing. Those controls
       are not assessed. They are neither passes nor failures.

@@ -395,11 +395,17 @@ Describe 'Identity controls report what the tenant is configured to do' {
             Set-TPRawData -Key 'AAD-IdentityGovernance' -Data (Bag @{ SSPRPolicy = @{ MethodsConfigured = @(@{ State = 'enabled' }, @{ State = 'enabled' }) }; BreakGlassIndicators = @(@{ PrincipalId = 'a'; CAExcluded = $true }, @{ PrincipalId = 'b'; CAExcluded = $true }) })
             # allowedToUseSSPR is the administrators' switch: with no per-user report AAD-5.1 is not assessed.
             (V 'Test-TPControlAADSSPR' 'AAD-5.1').State | Should -Be 'NotApplicable'
-            foreach ($p in @(@('Test-TPControlAADSSPRMethods','AAD-5.2'), @('Test-TPControlAADBreakGlassMonitoring','AAD-10.3'))) {
+            foreach ($p in @(,@('Test-TPControlAADSSPRMethods','AAD-5.2'))) {
                 $f = V $p[0] $p[1]
                 $f.State  | Should -Be 'NotApplicable' -Because $p[1]
                 $f.Detail | Should -Match 'requires manual verification'
             }
+            # AAD-10.3 judges detection rules, which this envelope (a results
+            # file from before that read) does not carry: two break-glass
+            # accounts alone are never a pass.
+            $f = V 'Test-TPControlAADBreakGlassMonitoring' 'AAD-10.3'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'were not read'
         }
     }
 

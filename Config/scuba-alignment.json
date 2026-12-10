@@ -297,7 +297,7 @@
       "Current": "MS.AAD.7.7v1",
       "Relation": "Manual",
       "RequirementStrength": "SHALL",
-      "Note": "NRG cannot read PIM alert configuration; the control is manual."
+      "Note": "NRG reads whether four PIM security alerts are enabled (beta roleManagementAlerts); whether that matches this policy's requirement has not been reviewed, so the relation stays Manual."
     },
     {
       "Control": "AAD-9.1",

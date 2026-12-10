@@ -303,17 +303,20 @@ $batchScopes = @(
     'TeamSettings.Read.All',
     'IdentityRiskyServicePrincipal.Read.All',
     'AttackSimulation.Read.All',
-    'AccessReview.Read.All'
+    'AccessReview.Read.All',
+    'RoleManagementAlert.Read.Directory',
+    'CustomDetection.Read.All'
 )
 try {
-    # Request the SAME 24 scopes as Connect-TPServices / CLAUDE.md. This one
+    # Request the SAME 26 scopes as Connect-TPServices / CLAUDE.md. This one
     # login must cover everything the per-client orchestrator needs, because the
     # orchestrator now REUSES this context instead of reconnecting (reconnecting
     # with a superset of scopes would trigger MSAL incremental-consent re-auth on
-    # every client). The two re-consent-only scopes
-    # (IdentityRiskyServicePrincipal / AttackSimulation) are requested here too so
-    # AAD-11.3 / DEF-4.6 collect in batch wherever the client tenant has granted
-    # them; where they haven't, those two controls simply report NotApplicable.
+    # every client). The re-consent-only scopes (IdentityRiskyServicePrincipal,
+    # AttackSimulation, AccessReview, RoleManagementAlert, CustomDetection) are
+    # requested here too so AAD-11.3 / DEF-4.6 / AAD-8.2 / AAD-8.1 / AAD-10.3
+    # collect in batch wherever the client tenant has granted them; where they
+    # haven't, those controls report NotApplicable naming the permission.
     Connect-MgGraph -Scopes $batchScopes -ContextScope Process -NoWelcome -ErrorAction Stop
     Write-Host '  [+] Graph authenticated' -ForegroundColor Green
 } catch {
