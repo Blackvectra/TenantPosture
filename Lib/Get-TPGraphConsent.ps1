@@ -9,7 +9,7 @@
 #
 # Data keys: sets 'Graph-Consent' (Data.Mode, Data.GrantedScopes,
 #   Data.MissingScopes). Written by Connect-TPServices after Graph connects;
-#   read by the AAD-8.2 / AAD-11.3 / DEF-4.6 evaluators.
+#   read by the AAD-8.2 / AAD-11.3 / DEF-4.6 / AAD-16.3 to AAD-16.7 evaluators.
 # Graph: none — reads Get-MgContext only.
 #
 # A scope counts as missing only when the token's scope list was actually
@@ -20,15 +20,34 @@
 # Scopes that need a one-time admin consent in each client tenant, and the
 # controls that go unassessed without them.
 $script:TPConsentScopes = [ordered]@{
-    'AccessReview.Read.All'                  = 'AAD-8.2'
-    'IdentityRiskyServicePrincipal.Read.All' = 'AAD-11.3'
-    'AttackSimulation.Read.All'              = 'DEF-4.6'
+    'AccessReview.Read.All'                  = @('AAD-8.2')
+    'IdentityRiskyServicePrincipal.Read.All' = @('AAD-11.3')
+    'AttackSimulation.Read.All'              = @('DEF-4.6')
+}
+
+# Application permissions with no delegated counterpart in the scope list,
+# compared only in app-only mode (a delegated token reads the same data under
+# a broader scope it already holds). Policy.Read.DeviceConfiguration: the
+# device registration policy accepts Policy.Read.All only for delegated access
+# (Get-TPAppPermissionList explains).
+$script:TPAppOnlyConsentScopes = [ordered]@{
+    'Policy.Read.DeviceConfiguration' = @('AAD-16.3', 'AAD-16.4', 'AAD-16.5', 'AAD-16.6', 'AAD-16.7')
 }
 
 function Get-TPConsentScopeMap {
-    [CmdletBinding()] param()
-    foreach ($k in $script:TPConsentScopes.Keys) {
-        [pscustomobject]@{ Scope = $k; ControlId = $script:TPConsentScopes[$k] }
+    <#
+    .SYNOPSIS
+        One row per consent-sensitive scope and control it blocks. -Mode AppOnly
+        adds the application-only permissions; the default is the delegated set.
+    #>
+    [CmdletBinding()]
+    param([ValidateSet('Delegated', 'AppOnly')] [string] $Mode = 'Delegated')
+    $maps = @($script:TPConsentScopes)
+    if ($Mode -eq 'AppOnly') { $maps += $script:TPAppOnlyConsentScopes }
+    foreach ($map in $maps) {
+        foreach ($k in $map.Keys) {
+            foreach ($cid in @($map[$k])) { [pscustomobject]@{ Scope = $k; ControlId = $cid } }
+        }
     }
 }
 
@@ -43,7 +62,7 @@ function Set-TPGraphConsentState {
     # Only the consent-sensitive scopes are compared in app-only mode: the app
     # registration grants application permissions whose names differ from the
     # delegated list (RoleManagement.Read.Directory vs RoleManagement.Read.All).
-    $compare = if ($Mode -eq 'AppOnly') { @($script:TPConsentScopes.Keys) } else { @(@($RequestedScopes) | Where-Object { $_ }) }
+    $compare = if ($Mode -eq 'AppOnly') { @(Get-TPConsentScopeMap -Mode AppOnly | ForEach-Object Scope | Select-Object -Unique) } else { @(@($RequestedScopes) | Where-Object { $_ }) }
     $missing = @()
     if ($granted.Count -gt 0) { $missing = @($compare | Where-Object { $granted -notcontains $_ }) }
     Set-TPRawData -Key 'Graph-Consent' -Data ([ordered]@{
@@ -60,10 +79,17 @@ function Set-TPGraphConsentState {
 }
 
 function Test-TPGraphScopeMissing {
+    # -Mode: true only when the run signed in that way. An application-only
+    # permission is never in a delegated token, which reads the same data
+    # under a broader scope, so its absence there means nothing.
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Scope)
+    param(
+        [Parameter(Mandatory)] [string] $Scope,
+        [ValidateSet('Delegated', 'AppOnly')] [string] $Mode
+    )
     $rec = Get-TPRawData -Key 'Graph-Consent'
     if (-not $rec -or -not (Get-TPObjectField -Item $rec -Key 'Success' -Default $false)) { return $false }
+    if ($Mode -and [string](Get-TPNestedProperty -Object $rec -Path 'Data.Mode' -Default '') -ne $Mode) { return $false }
     $granted = @(Get-TPNestedProperty -Object $rec -Path 'Data.GrantedScopes' -Default @())
     if ($granted.Count -eq 0) { return $false }
     return ($granted -notcontains $Scope)
