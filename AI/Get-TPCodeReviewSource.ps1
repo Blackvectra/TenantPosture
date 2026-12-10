@@ -359,8 +359,11 @@ function Get-TPCodeReviewTestIndex {
     <#
     .SYNOPSIS
         Every Pester It block in the tracked Testing/ scripts, indexed by each
-        control ID its text names: control ID -> blocks (Path, StartLine,
-        EndLine, Title, Text) in file and line order.
+        control ID its text or an enclosing Describe or Context title names:
+        control ID -> blocks (Path, StartLine, EndLine, Title, Scope, Text) in
+        file and line order. Scope is the enclosing Describe and Context
+        titles, outermost first: a suite often names the control there and
+        not in each It (TMS-2.6 in TP.TeamsTruth.Tests.ps1).
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Index)
@@ -376,8 +379,14 @@ function Get-TPCodeReviewTestIndex {
         foreach ($it in $its) {
             $count++
             $title = @($it.CommandElements | Select-Object -Skip 1 | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [System.Management.Automation.Language.ExpandableStringExpressionAst] } | Select-Object -First 1)
-            $block = [ordered]@{ Path = $rel; StartLine = $it.Extent.StartLineNumber; EndLine = $it.Extent.EndLineNumber; Title = $(if ($title.Count) { [string]$title[0].Value } else { '' }); Text = ($it.Extent.Text -replace "\r\n", "`n") }
-            $ids = @($rx.Matches($block.Text) | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+            $scope = [System.Collections.Generic.List[string]]::new()
+            for ($p = $it.Parent; $null -ne $p; $p = $p.Parent) {
+                if ($p -isnot [System.Management.Automation.Language.CommandAst] -or $p.GetCommandName() -notin @('Describe', 'Context')) { continue }
+                $st = @($p.CommandElements | Select-Object -Skip 1 | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [System.Management.Automation.Language.ExpandableStringExpressionAst] } | Select-Object -First 1)
+                if ($st.Count) { $scope.Insert(0, [string]$st[0].Value) }
+            }
+            $block = [ordered]@{ Path = $rel; StartLine = $it.Extent.StartLineNumber; EndLine = $it.Extent.EndLineNumber; Title = $(if ($title.Count) { [string]$title[0].Value } else { '' }); Scope = @($scope); Text = ($it.Extent.Text -replace "\r\n", "`n") }
+            $ids = @($rx.Matches((@($block.Text) + @($scope)) -join "`n") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
             foreach ($id in $ids) {
                 if (-not $byId.ContainsKey($id)) { $byId[$id] = [System.Collections.Generic.List[object]]::new() }
                 $byId[$id].Add($block)

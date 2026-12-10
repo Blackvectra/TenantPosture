@@ -12,7 +12,8 @@
 #   B (the first user block, cached for an hour): the workload's topic rules and
 #     the collector files that set the function's raw-data keys;
 #   C (not cached): the catalog entries, the function, the helpers it calls,
-#     the Pester It blocks naming its controls and the task.
+#     the Pester It blocks naming its controls (in the block or an enclosing
+#     Describe or Context title) and the task.
 #   Each part is capped by size and a cut is written into the request and
 #   recorded. Requests are ordered by part B, then function name, and two builds
 #   from one tree are byte-identical. It also estimates each request's
@@ -227,7 +228,8 @@ function New-TPCodeReviewBlockC {
     .SYNOPSIS
         Part C's context for one function: its catalog entries, its source,
         the Lib/ or Evaluators/ helpers it calls that part A does not quote
-        (one level), and the Pester It blocks that name one of its controls.
+        (one level), and the Pester It blocks that name one of its controls in
+        their text or in an enclosing Describe or Context title.
     #>
     [CmdletBinding()]
     param(
@@ -281,7 +283,8 @@ function New-TPCodeReviewBlockC {
     if ($included -lt $helpers.Count) { $n = "truncated: $included of $($helpers.Count) helpers included"; $notes.Add($n); $head += "; $n" }
     [void]$sb.Append("$head =====`n`n").Append($helperText.ToString())
 
-    # Pester It blocks that name one of its controls.
+    # Pester It blocks that name one of its controls, in their text or in an
+    # enclosing Describe or Context title (Get-TPCodeReviewTestIndex).
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     $blocks = [System.Collections.Generic.List[object]]::new()
     foreach ($id in $Function.ControlIds) {
@@ -289,12 +292,12 @@ function New-TPCodeReviewBlockC {
         foreach ($b in $TestIndex.ById[$id]) { if ($seen.Add("$($b.Path)|$($b.StartLine)")) { $blocks.Add($b) } }
     }
     # The blocks most about this function first: those naming the function, then those
-    # whose It title names one of its controls, then the rest; within each, file in
+    # whose It title or enclosing titles name one of its controls, then the rest; within each, file in
     # ordinal order (Sort-Object compares strings by culture) and line.
     $ranked = @{}
     foreach ($b in $blocks) {
         $rank = if ($b.Text.Contains($Function.Name, [System.StringComparison]::OrdinalIgnoreCase)) { 0 }
-                elseif (@($Function.ControlIds | Where-Object { $b.Title.Contains($_, [System.StringComparison]::Ordinal) }).Count) { 1 } else { 2 }
+                elseif (@($Function.ControlIds | Where-Object { $want = $_; @(@($b.Title) + @($b.Scope) | Where-Object { $_.Contains($want, [System.StringComparison]::Ordinal) }).Count }).Count) { 1 } else { 2 }
         $ranked["{0}`0{1}`0{2:D6}" -f $rank, $b.Path, $b.StartLine] = $b
     }
     $ordered = @((Get-TPCodeReviewSorted -Items @($ranked.Keys)) | ForEach-Object { $ranked[$_] })
@@ -305,10 +308,11 @@ function New-TPCodeReviewBlockC {
         $q = Format-TPCodeReviewNumbered -Lines $tl -First $b.StartLine -Last $b.EndLine
         if ($used + $q.Bytes -gt $script:TPCRCaps.TestBytes) { continue }
         [void](Get-TPCodeReviewFileLines -Index $Index -Path $b.Path -Send); [void]$files.Add($b.Path)
-        [void]$testText.Append("===== $($b.Path), lines $($b.StartLine)-$($b.EndLine) (Pester It block) =====`n").Append($q.Text).Append("`n")
+        $in = if (@($b.Scope).Count) { "; in: $(@($b.Scope) -join ' > ')" } else { '' }
+        [void]$testText.Append("===== $($b.Path), lines $($b.StartLine)-$($b.EndLine) (Pester It block$in) =====`n").Append($q.Text).Append("`n")
         $included++; $used += $q.Bytes
     }
-    $head = "===== Pester It blocks whose text names one of these controls: $($ordered.Count)"
+    $head = "===== Pester It blocks that name one of these controls in their text or in an enclosing Describe or Context title: $($ordered.Count)"
     if ($included -lt $ordered.Count) { $n = "truncated: $included of $($ordered.Count) It blocks included"; $notes.Add($n); $head += "; $n" }
     [void]$sb.Append("$head =====`n`n").Append($testText.ToString())
 

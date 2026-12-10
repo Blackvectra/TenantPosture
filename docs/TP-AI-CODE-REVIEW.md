@@ -34,7 +34,7 @@ Each request has three parts:
 |---|---|---|
 | A (system) | The reviewer instructions; the Honesty Principles and Coding Standards sections of `CLAUDE.md`; `docs/agent/collection-and-evaluation.md` and `docs/agent/powershell-standards.md`; the shared helpers every collector and evaluator builds on (findings, raw data, field reads, section status, coverage, paging). It is identical in every request. | 1-hour breakpoint |
 | B (first user block) | The workload's topic doc, from the `CLAUDE.md` topic map, and the collector files that call `Set-TPRawData` with the control's `CollectorDependency` key. Requests are sorted by this part, then by function name, so requests that share it are adjacent. | 1-hour breakpoint |
-| C (not cached) | The catalog entries as written in `controls.json`; the evaluator function (located through the parser); one level of the `Lib/` and `Evaluators/` helpers it calls that part A does not quote; the Pester `It` blocks that contain one of its control IDs; the task. | none |
+| C (not cached) | The catalog entries as written in `controls.json`; the evaluator function (located through the parser); one level of the `Lib/` and `Evaluators/` helpers it calls that part A does not quote; the Pester `It` blocks that contain one of its control IDs, or sit in a `Describe` or `Context` whose title does (the header of each names those titles); the task. | none |
 
 How the source is presented:
 

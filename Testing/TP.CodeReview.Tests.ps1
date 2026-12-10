@@ -293,6 +293,33 @@ Describe 'Code review: what may be read' {
         $src | Should -Not -Match ([regex]::Escape('pfx|pem'))
     }
 
+    # A suite often names the control in a Context title and not in each It
+    # (TMS-2.6 in TP.TeamsTruth.Tests.ps1); its tests were counted as none.
+    It 'indexes an It block by a control ID in an enclosing Describe or Context title (was: only its own text)' {
+        $root = Join-Path $TestDrive 'test-index-fixture'
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'Testing') -Force
+        & git -C $root init -q 2>$null
+        Set-Content -LiteralPath (Join-Path $root 'Testing' 'TP.Fx.Tests.ps1') -Value @(
+            "Describe 'Fixture suite' {"
+            "    Context 'ZZZ-9.1 judges the setting' {"
+            "        It 'is Satisfied when it is off' { 1 | Should -Be 1 }"
+            "    }"
+            "    It 'names ZZZ-9.2 itself' { 1 | Should -Be 1 }"
+            "}")
+        & git -C $root add -A 2>$null
+        & git -C $root -c user.email=t@example.com -c user.name=t commit -q -m init 2>$null
+        $ti = Get-TPCodeReviewTestIndex -Index (Get-TPCodeReviewRepoIndex -RepoRoot $root)
+        $ti.ItCount | Should -Be 2
+        @($ti.ById['ZZZ-9.1']).Count | Should -Be 1
+        $ti.ById['ZZZ-9.1'][0].Title | Should -Be 'is Satisfied when it is off'
+        @($ti.ById['ZZZ-9.1'][0].Scope) | Should -Be @('Fixture suite', 'ZZZ-9.1 judges the setting')
+        @($ti.ById['ZZZ-9.2']).Count | Should -Be 1
+        @($ti.ById['ZZZ-9.2'][0].Scope) | Should -Be @('Fixture suite')
+        # The case that was missed: TMS-2.6's It blocks name it only in their Context.
+        $real = Get-TPCodeReviewTestIndex -Index $script:Index
+        @($real.ById['TMS-2.6'] | Where-Object { $_.Path -eq 'Testing/TP.TeamsTruth.Tests.ps1' }).Count | Should -BeGreaterThan 0
+    }
+
     It 'quotes the reviewed function in part C and records a cut it makes, in the request and the manifest' {
         $fi = Get-TPCodeReviewFunctionIndex -Index $script:Index -Folders @('Lib', 'Evaluators')
         $cm = Get-TPCodeReviewCollectorMap -Index $script:Index
