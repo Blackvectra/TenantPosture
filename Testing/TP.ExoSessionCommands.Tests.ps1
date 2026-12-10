@@ -248,6 +248,88 @@ Describe 'Get-TPExoSessionMissingCommand names what a reused session lacks' {
     }
 }
 
+# Exchange loads only the cmdlets the signed-in account's roles grant (Learn, "Connect
+# to Exchange Online PowerShell"), so a session this run OPENED can lack listed cmdlets
+# too. Only a reused session used to be checked: an account with too narrow a role gave
+# one "not recognized" failure per section and no record of the common cause.
+Describe 'Register-TPExoSessionGap records once why a session lacks cmdlets, opened or reused' {
+
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+        $script:Mod = Get-Module 'TenantPosture'
+        New-Module -Name 'tmpEXO_gap.abc' -ScriptBlock {
+            function Get-OrganizationConfig { }
+            function Get-Mailbox { }
+            Export-ModuleMember -Function *
+        } | Import-Module -Global -Force
+        function Set-Connections([object[]]$Conns) {
+            & $script:Mod { param($c) $script:FakeConns = $c
+                Set-Item -Path 'function:script:Get-ConnectionInformation' -Value { @($script:FakeConns) } } $Conns
+        }
+        $script:Narrow = [pscustomobject]@{ State = 'Connected'; IsEopSession = $false; ModuleName = '/tmp/tmpEXO_gap.abc' }
+    }
+    BeforeEach { Clear-TPState }
+    AfterAll {
+        Clear-TPState
+        Remove-Module 'tmpEXO_gap.abc' -Force -ErrorAction SilentlyContinue
+        & $script:Mod { Remove-Item -Path 'function:script:Get-ConnectionInformation' -ErrorAction SilentlyContinue }
+    }
+
+    It 'a session this run opened: one Connect-EXO exception naming every missing cmdlet and the role cause' {
+        Set-Connections @($script:Narrow)
+        $text = & $script:Mod { Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened }
+        $all = @(& $script:Mod { Get-TPExoSessionCommand -Session ExchangeOnline })
+        $text | Should -Match "^The Exchange Online session this run opened lacks $($all.Count - 2) cmdlet\(s\) this assessment uses: "
+        $text | Should -Match 'Get-TransportConfig'
+        $text | Should -Not -Match 'Get-OrganizationConfig'
+        $text | Should -Match "account's roles grant"
+        $text | Should -Not -Match 'Disconnect-ExchangeOnline' -Because 'reconnecting does not add a cmdlet the role leaves out'
+        $x = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Connect-EXO' })
+        $x.Count | Should -Be 1
+        $x[0].Message | Should -Be $text
+    }
+    It 'a reused session: names both causes, the narrower -CommandName first' {
+        Set-Connections @($script:Narrow)
+        $text = & $script:Mod { Register-TPExoSessionGap -Session ExchangeOnline -Origin Reused }
+        $text | Should -Match '^The reused Exchange Online session lacks '
+        $text | Should -Match 'Disconnect-ExchangeOnline'
+        $text | Should -Match "account's roles do not grant them"
+        @(Get-TPExceptions | Where-Object { $_.Source -eq 'Connect-EXO' }).Count | Should -Be 1
+    }
+    It 'a session that exports every listed cmdlet records nothing' {
+        $all = @(& $script:Mod { Get-TPExoSessionCommand -Session ExchangeOnline })
+        $body = ($all | ForEach-Object { "function $_ { }" }) -join [Environment]::NewLine
+        New-Module -Name 'tmpEXO_full.abc' -ScriptBlock ([scriptblock]::Create($body + [Environment]::NewLine + 'Export-ModuleMember -Function *')) | Import-Module -Global -Force
+        try {
+            Set-Connections @([pscustomobject]@{ State = 'Connected'; IsEopSession = $false; ModuleName = '/tmp/tmpEXO_full.abc' })
+            $text = & $script:Mod { Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened }
+            $null -eq $text | Should -BeTrue
+            @(Get-TPExceptions).Count | Should -Be 0
+        } finally { Remove-Module 'tmpEXO_full.abc' -Force -ErrorAction SilentlyContinue }
+    }
+    It 'a session whose cmdlets cannot be read records nothing: unknown is not a gap' {
+        Set-Connections @([pscustomobject]@{ State = 'Connected'; IsEopSession = $false; ModuleName = '/tmp/tmpEXO_gone' })
+        $text = & $script:Mod { Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened }
+        $null -eq $text | Should -BeTrue
+        @(Get-TPExceptions).Count | Should -Be 0
+    }
+    It 'every Exchange Online connect in the module checks the session it opened, and every reuse checks the session it reused' {
+        foreach ($f in @('Lib/Connect-TPServices.ps1', 'Lib/Connect-TPExchangeOnly.ps1')) {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
+            $connects = ([regex]::Matches($src, 'Connect-ExchangeOnline\s+@')).Count
+            $connects | Should -BeGreaterThan 0 -Because "$f opens an Exchange Online session"
+            ([regex]::Matches($src, 'Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened')).Count | Should -Be $connects -Because "each connect in $f is checked"
+            ([regex]::Matches($src, 'Register-TPExoSessionGap -Session ExchangeOnline -Origin Reused')).Count | Should -Be 1 -Because "$f reuses a session in one place"
+        }
+    }
+    It 'the text is written in one place (one definition)' {
+        $hits = @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Lib') -Filter '*.ps1' |
+            Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'lacks \$\([^)]*Count\) cmdlet\(s\)' } | ForEach-Object Name)
+        $hits | Should -Be @('Get-TPExoSessionCommand.ps1')
+    }
+}
+
 Describe 'Apply-TPBaseline checks its own commands before changing anything' {
 
     BeforeAll {
