@@ -103,7 +103,8 @@ function Invoke-TPCollectAADGroups {
             # groupTypes is a collection; an omitted or null one is kept as $null
             # (not read), never as an empty list, so the type is not guessed.
             # Get-TPRuleList, not Get-TPObjectField: the latter returns an empty
-            # array as $null, and an empty groupTypes is the common, meaningful answer.
+            # array as $null, and an empty groupTypes is the common, meaningful
+            # answer. $null still means not returned.
             $types = Get-TPRuleList -Item $g -Key 'groupTypes'
             $typeList = $null
             if ($null -ne $types) { $typeList = [string[]]@(@($types) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ }) }

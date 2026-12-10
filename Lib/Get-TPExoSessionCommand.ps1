@@ -6,7 +6,8 @@
 #          loads into a session (Connect-ExchangeOnline / Connect-IPPSSession
 #          -CommandName), and a check that names any of them a session lacks.
 #
-# Sets:     nothing (pure lookup)
+# Sets:     nothing (pure lookup); Register-TPExoSessionGap registers one exception
+#           (Source 'Connect-EXO') when a connected session lacks listed cmdlets
 # Consumes: nothing
 # Cmdlets:  Get-ConnectionInformation (ExchangeOnlineManagement 3.0+), Get-Module
 #
@@ -140,4 +141,42 @@ function Get-TPExoSessionMissingCommand {
     }
     if (-not $found) { return $null }
     return [string[]]@(Get-TPExoSessionCommand -Session $Session | Where-Object { -not $exported.Contains($_) })
+}
+
+# One record of the listed cmdlets a connected session lacks, for a session this run
+# OPENED as well as one it REUSED. Exchange loads only the cmdlets the signed-in
+# account's RBAC roles grant ("Connect to Exchange Online PowerShell": after you
+# connect, RBAC controls the cmdlets you have access to), so -CommandName cannot add
+# a cmdlet the role leaves out. Without this record every section that needs one fails
+# on its own with "not recognized" and the run never names the common cause. Registers
+# one exception (Source 'Connect-EXO') and returns its text for the caller to print;
+# returns $null and registers nothing when nothing is missing or the session's cmdlets
+# could not be read (unknown is never "nothing missing", and never a guessed gap).
+function Register-TPExoSessionGap {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [ValidateSet('ExchangeOnline', 'SecurityCompliance')] [string] $Session,
+        # Opened: this run connected the session. Reused: a session already open was reused.
+        [Parameter(Mandatory)] [ValidateSet('Opened', 'Reused')] [string] $Origin
+    )
+    $missing = Get-TPExoSessionMissingCommand -Session $Session
+    if ($null -eq $missing) {
+        Write-Verbose "Could not read which cmdlets the $Session session exports."
+        return $null
+    }
+    $missing = @($missing)
+    if ($missing.Count -eq 0) { return $null }
+    $name = if ($Session -eq 'ExchangeOnline') { 'Exchange Online' } else { 'Security & Compliance' }
+    $which = if ($Origin -eq 'Reused') { "The reused $name session" } else { "The $name session this run opened" }
+    $cause = if ($Origin -eq 'Reused') {
+        'A session opened elsewhere may have a narrower -CommandName: run Disconnect-ExchangeOnline and start again so TenantPosture opens its own. If they are still missing, the signed-in account''s roles do not grant them.'
+    } else {
+        'Exchange loads only the cmdlets the signed-in account''s roles grant (for an app-only connection, the app''s roles), so those roles do not include these (Microsoft Learn, "Find the permissions required to run any Exchange cmdlet", lists the roles that do), or the ExchangeOnlineManagement module predates them.'
+    }
+    $text = "$which lacks $($missing.Count) cmdlet(s) this assessment uses: $($missing -join ', '). Sections that need them will not be collected. $cause"
+    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+        Register-TPException -Source 'Connect-EXO' -Message $text
+    }
+    return $text
 }

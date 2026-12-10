@@ -438,8 +438,7 @@ function Get-TPChangeImpactEvidence {
             $status = Get-TPChangeImpactSection -Entry $int -Section 'OSComplianceSummary'
             if ($status -ne 'Collected') { return (& $block $label @() $false $false 'Intune managed devices were not read in this run.') }
             $sum = Get-TPNestedProperty -Object $int -Path 'Data.OSComplianceSummary' -Default $null
-            $hasList = Test-TPFieldPresent -Item $sum -Key 'NonCompliantDevices'
-            if (-not $hasList) { return (& $block $label @() $false $false 'This results file was written before the tool read the user of each device; run the assessment again to name them.') }
+            if (-not (Test-TPFieldPresent -Item $sum -Key 'NonCompliantDevices')) { return (& $block $label @() $false $false 'This results file was written before the tool read the user of each device; run the assessment again to name them.') }
             $byUser = [ordered]@{}
             $noUser = 0
             foreach ($d in @(Get-TPObjectField -Item $sum -Key 'NonCompliantDevices' -Default @() | Where-Object { $null -ne $_ })) {

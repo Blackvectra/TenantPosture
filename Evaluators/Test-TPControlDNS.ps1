@@ -803,6 +803,7 @@ function Test-TPControlDNSCAA {
         if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
                 -Domain $domain -DomainEntry $d) { continue }
 
+        # An object, judged by -not first, so absent, null and empty read alike.
         $caa = Get-TPObjectField -Item $d -Key 'CAA' -Default $null
 
         if (Add-TPDnsLookupFailedFinding -Control $control -ControlId $controlId -Citations $citations `
@@ -884,13 +885,16 @@ function Test-TPControlDNSTLSCertExpiry {
         if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
                 -Domain $domain -DomainEntry $d) { continue }
 
+        # An object, judged by -not first, so absent, null and empty read alike.
         $tls = Get-TPObjectField -Item $d -Key 'TLSCerts' -Default $null
 
         # Pull collector-side per-domain errors (TimeBudget, refused SSRF
         # targets, etc.) so NotApplicable findings explain WHY no TLS data
         # exists. Differentiates "domain has no HTTPS endpoint" from "we
         # ran out of time budget before probing this domain".
-        $domainErrs = @(Get-TPObjectField -Item $d -Key 'Errors' -Default @())
+        # Assigned, then defaulted: @() around a $null return is one element.
+        $domainErrs = Get-TPRuleList -Item $d -Key 'Errors'
+        if ($null -eq $domainErrs) { $domainErrs = @() }
         $budgetSkipped = @($domainErrs | Where-Object { $_ -like 'TimeBudget:*TLS probe*' -or $_ -like '*before TLS probe*' })
 
         if (-not $tls) {
@@ -1033,12 +1037,14 @@ function Test-TPControlDNSCertTransparency {
         if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
                 -Domain $domain -DomainEntry $d) { continue }
 
+        # An object, judged by -not first, so absent, null and empty read alike.
         $ct = Get-TPObjectField -Item $d -Key 'CTLog' -Default $null
 
         # Pull collector-side per-domain errors so we can distinguish
         # "crt.sh actually returned zero certs" (genuine finding) from
         # "we skipped crt.sh because the time budget expired" (clarity).
-        $domainErrs = @(Get-TPObjectField -Item $d -Key 'Errors' -Default @())
+        $domainErrs = Get-TPRuleList -Item $d -Key 'Errors'
+        if ($null -eq $domainErrs) { $domainErrs = @() }
         $ctSkipped = @($domainErrs | Where-Object { $_ -like '*crt.sh*' -or $_ -like '*after TLS probe*' })
 
         if (-not $ct) {

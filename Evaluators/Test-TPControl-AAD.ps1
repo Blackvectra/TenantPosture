@@ -1530,9 +1530,10 @@ function Test-TPControlAADUserConsent {
     # Key presence, not the property helper: an empty list (no user consent
     # at all) would come back as $null and read as "not returned".
     $ec  = Get-TPNestedProperty -Object $gov -Path 'Data.ExternalCollab' -Default $null
-    $has = Test-TPFieldPresent -Item $ec -Key 'PermissionGrantPolicies'
+    # Get-TPRuleList: $null when the field is absent or null (not returned),
+    # @() for an empty list, which is a read answer.
     $raw = Get-TPRuleList -Item $ec -Key 'PermissionGrantPolicies'
-    if (-not $has -or ($null -eq $raw -and $has)) {
+    if ($null -eq $raw) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The user-consent setting (permissionGrantPoliciesAssigned) was not returned, so it was not assessed.'
         return
     }

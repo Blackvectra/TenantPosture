@@ -153,7 +153,8 @@ function Get-TPGroupHygieneType {
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowNull()] [object] $Group)
-    # Get-TPRuleList: an empty GroupTypes stays a list, an absent one is $null.
+    # An empty GroupTypes is a real answer (a plain security or distribution
+    # group); only an absent or null one is unknown. Get-TPRuleList keeps @().
     $types = Get-TPRuleList -Item $Group -Key 'GroupTypes'
     if ($null -eq $types) { return 'Unknown' }
     if (@(@($types) | Where-Object { [string]$_ -ieq 'Unified' }).Count -gt 0) { return 'Microsoft365' }
