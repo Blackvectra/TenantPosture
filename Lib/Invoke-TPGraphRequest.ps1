@@ -21,7 +21,9 @@
 #          Root-cause fix for a July-2026 client mass-false-gap run,
 #          where ~20 Graph collectors bailed with empty data and the evaluators
 #          scored empty as "Gap" (e.g. reported 0 Global Admins when 4 existed).
-#          Get-TPGraphAllPages reads a whole paged collection through it.
+#          Get-TPGraphAllPages reads a whole paged collection through it;
+#          Get-TPGraphErrorInfo reduces a failed request to its HTTP status and
+#          Graph error code for the exception record.
 #
 # Consumes: nothing (stateless).
 # Sets:     nothing.
@@ -170,4 +172,56 @@ function Get-TPGraphPagesBounded {
         if ($null -ne $RequestCount) { $RequestCount.Value = $requests }
     }
     return [ordered]@{ Items = $items.ToArray(); Complete = (-not $next); Pages = $pages }
+}
+
+# The HTTP status and the Microsoft Graph error code of a failed request, and
+# nothing else. The exception message and the response body can carry tenant
+# data, request URLs or tokens, so a read that records its failure through this
+# keeps only these two values. Status: the exception's Response (the SDK's
+# HttpResponseException), else the status name in the SDK's "Response status
+# code does not indicate success: <Name> (<Reason>)." sentence, else a 4xx/5xx
+# code labeled "status" or "HTTP" in the message. Code: error.code from the error
+# JSON the SDK puts in ErrorDetails, kept only when it is a plain identifier.
+# Text is "HTTP <status> <code>" with "status not reported" / no code when a
+# value was not found.
+function Get-TPGraphErrorInfo {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [AllowNull()]
+        [object] $ErrorRecord
+    )
+
+    Set-StrictMode -Version Latest
+
+    $status = $null
+    $code   = ''
+    $ex = Get-TPObjectField -Item $ErrorRecord -Key 'Exception' -Default $null
+    if ($null -eq $ex -and $ErrorRecord -is [System.Exception]) { $ex = $ErrorRecord }
+    $resp = Get-TPObjectField -Item $ex -Key 'Response' -Default $null
+    $sc = Get-TPObjectField -Item $resp -Key 'StatusCode' -Default $null
+    if ($null -ne $sc) { try { $status = [int]$sc } catch { $status = $null } }
+    $msg = [string](Get-TPObjectField -Item $ex -Key 'Message' -Default '')
+    if ($null -eq $status -and $msg) {
+        $names = @{ BadRequest = 400; Unauthorized = 401; Forbidden = 403; NotFound = 404; MethodNotAllowed = 405; Conflict = 409
+                    TooManyRequests = 429; InternalServerError = 500; BadGateway = 502; ServiceUnavailable = 503; GatewayTimeout = 504 }
+        $m = [regex]::Match($msg, 'does not indicate success:\s*([A-Za-z]+)')
+        if ($m.Success -and $names.ContainsKey($m.Groups[1].Value)) { $status = $names[$m.Groups[1].Value] }
+        if ($null -eq $status) {
+            # Only a code labeled as a status: a bare number in the text can be
+            # a page size or part of a URL.
+            $n = [regex]::Match($msg, '(?i)\b(?:status(?:\s*code)?|HTTP)\s*:?\s*\(?([45]\d\d)\b')
+            if ($n.Success) { $status = [int]$n.Groups[1].Value }
+        }
+    }
+    $details = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $ErrorRecord -Key 'ErrorDetails' -Default $null) -Key 'Message' -Default '')
+    foreach ($text in @($details, $msg)) {
+        if (-not $text) { continue }
+        $c = [regex]::Match($text, '"code"\s*:\s*"([A-Za-z][A-Za-z0-9_.]{0,99})"')
+        if ($c.Success) { $code = $c.Groups[1].Value; break }
+    }
+    $label = if ($null -ne $status) { "HTTP $status" } else { 'HTTP status not reported' }
+    if ($code) { $label += " $code" }
+    return [ordered]@{ Status = $status; Code = $code; Text = $label }
 }

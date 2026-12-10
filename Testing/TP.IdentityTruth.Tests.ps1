@@ -7,6 +7,8 @@
 #   - AAD-6.2 read permissionGrantPoliciesAssigned at the top level; Graph
 #     nests it under defaultUserRolePermissions, so every tenant — including
 #     "users can consent to any app" — scored consent restricted (Critical).
+#     A custom permission grant policy is now judged from its condition sets
+#     (the same as the built-in low policy, the same as legacy, or review).
 #   - Conditional Access: a pilot-group or EAS-only legacy block passed; an
 #     all-users MFA policy did not cover admins; block / riskRemediation risk
 #     policies were misses; "compliant OR MFA" counted as requiring a device;
@@ -56,17 +58,51 @@ Describe 'Identity controls report what the tenant is configured to do' {
     Context 'AAD-6.2 user consent, collected from the documented authorizationPolicy shape' {
         BeforeAll {
             $script:Orig = & $script:Mod { ${function:Invoke-TPGraphRequest} }
-            function script:Consent([string] $Assigned) {
+            $script:Tenant = 'a1b2c3d4-0000-4000-8000-00000000c0de'
+            # One permissionGrantConditionSet as Graph v1.0 returns it: every
+            # documented property, at its documented default unless overridden.
+            # certifiedClientApplicationsOnly is beta only and absent here.
+            function script:CSet([hashtable] $Over = @{}) {
+                $s = [ordered]@{ id = [guid]::NewGuid().ToString(); permissionClassification = 'all'; permissionType = 'delegated'; resourceApplication = 'any'
+                                 permissions = @('all'); clientApplicationIds = @('all'); clientApplicationTenantIds = @('all'); clientApplicationPublisherIds = @('all')
+                                 clientApplicationsFromVerifiedPublisherOnly = $false }
+                foreach ($k in $Over.Keys) { if ($null -eq $Over[$k]) { $s.Remove($k) } else { $s[$k] = $Over[$k] } }
+                $s
+            }
+            function script:Pgp([string] $Id, $Includes, $Excludes = @()) {
+                $p = [ordered]@{ id = $Id; displayName = $Id; description = ''; deletedDateTime = $null }
+                if ($null -ne $Includes) { $p['includes'] = @($Includes) }
+                if ($null -ne $Excludes) { $p['excludes'] = @($Excludes) }
+                $p
+            }
+            # $Grants: the policies the permissionGrantPolicies list returns ($null: the read is refused with 403).
+            function script:Consent([string] $Assigned, [object[]] $Grants = $null, [switch] $WithTenantId) {
                 $json = '{"id":"authorizationPolicy","allowInvitesFrom":"adminsAndGuestInviters","allowedToSignUpEmailBasedSubscriptions":false,"allowedToUseSSPR":true,"allowEmailVerifiedUsersToJoinOrganization":false,"blockMsolPowerShell":false,"guestUserRoleId":"2af84b1e-32c8-42b7-82bc-daa82404023b","defaultUserRolePermissions":{"allowedToCreateApps":false,"allowedToCreateSecurityGroups":false,"allowedToCreateTenants":false,"allowedToReadBitlockerKeysForOwnedDevice":true,"allowedToReadOtherUsers":true,"permissionGrantPoliciesAssigned":' + $Assigned + '}}'
-                & $script:Mod { param($j) $script:T_Auth = $j | ConvertFrom-Json -AsHashtable
+                $pg = if ($null -eq $Grants) { $null } else { ConvertTo-Json -Depth 8 -InputObject ([ordered]@{ '@odata.context' = 'https://graph.microsoft.com/v1.0/$metadata#policies/permissionGrantPolicies'; value = @($Grants) }) }
+                & $script:Mod { param($j, $g, $t) $script:T_Auth = $j | ConvertFrom-Json -AsHashtable
+                    $script:T_Pgp = if ($g) { $g | ConvertFrom-Json -AsHashtable } else { $null }
+                    $script:T_Org = @{ value = @(@{ id = $t }) }
                     Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
                         param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
                         if ($Uri -match 'authorizationPolicy') { return $script:T_Auth }
-                        throw "no route: $Uri" } } $json
+                        if ($Uri -match '/policies/permissionGrantPolicies') {
+                            if ($null -eq $script:T_Pgp) { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                            return $script:T_Pgp }
+                        if ($Uri -match '/v1\.0/organization\?') { return $script:T_Org }
+                        throw "no route: $Uri" } } $json $pg $script:Tenant
                 Clear-TPState
+                if ($WithTenantId) { Invoke-TPCollectAADAppPermissions 3>$null | Out-Null }
                 Invoke-TPCollectAADIdentityGovernance 3>$null | Out-Null
                 V 'Test-TPControlAADUserConsent' 'AAD-6.2'
             }
+            function script:Bucket([string] $Cid) {
+                $sc = Get-TPAssessmentScope -Findings @(Get-TPFindings)
+                if (@($sc.CollectionIncomplete | ForEach-Object { $_.ControlId }) -contains $Cid) { 'collection' }
+                elseif (@($sc.NoProgrammaticCheck | ForEach-Object { $_.ControlId }) -contains $Cid) { 'advisory' }
+                else { 'other' }
+            }
+            $script:Builtins = @((Pgp 'microsoft-user-default-low' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $true })),
+                                 (Pgp 'microsoft-user-default-legacy' @(CSet)))
         }
         AfterAll { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:Orig }
 
@@ -79,6 +115,100 @@ Describe 'Identity controls report what the tenant is configured to do' {
             $none = Consent '[]'
             $none.State | Should -Be 'Satisfied' -Because 'an empty list (no user consent) must not unroll into "not returned"'
             $none.Detail | Should -Match 'Verified: Users cannot consent'
+        }
+        It 'matches the prefix in either case and ignores managePermissionGrantsForOwnedResource entries' {
+            (Consent '["managePermissionGrantsForSelf.microsoft-user-default-legacy"]' $script:Builtins).State | Should -Be 'Gap'
+            $own = Consent '["ManagePermissionGrantsForOwnedResource.DeveloperConsent","managePermissionGrantsForOwnedResource.microsoft-dynamically-managed-permissions-for-team"]' $script:Builtins
+            $own.State | Should -Be 'Satisfied' -Because 'owned-resource entries are not user-consent policies'
+            $own.Detail | Should -Match 'Users cannot consent'
+        }
+        It 'a custom policy limited to low-classified delegated permissions from verified publishers is judged as the built-in low policy' {
+            $g = $script:Builtins + @(Pgp 'tp-verified-low' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $true }) @(CSet @{ permissions = @('e1fe6dd8-ba31-4d61-89e7-88639da4683d') }))
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-verified-low"]' $g
+            $v.State | Should -Be 'Satisfied'
+            $v.Detail | Should -Match 'Custom permission grant policy tp-verified-low limits user consent to delegated permissions classified low impact'
+            $v.Detail | Should -Not -Match 'requires manual verification'
+        }
+        It 'a custom low policy limited to apps registered in this tenant passes only when the tenant id was read' {
+            $g = @(Pgp 'tp-home-low' @(CSet @{ permissionClassification = 'low'; clientApplicationTenantIds = @($script:Tenant) }))
+            (Consent '["ManagePermissionGrantsForSelf.tp-home-low"]' $g -WithTenantId).State | Should -Be 'Satisfied'
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-home-low"]' $g
+            $v.State | Should -Be 'NotApplicable' -Because 'without the tenant id, "registered in this tenant" is not established'
+            $v.Detail | Should -Match 'requires manual verification'
+            $other = @(Pgp 'tp-home-low' @(CSet @{ permissionClassification = 'low'; clientApplicationTenantIds = @('ffffffff-0000-4000-8000-000000000001') }))
+            (Consent '["ManagePermissionGrantsForSelf.tp-home-low"]' $other -WithTenantId).State | Should -Be 'NotApplicable' -Because 'another tenant''s apps are not "registered in your tenant"'
+        }
+        It 'a custom policy that allows any permission for any client is judged as legacy: a Gap, naming the beta-only field it could not read' {
+            $g = $script:Builtins + @(Pgp 'tp-anything' @(CSet) @(CSet @{ permissionType = 'application' }))
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-anything"]' $g
+            $v.State | Should -Be 'Gap'
+            $v.Detail | Should -Match 'Shortfall: Custom permission grant policy tp-anything lets users consent to any delegated permission for any app'
+            $v.Detail | Should -Match 'certifiedClientApplicationsOnly \(beta only\)'
+        }
+        It 'anything else stays manual review, with a readable summary of its condition sets' {
+            # An exclude set on delegated permissions narrows it (like the managed policy): neither low nor legacy.
+            $g = @(Pgp 'tp-mixed' @(CSet) @(CSet @{ permissions = @('570282fd-fa5c-430d-a7fd-fc8dc98a9dca', '7427e0e9-2fba-42fe-b0c0-848c9e6a8182') }))
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-mixed"]' $g
+            $v.State | Should -Be 'NotApplicable'
+            $v.Detail | Should -Match 'custom permission grant policy tp-mixed, which matches neither the built-in low policy nor the legacy one and requires manual verification'
+            $v.Detail | Should -Match 'includes delegated \(classification all; permissions all; resource any; clients all; client tenants all; publishers all; verified publishers only no\)\. excludes delegated \(classification all; permissions 2 listed;'
+            Bucket 'AAD-6.2' | Should -Be 'advisory'
+        }
+        It 'a missing or unread field is unknown, never its documented default' {
+            # excludes not returned: nothing is known about what they remove.
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet) $null)).State | Should -Be 'NotApplicable'
+            # verified-publisher flag not returned: absence is not true (low) and not false (legacy).
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $null }))).State | Should -Be 'NotApplicable'
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet @{ clientApplicationsFromVerifiedPublisherOnly = $null }))).State | Should -Be 'NotApplicable'
+            # includes not returned, or empty, or the assigned policy absent from the list.
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' $null)).State | Should -Be 'NotApplicable'
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @())).State | Should -Be 'NotApplicable'
+            $gone = Consent '["ManagePermissionGrantsForSelf.tp-x"]' $script:Builtins
+            $gone.State | Should -Be 'NotApplicable'; $gone.Detail | Should -Match 'its definition was not returned'
+            # a positive limit to Microsoft 365 certified apps is not "any client".
+            (Consent '["ManagePermissionGrantsForSelf.tp-x"]' @(Pgp 'tp-x' @(CSet @{ certifiedClientApplicationsOnly = $true }))).State | Should -Be 'NotApplicable'
+        }
+        It 'with several policies assigned the most permissive decides' {
+            $g = $script:Builtins + @((Pgp 'tp-anything' @(CSet)), (Pgp 'tp-mixed' @(CSet) @(CSet @{ permissions = @('570282fd-fa5c-430d-a7fd-fc8dc98a9dca') })),
+                                      (Pgp 'tp-verified-low' @(CSet @{ permissionClassification = 'low'; clientApplicationsFromVerifiedPublisherOnly = $true })))
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low","ManagePermissionGrantsForSelf.tp-anything"]' $g).State | Should -Be 'Gap'
+            (Consent '["ManagePermissionGrantsForSelf.tp-mixed","ManagePermissionGrantsForSelf.tp-anything"]' $g).State | Should -Be 'Gap'
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low","ManagePermissionGrantsForSelf.tp-mixed"]' $g).State | Should -Be 'NotApplicable'
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-recommended","ManagePermissionGrantsForSelf.tp-verified-low"]' $g).State | Should -Be 'Partial'
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low","ManagePermissionGrantsForSelf.tp-verified-low"]' $g).State | Should -Be 'Satisfied'
+        }
+        It 'policy definitions that were not read are a collection gap that names the HTTP status, never the response' {
+            $v = Consent '["ManagePermissionGrantsForSelf.tp-anything"]'
+            $v.State | Should -Be 'NotApplicable'
+            $v.Detail | Should -Match 'condition sets of the custom permission grant policy \(tp-anything\) were not read \(section Failed\)'
+            Bucket 'AAD-6.2' | Should -Be 'collection'
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-PermissionGrantPolicies' })
+            $ex.Count | Should -Be 1
+            $ex[0].Message | Should -Match 'HTTP 403'
+            $ex[0].Message | Should -Not -Match 'does not indicate success'
+            # A built-in-only assignment does not need the definitions: the list is not read at all.
+            (Consent '["ManagePermissionGrantsForSelf.microsoft-user-default-low"]').State | Should -Be 'Satisfied'
+            (Get-TPRawData -Key 'AAD-IdentityGovernance').Data.SectionStatus.PermissionGrantPolicyConditions | Should -Be 'NotRun'
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'AAD-PermissionGrantPolicies' }).Count | Should -Be 0
+        }
+        It 'a results file from before the read keeps a custom policy not assessed' {
+            Consent '["ManagePermissionGrantsForSelf.tp-anything"]' @(Pgp 'tp-anything' @(CSet)) | Out-Null
+            $raw = Get-TPRawData -Key 'AAD-IdentityGovernance'
+            $raw.Data.Remove('PermissionGrantPolicyConditions'); $raw.Data.SectionStatus.Remove('PermissionGrantPolicyConditions')
+            Clear-TPState; Set-TPRawData -Key 'AAD-IdentityGovernance' -Data $raw
+            $v = V 'Test-TPControlAADUserConsent' 'AAD-6.2'
+            $v.State | Should -Be 'NotApplicable'; $v.Detail | Should -Match 'a results file from before this read'
+        }
+        It 'keeps only the assigned custom policies, with each documented condition-set field' {
+            Consent '["ManagePermissionGrantsForSelf.tp-anything"]' ($script:Builtins + @((Pgp 'tp-anything' @(CSet)), (Pgp 'tp-unassigned' @(CSet)))) | Out-Null
+            $d = (Get-TPRawData -Key 'AAD-IdentityGovernance').Data
+            $d.SectionStatus.PermissionGrantPolicyConditions | Should -Be 'Collected'
+            @($d.PermissionGrantPolicyConditions).Count | Should -Be 1
+            $set = @($d.PermissionGrantPolicyConditions[0].Includes)[0]
+            @($set.Keys) | Should -Be @('Id', 'PermissionType', 'PermissionClassification', 'Permissions', 'ResourceApplication', 'ClientApplicationIds',
+                                        'ClientApplicationTenantIds', 'ClientApplicationPublisherIds', 'ClientApplicationsFromVerifiedPublisherOnly', 'CertifiedClientApplicationsOnly')
+            $set.CertifiedClientApplicationsOnly | Should -BeNullOrEmpty -Because 'a v1.0 read does not return it: unknown, not false'
+            @($d.PermissionGrantPolicyConditions[0].Excludes).Count | Should -Be 0
         }
     }
 
