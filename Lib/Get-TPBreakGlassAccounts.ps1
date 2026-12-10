@@ -34,7 +34,7 @@ function Get-TPBreakGlassAccounts {
 
 # Whether a KQL query names an account, by one of its terms (the account's
 # object ID or user principal name), matched case-insensitively and as a whole
-# token (bg@contoso.com does not match bg@contoso.com.au). Returns:
+# token (bg@contoso.example does not match bg@contoso.example.test). Returns:
 #   'Named'      at least one mention in a positive condition;
 #   'NotCounted' every mention sits where a text match cannot take it as
 #                monitoring the account: in a negated condition (!=, !~, !in,

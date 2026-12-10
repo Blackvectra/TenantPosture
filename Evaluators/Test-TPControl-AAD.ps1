@@ -2112,7 +2112,8 @@ function Test-TPControlAADBreakGlass {
 #   Satisfied     the read completed and all four are present and enabled.
 #   Partial       all four present with a known state, some enabled, some not.
 #   Gap           all four present and disabled.
-#   NotApplicable PIM not available; the read failed or never ran (a 403 names
+#   NotApplicable PIM not available, or whether it is available not recorded;
+#                 the read failed or never ran (a 403 names
 #                 RoleManagementAlert.Read.Directory); an older results file;
 #                 any of the four missing or with no boolean isEnabled; a
 #                 truncated read with all four enabled; or PIM's own
@@ -2125,9 +2126,14 @@ function Test-TPControlAADPIMAlerts {
     $cid = 'AAD-8.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    if (-not $pim -or -not (Get-TPObjectField -Item $pim -Key 'PIMAvailable' -Default $false)) {
+    # PIMAvailable is judged only as a [bool]: absent or unread means unknown,
+    # never "PIM not available".
+    $pimAvailable = if ($pim) { Get-TPObjectField -Item $pim -Key 'PIMAvailable' -Default $null } else { $null }
+    if (-not ($pimAvailable -is [bool] -and $pimAvailable)) {
+        $why = if ($pimAvailable -is [bool]) { 'PIM not available (requires Entra P2)' }
+               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -FrameworkIds $cit -Detail 'PIM not available (requires Entra P2)'; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
     }
     $perm   = 'RoleManagementAlert.Read.Directory'
     $common = @{ Category = $ctrl.Category; Title = $ctrl.Title; FrameworkIds = $cit }
@@ -2630,7 +2636,7 @@ function Test-TPControlAADBreakGlassMonitoring {
         $other = @($rules | Where-Object { (@(Get-TPObjectField -Item $_ -Key 'NotCountedPrincipalIds' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() }) -contains $key } | ForEach-Object { & $ruleName $_ })
         if ($other.Count -gt 0) { $notes.Add("$($accounts[$key]) is mentioned in $($other -join ', ') only where the mention is not counted (an exclusion, not(...), or a let statement)") }
     }
-    $allQueriesRead = @($rules | Where-Object { (Get-TPObjectField -Item $_ -Key 'QueryRead' -Default $false) -ne $true }).Count -eq 0
+    $allQueriesRead = @($rules | Where-Object { $q = Get-TPObjectField -Item $_ -Key 'QueryRead' -Default $null; -not ($q -is [bool] -and $q) }).Count -eq 0
     $read     = "$($rules.Count) Defender XDR custom detection rule(s) were read$(if ($state -eq 'Truncated') { ' (the list was cut at the page cap)' })"
     $current  = "Emergency access accounts named in an enabled custom detection rule: $($covered.Count) of $($accounts.Count)"
     $required = 'An enabled alert rule on any sign-in by each emergency access account'

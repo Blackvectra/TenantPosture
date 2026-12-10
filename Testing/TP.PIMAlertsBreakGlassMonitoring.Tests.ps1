@@ -224,6 +224,25 @@ return @{ value = @() }
             $f.Detail | Should -Match 'was not read: this results file predates'
         }
 
+        It 'PIM availability that was not recorded is unknown, never "PIM not available"' {
+            foreach ($avail in @($null, 'True')) {
+                Clear-TPState
+                $envelope = [ordered]@{ CollectorId = 'AAD-PIM'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                    Data = @{ EligibleSchedules = @(); ActiveSchedules = @(); AccessReviews = @() } }
+                # $null: the field is absent; 'True': a string, which is never read as a boolean.
+                if ($null -ne $avail) { $envelope['PIMAvailable'] = $avail }
+                Set-TPRawData -Key 'AAD-PIMSchedules' -Data $envelope
+                Test-TPControlAADPIMAlerts
+                $f = Find 'AAD-8.1'
+                $f.State  | Should -Be 'NotApplicable' -Because "PIMAvailable = '$avail'"
+                $f.Detail | Should -Match 'Whether PIM is available was not read'
+                $f.Detail | Should -Not -Match 'PIM not available'
+            }
+            Clear-TPState
+            Test-TPControlAADPIMAlerts
+            (Find 'AAD-8.1').Detail | Should -Match 'Whether PIM is available was not read'
+        }
+
         It 'reads only the two filtered lists, with $select, and keeps no alert ID, incident or account' {
             Set-Scenario -Cfg (AllCfg) -Alerts @((Alert 'TooManyGlobalAdminsAssignedToTenantAlert' $true 2))
             $null = Run-PIM
@@ -445,7 +464,7 @@ Describe 'Get-TPQueryAccountMention reads a mention as monitoring only in a posi
         @{ Name = 'a !in list split across lines';           Q = "X`n| where AccountUpn !in~ (`n 'a@x.com',`n 'bg@contoso.example')"; Want = 'NotCounted' }
         @{ Name = 'inside not( a or b )';                    Q = "X | where not(AccountUpn == 'a@x.com' or AccountUpn == 'bg@contoso.example')"; Want = 'NotCounted' }
         @{ Name = 'a let binding whose use is not followed'; Q = "let bg = dynamic(['bg@contoso.example']);`nX | where AccountUpn !in (bg)"; Want = 'NotCounted' }
-        @{ Name = 'a longer domain is another account';      Q = "X | where AccountUpn == 'bg@contoso.example.au'"; Want = 'None' }
+        @{ Name = 'a longer domain is another account';      Q = "X | where AccountUpn == 'bg@contoso.example.test'"; Want = 'None' }
         @{ Name = 'a whole-line comment is ignored';         Q = "// bg@contoso.example`nX | where AccountUpn == 'other@contoso.example'"; Want = 'None' }
     ) {
         M $Q | Should -Be $Want
