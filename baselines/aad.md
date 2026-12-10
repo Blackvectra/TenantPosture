@@ -555,13 +555,13 @@ Entra ID > External Identities > External collaboration settings > Guest user ac
 **License required:** Included (all plans)
 
 **Description:**
-SSPR is enabled allowing users to reset their own passwords without helpdesk involvement.
+SSPR is enabled for every member user who is not an administrator, allowing users to reset their own passwords without helpdesk involvement. Judged from each user's isSsprEnabled flag in the authentication methods registration report, because Microsoft Graph has no documented read of the None / Selected / All setting.
 
 **Business risk:**
 Without SSPR, helpdesk becomes a social engineering target — attackers call claiming to be users to get password resets.
 
 **Remediation:**
-Entra ID > Password reset > Properties > Self service password reset enabled = All or Selected.
+Entra ID > Protection > Password reset > Properties > Self service password reset enabled = All (CIS 5.2.4.1). Selected covers only the members of one group.
 
 **Framework mappings:**
 
@@ -894,13 +894,13 @@ Keep two or more cloud-only (*.onmicrosoft.com) accounts permanently assigned Gl
 **License required:** Entra ID P2
 
 **Description:**
-PIM security alerts are configured to detect stale, redundant, and outside-PIM role assignments.
+The four PIM security alerts for Microsoft Entra roles that watch for stale, unused, outside-PIM and excess Global Administrator assignments are enabled: Potential stale accounts in a privileged role; Administrators aren't using their privileged roles; Roles are being assigned outside of Privileged Identity Management; There are too many Global Administrators.
 
 **Business risk:**
 Without PIM alerts, over-privileged accounts, dormant admins, and bypass assignments go undetected indefinitely.
 
 **Remediation:**
-PIM > Alerts > Review and enable: Roles assigned outside PIM, Redundant assignments, Stale assignments, Too many GA admins.
+In the Microsoft Entra admin center, open ID Governance > Privileged Identity Management > Microsoft Entra roles > Alerts > Settings and enable: Potential stale accounts in a privileged role; Administrators aren't using their privileged roles; Roles are being assigned outside of Privileged Identity Management; There are too many Global Administrators. Then review each active alert and resolve its incidents.
 
 **Framework mappings:**
 
@@ -1081,13 +1081,13 @@ Create dedicated cloud-only administrator accounts (for example on the .onmicros
 **License required:** Included (all plans)
 
 **Description:**
-Alerts are configured to notify immediately if break-glass accounts are used.
+An alert fires immediately on any sign-in by an emergency access (break-glass) account.
 
 **Business risk:**
 Break-glass accounts bypass all CA policies. Any use should be treated as an incident — either a genuine emergency or unauthorized access.
 
 **Remediation:**
-Create a Sentinel or Defender XDR alert rule for sign-in from break-glass account UPNs. Notify SOC immediately on any sign-in.
+Create an alert rule that fires on any sign-in by each emergency access account, matching the account's object ID or user principal name: a Microsoft Defender XDR custom detection rule, a Microsoft Sentinel analytics rule, or an Azure Monitor log search alert on the Microsoft Entra sign-in logs. Route it to the people who respond, and treat every sign-in as an incident until explained. The assessment reads Defender XDR custom detection rules through Microsoft Graph, and Microsoft Sentinel analytics rules and Azure Monitor log search alert rules through Azure Resource Manager when the custom Azure role in Onboard/TenantPosture-AzureMonitoringReader.json is assigned; an alert it cannot see (another subscription, another SIEM) is confirmed manually.
 
 **Framework mappings:**
 

@@ -55,6 +55,9 @@ SharePoint Administrator (read-only)
 **Teams:**  
 Teams Administrator (read-only)
 
+**Azure (optional):**  
+The custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the client's subscriptions, for AAD-10.3 and PVW-3.1; an Owner or User Access Administrator creates and assigns it ([permissions](docs/prerequisites/permissions.md#azure-resource-manager-azure-rbac-role-optional)). `-SkipAzure` skips the read.
+
 ---
 
 ## Single Tenant Run
@@ -175,7 +178,7 @@ For GDAP batch runs: verify the GDAP relationship is active in Partner Center an
 
 **PIM controls show NotApplicable**
 
-Expected for tenants without Entra ID P2 licensing. The PIM collector probes for P2 availability and sets `PIMAvailable = $false` — evaluators surface this as NotApplicable rather than a gap.
+Expected for tenants without Entra ID P2 licensing. The PIM collector probes for P2 availability and sets `PIMAvailable = $false` — evaluators surface this as NotApplicable rather than a gap. If the probe fails some other way (not the 403 or 404 that means no P2), the controls say PIM availability was not read rather than naming P2. On a P2 tenant, AAD-8.1 and AAD-8.2 are also not assessed until the tenant consents to `RoleManagementAlert.Read.Directory` and `AccessReview.Read.All` (`Grant-TPGraphConsent.ps1`), and AAD-8.1 until a delegated sign-in holds Security Reader or Global Reader. The finding names which.
 
 ---
 

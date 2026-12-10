@@ -144,8 +144,9 @@ function Get-TPMaturityTier {
         return @($Obj.PSObject.Properties | ForEach-Object { $_.Name })
     }
     $incomplete = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
-    # A collection that feeds a view only (the group hygiene list) is read by
-    # no control, so its completeness says nothing about the tier.
+    # A collection that feeds only a view (the group hygiene list) or a context
+    # sentence on a finding (the Defender for Endpoint device counts on INT-2.1)
+    # decides no verdict, so its completeness says nothing about the tier.
     $viewOnly = @(try { Get-TPViewOnlyRawDataKeys } catch { @() })
     foreach ($family in (& $keysOf $Coverage)) {
         if ($family -in $viewOnly) { continue }

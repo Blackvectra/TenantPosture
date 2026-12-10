@@ -42,6 +42,7 @@ param(
     [switch] $SkipSharePoint,
     [switch] $SkipIntune,
     [switch] $SkipPowerPlatform,
+    [switch] $SkipAzure,
     [switch] $SkipDNS,
     # Every flag of Get-TPWorkloadSkipMap is a parameter here: the plan reads
     # them by name.

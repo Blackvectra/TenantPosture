@@ -30,6 +30,8 @@
 #       Microsoft first-party client the official admin module signs in with,
 #       authority pinned to the Graph tenant, audience
 #       https://service.powerapps.com/. The token is held in memory only.
+#       The sign-in itself is the shared delegated flow in
+#       Get-TPResourceToken (Lib/Get-TPResourceToken.ps1).
 #     - Environments:    GET  .../Microsoft.BusinessAppPlatform/scopes/admin/environments   (documented)
 #     - Tenant settings: POST .../Microsoft.BusinessAppPlatform/listtenantsettings          (documented; a
 #                        read-only "list" action that Microsoft defines as POST with no body)
@@ -46,7 +48,6 @@
 # MITRE ATT&CK:   T1567 (Exfiltration over Web Service)
 #
 
-$script:TPPowerPlatformClientId = '1950a258-227b-4e31-a9cf-717495945fc2'
 $script:TPBapRoot               = 'https://api.bap.microsoft.com/providers'
 
 function Invoke-TPCollectPowerPlatform {
@@ -242,16 +243,16 @@ function Invoke-TPCollectPowerPlatform {
 
 # Interactive, in-process sign-in to the Power Platform admin API, or (with
 # -Audience) to one Dataverse environment's Web API for the Copilot Studio
-# collector. Uses the MSAL (Microsoft.Identity.Client) that
-# Microsoft.Graph.Authentication has already loaded for Connect-MgGraph, with
-# the same system-browser flow (no embedded web view, no device code, no
-# child process). One public client application is kept per tenant for the
-# life of the PowerShell session, with MSAL's default IN-MEMORY token cache
-# only (nothing is written to disk): after the first interactive sign-in the
-# other audiences are answered silently. The login hint and NoPrompt let an
-# existing browser session complete the sign-in without re-entering anything.
-$script:TPPowerPlatformMsalApps = @{}
-
+# collector. A thin wrapper over the shared delegated sign-in in
+# Get-TPResourceToken (Lib/Get-TPResourceToken.ps1): the MSAL
+# (Microsoft.Identity.Client) that Microsoft.Graph.Authentication has already
+# loaded for Connect-MgGraph, the same system-browser flow (no embedded web
+# view, no device code, no child process), one public client application per
+# tenant for the life of the PowerShell session with MSAL's default IN-MEMORY
+# token cache only (nothing is written to disk), so after the first
+# interactive sign-in the other audiences are answered silently. The login
+# hint and NoPrompt let an existing browser session complete the sign-in
+# without re-entering anything.
 function Get-TPPowerPlatformToken {
     [CmdletBinding()]
     [OutputType([string])]
@@ -267,70 +268,8 @@ function Get-TPPowerPlatformToken {
     if (-not (Test-TPPowerPlatformAudience -Audience $Audience)) {
         throw "refused: '$Audience' is not the Power Platform admin API or a Dataverse environment URL"
     }
-    $builder = 'Microsoft.Identity.Client.PublicClientApplicationBuilder' -as [type]
-    if (-not $builder) {
-        # Graph loads its own MSAL into a private assembly load context that
-        # PowerShell cannot resolve types from. Exchange Online usually puts
-        # one in the shared context first; if not, load the copy that ships
-        # with Microsoft.Graph.Authentication (same files, no child process).
-        $graphMod = Get-Module Microsoft.Graph.Authentication | Select-Object -First 1
-        if (-not $graphMod) { $graphMod = Get-Module -ListAvailable Microsoft.Graph.Authentication | Sort-Object Version -Descending | Select-Object -First 1 }
-        if ($graphMod) {
-            $dep = Join-Path $graphMod.ModuleBase 'Dependencies'
-            foreach ($dll in @((Join-Path $dep 'Microsoft.IdentityModel.Abstractions.dll'), (Join-Path $dep 'Core' 'Microsoft.Identity.Client.dll'))) {
-                if (Test-Path -LiteralPath $dll) {
-                    try { Add-Type -LiteralPath $dll -ErrorAction Stop } catch { Write-Verbose "MSAL load: $dll — $($_.Exception.Message)" }
-                }
-            }
-            $builder = 'Microsoft.Identity.Client.PublicClientApplicationBuilder' -as [type]
-        }
-    }
-    $prompt = 'Microsoft.Identity.Client.Prompt' -as [type]
-    if (-not $builder -or -not $prompt) {
-        throw 'the Microsoft sign-in library (Microsoft.Identity.Client) could not be loaded from Microsoft.Graph.Authentication'
-    }
-    $key = $TenantId.ToLowerInvariant()
-    $app = $script:TPPowerPlatformMsalApps[$key]
-    if (-not $app) {
-        $b   = $builder::Create($script:TPPowerPlatformClientId)
-        $b   = $b.WithAuthority("https://login.microsoftonline.com/$TenantId")
-        $b   = $b.WithRedirectUri('http://localhost')
-        $app = $b.Build()
-        $script:TPPowerPlatformMsalApps[$key] = $app
-    }
-    # The admin API's resource ends in '/', so its scope reads
-    # 'https://service.powerapps.com//.default'; a Dataverse scope is
-    # 'https://<host>/.default'.
-    $scopes = [string[]]@("$Audience/.default")
-    $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))
-    $res = $null
-    try {
-        try {
-            $accounts = @($app.GetAccountsAsync().GetAwaiter().GetResult())
-            $acct = @($accounts | Where-Object { $_ -and (-not $LoginHint -or [string]::Equals([string]$_.Username, $LoginHint, [System.StringComparison]::OrdinalIgnoreCase)) }) | Select-Object -First 1
-            if ($acct) { $res = $app.AcquireTokenSilent($scopes, $acct).ExecuteAsync($cts.Token).GetAwaiter().GetResult() }
-        } catch {
-            # No cached account, or MSAL needs the user (MsalUiRequiredException):
-            # fall through to the interactive sign-in.
-            Write-Verbose "Silent token for $Audience not available: $($_.Exception.Message)"
-            $res = $null
-        }
-        if (-not $res) {
-            $req = $app.AcquireTokenInteractive($scopes)
-            $req = $req.WithUseEmbeddedWebView($false)
-            $req = $req.WithPrompt($prompt::NoPrompt)
-            if ($LoginHint) { $req = $req.WithLoginHint($LoginHint) }
-            $res = $req.ExecuteAsync($cts.Token).GetAwaiter().GetResult()
-        }
-    } finally {
-        $cts.Dispose()
-    }
-    if (-not $res -or -not $res.AccessToken) { throw 'no access token returned' }
-    $tokTenant = [string](Get-TPObjectField -Item $res -Key 'TenantId' -Default '')
-    if ($tokTenant -and $tokTenant -ne $TenantId) {
-        throw "signed in to tenant $tokTenant, not $TenantId"
-    }
-    return [string]$res.AccessToken
+    $signIn = [ordered]@{ Mode = 'Delegated'; TenantId = $TenantId; Account = $LoginHint }
+    return Get-TPResourceToken -Resource PowerPlatform -Audience $Audience -SignIn $signIn -TimeoutSeconds $TimeoutSeconds
 }
 
 # One Power Platform admin API call. -Paged follows nextLink and returns the
