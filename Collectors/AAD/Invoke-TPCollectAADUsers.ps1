@@ -5,11 +5,19 @@
 # licenses were assigned (licenseAssignmentStates: direct or through a group,
 # SKU ids only).
 # Data set: AAD-Users (Users, TotalCount, LicenseAssignmentSourcesRead,
-#           MFARegistration, SectionStatus).
+#           MFARegistration (RegistrationDetails with the MFA flags and, for
+#           AAD-5.1, UserType / IsSsprEnabled / IsSsprRegistered; Truncated),
+#           SectionStatus).
 # READ-ONLY. Uses paged Graph requests.
 #
+# Graph (GET, v1.0): /users; /reports/authenticationMethods/userRegistrationDetails
+#   (Microsoft Entra ID P1 or P2 per Microsoft; up to 36 hours behind; omits
+#   disabled users).
 # Required Graph scopes: User.Read.All, UserAuthenticationMethod.Read.All,
-#                        Reports.Read.All
+#                        Reports.Read.All, AuditLog.Read.All (the documented
+#                        least-privileged permission for userRegistrationDetails)
+# Least-privileged operator role for the registration report: Reports Reader
+# or Security Reader.
 #
 # NIST SP 800-53: IA-2 (MFA), AC-2 (account management)
 # MITRE ATT&CK:   T1078 (Valid Accounts)
@@ -159,12 +167,24 @@ function Invoke-TPCollectAADUsers {
                         IsMfaCapable          = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isMfaCapable' -Default $null)
                         AuthMethodsRegistered = $methodsRegistered
                         IsPasswordlessCapable = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isPasswordlessCapable' -Default $null)
+                        # AAD-5.1 (SSPR) judges member users who are not admins:
+                        # userType ('' when not returned, never assumed member) and
+                        # the per-user SSPR policy and registration flags, tri-state.
+                        # Only the fields a control reads are kept.
+                        UserType              = [string](Get-TPObjectField -Item $r -Key 'userType' -Default '')
+                        IsSsprEnabled         = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isSsprEnabled' -Default $null)
+                        IsSsprRegistered      = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r -Key 'isSsprRegistered' -Default $null)
                     })
                 }
                 $regLink = $regResp['@odata.nextLink']
                 $regPage++
             }
-            if ($regPage -ge $maxPages -and $regLink) {
+            # The page cap leaves the list incomplete. The section status stays
+            # as the MFA controls read it; Truncated tells AAD-5.1 that "every
+            # user" and "no user" cannot be concluded from this list (absent
+            # from an older results file, which is read as complete).
+            $regTruncated = [bool]($regPage -ge $maxPages -and $regLink)
+            if ($regTruncated) {
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'AAD-MFARegistration' `
                         -Message "Pagination cap reached ($maxPages pages); MFA registration list may be truncated."
@@ -180,6 +200,7 @@ function Invoke-TPCollectAADUsers {
                 TotalUsersWithMFA    = $mfaRegistered
                 TotalUsersWithoutMFA = $mfaUnregistered
                 RegistrationDetails  = $regDetails.ToArray()
+                Truncated            = $regTruncated
             }
             $result.Data.SectionStatus.MFARegistration = 'Collected'
         } catch {

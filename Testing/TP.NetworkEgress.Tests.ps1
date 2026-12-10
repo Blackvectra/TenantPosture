@@ -32,6 +32,9 @@ Describe 'Network egress surface' {
             'outlook.office365.com'        # Exchange Online
             'api.bap.microsoft.com'        # Power Platform admin API
             'service.powerapps.com'        # Power Platform token audience
+            'api.security.microsoft.com'   # Defender for Endpoint machines API (GET, Machine.Read.All, device counts for INT-2.1 context)
+            'api.securitycenter.microsoft.com' # Defender for Endpoint token audience (Get-TPResourceToken; no request is sent to it)
+            'management.azure.com'         # Azure Resource Manager token audience (Get-TPResourceToken, for a later read-only ARM collector)
             'storage.azure.com'            # Blob Storage token audience (Cloud/ runbook, managed identity); the upload itself goes to <account>.blob.core.windows.net, built from a parameter
             'www.powershellgallery.com'    # module install (setup only)
             'pypi.org'                     # openpyxl install through pip (setup only); also the SBOM's distribution reference

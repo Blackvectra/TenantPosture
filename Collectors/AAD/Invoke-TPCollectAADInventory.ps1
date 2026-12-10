@@ -5,13 +5,20 @@
 #   - Guest users with last sign-in date
 #   - Stale member accounts (no sign-in 90+ days)
 #   - Service principals with AllPrincipals OAuth grants
+#   - Microsoft Secure Score (/security/secureScores?$top=1) and, for AAD-13.1
+#     context, how many Secure Score control profiles the tenant itself set to
+#     ThirdParty or Ignored (/security/secureScoreControlProfiles, paged):
+#     counts and titles only (Data.SecureScoreStates)
 #
 # LegacyAuthOnlyUsers and RecentRiskEvents are declared in the Data block but
 # are not populated by any code path. They are reserved for a future collector
 # and must not be read as evidence of anything.
 #
 # Requires: AuditLog.Read.All, User.Read.All, Application.Read.All,
-#           Policy.Read.All (defaultAppManagementPolicy)
+#           Policy.Read.All (defaultAppManagementPolicy),
+#           SecurityEvents.Read.All (Secure Score and its control profiles)
+# Least-privileged operator role for Secure Score and its control profiles:
+#           Security Reader or Global Reader
 #
 
 function Invoke-TPCollectAADInventory {
@@ -36,6 +43,8 @@ function Invoke-TPCollectAADInventory {
                 # The license read: an empty SubscribedSkus list is also what a
                 # failed read leaves, so the outcome is recorded here.
                 SubscribedSkus   = 'NotRun'
+                # Secure Score control profile states (AAD-13.1 context only).
+                SecureScoreStates = 'NotRun'
             }
             GuestUsers          = @()
             StaleMembers        = @()
@@ -45,6 +54,7 @@ function Invoke-TPCollectAADInventory {
             LegacyAuthOnlyUsers = @()
             RecentRiskEvents    = @()
             SecureScore         = $null
+            SecureScoreStates   = $null
             LastSignInSummary   = @{}
             SubscribedSkus      = @()
             # $false once Graph refused signInActivity for lack of Entra ID P1/P2 and the
@@ -313,6 +323,61 @@ function Invoke-TPCollectAADInventory {
         } catch {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-SecureScore' -Message $_.Exception.Message
+            }
+        }
+
+        # Secure Score control profiles (AAD-13.1 context, never its verdict).
+        # A profile's controlStateUpdates record the states the tenant set on
+        # an improvement action; ThirdParty and Ignored are the tenant's own
+        # word, which Microsoft cannot verify. Counted from the latest update
+        # (by updatedDateTime; a single update is the latest; several with no
+        # readable date leave the state unknown), compared case-insensitively
+        # because Learn writes the states both "ThirdParty" and "thirdParty".
+        # Only counts and titles are kept: no updatedBy, assignedTo or comment.
+        # No $top: on the security API it returns the top results from each
+        # provider, not a page. Paged to a cap; past it the section is
+        # Truncated and the counts are lower bounds. A failure keeps only the
+        # HTTP status and the Graph error code.
+        try {
+            $titleCap = 25
+            $pr = Get-TPGraphPagesBounded -Uri 'https://graph.microsoft.com/v1.0/security/secureScoreControlProfiles' -MaxPages 20
+            $third = [System.Collections.Generic.List[string]]::new()
+            $ignored = [System.Collections.Generic.List[string]]::new()
+            $unknownState = 0
+            foreach ($prof in @($pr.Items)) {
+                $updates = @(@(Get-TPObjectField -Item $prof -Key 'controlStateUpdates' -Default @()) | Where-Object { $null -ne $_ })
+                if ($updates.Count -eq 0) { continue }
+                $latest = $null
+                if ($updates.Count -eq 1) { $latest = $updates[0] }
+                else {
+                    $best = $null
+                    foreach ($u in $updates) {
+                        $when = ConvertTo-TPUtcDateTime (Get-TPObjectField -Item $u -Key 'updatedDateTime' -Default $null)
+                        if ($null -ne $when -and ($null -eq $best -or $when -gt $best)) { $best = $when; $latest = $u }
+                    }
+                }
+                if ($null -eq $latest) { $unknownState++; continue }
+                $state = [string](Get-TPObjectField -Item $latest -Key 'state' -Default '')
+                $title = [string](Get-TPObjectField -Item $prof -Key 'title' -Default '')
+                if (-not $title) { $title = [string](Get-TPObjectField -Item $prof -Key 'id' -Default '') }
+                if ($state -ieq 'thirdParty') { $third.Add($title) }
+                elseif ($state -ieq 'ignored') { $ignored.Add($title) }
+            }
+            $result.Data.SecureScoreStates = [ordered]@{
+                ProfileCount     = @($pr.Items).Count
+                Pages            = [int]$pr.Pages
+                ThirdPartyCount  = $third.Count
+                IgnoredCount     = $ignored.Count
+                StateUnknownCount = $unknownState
+                ThirdPartyTitles = [string[]]@($third | Select-Object -First $titleCap)
+                IgnoredTitles    = [string[]]@($ignored | Select-Object -First $titleCap)
+                TitleCap         = $titleCap
+            }
+            $result.Data.SectionStatus.SecureScoreStates = if ($pr.Complete) { 'Collected' } else { 'Truncated' }
+        } catch {
+            $result.Data.SectionStatus.SecureScoreStates = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'AAD-SecureScoreProfiles' -Message "The Secure Score control profiles were not read ($(Format-TPGraphError -ErrorRecord $_))."
             }
         }
 

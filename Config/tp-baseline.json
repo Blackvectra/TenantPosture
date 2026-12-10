@@ -78,11 +78,11 @@
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Monthly",
-      "EffectivenessCheck": "A quarterly test sign-in from each account succeeds and is logged (AAD-10.3, manual today).",
+      "EffectivenessCheck": "A quarterly test sign-in from each account succeeds and is logged, and raises the sign-in alert AAD-10.3 looks for.",
       "EffectivenessCapability": "NotCollected",
       "Reason": "Without a documented break-glass pair, a CA misconfiguration or MFA outage locks NRG out of the tenant it manages.",
       "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.1.2 (E3 Level 1 / E5 Level 1), the profile this tier adopts.",
-      "Notes": "Excluded from CA, monitored on sign-in (AAD-10.3 is the manual twin), FIDO2 or long random passwords in the vault. Two or more accounts need a human check that they are the right ones. Partially automated: the tool proves fewer than two break-glass accounts; two or more still needs a human to confirm they are the right accounts."
+      "Notes": "Excluded from CA, monitored on sign-in (AAD-10.3 checks Defender XDR custom detection rules, Microsoft Sentinel analytics rules and Azure Monitor log search alert rules for it), FIDO2 or long random passwords in the vault. Two or more accounts need a human check that they are the right ones. Partially automated: the tool proves fewer than two break-glass accounts; two or more still needs a human to confirm they are the right accounts."
     },
     {
       "ControlId": "CIS-1.1.2",
@@ -1504,10 +1504,10 @@
       "CisRelation": "Equivalent",
       "Owner": "Identity",
       "RawDataKeys": [
-        "AAD-AuthPolicies"
+        "AAD-Users"
       ],
-      "EvidenceSource": "Assessment control AAD-5.1 (AAD-AuthPolicies)",
-      "ExpectedState": "CIS 5.2.4.1: Ensure 'Self service password reset enabled' is set to 'All'. Checked as: SSPR is enabled allowing users to reset their own passwords without helpdesk involvement.",
+      "EvidenceSource": "Assessment control AAD-5.1 (AAD-Users)",
+      "ExpectedState": "CIS 5.2.4.1: Ensure 'Self service password reset enabled' is set to 'All'. Checked as: every member user who is not an administrator has isSsprEnabled true in the authentication methods registration report (inferred: Microsoft Graph has no documented read of the None / Selected / All setting).",
       "SlaClass": "Standard",
       "DependsOn": [],
       "FreshnessClass": "Weekly",
@@ -2531,7 +2531,7 @@
         "AAD-IdentityGovernance"
       ],
       "EvidenceSource": "Assessment control AAD-10.3 (AAD-IdentityGovernance)",
-      "ExpectedState": "CIS 2.2.1: Ensure emergency access account activity is monitored. Checked as: Alerts are configured to notify immediately if break-glass accounts are used.",
+      "ExpectedState": "CIS 2.2.1: Ensure emergency access account activity is monitored. Checked as: An alert fires immediately on any sign-in by an emergency access (break-glass) account. The assessment reads Microsoft Defender XDR custom detection rules, and Microsoft Sentinel analytics rules and Azure Monitor log search alert rules in the subscriptions the sign-in can see (Azure Resource Manager, a custom Azure role); an alert anywhere else is confirmed manually.",
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

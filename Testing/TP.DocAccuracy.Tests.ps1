@@ -118,7 +118,7 @@ Describe 'Documentation stays in sync with the source of truth' {
             $scopeStrings = $assign.Right.FindAll({
                 param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst]
             }, $true) | ForEach-Object { $_.Value } |
-                Where-Object { $_ -match '\.(Read\.All|Read\.AzureAD|Read\.PermissionGrant)$' }
+                Where-Object { $_ -match '\.(Read\.All|Read\.AzureAD|Read\.PermissionGrant|Read\.Directory)$' }
         }
         $script:Scopes = @($scopeStrings | Sort-Object -Unique)
         $script:ScopeCount = $script:Scopes.Count

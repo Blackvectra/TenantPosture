@@ -152,6 +152,7 @@ function Get-TPClientRegistryPlan {
             SkipSharePoint    = $false
             SkipIntune        = $false
             SkipPowerPlatform = $false
+            SkipAzure         = $false
             SkipDNS           = $false
             Notes             = $note
             Active            = $false

@@ -170,7 +170,7 @@ Describe 'Coverage is derived from what a collector read' {
             $cov = Run 'Invoke-TPCollectAADAuthPolicies' 'AAD-AuthPolicies'
             $cov.Status | Should -BeExactly 'Failed'
             foreach ($r in 'AuthMethodsPolicy', 'AuthorizationPolicy', 'SecurityDefaults', 'AdminConsentPolicy', 'PasswordProtection',
-                           'CrossTenantAccess', 'RiskyServicePrincipals', 'Domains', 'AgentBlueprintCreation', 'AuthMethodsPolicyBeta') {
+                           'CrossTenantAccess', 'RiskyServicePrincipals', 'Domains', 'AgentBlueprintCreation', 'AuthMethodsPolicyBeta', 'RiskyUsers') {
                 $cov.Note | Should -Match "\b$r \(Failed\)"
                 (Get-TPRawData -Key 'AAD-AuthPolicies').Data.SectionStatus[$r] | Should -BeExactly 'Failed' -Because $r
             }

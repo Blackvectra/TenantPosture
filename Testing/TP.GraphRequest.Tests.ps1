@@ -158,3 +158,106 @@ Describe 'Get-TPGraphAllPages' {
         $script:Calls.Count | Should -Be 3
     }
 }
+
+# The text kept for a failed Graph read carries the status and Graph error code
+# only, never the response body, which can echo identifiers or tokens. The pagers
+# add no retry of their own: the Microsoft Graph PowerShell SDK's retry handler
+# (Get-MgRequestContext) waits out a 429 below Invoke-MgGraphRequest, so an error
+# that reaches the pager is final and is thrown on the first request.
+Describe 'Format-TPGraphError and the pagers on a failed request' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) {
+            Split-Path -Parent $PSScriptRoot
+        } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
+        $script:Script = [System.Collections.Generic.List[object]]::new()   # one entry per call: an exception to throw, or a response
+        $script:Calls  = 0
+        # The SDK's failure for an HTTP status, with the response attached.
+        function New-GraphFailure([int] $Code) {
+            $ex = [System.Exception]::new("Response status code does not indicate success: $([System.Net.HttpStatusCode]$Code).")
+            $ex | Add-Member -NotePropertyName Response -NotePropertyValue ([System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$Code))
+            return $ex
+        }
+        function Invoke-MgGraphRequest {
+            param([string] $Uri, [string] $Method, [System.Collections.IDictionary] $Headers, [string] $OutputType)
+            $i = $script:Calls; $script:Calls++
+            $step = if ($i -lt $script:Script.Count) { $script:Script[$i] } else { $script:Script[$script:Script.Count - 1] }
+            if ($step -is [System.Exception]) { throw $step }
+            return $step
+        }
+    }
+    BeforeEach {
+        $script:Script.Clear(); $script:Calls = 0
+    }
+
+    It 'the pagers throw a 429 or a 403 on the first request, with no retry of their own' {
+        foreach ($code in 429, 403) {
+            $script:Script.Clear(); $script:Calls = 0
+            $script:Script.Add((New-GraphFailure $code)); $script:Script.Add(@{ value = @(@{ id = 'a' }) })
+            $err = $null
+            try { $null = Get-TPGraphAllPages -Uri 'https://g/x' } catch { $err = $_ }
+            (Format-TPGraphError -ErrorRecord $err) | Should -Be "HTTP $code"
+            $script:Calls | Should -Be 1
+            $script:Calls = 0
+            { Get-TPGraphPagesBounded -Uri 'https://g/x' -MaxPages 5 } | Should -Throw
+            $script:Calls | Should -Be 1
+        }
+    }
+
+    It 'keeps the status and Graph error code, never the message or body' {
+        $err = $null
+        try { throw (New-GraphFailure 403) } catch { $err = $_ }
+        $err.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"error":{"code":"Authorization_RequestDenied","message":"Insufficient privileges for secret-object-name eyJ0eXAi.token"}}')
+        $text = Format-TPGraphError -ErrorRecord $err
+        $text | Should -Be 'HTTP 403 (Authorization_RequestDenied)'
+        $text | Should -Not -Match 'secret|eyJ|Insufficient'
+        (Format-TPGraphError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new('token eyJ0eXAi in a message'), 'x', 'NotSpecified', $null))) |
+            Should -Be 'no HTTP status (InvalidOperationException)'
+    }
+}
+
+Describe 'Get-TPGraphErrorInfo' {
+    # An exception record keeps only the HTTP status and the Graph error code:
+    # never a token, a header or a response body.
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) {
+            Split-Path -Parent $PSScriptRoot
+        } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
+        function script:Rec([string] $Message, [string] $Details = '') {
+            $er = [System.Management.Automation.ErrorRecord]::new([System.Exception]::new($Message), 'tp', 'NotSpecified', $null)
+            if ($Details) { $er.ErrorDetails = [System.Management.Automation.ErrorDetails]::new($Details) }
+            $er
+        }
+    }
+
+    It 'reads the status the Graph SDK names in its message' {
+        $i = Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: Forbidden (Forbidden).')
+        $i.StatusCode | Should -Be 403; (Format-TPGraphError (Rec 'Response status code does not indicate success: Forbidden (Forbidden).')) | Should -Be 'HTTP 403'
+        (Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: TooManyRequests (Too Many Requests).')).StatusCode | Should -Be 429
+    }
+    It 'reads the status from an HTTP response exception' {
+        $ex = [Microsoft.PowerShell.Commands.HttpResponseException]::new('failed', [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::NotFound))
+        $er = [System.Management.Automation.ErrorRecord]::new($ex, 'tp', 'NotSpecified', $null)
+        (Get-TPGraphErrorInfo $er).StatusCode | Should -Be 404
+    }
+    It 'keeps the Graph error code, from ErrorDetails or the message, and drops the rest of the body' {
+        $body = '{"error":{"code":"Authorization_RequestDenied","message":"Insufficient privileges. Authorization: Bearer eyJ0eXAiOiJKV1Qi","innerError":{"request-id":"r1"}}}'
+        $i = Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: Forbidden (Forbidden).' $body)
+        $i.GraphCode | Should -Be 'Authorization_RequestDenied'
+        $text = Format-TPGraphError (Rec 'Response status code does not indicate success: Forbidden (Forbidden).' $body)
+        $text | Should -Be 'HTTP 403 (Authorization_RequestDenied)'
+        $text | Should -Not -Match 'eyJ|Bearer|privileges|r1'
+        (Get-TPGraphErrorInfo (Rec "Response status code does not indicate success: Forbidden (Forbidden). $body")).GraphCode | Should -Be 'Authorization_RequestDenied'
+    }
+    It 'never takes a status from a number that is not labeled as one, and never repeats the message' {
+        $i = Get-TPGraphErrorInfo (Rec 'Graph paging stopped at the 500-page cap for https://graph.microsoft.com/v1.0/x?$skiptoken=abc')
+        $i.StatusCode | Should -BeNullOrEmpty
+        (Format-TPGraphError (Rec 'Graph paging stopped at the 500-page cap for https://graph.microsoft.com/v1.0/x?$skiptoken=abc')) | Should -Be 'no HTTP status (Exception)'
+        (Get-TPGraphErrorInfo (Rec 'request failed with status code: 503')).StatusCode | Should -Be 503
+        (Get-TPGraphErrorInfo (Rec 'Response status code does not indicate success: 1234 (x).')).StatusCode | Should -BeNullOrEmpty -Because 'a number outside 100-599 is not a status'
+        (Format-TPGraphError $null) | Should -Be 'no HTTP status'
+    }
+}

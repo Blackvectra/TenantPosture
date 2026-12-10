@@ -15,6 +15,7 @@ The NRG Assessment Tool is configured via parameters passed to `Invoke-TPAssessm
 | `-SkipSharePoint` | Switch | False | Skip SharePoint collectors and evaluators |
 | `-SkipPowerPlatform` | Switch | False | Skip Power Platform collectors |
 | `-SkipIntune` | Switch | False | Skip Intune collectors |
+| `-SkipAzure` | Switch | False | Skip the Azure Resource Manager read of Microsoft Sentinel analytics rules and data connectors and Azure Monitor log search alert rules (AAD-10.3, PVW-3.1; needs the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json`, see `docs/prerequisites/permissions.md`) |
 | `-DnsDomains` | String[] | Auto | Explicit list of DNS domains to assess. Defaults to EXO accepted domains. |
 | `-OutputPath` | String | `.\Reports\` | Directory for report output |
 | `-JsonOnly` | Switch | False | Produce JSON output only — skip HTML and Markdown publishers |
