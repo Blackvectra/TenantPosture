@@ -7,7 +7,10 @@
 #   a JSON-schema output format, enforces the per-request input estimate and
 #   the per-run spend cap before sending, retries only rate limits, overload
 #   and server errors (bounded, honoring retry-after), and returns a result
-#   object that never contains the key or the raw error text.
+#   object that never contains the key. A failed request keeps the API's error
+#   type (closed set) and its message, one line, capped and with the key and
+#   any key-shaped string removed (ConvertTo-TPAIApiErrorMessage); a network
+#   exception's text is never kept, because it can echo request headers.
 #
 # Data consumed: an allowlisted payload (ConvertTo-TPAIPayload) and the
 #   configuration (Get-TPAIConfig).
@@ -19,6 +22,10 @@ Set-StrictMode -Version Latest
 $script:TPAIEndpoint   = 'https://api.anthropic.com/v1/messages'
 $script:TPAIApiVersion = '2026-10-21'
 $script:TPAIFallbackBeta = 'server-side-fallback-2026-07-01'
+# The error types the API documents (HTTP 400 to 529). Any other value is
+# recorded as 'other', so the run record holds only this closed set.
+$script:TPAIApiErrorTypes = @('invalid_request_error', 'authentication_error', 'billing_error', 'permission_error', 'not_found_error',
+    'conflict_error', 'request_too_large', 'rate_limit_error', 'api_error', 'timeout_error', 'overloaded_error')
 
 function Get-TPAISystemPrompt {
     <# The fixed instructions. The data is passed separately and is never instructions. #>
@@ -52,29 +59,31 @@ function Get-TPAIResponseSchema {
     <# The JSON schema the response must match (structured outputs). #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string[]] $Categories)
-    $strList = @{ type = 'array'; items = @{ type = 'string' } }
+    # [ordered] throughout: the request body is serialized, and an unordered
+    # hashtable makes the same request differ byte for byte between processes.
+    $strList = [ordered]@{ type = 'array'; items = [ordered]@{ type = 'string' } }
     return [ordered]@{
         type = 'object'
         additionalProperties = $false
         required = @('items', 'metrics_not_collected')
         properties = [ordered]@{
-            items = @{
+            items = [ordered]@{
                 type = 'array'
                 items = [ordered]@{
                     type = 'object'
                     additionalProperties = $false
                     required = @('category', 'control_ids', 'evidence_refs', 'observation', 'potential_root_cause', 'recommended_next_step', 'missing_evidence', 'validation_requirements', 'operational_considerations', 'confidence')
                     properties = [ordered]@{
-                        category                   = @{ type = 'string'; enum = @($Categories) }
+                        category                   = [ordered]@{ type = 'string'; enum = @($Categories) }
                         control_ids                = $strList
                         evidence_refs              = $strList
-                        observation                = @{ type = 'string' }
-                        potential_root_cause       = @{ type = 'string' }
-                        recommended_next_step      = @{ type = 'string' }
+                        observation                = [ordered]@{ type = 'string' }
+                        potential_root_cause       = [ordered]@{ type = 'string' }
+                        recommended_next_step      = [ordered]@{ type = 'string' }
                         missing_evidence           = $strList
                         validation_requirements    = $strList
                         operational_considerations = $strList
-                        confidence                 = @{ type = 'string'; enum = @('low', 'medium', 'high') }
+                        confidence                 = [ordered]@{ type = 'string'; enum = @('low', 'medium', 'high') }
                     }
                 }
             }
@@ -99,7 +108,7 @@ function New-TPAIRequestBody {
             effort = $Config.Effort
             format = [ordered]@{ type = 'json_schema'; schema = (Get-TPAIResponseSchema -Categories $Categories) }
         }
-        messages      = @(@{ role = 'user'; content = "Write commentary for categories: $($Categories -join ', ').`n<assessment_data>`n$data`n</assessment_data>" })
+        messages      = @([ordered]@{ role = 'user'; content = "Write commentary for categories: $($Categories -join ', ').`n<assessment_data>`n$data`n</assessment_data>" })
     }
     if ($Config.UseRefusalFallback) { $body.fallbacks = 'default' }
     return $body
@@ -133,13 +142,34 @@ function Get-TPAICost {
     return [math]::Round(($InputTokens * $inRate + $OutputTokens * $outRate) / 1e6, 6)
 }
 
+function ConvertTo-TPAIApiErrorMessage {
+    <#
+    .SYNOPSIS
+        The API's error message, safe to keep in the local run record: one
+        line, control characters removed, the key and anything shaped like an
+        Anthropic key replaced, capped at 300 characters.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Message, [AllowNull()] [AllowEmptyString()] [string] $ApiKey)
+    if ([string]::IsNullOrWhiteSpace($Message)) { return $null }
+    $m = $Message
+    if ($ApiKey) { $m = $m.Replace($ApiKey, '[REDACTED]') }
+    $m = $m -replace 'sk-ant-[A-Za-z0-9_\-]+', '[REDACTED]'
+    $m = (($m -replace '[\x00-\x1F\x7F]+', ' ') -replace '\s{2,}', ' ').Trim()
+    if ($m.Length -gt 300) { $m = $m.Substring(0, 300) + '...' }
+    return $m
+}
+
 function Invoke-TPAIClaudeRequest {
     <#
     .SYNOPSIS
         Sends one request. Returns an ordered result: Ok, ErrorKind
         (auth|rate_limit|spend_limit|overloaded|server|timeout|network|
         invalid_request|refusal|truncated|over_budget), HttpStatus, Attempts,
-        DurationMs, Model, StopReason, Usage, CostUsd, Text.
+        DurationMs, Model, StopReason, Usage, CostUsd, Text, RequestId, and on
+        an HTTP error ApiErrorType (the documented type, or 'other') and
+        ApiErrorMessage (ConvertTo-TPAIApiErrorMessage).
     #>
     [CmdletBinding()]
     param(
@@ -150,7 +180,8 @@ function Invoke-TPAIClaudeRequest {
     )
     $json = ConvertTo-Json -InputObject $Body -Depth 30 -Compress
     $result = [ordered]@{ Ok = $false; ErrorKind = $null; HttpStatus = $null; Attempts = 0; DurationMs = 0; Model = $null; StopReason = $null
-                          Usage = $null; CostUsd = $null; EstimatedInputTokens = (Get-TPAIInputEstimate -Json $json); MaxCostUsd = $null; Text = $null; RequestId = $null }
+                          Usage = $null; CostUsd = $null; EstimatedInputTokens = (Get-TPAIInputEstimate -Json $json); MaxCostUsd = $null; Text = $null; RequestId = $null
+                          ApiErrorType = $null; ApiErrorMessage = $null }
     # Spend control: the worst case of this request (estimated input plus the
     # whole output allowance at list price) must fit what is left of the cap.
     if ($result.EstimatedInputTokens -gt $Config.MaxInputTokensPerRequest) { $result.ErrorKind = 'over_budget'; return $result }
@@ -179,13 +210,16 @@ function Invoke-TPAIClaudeRequest {
             if ($rid) { $result.RequestId = [string](@($rid)[0]) }
             $code = $result.HttpStatus
             $errType = $null; $errCode = $null; $errMsg = $null
+            $result.ApiErrorType = $null; $result.ApiErrorMessage = $null
             if ($code -ne 200) {
                 try {
                     $e = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop
                     $errType = [string]$e['error']['type']
-                    $errMsg  = [string]$e['error']['message']
+                    if ($e['error'] -is [System.Collections.IDictionary]) { $errMsg = [string]$e['error']['message'] }
                     if ($e['error'] -is [System.Collections.IDictionary] -and $e['error']['details'] -is [System.Collections.IDictionary]) { $errCode = [string]$e['error']['details']['error_code'] }
                 } catch { $errType = $null }
+                $result.ApiErrorType = if ($errType -cin $script:TPAIApiErrorTypes) { $errType } elseif ($errType) { 'other' } else { $null }
+                $result.ApiErrorMessage = ConvertTo-TPAIApiErrorMessage -Message $errMsg -ApiKey $ApiKey
             }
             if ($code -eq 200) { $result.ErrorKind = $null; break }
             elseif ($code -in 401, 403) { $result.ErrorKind = 'auth'; break }

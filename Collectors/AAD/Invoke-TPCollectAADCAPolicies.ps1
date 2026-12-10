@@ -16,6 +16,8 @@ function Invoke-TPCollectAADCAPolicies {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-CAPolicies'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             Policies       = @()
@@ -357,6 +359,10 @@ function Invoke-TPCollectAADCAPolicies {
                     Register-TPException -Source 'AAD-CAPolicies-ReferencedObjects' -Message $_.Exception.Message
                 }
             }
+        } else {
+            # The referenced objects come from the policy list, which did not
+            # succeed: a reason code (Get-TPSectionNotRunReasonCode), not a guess.
+            $result.Data['SectionNotRunReason'] = [ordered]@{ ReferencedObjects = 'PrerequisiteFailed' }
         }
 
         # Honest success: only if the CA-policies fetch itself succeeded. A

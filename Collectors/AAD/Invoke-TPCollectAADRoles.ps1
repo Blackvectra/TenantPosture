@@ -14,6 +14,8 @@ function Invoke-TPCollectAADRoles {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-DirectoryRoles'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             RoleDefinitions          = @()

@@ -121,6 +121,13 @@ function Invoke-TPCollectAADCAWhatIf {
         }
         $result.Data.SectionStatus.Emergency = if ($failed.Emergency -eq 0) { 'Collected' } elseif ($failed.Emergency -lt $asked.Emergency) { 'Partial' } else { 'Failed' }
     }
+    # Reason codes (Get-TPSectionNotRunReasonCode) for a section left NotRun:
+    # the user list it samples was not read, or no emergency account was named.
+    $usersUnread = ($result.Data.UnavailableReason -eq 'UsersNotRead')
+    $noEmergency = ($result.Data.SectionStatus.Emergency -eq 'NotRun')
+    if ($usersUnread -or $noEmergency) { $result.Data['SectionNotRunReason'] = [ordered]@{} }
+    if ($usersUnread) { $result.Data.SectionNotRunReason['Regular'] = 'PrerequisiteFailed' }
+    if ($noEmergency) { $result.Data.SectionNotRunReason['Emergency'] = 'NoInput' }
 
     $result.Data.Users = $users.ToArray()
     $anyAsked = ($asked.Regular + $asked.Emergency) -gt 0

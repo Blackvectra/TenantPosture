@@ -17,7 +17,10 @@
              the code behind New-TPAiUseReview.ps1), so the Copilot deployment
              gate is the tool's own outcome; it calls no connect function. It
              never changes the results file or any deliverable, and runs
-             nothing the model suggests.
+             nothing the model suggests. The payload counts with the report's
+             own rules, dot-sourced from Lib/ (Get-TPScoringFindings and
+             Split-TPCollectorDependency), over both catalogs
+             (Config/controls.json and Config/device-controls.json).
     Data keys consumed: the results file's Metadata.ToolVersion, Findings
              (ControlId, State, presence of CurrentValue), RawData (per key:
              Success, CollectedAt, Data.SectionStatus, serialized size),
@@ -107,6 +110,12 @@ $root = $PSScriptRoot
 . (Join-Path $root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
 . (Join-Path $root 'Lib' 'Resolve-TPProfilePath.ps1')
 . (Join-Path $root 'Lib' 'Initialize-TPEntryScript.ps1')
+# The report's own counting rules, so the payload's counts are the report's:
+# worst state per control and per linked group, and the dependency split. Pure
+# functions over the findings and Config/; nothing here connects or writes.
+foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1') {
+    . (Join-Path $root 'Lib' $f)
+}
 foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
     . (Join-Path $root 'AI' $f)
 }
@@ -132,7 +141,7 @@ try {
     if ($item.PSIsContainer -or $item.Name -notmatch '-results\.json\z') { throw 'ResultsPath must be a *-results.json file.' }
     if ($item.Length -gt 512MB) { throw 'The results file is larger than 512 MB.' }
     $results = Get-Content -LiteralPath $full -Raw | ConvertFrom-Json -Depth 64 -ErrorAction Stop
-    $controls = @((Get-Content -LiteralPath (Join-Path $root 'Config' 'controls.json') -Raw | ConvertFrom-Json -ErrorAction Stop).controls)
+    $controls = @(Read-TPAICatalog -RepoRoot $root)
 } catch {
     Write-Host "[x] Could not read the results: $($_.Exception.Message)" -ForegroundColor Red
     exit 4
@@ -242,7 +251,7 @@ foreach ($p in $plan) {
         $check = Test-TPAIResponse -Text $res.Text -Build $p.Build -Categories $p.Categories
         if (-not $check.Valid) { $status = "rejected: $($check.Error)"; $exit = [math]::Max($exit, 3) }
     } else {
-        $status = "failed: $($res.ErrorKind)$(if ($res.HttpStatus) { " (HTTP $($res.HttpStatus))" })"
+        $status = "failed: $($res.ErrorKind)$(if ($res.HttpStatus) { " (HTTP $($res.HttpStatus)$(if ($res.ApiErrorType) { ", $($res.ApiErrorType)" }))" })"
         $exit = if ($res.ErrorKind -eq 'auth') { 1 } else { [math]::Max($exit, 3) }
     }
     # Assigned inside the branch: an if-expression would unroll @() to $null.
@@ -253,12 +262,15 @@ foreach ($p in $plan) {
     Set-TPSensitiveFileContent -Path $reportPath -Content $mdText
     $run.Requests += [ordered]@{
         Kind = $p.Kind; Tier = $p.Tier; Status = $status; HttpStatus = $res.HttpStatus; ErrorKind = $res.ErrorKind; RequestId = $res.RequestId
+        ApiErrorType = $res.ApiErrorType; ApiErrorMessage = $res.ApiErrorMessage
         ServedModel = $res.Model; StopReason = $res.StopReason; Attempts = $res.Attempts; DurationMs = $res.DurationMs
         EstimatedInputTokens = $res.EstimatedInputTokens; Usage = $res.Usage; CostUsd = $res.CostUsd
         ItemsAccepted = @($items).Count; ItemsRejected = @($rejected).Count; Rejections = @($rejected); Report = (Split-Path -Leaf $reportPath)
     }
     $color = if ($status -eq 'ok') { 'Green' } else { 'Yellow' }
     Write-Host ('[{0}] {1,-10} {2}; {3} item(s) accepted, {4} rejected; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $p.Kind, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(if ($null -ne $res.CostUsd) { 'USD {0:N4}' -f $res.CostUsd } else { 'cost unknown' })) -ForegroundColor $color
+    # The API's own message for a failed request (key removed, capped): it names the fix, such as a header the key needs.
+    if ($res.ApiErrorMessage) { Write-Host "    API message: $($res.ApiErrorMessage)" -ForegroundColor Yellow }
     if ($exit -eq 1) { break }
 }
 $key = $null

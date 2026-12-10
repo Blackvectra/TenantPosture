@@ -18,6 +18,8 @@ function Invoke-TPCollectAADInventory {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-Inventory'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data = @{
             # Per-section collection outcome. Each block below has its own

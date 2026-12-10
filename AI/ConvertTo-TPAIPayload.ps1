@@ -6,20 +6,28 @@
 #   data that may leave the workstation for AI commentary, from a saved results
 #   file, field by field. Nothing is copied whole: every value is either a
 #   number, a boolean, a value from a closed set, a string that passes a strict
-#   pattern, or text from the repository's own catalog (Config/controls.json),
-#   never text the tenant wrote. A value that fails its rule is dropped and
-#   counted, never sent. That is what removes the prompt-injection channel
-#   (policy names, display names, exception text, Detail, CurrentValue).
+#   pattern, or text from the repository's own catalog (Config/controls.json
+#   and Config/device-controls.json), never text the tenant wrote. A value that
+#   fails its rule is dropped and counted, never sent. That is what removes the
+#   prompt-injection channel (policy names, display names, exception text,
+#   Detail, CurrentValue).
 #
 #   Tier D (run diagnostics): collector success and section statuses, coverage
 #   statuses, exception sources and a derived error class (never the message),
 #   start-time offsets, raw-data sizes, and deterministic defect signals.
-#   Tier T (tenant configuration): per control the worst state, with severity,
-#   workload, title, license requirement and framework citations read from the
-#   catalog. Tier I (identities) does not exist here.
+#   Tier T (tenant configuration): the worst state of each control the score
+#   counts, with severity, workload, title, license requirement and framework
+#   citations read from the catalog. Tier I (identities) does not exist here.
+#
+#   Counting uses the report's own definitions, dot-sourced from Lib/ by the
+#   caller (no module import): Get-TPScoringFindings and Get-TPControlWorstFindings
+#   (Lib/Get-TPCoverageScore.ps1, with Get-TPControlLinkMap and
+#   Get-TPObjectField) and Split-TPCollectorDependency. So the state counts are
+#   the report's, and controls that read one setting count once.
 #
 # Data consumed: a results JSON object (Metadata, Findings, RawData,
-#   Exceptions, Coverage) and the parsed Config/controls.json.
+#   Exceptions, Coverage), Config/controls.json, Config/device-controls.json
+#   and Config/control-links.json (through Get-TPControlLinkMap).
 # Graph scopes / cmdlets: none. Connects to nothing.
 
 Set-StrictMode -Version Latest
@@ -29,6 +37,18 @@ $script:TPAIStates        = @('Satisfied', 'Gap', 'Partial', 'NotApplicable', 'E
 $script:TPAISeverities    = @('Critical', 'High', 'Medium', 'Low', 'Informational')
 $script:TPAISectionStates = @('NotRun', 'Collected', 'Failed', 'Truncated', 'Partial', 'Skipped', 'NotCollected')
 $script:TPAICoverageStates = @('Collected', 'Partial', 'NotCollected', 'Failed', 'Skipped')
+# The reasons a collector records for a section it deliberately left NotRun.
+# Defined by Get-TPSectionNotRunReasonCode (Lib/); TP.AIAnalysis.Tests.ps1 pins
+# this allowlist to it. A NotRun section with no valid code is sent as
+# 'NotRecorded', never given a guessed reason.
+$script:TPAISectionNotRunReasons = @('PrerequisiteFailed', 'NoInput', 'CapReached')
+# Raw-data keys the run itself records, which are not collectors. Defined by
+# Get-TPRunProvidedRawDataKeys (Lib/Resolve-TPControlSelection.ps1);
+# TP.AIAnalysis.Tests.ps1 pins this list to it. Success=false on Graph-Consent
+# is not a failed read: Set-TPGraphConsentState (Lib/Get-TPGraphConsent.ps1)
+# sets it when the token's granted-scope list was empty, which leaves the
+# granted permissions unknown and registers no exception.
+$script:TPAIRunRecordKeys = @('Graph-Consent', 'Config-MonitoringAddresses')
 
 # Metrics this tool does not record today. Stated in every payload and every
 # report so a performance comment can never invent them.
@@ -69,18 +89,38 @@ function Get-TPAIErrorClass {
     param([AllowNull()] [AllowEmptyString()] [string] $Message)
     $m = [string]$Message
     switch -Regex ($m) {
+        # A missing cmdlet, in PowerShell 7's wording ("as a name of a cmdlet"),
+        # Windows PowerShell 5.1's ("as the name of a cmdlet") or the collectors'
+        # own guard when Get-Command finds nothing ("<cmdlet> is not available in
+        # the Exchange Online session.", "... from the Exchange Online session.",
+        # "... in this session.", "... in the Security & Compliance session, so
+        # <section> was not collected."). First, because the cmdlet name inside
+        # the message is free text (Get-ThrottlingPolicy).
+        '(?i)not recognized as (the |a )?name of a cmdlet|CommandNotFound|is not available (in|from) (the|this)\b[^.\n]{0,40}\bsession' { return 'cmdlet_missing' }
         '(?i)\b429\b|throttl|TooManyRequests|rate limit'                         { return 'throttled' }
         '(?i)\b401\b|Unauthorized|InvalidAuthenticationToken|token.*expired'      { return 'unauthenticated' }
         '(?i)\b403\b|Forbidden|Authorization_RequestDenied|Insufficient privileges|Access (is )?denied' { return 'forbidden' }
+        # A cmdlet that rejects a parameter is usually a module version the tool
+        # does not expect (Connect-ExchangeOnline -CommandName on an older
+        # ExchangeOnlineManagement). Before not_found: NamedParameterNotFound.
+        '(?i)parameter cannot be found that matches parameter name|NamedParameterNotFound|ParameterBindingException|Cannot bind parameter' { return 'parameter_binding' }
         '(?i)\b404\b|NotFound|does not exist|ResourceNotFound'                  { return 'not_found' }
         '(?i)timed? ?out|TaskCanceled|deadline'                                 { return 'timeout' }
-        '(?i)not recognized as (the )?name of a cmdlet|CommandNotFound'         { return 'cmdlet_missing' }
         '(?i)null-valued|null reference|PropertyNotFound|cannot be found on this object|cannot index into a null' { return 'response_shape' }
         '(?i)convert|parse|JSON|deserializ|invalid cast'                        { return 'parse' }
         '(?i)\b5\d\d\b|ServiceUnavailable|BadGateway|InternalServerError'       { return 'service_error' }
         '(?i)license|not licensed|subscription'                                 { return 'licensing' }
         default                                                                 { return 'other' }
     }
+}
+
+function Format-TPAISectionState {
+    <# One section for the evidence index: 'Name=State', with the recorded reason for NotRun. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $State, [System.Collections.IDictionary] $NotRun)
+    if ($State -ceq 'NotRun' -and $NotRun -and $NotRun.Contains($Name)) { return "$Name=NotRun ($($NotRun[$Name]))" }
+    return "$Name=$State"
 }
 
 function Get-TPAIFieldValue {
@@ -174,6 +214,48 @@ function Get-TPAIEntries {
     return @($Item.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; Value = $_.Value } })
 }
 
+function Read-TPAICatalog {
+    <#
+    .SYNOPSIS
+        The trusted control catalog a payload may name: every control in
+        Config/controls.json and every endpoint check in
+        Config/device-controls.json (the DEV-* controls the report scores and
+        counts beside the tenant controls). Throws on an ID in both files,
+        because then which definition is trusted is unknown.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $RepoRoot)
+    $out = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($name in 'controls.json', 'device-controls.json') {
+        $doc = Get-Content -LiteralPath (Join-Path $RepoRoot 'Config' $name) -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        foreach ($c in (Get-TPAIList -Item $doc -Key 'controls')) {
+            $cid = [string](Get-TPAIFieldValue -Item $c -Key 'ControlId')
+            if (-not $seen.Add($cid)) { throw "Control $cid is defined in more than one catalog file." }
+            $out.Add($c)
+        }
+    }
+    return @($out)
+}
+
+function Get-TPAICatalogCitation {
+    <#
+    .SYNOPSIS
+        One framework citation of a catalog entry, or '' when it has none or
+        the text fails the plain-text rule. An endpoint check
+        (Config/device-controls.json) has no References; its NIST citations
+        are its Nist list.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object] $Control, [Parameter(Mandatory)] [string] $Key)
+    $refs = Get-TPAIFieldValue -Item $Control -Key 'References'
+    $v = [string](Get-TPAIFieldValue -Item $refs -Key $Key)
+    if (-not $v -and $null -eq $refs -and $Key -ceq 'NIST') { $v = @(Get-TPAIList -Item $Control -Key 'Nist' | ForEach-Object { [string]$_ }) -join ', ' }
+    if ($v -and $v -cmatch '\A[\w .,()§:/-]{1,120}\z') { return $v }
+    return ''
+}
+
 function ConvertTo-TPAIUtc {
     [CmdletBinding()]
     param([AllowNull()] [object] $Value)
@@ -191,7 +273,8 @@ function ConvertTo-TPAIPayload {
     .PARAMETER Results
         A parsed results file. Untrusted input.
     .PARAMETER Controls
-        The control entries of Config/controls.json (trusted catalog).
+        The trusted catalog: Read-TPAICatalog (Config/controls.json and
+        Config/device-controls.json).
     .PARAMETER Tier
         'D' for run diagnostics (developer and performance commentary) or 'T'
         for tenant configuration (tenant and framework commentary).
@@ -221,10 +304,9 @@ function ConvertTo-TPAIPayload {
     $toolVersion = [string](Get-TPAIFieldValue -Item $meta -Key 'ToolVersion')
     if (-not (Test-TPAIToken -Value $toolVersion -Pattern '\A\d{1,3}(\.\d{1,4}){1,3}\z')) { if ($toolVersion) { $dropped++ }; $toolVersion = '' }
 
-    # Worst state per control (Gap > Error > Partial > NotApplicable > Satisfied),
-    # only for IDs the catalog knows and states in the closed set.
-    $rank = @{ 'Gap' = 5; 'Error' = 4; 'Partial' = 3; 'NotApplicable' = 2; 'Satisfied' = 1 }
-    $worst = @{}
+    # Only findings for IDs the catalog knows, with a state in the closed set,
+    # are counted; any other is dropped and counted as dropped.
+    $valid = [System.Collections.Generic.List[object]]::new()
     $blankCurrent = [System.Collections.Generic.List[string]]::new()
     # Assign first: the helper returns its value wrapped (`, $v`), and only an
     # assignment unwraps it; @() around the call would iterate once over the list.
@@ -234,9 +316,41 @@ function ConvertTo-TPAIPayload {
         $cid = [string](Get-TPAIFieldValue -Item $f -Key 'ControlId')
         $state = [string](Get-TPAIFieldValue -Item $f -Key 'State')
         if (-not $catalog.ContainsKey($cid) -or $state -cnotin $script:TPAIStates) { $dropped++; continue }
-        if (-not $worst.ContainsKey($cid) -or $rank[$state] -gt $rank[$worst[$cid]]) { $worst[$cid] = $state }
+        $valid.Add($f)
         $cv = Get-TPAIFieldValue -Item $f -Key 'CurrentValue'
         if ($state -in 'Satisfied', 'Partial', 'Gap' -and [string]::IsNullOrWhiteSpace([string]$cv)) { $blankCurrent.Add($cid) }
+    }
+    # Worst states by the report's own definitions (Lib/Get-TPCoverageScore.ps1),
+    # never a copy of them. $worst is each control's own worst state, which the
+    # dependency signals judge per control. $scored is what the score counts:
+    # one entry per group of controls that read the same setting
+    # (Config/control-links.json), under the ID Get-TPScoringFindings reports
+    # it with, the other members in Linked.
+    $worst = @{}
+    $perControl = Get-TPControlWorstFindings -Findings @($valid)
+    foreach ($k in @($perControl.Keys)) { $worst[[string]$k] = [string](Get-TPAIFieldValue -Item $perControl[$k] -Key 'State') }
+    $scored = [ordered]@{}
+    foreach ($s in @(Get-TPScoringFindings -Findings @($valid))) {
+        $sid = [string](Get-TPAIFieldValue -Item $s -Key 'ControlId')
+        $linked = @(Get-TPAIList -Item $s -Key 'LinkedControls' | ForEach-Object { [string]$_ } | Where-Object { $_ -cne $sid -and $catalog.ContainsKey($_) })
+        $scored[$sid] = [ordered]@{ State = [string](Get-TPAIFieldValue -Item $s -Key 'State'); Linked = $linked }
+    }
+    # The collector status of a dependency list: $false when any key did not
+    # succeed, $true when every key succeeded, $null when unknown (no keys, or
+    # a key absent from the raw data and none failed).
+    $dependencyStatus = {
+        param([string] $Dependency)
+        $keys = @(Split-TPCollectorDependency $Dependency)
+        if ($keys.Count -eq 0) { return $null }
+        $known = $true
+        foreach ($k in $keys) {
+            $r = $collectorByKey[$k]
+            if ($null -eq $r) { $known = $false; continue }
+            if ($r.success -eq $false) { return $false }
+            if ($r.success -ne $true) { $known = $false }
+        }
+        if ($known) { return $true }
+        return $null
     }
 
     # Collectors: raw-data keys with their success and section statuses.
@@ -252,20 +366,44 @@ function ConvertTo-TPAIPayload {
         $successRaw = Get-TPAIFieldValue -Item $e.Value -Key 'Success'
         $success = if ($successRaw -is [bool]) { $successRaw } elseif ("$successRaw" -eq 'True') { $true } elseif ("$successRaw" -eq 'False') { $false } else { $null }
         $sections = [ordered]@{}
+        $withheld = [ordered]@{}
+        $notRun = [ordered]@{}
+        $unrecognized = 0
         $data = Get-TPAIFieldValue -Item $e.Value -Key 'Data'
+        $reasons = Get-TPAIFieldValue -Item $data -Key 'SectionNotRunReason'
         foreach ($s in (Get-TPAIEntries -Item (Get-TPAIFieldValue -Item $data -Key 'SectionStatus') | Sort-Object Name)) {
-            if ((Test-TPAIToken -Value $s.Name -Pattern '\A[A-Za-z][A-Za-z0-9]{0,59}\z') -and ([string]$s.Value -cin $script:TPAISectionStates)) {
-                $sections[$s.Name] = [string]$s.Value
-            } else { $dropped++ }
+            $st = [string]$s.Value
+            if ($st -cnotin $script:TPAISectionStates) { $unrecognized++; $dropped++; continue }
+            if (Test-TPAIToken -Value $s.Name -Pattern '\A[A-Za-z][A-Za-z0-9]{0,59}\z') {
+                $sections[$s.Name] = $st
+                if ($st -ceq 'NotRun') {
+                    $why = [string](Get-TPAIFieldValue -Item $reasons -Key $s.Name)
+                    $notRun[$s.Name] = if ($why -cin $script:TPAISectionNotRunReasons) { $why } else { 'NotRecorded' }
+                }
+            } else {
+                # A name that is not a plain label is withheld (a name with
+                # spaces can carry a sentence), but its status is a closed-set
+                # value: count it by status, so a collector whose sections were
+                # all withheld never reads as one that recorded none.
+                $dropped++
+                $withheld[$st] = 1 + [int]$withheld[$st]
+            }
         }
         $at = ConvertTo-TPAIUtc (Get-TPAIFieldValue -Item $e.Value -Key 'CollectedAt')
         if ($at) { $starts[$ref] = $at }
         $bytes = 0
         try { $bytes = [System.Text.Encoding]::UTF8.GetByteCount((ConvertTo-Json -InputObject $data -Depth 12 -Compress)) } catch { $bytes = -1 }
-        $row = [ordered]@{ ref = $ref; key = $e.Name; success = $success; sections = $sections; rawDataBytes = $bytes; startOffsetSec = $null }
+        $runRecord = $e.Name -cin $script:TPAIRunRecordKeys
+        $row = [ordered]@{ ref = $ref; key = $e.Name; runRecord = $runRecord; success = $success; sections = $sections; notRunReasons = $notRun; sectionsWithheld = $withheld; rawDataBytes = $bytes; startOffsetSec = $null }
         $collectors.Add($row)
         $collectorByKey[$e.Name] = $row
-        $evidence[$ref] = "Raw-data key $($e.Name): Success=$(if ($null -eq $success) { 'unknown' } else { $success }), sections $(if ($sections.Count) { ($sections.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ' } else { 'none recorded' })"
+        $parts = [System.Collections.Generic.List[string]]::new()
+        foreach ($p in $sections.GetEnumerator()) { $parts.Add((Format-TPAISectionState -Name $p.Key -State $p.Value -NotRun $notRun)) }
+        $withheldCount = 0; foreach ($w in $withheld.Values) { $withheldCount += [int]$w }
+        if ($withheldCount) { $parts.Add("$withheldCount withheld by the allowlist ($(@($withheld.GetEnumerator() | ForEach-Object { "$($_.Value) $($_.Key)" }) -join ', '))") }
+        if ($unrecognized) { $parts.Add("$unrecognized with a status outside the closed set") }
+        $label = if ($runRecord) { "Run record $($e.Name) (written by the run, not a collector)" } else { "Raw-data key $($e.Name)" }
+        $evidence[$ref] = "${label}: Success=$(if ($null -eq $success) { 'unknown' } else { $success }), sections $(if ($parts.Count) { $parts -join ', ' } else { 'none recorded' })"
     }
     $t0 = if ($starts.Count) { ($starts.Values | Sort-Object | Select-Object -First 1) } else { $null }
     foreach ($row in $collectors) {
@@ -307,34 +445,56 @@ function ConvertTo-TPAIPayload {
         $evidence[$ref] = $What
     }
     foreach ($row in $collectors) {
-        if ($row.success -eq $false) { & $addSignal 'collector_failed' @() @($row.ref) "Collector $($row.key) reported Success=false" }
+        if ($row.runRecord) {
+            # Not a collector, so never 'collector_failed'. An unread consent
+            # record is its own signal: the permissions are unknown, not denied.
+            if ($row.key -ceq 'Graph-Consent' -and $row.success -eq $false) {
+                & $addSignal 'consent_scopes_unread' @() @($row.ref) "Run record Graph-Consent has Success=false: the token's granted-scope list was empty, so which Graph permissions were granted is unknown. It is not a failed collector and registers no exception."
+            }
+        } elseif ($row.success -eq $false) { & $addSignal 'collector_failed' @() @($row.ref) "Collector $($row.key) reported Success=false" }
         $bad = @($row.sections.GetEnumerator() | Where-Object { $_.Value -in 'Failed', 'Truncated', 'NotRun' })
-        if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')" }
+        if ($bad.Count) { & $addSignal 'section_incomplete' @() @($row.ref) "Collector $($row.key): $(($bad | ForEach-Object { Format-TPAISectionState -Name $_.Key -State $_.Value -NotRun $row.notRunReasons }) -join ', ')" }
     }
-    # A verdict on a control whose evidence collector failed or is absent.
+    # A verdict on a control whose evidence collector failed or is absent. A
+    # control can depend on several collectors; each key is judged on its own
+    # (Split-TPCollectorDependency), and the signal names only the keys that
+    # did not succeed.
     $verdictWithoutEvidence = @{}
     $unreadDependency = @{}
     foreach ($cid in ($worst.Keys | Sort-Object)) {
-        $dep = [string](Get-TPAIFieldValue -Item $catalog[$cid] -Key 'CollectorDependency')
-        if (-not $dep) { continue }
-        $row = $collectorByKey[$dep]
-        $depOk = ($null -ne $row -and $row.success -eq $true)
-        if (-not $depOk -and $worst[$cid] -in 'Satisfied', 'Partial', 'Gap') {
-            if (-not $verdictWithoutEvidence.ContainsKey($dep)) { $verdictWithoutEvidence[$dep] = [System.Collections.Generic.List[string]]::new() }
-            $verdictWithoutEvidence[$dep].Add($cid)
+        foreach ($dep in @(Split-TPCollectorDependency ([string](Get-TPAIFieldValue -Item $catalog[$cid] -Key 'CollectorDependency')))) {
+            $row = $collectorByKey[$dep]
+            if ($null -ne $row -and $row.success -eq $true) { continue }
+            if ($worst[$cid] -in 'Satisfied', 'Partial', 'Gap') {
+                if (-not $verdictWithoutEvidence.ContainsKey($dep)) { $verdictWithoutEvidence[$dep] = [System.Collections.Generic.List[string]]::new() }
+                $verdictWithoutEvidence[$dep].Add($cid)
+            } elseif ($worst[$cid] -eq 'NotApplicable') {
+                if (-not $unreadDependency.ContainsKey($dep)) { $unreadDependency[$dep] = [System.Collections.Generic.List[string]]::new() }
+                $unreadDependency[$dep].Add($cid)
+            }
         }
-        if (-not $depOk -and $worst[$cid] -eq 'NotApplicable') {
-            if (-not $unreadDependency.ContainsKey($dep)) { $unreadDependency[$dep] = [System.Collections.Generic.List[string]]::new() }
-            $unreadDependency[$dep].Add($cid)
-        }
+    }
+    # A dependency with no collector row has no reference to cite, so its
+    # signal says what the coverage status (already in the payload) records
+    # for that family. A -Skip flag registers Skipped under the family it
+    # leaves out, which for the skippable workloads is the dependency key
+    # itself; the coverage note is free text and is never sent.
+    $coverageStatus = @{}
+    foreach ($c in $coverage) { $coverageStatus[$c.family] = $c.status }
+    $whyAbsent = {
+        param([string] $Dep)
+        $st = $coverageStatus[$Dep]
+        if ($st -ceq 'Skipped') { return "is absent from the raw data: coverage status Skipped, so the operator left $Dep out of this run with a -Skip flag" }
+        if ($st) { return "is absent from the raw data (coverage status $st)" }
+        return 'is absent from the raw data, and coverage records no status for it'
     }
     foreach ($dep in ($verdictWithoutEvidence.Keys | Sort-Object)) {
         $r = if ($collectorByKey[$dep]) { @($collectorByKey[$dep].ref) } else { @() }
-        & $addSignal 'verdict_without_evidence' @($verdictWithoutEvidence[$dep]) $r "Scored verdict(s) on $(@($verdictWithoutEvidence[$dep]).Count) control(s) whose dependency $dep $(if ($r) { 'did not succeed' } else { 'is absent from the raw data' })"
+        & $addSignal 'verdict_without_evidence' @($verdictWithoutEvidence[$dep]) $r "Scored verdict(s) on $(@($verdictWithoutEvidence[$dep]).Count) control(s) whose dependency $dep $(if ($r) { 'did not succeed' } else { & $whyAbsent $dep })"
     }
     foreach ($dep in ($unreadDependency.Keys | Sort-Object)) {
         $r = if ($collectorByKey[$dep]) { @($collectorByKey[$dep].ref) } else { @() }
-        & $addSignal 'not_assessed_dependency' @($unreadDependency[$dep]) $r "$(@($unreadDependency[$dep]).Count) control(s) not assessed because dependency $dep $(if ($r) { 'did not succeed' } else { 'is absent' })"
+        & $addSignal 'not_assessed_dependency' @($unreadDependency[$dep]) $r "$(@($unreadDependency[$dep]).Count) control(s) not assessed because dependency $dep $(if ($r) { 'did not succeed' } else { & $whyAbsent $dep })"
     }
     if ($blankCurrent.Count) { & $addSignal 'blank_current_value' @($blankCurrent) @() "$(@($blankCurrent | Sort-Object -Unique).Count) scored control(s) have no CurrentValue (the evidence a reader checks)" }
     $byClass = @($exceptions | Group-Object { "$($_.source)|$($_.errorClass)" } | Where-Object Count -ge 3)
@@ -350,6 +510,13 @@ function ConvertTo-TPAIPayload {
         $payload.coverage = @($coverage)
         $payload.exceptions = @($exceptions)
         $payload.signals = @($signals)
+        $payload.notes = @(
+            'Coverage status Skipped means the operator left that workload out of this run with a -Skip flag. It is not a failure, a license decision or a tier decision.'
+            'A raw-data key named in a signal but absent from collectors[] was not collected in this run. The data does not record why.'
+            'notRunReasons is the reason the collector recorded for each NotRun section: PrerequisiteFailed (the read it depends on did not succeed), NoInput (there was nothing to read), CapReached (a per-run cap stopped it), NotRecorded (the collector recorded no reason, so none is known).'
+            'sectionsWithheld counts, by status, sections whose names the allowlist did not send. They exist; only their names are withheld.'
+            'A collectors[] row with runRecord true is a record the run writes itself (the Graph consent read at sign-in, the configured monitoring addresses), not a collector. Its Success=false is not a failed read.'
+        )
         $payload.performance = [ordered]@{
             measured = [ordered]@{
                 collectorStartOffsetsSec = 'startOffsetSec on each collector: seconds from the first collector start to this one (CollectedAt). Starts only; a gap between starts is not a duration.'
@@ -364,33 +531,42 @@ function ConvertTo-TPAIPayload {
         $rows = [System.Collections.Generic.List[object]]::new()
         $satisfied = [System.Collections.Generic.List[string]]::new()
         $fwKeys = if ($Context -and $Context.Contains('priorityFramework')) { @([string]$Context['priorityFramework']) } else { @('CIS', 'NIST', 'HIPAA', 'SCuBA', 'CMMC') }
-        foreach ($cid in ($worst.Keys | Sort-Object)) {
-            [void]$citable.Add($cid)
-            if ($worst[$cid] -eq 'Satisfied') { $satisfied.Add($cid); continue }
-            $c = $catalog[$cid]
-            $refs = Get-TPAIFieldValue -Item $c -Key 'References'
+        $anyLinked = $false
+        foreach ($sid in @($scored.Keys | Sort-Object)) {
+            $st = [string]$scored[$sid].State
+            $linked = @($scored[$sid].Linked)
+            [void]$citable.Add($sid)
+            foreach ($m in $linked) {
+                [void]$citable.Add($m)
+                $evidence[$m] = "$m $([string](Get-TPAIFieldValue -Item $catalog[$m] -Key 'Title')): reads the same setting as $sid and is counted once with it, as $st"
+            }
+            if ($st -eq 'Satisfied') { $satisfied.Add($sid); continue }
+            $c = $catalog[$sid]
+            # Every member's catalog citations, so no framework loses a row
+            # (Get-TPScoringFindings unions the members' citations the same way).
             $fw = [ordered]@{}
             foreach ($k in $fwKeys) {
-                $v = [string](Get-TPAIFieldValue -Item $refs -Key $k)
-                if ($v -and $v -cmatch '\A[\w .,()§:/-]{1,120}\z') { $fw[$k] = $v }
+                $vals = @(@($sid) + $linked | ForEach-Object { Get-TPAICatalogCitation -Control $catalog[$_] -Key $k } | Where-Object { $_ } | Select-Object -Unique)
+                if ($vals.Count) { $fw[$k] = $vals -join ', ' }
             }
             $sev = [string](Get-TPAIFieldValue -Item $c -Key 'Severity')
-            $dep = [string](Get-TPAIFieldValue -Item $c -Key 'CollectorDependency')
-            $rows.Add([ordered]@{
-                id = $cid
-                state = $worst[$cid]
+            $row = [ordered]@{
+                id = $sid
+                state = $st
                 severity = $(if ($sev -cin $script:TPAISeverities) { $sev } else { '' })
                 workload = [string](Get-TPAIFieldValue -Item $c -Key 'Workload')
                 category = [string](Get-TPAIFieldValue -Item $c -Key 'Category')
                 title = [string](Get-TPAIFieldValue -Item $c -Key 'Title')
                 licenseRequirement = [string](Get-TPAIFieldValue -Item $c -Key 'LicenseRequirement')
-                evidenceCollected = $(if ($collectorByKey[$dep]) { $collectorByKey[$dep].success } else { $null })
+                evidenceCollected = (& $dependencyStatus ([string](Get-TPAIFieldValue -Item $c -Key 'CollectorDependency')))
                 frameworks = $fw
-            })
-            $evidence[$cid] = "$cid $([string](Get-TPAIFieldValue -Item $c -Key 'Title')): $($worst[$cid])"
+            }
+            if ($linked.Count) { $row.linkedControls = $linked; $anyLinked = $true }
+            $rows.Add($row)
+            $evidence[$sid] = "$sid $([string](Get-TPAIFieldValue -Item $c -Key 'Title')): $st"
         }
         $counts = [ordered]@{}
-        foreach ($s in $script:TPAIStates) { $counts[$s] = @($worst.Values | Where-Object { $_ -ceq $s }).Count }
+        foreach ($s in $script:TPAIStates) { $counts[$s] = @($scored.Values | Where-Object { $_.State -ceq $s }).Count }
         if ($Context -and $Context.Count) { $payload.context = $Context }
         $payload.stateCounts = $counts
         $payload.controls = @($rows)
@@ -399,6 +575,9 @@ function ConvertTo-TPAIPayload {
         $payload.notes = @(
             'Controls come from a read-only Microsoft 365 configuration assessment. NotApplicable means not assessed or not applicable, never passed.'
             'Framework citations are mappings from the tool catalog. Microsoft 365 configuration alone never establishes organizational compliance with HIPAA, CIS, NIST or any framework.'
+            'stateCounts are the report''s own counts: one entry per control, the worst state where a control has several findings.'
+            if ($anyLinked) { 'linkedControls names controls that read the same tenant setting as the row. The report assesses each but counts the group once, with the worst state of its members, under the row''s id.' }
+            if (@($rows | Where-Object { $_.workload -ceq 'DEV' }).Count) { 'Workload DEV controls are endpoint checks read from devices by the endpoint script, not from the tenant. They are NotApplicable when no endpoint results were supplied with the assessment.' }
         )
     }
     return [ordered]@{
