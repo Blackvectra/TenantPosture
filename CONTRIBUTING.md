@@ -71,7 +71,12 @@ assessment needs. You only need those to run against a tenant.
 ./tools/Sync-ExportedFunctions.ps1 -Validate   # the one export list is valid
 python3 tools/Test-MarkdownDocs.py             # code fences and relative links
 ./tools/Test-TPNoClientData.ps1                # no client output, certificates or unreviewed mail domains
+./tools/Find-TPAffectedDoc.ps1 -Base origin/main   # README.md and every doc naming what changed
 ```
+
+Every pull request updates `README.md` and each other document that
+describes what it changed. `Find-TPAffectedDoc.ps1` lists the candidates; it
+only searches, so read each one against the code.
 
 Use the gate, not a bare `Invoke-Pester`: a test file that fails to parse runs
 no tests and reports no failures. To iterate on one suite, run
