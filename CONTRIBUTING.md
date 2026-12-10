@@ -82,6 +82,12 @@ Use the gate, not a bare `Invoke-Pester`: a test file that fails to parse runs
 no tests and reports no failures. To iterate on one suite, run
 `Invoke-Pester Testing/TP.<Name>.Tests.ps1` and then the gate before pushing.
 
+Optional, for a change to an evaluator: `./tools/Invoke-TPCodeReview.ps1
+-ChangedSince main` plans a Claude review of the evaluators the change touches.
+Planning sends nothing; submitting needs your own Anthropic key, a spend cap and
+a configuration outside the repository, and a finding counts only once a failing
+test reproduces it ([docs/TP-AI-CODE-REVIEW.md](docs/TP-AI-CODE-REVIEW.md)).
+
 ---
 
 ## Adding a control

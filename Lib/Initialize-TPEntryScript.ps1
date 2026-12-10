@@ -20,8 +20,19 @@
 #
 # The module loads this file too (it is in Lib/); the functions are not exported.
 
+# True when a path given on the command line has a '..' traversal segment, which every
+# entry script refuses (OWASP A01 / ASVS V12.3.1). The one definition of that rule:
+# Resolve-TPEntryOutputPath and the code review's run folder (tools/Invoke-TPCodeReview.ps1)
+# both call it.
+function Test-TPEntryPathTraversal {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowEmptyString()] [string] $Path)
+    return ($Path -match '\.\.[\\/]')
+}
+
 # The output folder a run writes under: <script dir>\output unless given. A path with a
-# '..' traversal segment is refused (OWASP A01 / ASVS V12.3.1); the folder is created.
+# '..' traversal segment is refused (Test-TPEntryPathTraversal); the folder is created.
 # Throws on a refused path; the caller decides the exit code.
 function Resolve-TPEntryOutputPath {
     [CmdletBinding()]
@@ -31,7 +42,7 @@ function Resolve-TPEntryOutputPath {
         [AllowEmptyString()] [string] $OutputPath
     )
     if (-not $OutputPath) { $OutputPath = Join-Path $ScriptDir 'output' }
-    if ($OutputPath -match '\.\.[\\/]') {
+    if (Test-TPEntryPathTraversal -Path $OutputPath) {
         throw "OutputPath rejected: contains '..[/\\]' traversal sequence."
     }
     if (-not (Test-Path -LiteralPath $OutputPath)) {

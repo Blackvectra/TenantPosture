@@ -6,7 +6,7 @@
 #   leaves a section NotRun, so a reader (and the AI payload, which may send
 #   only closed-set values) can tell "the prerequisite read failed" from "the
 #   prerequisite read was not run" from "there was nothing to read" from "a cap
-#   stopped it" without guessing.
+#   stopped it" from "this sign-in cannot make the read" without guessing.
 #
 # Sets:     nothing (pure function)
 # Consumes: nothing. Collectors write one of these codes to
@@ -33,11 +33,15 @@ function Get-TPSectionNotRunReasonCode {
                             that left it out).
         NoInput:            there was nothing to read (an empty input list).
         CapReached:         a per-run cap stopped the read before this section.
+        SignInMode:         the read needs a sign-in mode this run did not use
+                            (Defender for Endpoint needs an app-only or
+                            managed-identity sign-in; an interactive run
+                            signs in as a user).
         A collector recording either Prerequisite code names the raw-data key
         it waited on in Data.SectionPrerequisite.<Section>.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
-    return @('PrerequisiteFailed', 'PrerequisiteNotRun', 'NoInput', 'CapReached')
+    return @('PrerequisiteFailed', 'PrerequisiteNotRun', 'NoInput', 'CapReached', 'SignInMode')
 }

@@ -1,7 +1,9 @@
 #Requires -Version 7.0
 #
 # Test-TPControlPurview.ps1
-# Evaluates Purview controls. Reads: Get-TPRawData -Key 'Purview'
+# Evaluates Purview controls. Reads: Get-TPRawData -Key 'Purview', and
+# 'Azure-Monitoring' for PVW-3.1 (the Microsoft Sentinel Microsoft 365 data
+# connector, read through Azure Resource Manager).
 #
 # Controls: PVW-1.1 through PVW-4.4.
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
@@ -469,14 +471,68 @@ function Test-TPControlPurviewAutoLabel {
 }
 
 # ── PVW-3.1 Audit Logs Exported to SIEM ──────────────────────────────────────
+# Credits the Microsoft Sentinel "Microsoft 365" data connector (kind Office365,
+# Azure-Monitoring Data.Office365Connectors; Learn, "Data Connectors - List",
+# 2025-09-01): Satisfied when a workspace onboarded to Microsoft Sentinel has
+# one whose exchange, sharePoint and teams data types are all Enabled and whose
+# tenantId is this tenant. That connector carries Exchange, SharePoint/OneDrive
+# and Teams audit records only (Learn, OfficeActivity table: "Audit logs for
+# Office 365 tenants collected by Microsoft Sentinel. Including Exchange,
+# SharePoint and Teams logs"), and the Detail says so. Never a Gap or Partial:
+# a SIEM other than Microsoft Sentinel is not observable here. Otherwise
+# NotApplicable: manual review (the advisory wording) when every connector
+# list visible to the sign-in was read in full and none qualifies; not
+# assessed, with what was seen and the role the read needs, when Azure was not
+# read, showed no subscription of this tenant, or was read in part.
 function Test-TPControlPurviewSIEMExport {
     [CmdletBinding()] param()
     $cid = 'PVW-3.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-        -Title "$($ctrl.Title) (Manual review required)" -Severity 'Medium' -FrameworkIds $cit `
-        -Detail 'This control requires manual verification — whether an external SIEM is consuming the audit log is not observable from Microsoft 365. Confirm in Purview > Audit > Export settings, or check the Microsoft Sentinel connector state.' `
-        -Remediation $ctrl.Remediation
+    $az  = Get-TPRawData -Key 'Azure-Monitoring'
+    $sum = Get-TPAzureMonitoringSummary -Raw $az
+    $common = @{ Category = $ctrl.Category; FrameworkIds = $cit }
+    $other = ' A SIEM other than Microsoft Sentinel (Splunk, or an export from Microsoft Defender XDR) is not observable from here; confirm it there.'
+    $role  = if ($sum.RoleHint) { " $($sum.RoleHint)" } else { '' }
+    $conn  = $sum.SentinelConnectors
+    if ($conn.State -in @('NotRead', 'NotVisible')) {
+        Add-TPFinding -ControlId $cid @common -Title $ctrl.Title -State 'NotApplicable' `
+            -Detail "The Microsoft Sentinel Microsoft 365 (Office365) data connector was not read, so whether the audit log reaches Microsoft Sentinel was not assessed. $($conn.Text)$role$other" `
+            -Remediation $ctrl.Remediation
+        return
+    }
+    $rows = @(@(Get-TPNestedProperty -Object $az -Path 'Data.Office365Connectors' -Default @()) | Where-Object { $null -ne $_ })
+    $isOn = { param($v) [string]::Equals([string]$v, 'Enabled', [System.StringComparison]::OrdinalIgnoreCase) }
+    $good = [System.Collections.Generic.List[string]]::new()
+    $seen = [System.Collections.Generic.List[string]]::new()
+    foreach ($r in $rows) {
+        $ws = [string](Get-TPObjectField -Item $r -Key 'Workspace' -Default '')
+        $ex = [string](Get-TPObjectField -Item $r -Key 'ExchangeState' -Default '')
+        $sp = [string](Get-TPObjectField -Item $r -Key 'SharePointState' -Default '')
+        $tm = [string](Get-TPObjectField -Item $r -Key 'TeamsState' -Default '')
+        $same = Get-TPObjectField -Item $r -Key 'TenantMatches' -Default $null
+        if ((& $isOn $ex) -and (& $isOn $sp) -and (& $isOn $tm) -and ($same -is [bool] -and $same)) { $good.Add($ws); continue }
+        $st = { param($v) if ($v) { $v } else { 'not returned' } }
+        $tenant = if ($same -is [bool] -and $same) { 'this tenant' } elseif ($same -is [bool]) { 'another tenant' } else { 'tenant not returned' }
+        $seen.Add("$($ws): Exchange $(& $st $ex), SharePoint $(& $st $sp), Teams $(& $st $tm), $tenant")
+    }
+    if ($good.Count -gt 0) {
+        $labels = @($good | Select-Object -Unique)
+        Add-TPFinding -ControlId $cid @common -Title $ctrl.Title -State 'Satisfied' -Severity 'Informational' `
+            -CurrentValue "Microsoft 365 data connector with Exchange, SharePoint and Teams Enabled: $($labels -join ', ')" `
+            -RequiredValue 'Audit records forwarded to a SIEM' `
+            -Detail "Microsoft Sentinel's Microsoft 365 (Office365) data connector is connected to this tenant with the Exchange, SharePoint and Teams data types Enabled in $($labels.Count) workspace(s) onboarded to Microsoft Sentinel ($($labels -join ', ')). That connector carries Exchange, SharePoint/OneDrive and Teams audit records only (the OfficeActivity table), not every record type in the unified audit log, and how long the workspace keeps them is not read here. $($conn.Text)."
+        return
+    }
+    $what = if ($seen.Count -gt 0) { "Office365 data connectors seen: $($seen -join '; ')" } else { 'no Office365 data connector was found' }
+    if ($conn.State -eq 'Complete') {
+        Add-TPFinding -ControlId $cid @common -Title "$($ctrl.Title) (Manual review required)" -State 'NotApplicable' `
+            -Detail "This control requires manual verification: no Microsoft Sentinel workspace visible to this sign-in has the Microsoft 365 (Office365) data connector with the Exchange, SharePoint and Teams data types all Enabled for this tenant ($what). $($conn.Text).$other" `
+            -Remediation $ctrl.Remediation
+    } else {
+        Add-TPFinding -ControlId $cid @common -Title $ctrl.Title -State 'NotApplicable' `
+            -Detail "The Microsoft Sentinel data connectors were not read in full, so whether the audit log reaches Microsoft Sentinel was not assessed ($what). $($conn.Text).$role$other" `
+            -Remediation $ctrl.Remediation
+    }
 }
 
 # ── PVW-3.2 eDiscovery Case Management Configured ────────────────────────────

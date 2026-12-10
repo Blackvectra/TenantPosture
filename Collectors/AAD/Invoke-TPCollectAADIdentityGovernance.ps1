@@ -2,15 +2,64 @@
 #
 # Invoke-TPCollectAADIdentityGovernance.ps1  (v4.5.5)
 # Collects SSPR config, guest access settings, app registration/consent policies,
-# OAuth consent grants, and identifies break-glass account patterns.
+# the condition sets of custom permission grant policies (AAD-6.2), OAuth
+# consent grants, and identifies break-glass account patterns, then matches
+# Defender XDR custom detection rules against those accounts (AAD-10.3).
 # READ-ONLY.
 #
+# Sets:     AAD-IdentityGovernance (Data.SSPRPolicy, ExternalCollab,
+#           AppRegistrationPolicy, ConsentPolicy,
+#           PermissionGrantPolicyConditions (assigned custom policies only),
+#           OAuthHighRiskGrants, BreakGlassIndicators, PasswordProtection,
+#           PIMRolePolicies, DetectionRules, DetectionRulesCheckedIds,
+#           SectionStatus, SectionErrors)
+# Consumes: AAD-DirectoryRoles, AAD-CAPolicies (break-glass identification)
+# Graph (GET, v1.0) includes /policies/authorizationPolicy,
+#   /policies/permissionGrantPolicies (includes and excludes expanded on GET)
+#   and /security/rules/detectionRules.
 # Required Graph scopes: Policy.Read.All, Directory.Read.All,
-#                        Application.Read.All, RoleManagement.Read.All
+#                        Application.Read.All, RoleManagement.Read.All,
+#                        Policy.Read.PermissionGrant (permission grant policies),
+#                        CustomDetection.Read.All (AAD-10.3 detection rules)
 #
 # NIST SP 800-53: AC-2, AC-3, IA-5, AC-6
 # MITRE ATT&CK:   T1078, T1098, T1528
 #
+
+# One permissionGrantConditionSet as Microsoft Graph v1.0 documents it. Each
+# list keeps $null when the property was not returned (never an empty list),
+# and each boolean is tri-state. certifiedClientApplicationsOnly is a beta-only
+# property: a v1.0 read leaves it $null, which is unknown, never false.
+function ConvertTo-TPPermissionGrantConditionSet {
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Set)
+    $list = { param($k) $v = Get-TPRuleList -Item $Set -Key $k; if ($null -eq $v) { $null } else { , [string[]]@($v | ForEach-Object { [string]$_ }) } }
+    [ordered]@{
+        Id                                          = [string](Get-TPObjectField -Item $Set -Key 'id' -Default '')
+        PermissionType                              = [string](Get-TPObjectField -Item $Set -Key 'permissionType' -Default '')
+        PermissionClassification                    = [string](Get-TPObjectField -Item $Set -Key 'permissionClassification' -Default '')
+        Permissions                                 = (& $list 'permissions')
+        ResourceApplication                         = [string](Get-TPObjectField -Item $Set -Key 'resourceApplication' -Default '')
+        ClientApplicationIds                        = (& $list 'clientApplicationIds')
+        ClientApplicationTenantIds                  = (& $list 'clientApplicationTenantIds')
+        ClientApplicationPublisherIds               = (& $list 'clientApplicationPublisherIds')
+        ClientApplicationsFromVerifiedPublisherOnly = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $Set -Key 'clientApplicationsFromVerifiedPublisherOnly' -Default $null)
+        CertifiedClientApplicationsOnly             = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $Set -Key 'certifiedClientApplicationsOnly' -Default $null)
+    }
+}
+
+# One permission grant policy: its id and its include and exclude condition
+# sets ($null when Graph did not return them).
+function ConvertTo-TPPermissionGrantPolicy {
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Policy)
+    $sets = { param($k) $v = Get-TPRuleList -Item $Policy -Key $k; if ($null -eq $v) { $null } else { , @($v | Where-Object { $null -ne $_ } | ForEach-Object { ConvertTo-TPPermissionGrantConditionSet -Set $_ }) } }
+    [ordered]@{
+        Id       = [string](Get-TPObjectField -Item $Policy -Key 'id' -Default '')
+        Includes = (& $sets 'includes')
+        Excludes = (& $sets 'excludes')
+    }
+}
 
 function Invoke-TPCollectAADIdentityGovernance {
     [CmdletBinding()] param()
@@ -24,10 +73,22 @@ function Invoke-TPCollectAADIdentityGovernance {
             ExternalCollab       = $null
             AppRegistrationPolicy= $null
             ConsentPolicy        = $null
+            PermissionGrantPolicyConditions = $null
             OAuthHighRiskGrants  = @()
             BreakGlassIndicators = @()
             PasswordProtection   = $null
             PIMRolePolicies      = @()
+            # AAD-10.3: Defender XDR custom detection rules matched against the
+            # emergency access accounts in this collector, so the rules' query
+            # text is never kept (it can hold sensitive KQL). Per rule: Id,
+            # DisplayName, Status, QueryRead and the object IDs of the accounts
+            # it names (MatchedPrincipalIds) or mentions only where a mention is
+            # not counted (NotCountedPrincipalIds). $null until read, so an older
+            # results file reads as "not read", never as "no rules".
+            DetectionRules           = $null
+            # The object IDs (lowercase) of the accounts the rules were matched
+            # against, so the evaluator judges the same set the match used.
+            DetectionRulesCheckedIds = @()
             # Empty is not clean: each sub-query below is independently
             # try/catch'd and Success stays $true regardless, so a failed
             # query and "queried, found nothing" are otherwise indistinguishable.
@@ -37,10 +98,16 @@ function Invoke-TPCollectAADIdentityGovernance {
                 SSPRPolicy           = 'NotRun'
                 ExternalCollab       = 'NotRun'
                 ConsentPolicy        = 'NotRun'
+                PermissionGrantPolicyConditions = 'NotRun'
                 OAuthHighRiskGrants  = 'NotRun'
                 BreakGlassIndicators = 'NotRun'
                 PIMRolePolicies      = 'NotRun'
+                DetectionRules       = 'NotRun'
             }
+            # Why a section was not collected: the HTTP status and Graph error
+            # code only, and on a 403 the permission the read needs. Read by
+            # Get-TPSectionNotCollectedDetail.
+            SectionErrors = @{}
         }
     }
 
@@ -134,6 +201,41 @@ function Invoke-TPCollectAADIdentityGovernance {
             $result.Data.SectionStatus.ConsentPolicy = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-ConsentPolicy' -Message $_.Exception.Message
+            }
+        }
+
+        # Custom permission grant policies (AAD-6.2). A policy assigned to users
+        # through permissionGrantPoliciesAssigned that is not one of Microsoft's
+        # built-ins (ids beginning "microsoft-", which Learn reserves for them)
+        # is judged from its condition sets. The list is read only when such a
+        # policy is assigned; otherwise the section stays NotRun (nothing to
+        # read), and the built-ins are judged by their ids. includes and
+        # excludes are "automatically expanded on GET" (Learn,
+        # permissionGrantPolicy resource), so the v1.0 list returns them; one
+        # that comes back without them is kept as $null (not returned), never
+        # as an empty list. Only the assigned custom policies are kept. Read
+        # under Policy.Read.PermissionGrant, the least-privileged permission
+        # Learn documents for it. A failure keeps only the HTTP status and the
+        # Graph error code.
+        $assignedCustom = @()
+        if ($result.Data.SectionStatus.ExternalCollab -eq 'Collected') {
+            $assignedCustom = Get-TPUserConsentPolicyId @($result.Data.ExternalCollab.PermissionGrantPolicies) -CustomOnly
+        }
+        if ($assignedCustom.Count -gt 0) {
+            try {
+                $pgpRows = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/policies/permissionGrantPolicies')
+                $custom = [System.Collections.Generic.List[object]]::new()
+                foreach ($pgp in $pgpRows) {
+                    $pgpId = [string](Get-TPObjectField -Item $pgp -Key 'id' -Default '')
+                    if ($pgpId -and $assignedCustom -contains $pgpId) { $custom.Add((ConvertTo-TPPermissionGrantPolicy -Policy $pgp)) }
+                }
+                $result.Data.PermissionGrantPolicyConditions = $custom.ToArray()
+                $result.Data.SectionStatus.PermissionGrantPolicyConditions = 'Collected'
+            } catch {
+                $result.Data.SectionStatus.PermissionGrantPolicyConditions = 'Failed'
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                    Register-TPException -Source 'AAD-PermissionGrantPolicies' -Message "The permission grant policy list was not read ($(Format-TPGraphError -ErrorRecord $_))."
+                }
             }
         }
 
@@ -335,6 +437,62 @@ function Invoke-TPCollectAADIdentityGovernance {
             $result.Data.SectionStatus.BreakGlassIndicators = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-BreakGlass' -Message $_.Exception.Message
+            }
+        }
+
+        # Defender XDR custom detection rules that name an emergency access
+        # account (AAD-10.3). v1.0 GET /security/rules/detectionRules under
+        # CustomDetection.Read.All (Microsoft Learn, "List detectionRule
+        # objects"), read only when the accounts are known: the match is local
+        # and nothing about an account is sent in the request. $select keeps
+        # the read to the four fields the match needs; queryCondition (the KQL)
+        # is read, matched and dropped. The API's quota is low (10 calls a
+        # minute per app), so the read stops at five pages (Truncated) and adds
+        # no retry of its own; the Graph SDK waits out a 429 as Retry-After
+        # says. A 403 is a Failed section naming the permission.
+        if ($result.Data.SectionStatus.BreakGlassIndicators -ne 'Collected') {
+            $result.Data.SectionErrors['DetectionRules'] = 'Not read: the emergency access accounts could not be identified, because BreakGlassIndicators was not collected.'
+        } else {
+            # Object ID (lowercase GUID) -> the terms a query is matched on.
+            $bgAccounts = Get-TPBreakGlassMatchTerms -Indicators $result.Data.BreakGlassIndicators
+            if ($bgAccounts.Count -eq 0) {
+                $result.Data.SectionErrors['DetectionRules'] = 'Not read: no emergency access account was identified to match rules against.'
+            } else {
+                try {
+                    $ruleRead = Get-TPGraphPagesBounded -MaxPages 5 `
+                        -Uri 'https://graph.microsoft.com/v1.0/security/rules/detectionRules?$select=id,displayName,status,queryCondition'
+                    $ruleRows = [System.Collections.Generic.List[object]]::new()
+                    foreach ($r in @($ruleRead.Items)) {
+                        $queryText = [string](Get-TPNestedProperty -Object $r -Path 'queryCondition.queryText' -Default '')
+                        $matched = [System.Collections.Generic.List[string]]::new()
+                        $notCounted = [System.Collections.Generic.List[string]]::new()
+                        foreach ($key in $bgAccounts.Keys) {
+                            switch (Get-TPQueryAccountMention -QueryText $queryText -Terms $bgAccounts[$key]) {
+                                'Named'      { $matched.Add($key) }
+                                'NotCounted' { $notCounted.Add($key) }
+                            }
+                        }
+                        $ruleRows.Add([ordered]@{
+                            Id                     = [string](Get-TPObjectField -Item $r -Key 'id' -Default '')
+                            DisplayName            = [string](Get-TPObjectField -Item $r -Key 'displayName' -Default '')
+                            Status                 = [string](Get-TPObjectField -Item $r -Key 'status' -Default '')
+                            QueryRead              = -not [string]::IsNullOrWhiteSpace($queryText)
+                            MatchedPrincipalIds    = [string[]]$matched.ToArray()
+                            NotCountedPrincipalIds = [string[]]$notCounted.ToArray()
+                        })
+                        $queryText = $null
+                    }
+                    $result.Data.DetectionRules = $ruleRows.ToArray()
+                    $result.Data.DetectionRulesCheckedIds = [string[]]@($bgAccounts.Keys)
+                    $result.Data.SectionStatus.DetectionRules = if ($ruleRead.Complete) { 'Collected' } else { 'Truncated' }
+                } catch {
+                    $result.Data.SectionStatus.DetectionRules = 'Failed'
+                    $result.Data.SectionErrors['DetectionRules'] = Get-TPGraphReadFailureNote -ErrorRecord $_ `
+                        -Permission 'CustomDetection.Read.All' -DelegatedRoles 'Security Reader or Global Reader'
+                    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                        Register-TPException -Source 'AAD-DetectionRules' -Message ('Defender XDR custom detection rules not read: ' + (Format-TPGraphError -ErrorRecord $_))
+                    }
+                }
             }
         }
 

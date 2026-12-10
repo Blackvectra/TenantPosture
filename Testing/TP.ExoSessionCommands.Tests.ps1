@@ -45,6 +45,10 @@ Describe 'The Exchange session command lists match the cmdlets the code calls' {
             'Get-AutomationVariable'
             # Microsoft.PowerShell.SecretManagement: the AI commentary reads the operator's API key from a vault.
             'Get-Secret'
+            # A repository function, defined in tools/Test-TPNoClientData.ps1 (a folder this scan
+            # skips): the code review's source guard (AI/Get-TPCodeReviewSource.ps1) calls it for
+            # the client-data path rule, which lives in that one place.
+            'Get-TPNcdForbiddenPathReason'
         )
         # '-Team' is the Microsoft Teams module (Get-Team, Get-TeamUser, Get-TeamsApp), but
         # Get-TeamsProtectionPolicy and Get-TeamsProtectionPolicyRule are Exchange Online
@@ -299,8 +303,13 @@ Describe 'Register-TPExoSessionGap records once why a session lacks cmdlets, ope
     }
     It 'a session that exports every listed cmdlet records nothing' {
         $all = @(& $script:Mod { Get-TPExoSessionCommand -Session ExchangeOnline })
-        $body = ($all | ForEach-Object { "function $_ { }" }) -join [Environment]::NewLine
-        New-Module -Name 'tmpEXO_full.abc' -ScriptBlock ([scriptblock]::Create($body + [Environment]::NewLine + 'Export-ModuleMember -Function *')) | Import-Module -Global -Force
+        # Each listed cmdlet defined by name through the function: drive, so no
+        # code is built from text ([scriptblock]::Create, InjectionHunter).
+        New-Module -Name 'tmpEXO_full.abc' -ArgumentList (, $all) -ScriptBlock {
+            param([string[]] $Names)
+            foreach ($n in $Names) { Set-Item -Path "function:script:$n" -Value { } }
+            Export-ModuleMember -Function *
+        } | Import-Module -Global -Force
         try {
             Set-Connections @([pscustomobject]@{ State = 'Connected'; IsEopSession = $false; ModuleName = '/tmp/tmpEXO_full.abc' })
             $text = & $script:Mod { Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened }

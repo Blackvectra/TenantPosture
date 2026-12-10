@@ -125,7 +125,7 @@ Covered by tests against stubbed or mock data only: the batch runners, the triag
 users' mailboxes, the distribution-list scan, the email assessment on an account that has a mailbox, endpoint compliance
 collection (`Device/` and `-DeviceResults`), delta and monthly reports from two real runs, the SSP
 answers file and questionnaire import, `Apply-TPBaseline.ps1`, the tenant app registration and
-consent scripts, and the Settings Catalog parsers. Issue #98 (the authentication strength read that returned a 400 on 2026-09-24) was confirmed fixed on the 2026-10-15 live run: six authentication strengths were read, the section reported Collected, no exception was recorded, and AAD-1.3 judged their allowed methods.
+consent scripts, and the Settings Catalog parsers. The reads added for TMS-2.6 (team guest membership), INT-4.2 (Windows Hello for Business policy settings), AAD-5.1 (the registration report's SSPR flags), AAD-6.2 (permission grant policy conditions), AAD-10.1, AAD-13.1, AAD-8.1 (the PIM alerts), AAD-10.3 (the Defender XDR custom detection rules) the Defender for Endpoint device read (INT-2.1 context, app-only and managed identity) and the Azure Resource Manager read of Microsoft Sentinel and Azure Monitor (AAD-10.3 and PVW-3.1) are in the same state; what to confirm on the first live run is listed in `docs/TP-LIVE-VALIDATION.md`. Issue #98 (the authentication strength read that returned a 400 on 2026-09-24) was confirmed fixed on the 2026-10-15 live run: six authentication strengths were read, the section reported Collected, no exception was recorded, and AAD-1.3 judged their allowed methods.
 
 ## Collection limits seen on a real tenant
 
