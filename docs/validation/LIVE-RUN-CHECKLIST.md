@@ -183,7 +183,9 @@ What to look for:
 - [ ] **Exceptions.** Each entry is a read that failed. Match each one to a coverage line or a
       section. An exception with no matching "not assessed" finding is worth an issue.
 - [ ] **Coverage.** `Failed` or `Partial` on a collector that was attempted makes the evidence
-      incomplete. `Skipped` is a `-Skip` flag and counts toward neither.
+      incomplete. `Skipped` is a `-Skip` flag and counts toward neither. On an interactive run,
+      `DefenderEndpoint-Devices` reads `NotCollected` with section `Machines` `NotRun` (reason
+      `SignInMode`): expected, and context on INT-2.1 only.
 - [ ] **SectionStatus.** Any `Failed`, `NotRun` or `Truncated` section means an empty list from that
       section is not "found nothing" (principle 1). The controls that read it must be not assessed,
       never Satisfied.

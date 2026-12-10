@@ -1,6 +1,6 @@
 # Required Permissions
 
-The NRG Assessment Tool requires read-only permissions across Microsoft Graph, Exchange Online, SharePoint, and Teams. **No write permissions are required or requested.**
+The NRG Assessment Tool requires read-only permissions across Microsoft Graph, Exchange Online, SharePoint and Teams, and, in app-only and managed-identity runs, one application permission on the Microsoft Defender for Endpoint API (`Machine.Read.All`). **No write permissions are required or requested.**
 
 ---
 
@@ -42,6 +42,16 @@ The built-in **Security Reader** role in Exchange Online covers all required Exc
 |---|---|
 | SharePoint `read` site collection admin | External sharing settings |
 | `Sites.Read.All` (Graph) | OneDrive sync config |
+
+---
+
+## Microsoft Defender for Endpoint API (Application only)
+
+| Permission | Type | Granted to | Used By |
+|---|---|---|---|
+| WindowsDefenderATP `Machine.Read.All` | Application, with admin consent | The certificate app (`Register-TPTenant.ps1`, from `Get-TPAppResourcePermissionList`) or the managed identity (`Onboard/Grant-TPManagedIdentityAccess.ps1`) | Defender for Endpoint device counts by onboarding and health status, shown as context on INT-2.1 (`Invoke-TPCollectDefenderEndpointDevices`) |
+
+This is the only permission requested on this API: no score, recommendation, vulnerability or software permission. The read is `GET https://api.security.microsoft.com/api/machines`, with a token for `https://api.securitycenter.microsoft.com`, and only counts are kept. It runs only in an app-only or managed-identity run; an interactive run records it as not read, because Microsoft documents a delegated token for this API only through an app the customer registers. Neither the read nor its absence changes INT-2.1's result or the score. Without the grant, the run reports the counts as not read with HTTP 403 and the permission's name. The onboarding scripts find the WindowsDefenderATP service principal by display name and use it only when Microsoft's first-party tenant owns it; a tenant where it is not found gets everything else, with a warning.
 
 ---
 

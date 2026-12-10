@@ -1070,7 +1070,7 @@ function Invoke-TPConnectPhase {
         @{ On = $SkipPurview;       Flag = '-SkipPurview';       Keys = @('Purview') }
         @{ On = $SkipTeams;         Flag = '-SkipTeams';         Keys = @('Teams') }
         @{ On = $SkipSharePoint;    Flag = '-SkipSharePoint';    Keys = @('SharePoint') }
-        @{ On = $SkipIntune;        Flag = '-SkipIntune';        Keys = @('Intune-EndpointSecurity', 'Intune-DeviceCompliance', 'Intune-AppProtection') }
+        @{ On = $SkipIntune;        Flag = '-SkipIntune';        Keys = @('Intune-EndpointSecurity', 'Intune-DeviceCompliance', 'Intune-AppProtection', 'DefenderEndpoint-Devices') }
         @{ On = $SkipPowerPlatform; Flag = '-SkipPowerPlatform'; Keys = @('PowerPlatform', 'CopilotStudio') }
         @{ On = $SkipDNS;           Flag = '-SkipDNS';           Keys = @('DNS-EmailRecords') }
         @{ On = $SkipSignInEvidence; Flag = '-SkipSignInEvidence'; Keys = @('AAD-SignInEvidence') }
@@ -1249,10 +1249,13 @@ function Invoke-TPCollectPhase {
             Invoke-TPCollectorStep 'Tenant sharing settings'            'Invoke-TPCollectSharePoint'
         }
         if (-not $SkipIntune) {
-            Write-TPCollectorGroup 'Intune' -Function 'Invoke-TPCollectIntuneEndpointSecurity', 'Invoke-TPCollectIntuneDeviceCompliance', 'Invoke-TPCollectIntuneAppProtection'
+            Write-TPCollectorGroup 'Intune' -Function 'Invoke-TPCollectIntuneEndpointSecurity', 'Invoke-TPCollectIntuneDeviceCompliance', 'Invoke-TPCollectIntuneAppProtection', 'Invoke-TPCollectDefenderEndpointDevices'
             Invoke-TPCollectorStep 'Endpoint security (LAPS, ASR, AV, EDR)' 'Invoke-TPCollectIntuneEndpointSecurity'
             Invoke-TPCollectorStep 'Compliance, enrollment, WHfB, updates'  'Invoke-TPCollectIntuneDeviceCompliance'
             Invoke-TPCollectorStep 'App protection and configuration'       'Invoke-TPCollectIntuneAppProtection'
+            # Context on INT-2.1: Defender for Endpoint device counts, read only
+            # by an app-only or managed-identity run (a user run records why not).
+            Invoke-TPCollectorStep 'Defender for Endpoint devices (counts)' 'Invoke-TPCollectDefenderEndpointDevices'
         }
         if (-not $SkipPowerPlatform -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectPowerPlatform', 'Invoke-TPCollectCopilotStudio')) {
             Write-TPCollectorGroup 'Power Platform'

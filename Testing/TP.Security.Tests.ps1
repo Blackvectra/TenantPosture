@@ -508,7 +508,8 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
             # the kernel's loopback interface) and would require a self-
             # signed cert with all the trust-store ceremony that implies.
             #
-            # The Power Platform collector's MSAL sign-in uses the loopback
+            # The delegated MSAL sign-in in Get-TPResourceToken.ps1 (moved
+            # there from the Power Platform collector) uses the loopback
             # redirect URI http://localhost (RFC 8252 native-app flow — the
             # browser hands the code back to this machine only). That one
             # line is exempt, not the file.
@@ -517,7 +518,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
             foreach ($file in $script:PsFiles) {
                 if ($file.Name -in $allowlist) { continue }
                 $hits = Select-String -Path $file.FullName -Pattern 'http://' -ErrorAction SilentlyContinue
-                if ($file.Name -eq 'Invoke-TPCollectPowerPlatform.ps1') {
+                if ($file.Name -eq 'Get-TPResourceToken.ps1') {
                     $hits = @($hits | Where-Object { $_.Line -notmatch "WithRedirectUri\('http://localhost'\)" })
                 }
                 $offenders += $hits
