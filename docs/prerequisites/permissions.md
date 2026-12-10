@@ -1,6 +1,6 @@
 # Required Permissions
 
-The NRG Assessment Tool requires read-only permissions across Microsoft Graph, Exchange Online, SharePoint and Teams, and, in app-only and managed-identity runs, one application permission on the Microsoft Defender for Endpoint API (`Machine.Read.All`). **No write permissions are required or requested.**
+The NRG Assessment Tool requires read-only permissions across Microsoft Graph, Exchange Online, SharePoint and Teams, and, in app-only and managed-identity runs, one application permission on the Microsoft Defender for Endpoint API (`Machine.Read.All`), and optionally a read-only Azure role for Azure Resource Manager. **No write permissions are required or requested.**
 
 ---
 
@@ -102,7 +102,7 @@ The role is the custom role in [`Onboard/TenantPosture-AzureMonitoringReader.jso
 
 The built-in roles Reader and Monitoring Reader also grant all six reads, because each carries `*/read`: the configuration of every resource in the scope, and Monitoring Reader also runs log searches and opens support tickets. Use one of them only when a custom role cannot be created. Microsoft Sentinel Reader is not a substitute: it lacks the subscription list and the Azure Monitor rule read, lets the holder query the workspace's log data, and includes `Microsoft.Insights/alertRules/*` and `Microsoft.Resources/deployments/*`, which are not read-only (Learn, "Azure built-in roles for Security" and "for Monitor").
 
-Without the role, the subscription list comes back empty, or the read is refused with HTTP 403. The run then reports Azure as not visible to the sign-in, or the read as failed with the action it lacks, and both findings name the role and who assigns it; nothing is scored against the tenant. Only subscriptions whose `tenantId` is the assessed tenant, in the Enabled or PastDue state, are read further. Raw data keeps ordinal labels (`subscription 1`, `workspace 1`), states and counts, never a rule's query, a subscription ID, a resource group, a workspace name or a token. **Microsoft Entra diagnostic settings are not read.**
+Without the role, the subscription list comes back empty, or the read is refused with HTTP 403. The run then reports Azure as not visible to the sign-in, or the read as failed with the action it lacks, and the findings name the role and who assigns it (AAD-10.3 does not when a Defender XDR rule already names every emergency access account, which passes it without Azure); nothing is scored against the tenant. Only subscriptions whose `tenantId` is the assessed tenant, in the Enabled or PastDue state, are read further. Raw data keeps ordinal labels (`subscription 1`, `workspace 1`), states and counts, never a rule's query, a subscription ID, a resource group, a workspace name or a token. **Microsoft Entra diagnostic settings are not read.**
 
 ---
 
@@ -123,6 +123,7 @@ license:       None required (cloud-only service account)
 roles:         Security Reader (Entra ID + Defender)
                View-Only Organization Management (Exchange)
                SharePoint Admin (read-only delegation)
+               TenantPosture Azure Monitoring Reader (Azure, on the subscriptions; optional)
 ```
 
 Exclude this account from Conditional Access policies that would block non-interactive sign-in or require compliant device.

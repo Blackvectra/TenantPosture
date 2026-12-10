@@ -73,8 +73,8 @@ account's directory role.
       creates the custom Azure role in `Onboard/TenantPosture-AzureMonitoringReader.json` and
       assigns it to the signed-in account on the subscriptions to read
       (`docs/prerequisites/permissions.md`). This is an Azure role, not a Graph scope; the tool
-      never creates or assigns it. Without it both controls report Azure as not visible and name
-      the role; `-SkipAzure` skips the read. The points to confirm on the first run are in
+      never creates or assigns it. Without it PVW-3.1, and AAD-10.3 unless a Defender XDR rule
+      already names every account, report Azure as not visible and name the role; `-SkipAzure` skips the read. The points to confirm on the first run are in
       `docs/TP-LIVE-VALIDATION.md`.
 - [ ] During the run, the Graph line prints "Graph permissions not granted in this tenant: ..."
       and "Not assessed until consented: <controls>" for anything still missing. Those controls
