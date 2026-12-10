@@ -322,9 +322,11 @@ function Invoke-TPCollectAADIdentityGovernance {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'Failed'
             } elseif (-not ($caPolicies -and $caPolicies.Success)) {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'NotRun'
-                # Reason code (Get-TPSectionNotRunReasonCode): the CA read failed,
-                # and the raw-data key of the read it waited on.
+                # Reason code (Get-TPSectionNotRunReasonCode) and the raw-data key
+                # of the read it waited on: the CA read ran and failed, or was not
+                # run in this assessment (its key is absent).
                 $result.Data['SectionNotRunReason'] = [ordered]@{ BreakGlassIndicators = 'PrerequisiteFailed' }
+                if ($null -eq $caPolicies) { $result.Data.SectionNotRunReason['BreakGlassIndicators'] = 'PrerequisiteNotRun' }
                 $result.Data['SectionPrerequisite'] = [ordered]@{ BreakGlassIndicators = 'AAD-CAPolicies' }
             } else {
                 $result.Data.SectionStatus.BreakGlassIndicators = 'Collected'

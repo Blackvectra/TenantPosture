@@ -128,7 +128,9 @@ function Invoke-TPCollectAADCAWhatIf {
     $noEmergency = ($result.Data.SectionStatus.Emergency -eq 'NotRun')
     if ($usersUnread -or $noEmergency) { $result.Data['SectionNotRunReason'] = [ordered]@{} }
     if ($usersUnread) {
-        $result.Data.SectionNotRunReason['Regular'] = 'PrerequisiteFailed'
+        # The user read ran and failed, or was not run in this assessment.
+        if ($null -eq $usersRaw) { $result.Data.SectionNotRunReason['Regular'] = 'PrerequisiteNotRun' }
+        else                     { $result.Data.SectionNotRunReason['Regular'] = 'PrerequisiteFailed' }
         # The raw-data key of the read it waited on (the sampled user list).
         $result.Data['SectionPrerequisite'] = [ordered]@{ Regular = 'AAD-Users' }
     }
