@@ -21,8 +21,11 @@
 #   3. Creates an app registration (TenantPosture-Scanner by default) with
 #      the cert as its credential and those application permissions requested,
 #      plus Exchange.ManageAsApp on Office 365 Exchange Online (resolved the
-#      same way) for app-only Exchange. The Global Reader role is still a
-#      manual step; the closing note says so.
+#      same way) for app-only Exchange, and the application permissions on
+#      other APIs in Get-TPAppResourcePermissionList (Machine.Read.All on
+#      WindowsDefenderATP, found by display name and confirmed as Microsoft's
+#      own, because its application ID is not published). The Global Reader
+#      role is still a manual step; the closing note says so.
 #   4. Creates the service principal for the app.
 #   5. Either grants admin consent programmatically (-GrantConsent, requires the
 #      operator to be Global Administrator or Privileged Role Administrator) OR
@@ -48,7 +51,8 @@
 #   and only Register-TPTenant.ps1 dot-sources it (Invoke-TPAssessment.ps1
 #   -RegisterApp forwards there for one release). The read-only module exports nothing that can create an app.
 #
-# Graph cmdlets used: Get-MgServicePrincipal, New-MgApplication,
+# Graph cmdlets used: Get-MgServicePrincipal (by appId, and by displayName for
+#   WindowsDefenderATP), New-MgApplication,
 #   New-MgServicePrincipal, New-MgServicePrincipalAppRoleAssignment, Get-MgContext.
 
 function Register-TPTenantApp {
@@ -254,6 +258,41 @@ function Register-TPTenantApp {
         Write-Warning 'Exchange.ManageAsApp could not be resolved in this tenant. The app is created without it; add it by hand (API permissions > Office 365 Exchange Online > Application > Exchange.ManageAsApp) or app-only Exchange collection will not connect.'
     }
 
+    # ── Application permissions on other APIs (Get-TPAppResourcePermissionList) ──
+    # WindowsDefenderATP Machine.Read.All, for the Defender for Endpoint device
+    # counts that INT-2.1 shows as context. Its application ID is not on
+    # Microsoft Learn, so the service principal is found by display name and
+    # kept only when Microsoft's first-party tenant owns it
+    # (Select-TPFirstPartyServicePrincipal); the role is then read by value.
+    # A tenant where it cannot be resolved still gets the app, and the closing
+    # note says how to add it by hand.
+    $otherApis = [System.Collections.Generic.List[object]]::new()
+    $otherUnresolved = [System.Collections.Generic.List[string]]::new()
+    foreach ($api in @(Get-TPAppResourcePermissionList)) {
+        $apiSp = $null
+        try {
+            # The name is the module's own constant; one that is not plain
+            # letters and digits is refused rather than quoted into the filter.
+            if ([string]$api.DisplayName -cnotmatch '^[A-Za-z0-9]{1,64}$') { throw "the display name '$($api.DisplayName)' is not plain letters and digits" }
+            $apiSp = Select-TPFirstPartyServicePrincipal -DisplayName $api.DisplayName -OwnerOrganizationId $api.OwnerOrganizationId `
+                -Candidates @(Get-MgServicePrincipal -Filter "displayName eq '$($api.DisplayName)'" -All -ErrorAction Stop)
+        } catch {
+            Write-Warning "Could not read the $($api.Api) service principal: $($_.Exception.Message)"
+        }
+        $roles = [System.Collections.Generic.List[object]]::new()
+        foreach ($perm in @($api.Permissions)) {
+            $role = if ($apiSp) { $apiSp.AppRoles | Where-Object { $_.Value -eq $perm -and $_.AllowedMemberTypes -contains 'Application' } | Select-Object -First 1 } else { $null }
+            if ($role) { $roles.Add([pscustomobject]@{ Name = $perm; Id = $role.Id }) } else { $otherUnresolved.Add("$($api.Api) > $perm") }
+        }
+        if ($roles.Count -gt 0) {
+            $otherApis.Add([pscustomobject]@{ Api = $api.Api; Sp = $apiSp; Roles = @($roles) })
+            Write-Host ("  [+] Resolved {0} ({1})." -f (($roles | ForEach-Object { $_.Name }) -join ', '), $api.Api) -ForegroundColor Green
+        }
+    }
+    if ($otherUnresolved.Count -gt 0) {
+        Write-Warning ("Not resolved in this tenant, so not requested: {0}. The app is created without it; the closing note says how to add it by hand." -f ($otherUnresolved -join ', '))
+    }
+
     # ── Idempotency guard: refuse if an app of this name already exists ──────
     # OData filter escape: a single apostrophe in the value (e.g. "O'Brien
     # Consulting") breaks the filter syntax. The convention is to double it.
@@ -308,6 +347,12 @@ function Register-TPTenantApp {
         $requiredResourceAccess += @{
             ResourceAppId  = $exoAppId
             ResourceAccess = @(@{ Id = $exoRole.Id; Type = 'Role' })
+        }
+    }
+    foreach ($o in $otherApis) {
+        $requiredResourceAccess += @{
+            ResourceAppId  = [string]$o.Sp.AppId
+            ResourceAccess = @($o.Roles | ForEach-Object { @{ Id = $_.Id; Type = 'Role' } })
         }
     }
 
@@ -365,6 +410,21 @@ function Register-TPTenantApp {
                 Write-Warning "  Could not grant 'Exchange.ManageAsApp': $($_.Exception.Message)"
             }
         }
+        foreach ($o in $otherApis) {
+            foreach ($r in $o.Roles) {
+                $wantedGrants++
+                try {
+                    New-MgServicePrincipalAppRoleAssignment `
+                        -ServicePrincipalId $sp.Id `
+                        -PrincipalId $sp.Id `
+                        -ResourceId $o.Sp.Id `
+                        -AppRoleId $r.Id -ErrorAction Stop | Out-Null
+                    $granted++
+                } catch {
+                    Write-Warning "  Could not grant '$($o.Api) $($r.Name)': $($_.Exception.Message)"
+                }
+            }
+        }
         Write-Host ("  [+] Granted {0} of {1} permissions." -f $granted, $wantedGrants) -ForegroundColor Green
         if ($granted -lt $wantedGrants) {
             Write-Host "  [!] Some grants failed — complete consent manually at:" -ForegroundColor Yellow
@@ -417,6 +477,17 @@ function Register-TPTenantApp {
     Write-Host '      Graph-based collectors work as soon as consent is granted; Exchange' -ForegroundColor DarkGray
     Write-Host '      collectors work once both are in place.' -ForegroundColor DarkGray
 
+    # ── Defender for Endpoint: context on INT-2.1 only ───────────────────────
+    if ($otherUnresolved.Count -gt 0) {
+        Write-Host '  [i] Not requested (could not be resolved in this tenant):' -ForegroundColor Yellow
+        foreach ($u in $otherUnresolved) { Write-Host "      $u" -ForegroundColor Yellow }
+        Write-Host '      To add it later: App registrations > the app > API permissions > Add a' -ForegroundColor Yellow
+        Write-Host '      permission > APIs my organization uses > WindowsDefenderATP > Application' -ForegroundColor Yellow
+        Write-Host '      permissions > Machine > Machine.Read.All, then Grant admin consent.' -ForegroundColor Yellow
+        Write-Host '      Without it INT-2.1 says the Defender for Endpoint device counts were not' -ForegroundColor Yellow
+        Write-Host '      read; no verdict or score depends on them.' -ForegroundColor Yellow
+    }
+
     Write-Host ''
     Write-Host '  [+] Onboarding complete. Run an unattended scan with:' -ForegroundColor Green
     Write-Host "      .\Invoke-TPAssessment.ps1 -TenantDomain $TenantDomain" -ForegroundColor Cyan
@@ -429,8 +500,10 @@ function Register-TPTenantApp {
         TenantId       = $tenantId
         TenantDomain   = $TenantDomain
         CertThumbprint = $cert.Thumbprint
-        PermissionsRequested = $resolved.Count + $(if ($exoRole) { 1 } else { 0 })
+        PermissionsRequested = $resolved.Count + $(if ($exoRole) { 1 } else { 0 }) + @($otherApis | ForEach-Object { $_.Roles }).Count
         ExchangeManageAsApp  = [bool]$exoRole
+        OtherApiPermissions  = @($otherApis | ForEach-Object { $a = $_.Api; $_.Roles | ForEach-Object { "$a $($_.Name)" } })
+        OtherApiNotResolved  = @($otherUnresolved)
         ConsentUrl     = $consentUrl
         ConsentGranted = [bool]$GrantConsent
     }
