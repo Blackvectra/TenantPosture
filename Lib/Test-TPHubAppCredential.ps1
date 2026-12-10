@@ -15,6 +15,9 @@
 #            GET /applications(appId='{appId}')?$select=id,appId,passwordCredentials,keyCredentials,servicePrincipalLockConfiguration
 #            GET /applications/{id}/federatedIdentityCredentials
 #            (Application.Read.All for the hub's managed identity, operator tenant only).
+# Needs:     Get-TPNestedProperty (Lib/Add-TPFinding.ps1) and Test-TPFieldPresent
+#            (Lib/Get-TPObjectField.ps1), both loaded by the module before any call; no
+#            script dot-sources this file on its own.
 
 function Test-TPHubAppCredential {
     <#
@@ -52,8 +55,7 @@ function Test-TPHubAppCredential {
 
     # Absent is unknown, never "none": the select must have returned each property.
     foreach ($prop in 'passwordCredentials', 'keyCredentials') {
-        $has = if ($Application -is [System.Collections.IDictionary]) { $Application.Contains($prop) } else { $null -ne $Application.PSObject.Properties[$prop] }
-        if (-not $has) { $problems.Add("The app's $prop were not read, so whether it holds one is unknown."); continue }
+        if (-not (Test-TPFieldPresent -Item $Application -Key $prop)) { $problems.Add("The app's $prop were not read, so whether it holds one is unknown."); continue }
         $list = @(Get-TPNestedProperty -Object $Application -Path $prop) | Where-Object { $null -ne $_ }
         if (@($list).Count -gt 0) {
             $kind = if ($prop -eq 'passwordCredentials') { 'client secret' } else { 'certificate' }

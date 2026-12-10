@@ -791,11 +791,7 @@ function Get-TPWufbRingVerdict {
     $name = [string](Get-TPObjectField -Item $Ring -Key 'DisplayName' -Default '')
     if (-not $name) { $name = [string](Get-TPObjectField -Item $Ring -Key 'Id' -Default 'unnamed ring') }
     $ws = Get-TPObjectField -Item $Ring -Key 'WufbSettings' -Default $null
-    $has = {
-        param($o, [string] $k)
-        if ($o -is [System.Collections.IDictionary]) { return $o.Contains($k) }
-        return ($null -ne $o -and $null -ne $o.PSObject.Properties[$k])
-    }
+    # A setting absent from WufbSettings is NotRead (Test-TPFieldPresent), never a value.
     $rows = [System.Collections.Generic.List[object]]::new()
     $add = { param($cis, $title, $state, $text) $rows.Add([pscustomobject]@{ Ring = $name; Cis = $cis; Setting = $title; State = $state; Text = $text }) }
     if ($null -eq $ws) {
@@ -805,7 +801,7 @@ function Get-TPWufbRingVerdict {
         return @($rows)
     }
     # 104.1
-    if (-not (& $has $ws 'AutomaticUpdateMode')) { & $add '104.1' 'Allow Auto Update' 'NotRead' 'automaticUpdateMode was not returned' }
+    if (-not (Test-TPFieldPresent -Item $ws -Key 'AutomaticUpdateMode')) { & $add '104.1' 'Allow Auto Update' 'NotRead' 'automaticUpdateMode was not returned' }
     else {
         $v = [string](Get-TPObjectField -Item $ws -Key 'AutomaticUpdateMode' -Default '')
         $labels = @{ notifyDownload = 'Notify download'; autoInstallAtMaintenanceTime = 'Auto install at maintenance time'; autoInstallAndRebootAtMaintenanceTime = 'Auto install and restart at maintenance time'
@@ -815,7 +811,7 @@ function Get-TPWufbRingVerdict {
         else { & $add '104.1' 'Allow Auto Update' 'Unrecognized' "automaticUpdateMode '$v' is not a value Microsoft documents" }
     }
     # 104.2
-    if (-not (& $has $ws 'FeatureUpdatesDeferralPeriodInDays')) { & $add '104.2' 'Defer Feature Updates Period in Days' 'NotRead' 'featureUpdatesDeferralPeriodInDays was not returned' }
+    if (-not (Test-TPFieldPresent -Item $ws -Key 'FeatureUpdatesDeferralPeriodInDays')) { & $add '104.2' 'Defer Feature Updates Period in Days' 'NotRead' 'featureUpdatesDeferralPeriodInDays was not returned' }
     else {
         $raw = Get-TPObjectField -Item $ws -Key 'FeatureUpdatesDeferralPeriodInDays' -Default $null
         $n = 0
@@ -826,7 +822,7 @@ function Get-TPWufbRingVerdict {
         } else { & $add '104.2' 'Defer Feature Updates Period in Days' 'Unrecognized' "featureUpdatesDeferralPeriodInDays '$raw' is not a whole number" }
     }
     # 104.3 (the ring's part: a pre-release channel)
-    if (-not (& $has $ws 'BusinessReadyUpdatesOnly')) { & $add '104.3' 'Manage preview builds' 'NotRead' 'businessReadyUpdatesOnly was not returned' }
+    if (-not (Test-TPFieldPresent -Item $ws -Key 'BusinessReadyUpdatesOnly')) { & $add '104.3' 'Manage preview builds' 'NotRead' 'businessReadyUpdatesOnly was not returned' }
     else {
         $v = [string](Get-TPObjectField -Item $ws -Key 'BusinessReadyUpdatesOnly' -Default '')
         $insider = @{ windowsInsiderBuildFast = 'Dev Channel'; windowsInsiderBuildSlow = 'Beta Channel'; windowsInsiderBuildRelease = 'Release Preview' }
@@ -835,7 +831,7 @@ function Get-TPWufbRingVerdict {
         else { & $add '104.3' 'Manage preview builds' 'Unrecognized' "businessReadyUpdatesOnly '$v' is not a value Microsoft documents" }
     }
     # 104.4
-    if (-not (& $has $ws 'InstallationSchedule')) { & $add '104.4' 'Scheduled Install Day' 'NotRead' 'installationSchedule was not returned' }
+    if (-not (Test-TPFieldPresent -Item $ws -Key 'InstallationSchedule')) { & $add '104.4' 'Scheduled Install Day' 'NotRead' 'installationSchedule was not returned' }
     else {
         $sch = Get-TPObjectField -Item $ws -Key 'InstallationSchedule' -Default $null
         $type = [string](Get-TPObjectField -Item $sch -Key 'Type' -Default '')
@@ -851,7 +847,7 @@ function Get-TPWufbRingVerdict {
         } else { & $add '104.4' 'Scheduled Install Day' 'Unrecognized' "installation schedule type '$type' is not one Microsoft documents" }
     }
     # 104.5
-    if (-not (& $has $ws 'UserPauseAccess')) { & $add '104.5' 'Block "Pause Updates" ability' 'NotRead' 'userPauseAccess was not returned' }
+    if (-not (Test-TPFieldPresent -Item $ws -Key 'UserPauseAccess')) { & $add '104.5' 'Block "Pause Updates" ability' 'NotRead' 'userPauseAccess was not returned' }
     else {
         $v = [string](Get-TPObjectField -Item $ws -Key 'UserPauseAccess' -Default '')
         if ($v -eq 'disabled') { & $add '104.5' 'Block "Pause Updates" ability' 'Met' 'users cannot pause updates' }
@@ -1117,7 +1113,7 @@ function Test-TPControlIntuneConditionalLaunch {
             param($p) $v = Get-TPObjectField -Item $p -Key 'DeviceComplianceRequired' -Default $null
             if ($null -eq $v) { 'Unread' } elseif ($v -eq $true) { 'Met' } else { 'Short' } } }
         @{ Name = 'Min OS version set (Block access)'; Judge = {
-            param($p) if (-not ($p -is [System.Collections.IDictionary] -and $p.Contains('MinimumRequiredOsVersion')) -and $null -eq $p.PSObject.Properties['MinimumRequiredOsVersion']) { return 'Unread' }
+            param($p) if (-not (Test-TPFieldPresent -Item $p -Key 'MinimumRequiredOsVersion')) { return 'Unread' }
             if ([string](Get-TPObjectField -Item $p -Key 'MinimumRequiredOsVersion' -Default '')) { 'Met' } else { 'Short' } } }
         @{ Name = 'Max PIN attempts 5 or fewer'; Judge = {
             param($p) $v = Get-TPObjectField -Item $p -Key 'MaximumPinRetries' -Default $null
@@ -1430,8 +1426,7 @@ function Test-TPControlIntuneUpdateCompliance {
     # a device's "compliant" state says nothing about its OS version, which
     # is what was reported as "OS-version compliant" before.
     $policies = @(Select-TPAssignedPolicies @(Get-TPObjectField -Item $int.Data -Key 'CompliancePolicies' -Default @()))
-    $hasKey = { param($p) if ($p -is [System.Collections.IDictionary]) { $p.Contains('OsMinimumVersion') } else { [bool]$p.PSObject.Properties['OsMinimumVersion'] } }
-    if ($policies.Count -gt 0 -and @($policies | Where-Object { & $hasKey $_ }).Count -eq 0) {
+    if ($policies.Count -gt 0 -and @($policies | Where-Object { Test-TPFieldPresent -Item $_ -Key 'OsMinimumVersion' }).Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Minimum OS versions in compliance policies were not collected; not assessed.'; return
     }
     $withMin = @($policies | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'OsMinimumVersion' -Default '') })

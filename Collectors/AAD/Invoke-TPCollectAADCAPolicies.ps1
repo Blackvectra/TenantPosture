@@ -16,6 +16,8 @@ function Invoke-TPCollectAADCAPolicies {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-CAPolicies'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             Policies       = @()
@@ -357,6 +359,12 @@ function Invoke-TPCollectAADCAPolicies {
                     Register-TPException -Source 'AAD-CAPolicies-ReferencedObjects' -Message $_.Exception.Message
                 }
             }
+        } else {
+            # The referenced objects come from the policy list, which did not
+            # succeed: a reason code (Get-TPSectionNotRunReasonCode), not a guess,
+            # and the read it waited on, this collector's own policy read.
+            $result.Data['SectionNotRunReason'] = [ordered]@{ ReferencedObjects = 'PrerequisiteFailed' }
+            $result.Data['SectionPrerequisite'] = [ordered]@{ ReferencedObjects = 'AAD-CAPolicies' }
         }
 
         # Honest success: only if the CA-policies fetch itself succeeded. A
@@ -452,7 +460,7 @@ function Get-TPCAReferencedObjects {
                 # therefore false; a property NOT returned stays unknown ($null),
                 # never false (2026-10-30 live run: null-as-unknown left a plain
                 # group "not assessed" on MT.1035).
-                $returned = { param([string] $k) if ($o -is [System.Collections.IDictionary]) { [bool]$o.Contains($k) } else { $null -ne $o.PSObject.Properties[$k] } }
+                $returned = { param([string] $k) Test-TPFieldPresent -Item $o -Key $k }
                 $a = Get-TPObjectField -Item $o -Key 'isAssignableToRole' -Default $null
                 $m = Get-TPObjectField -Item $o -Key 'isManagementRestricted' -Default $null
                 $row.IsAssignableToRole = if ($a -is [bool]) { $a } elseif ($null -eq $a -and (& $returned 'isAssignableToRole')) { $false } else { $null }

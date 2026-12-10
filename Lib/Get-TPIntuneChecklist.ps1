@@ -108,7 +108,7 @@ function Get-TPIntuneChecklist {
     $setting = { param($Pol, [string] $Name)
         $s = Get-TPObjectField -Item $Pol -Key 'Settings' -Default $null
         if ($null -eq $s) { return [pscustomobject]@{ Present = $false; Value = $null } }
-        $present = if ($s -is [System.Collections.IDictionary]) { $s.Contains($Name) } else { $null -ne $s.PSObject.Properties[$Name] }
+        $present = Test-TPFieldPresent -Item $s -Key $Name
         return [pscustomobject]@{ Present = $present; Value = $(if ($present) { Get-TPObjectField -Item $s -Key $Name -Default $null } else { $null }) }
     }
     $num = { param($Value) $out = 0; if ($null -ne $Value -and [int]::TryParse([string]$Value, [System.Globalization.NumberStyles]::Integer, [cultureinfo]::InvariantCulture, [ref]$out)) { return $out }; return $null }

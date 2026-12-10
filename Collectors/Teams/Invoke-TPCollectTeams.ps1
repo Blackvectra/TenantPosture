@@ -60,6 +60,8 @@ function Invoke-TPCollectTeams {
     # property to the SECURE value (as AllowPublicUsers / AllowFederatedUsers
     # did) turned "not returned" into a pass.
     $result = @{
+        CollectorId = 'Teams'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             FederationConfig     = $null

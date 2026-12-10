@@ -42,6 +42,7 @@ Describe 'Network egress surface' {
             'aka.ms'                        # Microsoft doc redirects
             'timestamp.digicert.com'       # Authenticode timestamp (release signing)
             'timestamp.sectigo.com'        # Authenticode timestamp (release signing)
+            'api.anthropic.com'            # Optional AI commentary (Invoke-TPAIAnalysis.ps1, ADR 0002): only with -Send, a config outside the repo that enables it and the operator's own key; never during an assessment (SECURITY.md)
         )
     }
 

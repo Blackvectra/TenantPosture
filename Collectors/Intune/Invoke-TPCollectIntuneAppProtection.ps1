@@ -24,6 +24,8 @@
 function Invoke-TPCollectIntuneAppProtection {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'Intune-AppProtection'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             AppProtectionPolicies = @()
@@ -248,8 +250,7 @@ function Get-TPAppProtectionSettingSnapshot {
     $out = [ordered]@{}
     if ($null -eq $Policy) { return $out }
     foreach ($n in $names) {
-        $present = if ($Policy -is [System.Collections.IDictionary]) { $Policy.Contains($n) } else { $null -ne $Policy.PSObject.Properties[$n] }
-        if ($present) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
+        if (Test-TPFieldPresent -Item $Policy -Key $n) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
     }
     return $out
 }

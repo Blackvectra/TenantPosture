@@ -174,8 +174,7 @@ function Test-TPControlInventoryStaleGuests {
             -Detail 'Guest account enumeration did not complete (see Exceptions) — stale guest access could not be assessed.'
         return
     }
-    $hasField = { param($r) if ($r -is [System.Collections.IDictionary]) { $r.Contains('LastSuccessfulSignIn') } else { $null -ne $r.PSObject.Properties['LastSuccessfulSignIn'] } }
-    if (@($rows | Where-Object { -not (& $hasField $_) }).Count -gt 0) {
+    if (@($rows | Where-Object { -not (Test-TPFieldPresent -Item $_ -Key 'LastSuccessfulSignIn') }).Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "$allGuests guest account(s) were read, but this results file predates recording each guest's last successful sign-in, and the last interactive attempt it holds is refreshed by a failed sign-in. Not assessed."
         return

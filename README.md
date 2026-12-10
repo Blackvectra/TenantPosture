@@ -42,6 +42,7 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 | `New-TPDriftReport.ps1` | **Offline, internal.** Drift for scheduled monitoring: the controls that got worse since the previous run of one tenant, then the controls that stopped being assessed (kept apart from regressions), then improvements. HTML and Markdown, a result object with `-PassThru`, and an exit code a scheduler can act on (5 regressions, 6 newly not assessed, 4 could not compare). See [Scheduled drift monitoring](#scheduled-drift-monitoring) |
 | `New-TPHipaaReport.ps1` | **Offline, client-facing.** The HIPAA Security Rule report as HTML and PDF from a saved full-run results file: what was verified in Microsoft 365, what needs attention, what could not be checked, and the documentation checklist. `-ClientName`, `-PreparedBy`, `-Profile`, `-NoPdf`. See [Client-facing HIPAA report](#client-facing-hipaa-report-pdf) |
 | `New-TPAiUseReview.ps1` | **Offline, client-facing.** The AI use readiness review as HTML (and PDF with `-Pdf`) from a saved full-run results file: what the assessment observed about Microsoft Copilot seats and Copilot Studio agents, which recorded settings support AI use of the tenant's data, which need attention, what the organization itself has to decide and record, and the next steps by what each needs. A Copilot deployment gate over the approved blocker controls (not ready / no blockers found in the controls checked / cannot be determined), and with `-User` what each named account still needs. No score. `-ClientName`, `-PreparedBy`, `-Profile`, `-HIPAA` (ePHI wording only), `-User`, `-Pdf`. See [AI use readiness review](#ai-use-readiness-review-client-facing), [`docs/TP-AI-USE-REVIEW.md`](docs/TP-AI-USE-REVIEW.md) and, for government-cloud clients, [`docs/TP-COPILOT-VENDOR-EVIDENCE.md`](docs/TP-COPILOT-VENDOR-EVIDENCE.md) |
+| `Invoke-TPAIAnalysis.ps1` | **Offline, optional, off by default.** AI commentary on a saved `-results.json` with the operator's own Anthropic API key (ADR 0002): developer and performance commentary from run evidence, and with `-IncludeTenantData` tenant and framework commentary from control states and an explanation of the AI use review's Copilot deployment gate (the gate is the tool's outcome, never the model's). Sends an allowlisted extract with no tenant or user identifiers and no free text, writes the exact request as a manifest first, is a dry run without `-Send`, and never changes a finding, score or report. See [`docs/TP-AI-COMMENTARY.md`](docs/TP-AI-COMMENTARY.md) |
 | `Compare-TPTenantBaseline.ps1` | **Offline, internal.** Compares two tenants (a prospect and an existing client, say) against the NRG Security Baseline from two `-results.json` files. Any tier; only controls required at both are compared. Markdown, HTML and CSV; `-Anonymize` labels the tenants A and B. See [`docs/TP-TENANT-COMPARISON.md`](docs/TP-TENANT-COMPARISON.md) |
 
 ---
@@ -437,6 +438,7 @@ New-TPAiUseReview.ps1            ← Offline client-facing AI use readiness revi
 New-TPPhysicalReviewQuestionnaire.ps1 ← Offline physical / off-tenant questionnaire for one client (connects to nothing)
 Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnaire PDF into Config/physical-review (connects to nothing)
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
+Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
 TenantPosture.psd1               ← Module manifest (552 exports, dependency declarations)
 
@@ -486,6 +488,8 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
+
+AI/      (6 files)                Optional AI commentary: allowlisted payloads (run evidence, control states, AI readiness review), configuration and key, Claude request, answer validation, reports; NOT loaded by the module
 
 Publishers/                       (34 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings

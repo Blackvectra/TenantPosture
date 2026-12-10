@@ -819,7 +819,7 @@ function Test-TPControlEXOSharedMailbox {
     # the collector recorded it, and then which mailboxes were confirmed cannot be told.
     # Presence is read from the key itself: Get-TPObjectField returns an empty list as $null,
     # and an empty list here is the passing answer.
-    $unconfirmedKnown = if ($inv.Data -is [System.Collections.IDictionary]) { $inv.Data.Contains('SharedMailboxUnconfirmed') } else { $null -ne $inv.Data.PSObject.Properties['SharedMailboxUnconfirmed'] }
+    $unconfirmedKnown = Test-TPFieldPresent -Item $inv.Data -Key 'SharedMailboxUnconfirmed'
     $unconfirmed = @(@(Get-TPObjectField -Item $inv.Data -Key 'SharedMailboxUnconfirmed' -Default @()) | Where-Object { $null -ne $_ })
 
     $affected = @($risky | ForEach-Object {
