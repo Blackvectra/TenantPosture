@@ -86,21 +86,17 @@ function Get-TPWufbRingSettings {
     param([Parameter(Mandatory)] [AllowNull()] $Ring)
     $out = [ordered]@{}
     if ($null -eq $Ring) { return $out }
-    $has = {
-        param($o, [string] $k)
-        if ($o -is [System.Collections.IDictionary]) { return $o.Contains($k) }
-        return ($null -ne $o -and $null -ne $o.PSObject.Properties[$k])
-    }
+    # A setting is copied only when Graph returned it (Test-TPFieldPresent).
     foreach ($pair in @(@('automaticUpdateMode', 'AutomaticUpdateMode'), @('featureUpdatesDeferralPeriodInDays', 'FeatureUpdatesDeferralPeriodInDays'),
                          @('businessReadyUpdatesOnly', 'BusinessReadyUpdatesOnly'), @('userPauseAccess', 'UserPauseAccess'))) {
-        if (& $has $Ring $pair[0]) { $out[$pair[1]] = Get-TPObjectField -Item $Ring -Key $pair[0] -Default $null }
+        if (Test-TPFieldPresent -Item $Ring -Key $pair[0]) { $out[$pair[1]] = Get-TPObjectField -Item $Ring -Key $pair[0] -Default $null }
     }
-    if (& $has $Ring 'installationSchedule') {
+    if (Test-TPFieldPresent -Item $Ring -Key 'installationSchedule') {
         $sch = Get-TPObjectField -Item $Ring -Key 'installationSchedule' -Default $null
         $out['InstallationSchedule'] = if ($null -eq $sch) { $null } else {
             [ordered]@{
                 Type                = [string](Get-TPObjectField -Item $sch -Key '@odata.type' -Default '')
-                ScheduledInstallDay = $(if (& $has $sch 'scheduledInstallDay') { Get-TPObjectField -Item $sch -Key 'scheduledInstallDay' -Default $null } else { $null })
+                ScheduledInstallDay = $(if (Test-TPFieldPresent -Item $sch -Key 'scheduledInstallDay') { Get-TPObjectField -Item $sch -Key 'scheduledInstallDay' -Default $null } else { $null })
             }
         }
     }
@@ -551,8 +547,7 @@ function Get-TPComplianceSettingSnapshot {
     $out = [ordered]@{}
     if ($null -eq $Policy) { return $out }
     foreach ($n in $names) {
-        $present = if ($Policy -is [System.Collections.IDictionary]) { $Policy.Contains($n) } else { $null -ne $Policy.PSObject.Properties[$n] }
-        if ($present) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
+        if (Test-TPFieldPresent -Item $Policy -Key $n) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
     }
     return $out
 }

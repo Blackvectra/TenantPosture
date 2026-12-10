@@ -35,7 +35,7 @@ Required for every PR. Tick what applies, explain anything skipped.
 - [ ] **`-LiteralPath` on file ops.** No `-Path` wildcards on user-supplied input.
 - [ ] **`-Encoding utf8`** on every `Out-File` / `Set-Content` that touches disk.
 - [ ] **Errors surface, not swallowed.** New `try/catch` blocks either re-throw, register via `Register-TPException`, or write a `Write-Warning` declaring the consequence (don't silent-no-op a CI gate).
-- [ ] **StrictMode-safe field access.** New code that reads from findings / metadata uses hashtable `.Contains(key)` or PSObject `.PSObject.Properties[key]` rather than bare `.Property` access that throws under StrictMode.
+- [ ] **StrictMode-safe field access.** New code that reads from findings / metadata uses `Get-TPObjectField` (a value) or `Test-TPFieldPresent` (whether the field is there at all), both in `Lib/Get-TPObjectField.ps1`, rather than bare `.Property` access that throws under StrictMode or an inline `.Contains(key)` / `.PSObject.Properties[key]` copy.
 - [ ] **No hardcoded GUIDs / domains / secrets.** Permissions and tenant IDs resolved at runtime; secrets read from Cert: store or env vars.
 
 ## Tests

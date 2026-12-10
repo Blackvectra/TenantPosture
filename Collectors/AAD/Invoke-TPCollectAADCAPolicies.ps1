@@ -460,7 +460,7 @@ function Get-TPCAReferencedObjects {
                 # therefore false; a property NOT returned stays unknown ($null),
                 # never false (2026-10-30 live run: null-as-unknown left a plain
                 # group "not assessed" on MT.1035).
-                $returned = { param([string] $k) if ($o -is [System.Collections.IDictionary]) { [bool]$o.Contains($k) } else { $null -ne $o.PSObject.Properties[$k] } }
+                $returned = { param([string] $k) Test-TPFieldPresent -Item $o -Key $k }
                 $a = Get-TPObjectField -Item $o -Key 'isAssignableToRole' -Default $null
                 $m = Get-TPObjectField -Item $o -Key 'isManagementRestricted' -Default $null
                 $row.IsAssignableToRole = if ($a -is [bool]) { $a } elseif ($null -eq $a -and (& $returned 'isAssignableToRole')) { $false } else { $null }
