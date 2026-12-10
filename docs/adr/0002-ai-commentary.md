@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-09. Nothing in this record is implemented. The phased plan is [`docs/TP-AI-COMMENTARY-PLAN.md`](../TP-AI-COMMENTARY-PLAN.md), and the tracking issue is Blackvectra/TenantPosture#353.
+Proposed, 2026-12-09. Nothing in this record is implemented. Update 2026-12-09: the first slice of the AI commentary is implemented as `Invoke-TPAIAnalysis.ps1` and `AI/` (bring your own key, Tier D and Tier T, manifest before sending, validated structured output; [`docs/TP-AI-COMMENTARY.md`](../TP-AI-COMMENTARY.md)). It includes commentary on the AI use review, in which the Copilot deployment gate stays the tool's outcome and the model only restates it. The run diagnostics log (Blackvectra/TenantPosture#354), which the developer and performance commentary needs for timing and request counts, is not. The phased plan is [`docs/TP-AI-COMMENTARY-PLAN.md`](../TP-AI-COMMENTARY-PLAN.md), and the tracking issue is Blackvectra/TenantPosture#353.
 
 ## Context
 

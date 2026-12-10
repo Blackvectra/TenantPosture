@@ -342,7 +342,10 @@ Describe 'NRG baseline plan — catalog and entry point integrity' {
                 $src | Should -Not -Match $forbidden -Because "the baseline plan must not $forbidden"
             }
         }
-        $script:Wrapper | Should -Match "Import-Module \(Join-Path \`$scriptDir 'TenantPosture\.psm1'\)"
+        # The loader (TenantPosture.psm1), not the manifest and its Graph RequiredModules, through
+        # the shared entry helper's -Loader switch.
+        $script:Wrapper | Should -Match 'Import-TPEntryModule -ScriptDir \$scriptDir -ProfileName ''\'' -Loader'
+        $script:Wrapper | Should -Not -Match '(?m)^\s*(\$\w+\s*=\s*)?Import-Module\b'
     }
 
     It 'the entry point computes the plan before connecting and the comparison after the compliance view' {

@@ -24,6 +24,8 @@
 function Invoke-TPCollectIntuneAppProtection {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'Intune-AppProtection'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             AppProtectionPolicies = @()
