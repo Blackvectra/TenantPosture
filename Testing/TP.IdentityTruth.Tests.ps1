@@ -804,6 +804,26 @@ Describe 'Security Defaults: Conditional Access controls account for it' {
             (V 'Test-TPControlAADBreakGlass' 'AAD-7.2').State | Should -Be 'Gap'
         }
 
+        It 'BreakGlassIndicators says whether the CA read was not run or failed (Get-TPSectionNotRunReasonCode)' {
+            Set-Graph {
+                param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                return @{ value = @() }
+            }
+            $gas = @((Asg 'ga1' 'GA1'))
+            $pool = @($gas | ForEach-Object { $c = @{} + $_; $c.Source = 'permanent'; $c })
+            Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleAssignments = $gas; AllPrivilegedAssignments = $pool; SectionStatus = @{ RoleAssignments = 'Collected' } })
+            Invoke-TPCollectAADIdentityGovernance 3>$null | Out-Null
+            $d = (Get-TPRawData -Key 'AAD-IdentityGovernance').Data
+            $d.SectionStatus.BreakGlassIndicators | Should -Be 'NotRun'
+            $d.SectionNotRunReason['BreakGlassIndicators'] | Should -BeExactly 'PrerequisiteNotRun' -Because 'no AAD-CAPolicies key: the CA read was not run in this assessment'
+            $d.SectionPrerequisite['BreakGlassIndicators'] | Should -BeExactly 'AAD-CAPolicies'
+            Set-TPRawData -Key 'AAD-CAPolicies' -Data ([ordered]@{ CollectorId = 'AAD-CAPolicies'; CollectedAt = (Get-Date).ToString('o'); Success = $false; Data = [ordered]@{} })
+            Invoke-TPCollectAADIdentityGovernance 3>$null | Out-Null
+            $d = (Get-TPRawData -Key 'AAD-IdentityGovernance').Data
+            $d.SectionNotRunReason['BreakGlassIndicators'] | Should -BeExactly 'PrerequisiteFailed' -Because 'the CA read ran and did not succeed'
+            $d.SectionPrerequisite['BreakGlassIndicators'] | Should -BeExactly 'AAD-CAPolicies'
+        }
+
         It 'AAD-7.2: drives the real AAD-IdentityGovernance collector on a Security Defaults tenant and still reports not applicable' {
             Set-Graph {
                 param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
