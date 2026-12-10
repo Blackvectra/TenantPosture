@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 #
 # Invoke-TPCollectAADSignInEvidence.ps1
-# Dependencies: Invoke-TPGraphRequest, Get-TPNestedProperty, Get-TPObjectField,
-#               Set-TPRawData, Register-TPException, Register-TPCoverage
+# Dependencies: Invoke-TPGraphRequest, Get-TPNestedProperty, Get-TPObjectField, Get-TPRuleList,
+#               Test-TPFieldPresent, Set-TPRawData, Register-TPException, Register-TPCoverage
 # TenantPosture
 #
 # Sets:     AAD-SignInEvidence (Data.SectionStatus, Data.Sections, Data.Available)
@@ -127,12 +127,8 @@ function Read-TPSignInEvidencePages {
                 break
             }
             $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
-            $raw = $null
-            if ($resp -is [System.Collections.IDictionary]) {
-                if ($resp.Contains('value')) { $raw = $resp['value'] }
-            } elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) {
-                $raw = $resp.PSObject.Properties['value'].Value
-            }
+            # Get-TPRuleList keeps an empty 'value' apart from an absent one.
+            $raw = Get-TPRuleList -Item $resp -Key 'value'
             if ($null -eq $raw) { throw "Graph returned no 'value' collection for the sign-in read." }
             foreach ($s in @($raw)) {
                 $e = ConvertTo-TPSignInEvidenceEvent -SignIn $s

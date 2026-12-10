@@ -732,15 +732,10 @@ function Test-TPControlEXOCustomerLockbox {
         return
     }
 
-    # CustomerLockBoxEnabled may not be present if E5 not licensed.
-    # The collector stores OrganizationConfig as a hashtable, so use
-    # ContainsKey rather than PSObject.Properties (which works on both but
-    # is the wrong idiom for a hashtable).
-    $lockboxEnabled = if ($orgConfig -is [System.Collections.IDictionary]) {
-        if ($orgConfig.Contains('CustomerLockBoxEnabled')) { $orgConfig['CustomerLockBoxEnabled'] } else { $null }
-    } elseif ($orgConfig.PSObject.Properties['CustomerLockBoxEnabled']) {
-        $orgConfig.PSObject.Properties['CustomerLockBoxEnabled'].Value
-    } else { $null }
+    # CustomerLockBoxEnabled may not be present if E5 not licensed; an absent
+    # field reads as $null (the hashtable from a live run and the object from a
+    # replayed results file alike).
+    $lockboxEnabled = Get-TPObjectField -Item $orgConfig -Key 'CustomerLockBoxEnabled' -Default $null
     if ($lockboxEnabled -eq $true) {
         Add-TPFinding -ControlId $controlId -State 'Satisfied' -Category $control.Category `
             -Title $control.Title -Severity 'Informational' -FrameworkIds $citations `

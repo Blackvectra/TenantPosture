@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 #
 # Get-TPGroupHygiene.ps1
-# Dependencies: Get-TPObjectField, Get-TPNestedProperty, Get-TPRawData, Get-TPChangeImpactRaw and
+# Dependencies: Get-TPObjectField, Get-TPRuleList, Get-TPNestedProperty, Get-TPRawData, Get-TPChangeImpactRaw and
 #   Get-TPChangeImpactSection (Lib/Get-TPChangeImpact.ps1),
 #   ConvertTo-TPBaselineClientSlug (Lib/Get-TPBaseline.ps1)
 #

@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 #
 # Invoke-TPCollectAADGroups.ps1
-# Dependencies: Get-TPGraphPagesBounded, Get-TPObjectField, ConvertTo-TPTriStateBool,
+# Dependencies: Get-TPGraphPagesBounded, Get-TPObjectField, Get-TPRuleList, ConvertTo-TPTriStateBool,
 #               Get-TPGroupMembersEndpoint (Lib/Get-TPGroupHygiene.ps1),
 #               Set-TPRawData, Register-TPException, Register-TPCoverage
 #

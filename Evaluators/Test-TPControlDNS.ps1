@@ -11,7 +11,7 @@
 # Sets:         findings only (Add-TPFinding)
 # Cmdlets:      none (no Graph / EXO)
 # Dependencies: Get-TPRawData, Get-TPControlDefinitions, Get-TPFrameworkCitations,
-#               Get-TPObjectField, Test-TPDnsLookupSucceeded, Add-TPFinding
+#               Get-TPObjectField, Get-TPRuleList, Test-TPFieldPresent, Test-TPDnsLookupSucceeded, Add-TPFinding
 #
 # NIST SP 800-53: SI-8, SC-8, SC-12, SC-13, SC-17, AU-6, CM-7
 # MITRE ATT&CK:   T1566, T1036.005, T1557, T1600.001, T1583.001
@@ -61,6 +61,29 @@ function Add-TPDnsLookupFailedFinding {
         -Title "$($Control.Title): $Domain" -Severity 'Informational' -Instance $Domain `
         -FrameworkIds $Citations `
         -Detail "The $Label lookup for '$Domain' did not complete (every resolver failed). Not assessed — re-run before treating this domain as lacking $Label.$why"
+    return $true
+}
+
+# A domain whose entry in Data.Domains is $null (a hand-edited or damaged
+# results file; the collector always writes an entry) was not assessed. Records
+# NotApplicable for that one domain and returns $true so the caller skips it.
+# Without this, reading the entry threw and lost every later domain of the
+# control, and the shared readers would have read each record as absent.
+function Add-TPDnsEntryMissingFinding {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [object] $Control,
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] [AllowNull()] [AllowEmptyCollection()] [string[]] $Citations,
+        [Parameter(Mandatory)] [string] $Domain,
+        [Parameter(Mandatory)] [AllowNull()] [object] $DomainEntry
+    )
+    if ($null -ne $DomainEntry) { return $false }
+    Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category `
+        -Title "$($Control.Title): $Domain" -Severity 'Informational' -Instance $Domain `
+        -FrameworkIds $Citations `
+        -Detail "No DNS results were recorded for '$Domain' (its entry in the results is empty). Not assessed; re-run before treating this domain as lacking anything."
     return $true
 }
 
@@ -777,6 +800,9 @@ function Test-TPControlDNSCAA {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
+        if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
+                -Domain $domain -DomainEntry $d) { continue }
+
         # An object, judged by -not first, so absent, null and empty read alike.
         $caa = Get-TPObjectField -Item $d -Key 'CAA' -Default $null
 
@@ -856,6 +882,9 @@ function Test-TPControlDNSTLSCertExpiry {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
+        if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
+                -Domain $domain -DomainEntry $d) { continue }
+
         # An object, judged by -not first, so absent, null and empty read alike.
         $tls = Get-TPObjectField -Item $d -Key 'TLSCerts' -Default $null
 
@@ -902,15 +931,11 @@ function Test-TPControlDNSTLSCertExpiry {
             $certDays     = $null
             $certHost     = $null
 
-            if ($cert -is [System.Collections.IDictionary]) {
-                if ($cert.Contains('Error')) { $certError = $cert['Error']; $certHasError = [bool]$certError }
-                if ($cert.Contains('DaysUntilExpiry')) { $certDays = $cert['DaysUntilExpiry'] }
-                if ($cert.Contains('Hostname'))        { $certHost = $cert['Hostname'] }
-            } else {
-                if ($cert.PSObject.Properties['Error'])           { $certError = $cert.Error; $certHasError = [bool]$certError }
-                if ($cert.PSObject.Properties['DaysUntilExpiry']) { $certDays = $cert.DaysUntilExpiry }
-                if ($cert.PSObject.Properties['Hostname'])        { $certHost = $cert.Hostname }
-            }
+            # An absent field reads as $null, as it did when each was copied only if present.
+            $certError    = Get-TPObjectField -Item $cert -Key 'Error' -Default $null
+            $certHasError = [bool]$certError
+            $certDays     = Get-TPObjectField -Item $cert -Key 'DaysUntilExpiry' -Default $null
+            $certHost     = Get-TPObjectField -Item $cert -Key 'Hostname' -Default $null
 
             if ($certHasError) {
                 $errorCount++
@@ -1009,6 +1034,9 @@ function Test-TPControlDNSCertTransparency {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
+        if (Add-TPDnsEntryMissingFinding -Control $control -ControlId $controlId -Citations $citations `
+                -Domain $domain -DomainEntry $d) { continue }
+
         # An object, judged by -not first, so absent, null and empty read alike.
         $ct = Get-TPObjectField -Item $d -Key 'CTLog' -Default $null
 
@@ -1037,17 +1065,12 @@ function Test-TPControlDNSCertTransparency {
         $issuers    = @()
         $issuersAll = @()
         $hasCurrent = $false
-        if ($ct -is [System.Collections.IDictionary]) {
-            if ($ct.Contains('QueryError')) { $queryError = $ct['QueryError'] }
-            if ($ct.Contains('TotalCerts')) { $totalCerts = [int]($ct['TotalCerts'] ?? 0) }
-            if ($ct.Contains('Issuers'))    { $issuersAll = @($ct['Issuers'] ?? @()) }
-            if ($ct.Contains('IssuersCurrent')) { $hasCurrent = $true; $issuers = @($ct['IssuersCurrent'] ?? @()) }
-        } else {
-            if ($ct.PSObject.Properties['QueryError']) { $queryError = $ct.QueryError }
-            if ($ct.PSObject.Properties['TotalCerts']) { $totalCerts = [int]($ct.TotalCerts ?? 0) }
-            if ($ct.PSObject.Properties['Issuers'])    { $issuersAll = @($ct.Issuers ?? @()) }
-            if ($ct.PSObject.Properties['IssuersCurrent']) { $hasCurrent = $true; $issuers = @($ct.IssuersCurrent ?? @()) }
-        }
+        # Absent and $null read alike here (0 certificates, no issuers); only
+        # IssuersCurrent's presence matters on its own, so it is tested apart.
+        $queryError = Get-TPObjectField -Item $ct -Key 'QueryError' -Default $null
+        $totalCerts = [int]((Get-TPObjectField -Item $ct -Key 'TotalCerts' -Default $null) ?? 0)
+        $issuersAll = @((Get-TPRuleList -Item $ct -Key 'Issuers') ?? @())
+        if (Test-TPFieldPresent -Item $ct -Key 'IssuersCurrent') { $hasCurrent = $true; $issuers = @((Get-TPRuleList -Item $ct -Key 'IssuersCurrent') ?? @()) }
         # A collector that recorded the issuers of certificates still valid is judged on
         # those: CT logs hold every certificate ever issued, and a CA that stopped
         # existing a decade ago is history, not an issuance to confirm. An older
