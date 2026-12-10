@@ -40,8 +40,15 @@ function Get-TPEntraDirectorySettingsSection {
     }
     $status = [string](Get-TPNestedProperty -Object $raw -Path "Data.SectionStatus.$Section" -Default '')
     if ($status -ne 'Collected') {
-        Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $Citations `
-            -Detail (Get-TPSectionNotCollectedDetail -Raw $raw -Section $Section -CollectorSource "AAD-DirectorySettings-$Section")
+        # An app-only token without Policy.Read.DeviceConfiguration cannot read
+        # the device registration policy (Policy.Read.All covers it only for
+        # delegated access), so a failed read there names the missing consent.
+        $detail = if ($Section -eq 'DeviceRegistrationPolicy' -and $status -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope 'Policy.Read.DeviceConfiguration' -Mode AppOnly)) {
+            Get-TPConsentMissingDetail -Scope 'Policy.Read.DeviceConfiguration'
+        } else {
+            Get-TPSectionNotCollectedDetail -Raw $raw -Section $Section -CollectorSource "AAD-DirectorySettings-$Section"
+        }
+        Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $Citations -Detail $detail
         return $null
     }
     $key = switch ($Section) { 'AuthorizationPolicy' { 'AuthorizationPolicy' } 'GroupSettings' { 'GroupUnified' } default { 'DeviceRegistration' } }
