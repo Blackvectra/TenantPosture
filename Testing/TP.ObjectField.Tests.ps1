@@ -89,33 +89,21 @@ Describe 'Get-TPObjectField' {
 # two-shape check (IDictionary.Contains, else PSObject.Properties[...]),
 # so a fix to the shared function (a generic Dictionary, whose Contains
 # PowerShell cannot call directly) reached none of them. The copies were
-# folded into Test-TPFieldPresent; this keeps new ones out.
+# folded into Test-TPFieldPresent, or, where the value is read too, into
+# Get-TPRuleList (keeps an empty list apart from an absent field) or
+# Get-TPObjectField; this keeps new ones out.
 #
 # It flags a line that tests IDictionary and, on that line or the next,
-# calls .Contains( and reads PSObject.Properties[. A known site is listed
-# below by file and the argument of its Contains call (line numbers move),
-# with how many times it appears and why it is not folded yet. The test
+# calls .Contains( and reads PSObject.Properties[. A site that must stay
+# would be listed below by file and the argument of its Contains call
+# (line numbers move), with how many times it appears and why. The test
 # fails on any site not listed, on more occurrences than listed, and on a
-# listed site that no longer exists, so the list can only shrink.
+# listed site that no longer exists, so the list can only shrink. It is
+# empty: every copy found has been folded.
 Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
-        $plain = 'A plain presence check across two lines; fold into Test-TPFieldPresent.'
-        $value = 'Reads the value when present and keeps an empty list apart from an absent field, which Get-TPObjectField does not (it returns @() as $null); fold with Test-TPFieldPresent plus a read that keeps @().'
-        $script:Known = @{
-            "Collectors/AAD/Invoke-TPCollectAADSignInEvidence.ps1|'authenticationDetails'"          = @{ Count = 1; Reason = $plain }
-            "Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1|'scheduledActionsForRule'" = @{ Count = 1; Reason = $plain }
-            "Evaluators/Test-TPControlEXO.ps1|'AllowedSenderDomains'"                                = @{ Count = 1; Reason = $plain }
-            "Lib/Get-TPChangeImpact.ps1|'NonCompliantDevices'"                                       = @{ Count = 1; Reason = $plain }
-            "Lib/Get-TPEffectiveCoverage.ps1|'ExternalTenantsMembers'"                               = @{ Count = 1; Reason = $plain }
-            "Collectors/AAD/Invoke-TPCollectAADGroups.ps1|'groupTypes'"                               = @{ Count = 1; Reason = $value }
-            "Lib/Get-TPGroupHygiene.ps1|'GroupTypes'"                                                = @{ Count = 2; Reason = $value }
-            "Evaluators/Test-TPControl-AAD.ps1|'PermissionGrantPolicies'"                            = @{ Count = 1; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'CAA'"                                                 = @{ Count = 1; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'TLSCerts'"                                            = @{ Count = 1; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'Errors'"                                              = @{ Count = 2; Reason = $value }
-            "Evaluators/Test-TPControlDNS.ps1|'CTLog'"                                               = @{ Count = 1; Reason = $value }
-        }
+        $script:Known = @{}
         # Every tracked PowerShell file outside the tests, except the one definition.
         $script:Found = @{}
         $files = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include '*.ps1', '*.psm1' |

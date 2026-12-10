@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **[Refactor] The last nine two-shape field reads use the shared readers; the presence guard's list is empty.** Each read a field's value by hand for both a dictionary and an object, keeping an empty list apart from an absent field. They now call the shared readers in `Lib/Get-TPObjectField.ps1`:
+  - `Get-TPRuleList`, which returns `$null` when the field is absent or null and `@()` for an empty list, for the list-valued fields:
+    - `groupTypes` in `Collectors/AAD/Invoke-TPCollectAADGroups.ps1`;
+    - `GroupTypes`, twice, in `Lib/Get-TPGroupHygiene.ps1`;
+    - `PermissionGrantPolicies` in `Evaluators/Test-TPControl-AAD.ps1`;
+    - the per-domain `Errors`, twice, in `Evaluators/Test-TPControlDNS.ps1`.
+  - `Get-TPObjectField` for the DNS evaluator's `CAA`, `TLSCerts` and `CTLog`. These are objects whose first use is `-not`, so absent, null and empty already read alike.
+
+  `TP.ObjectField.Tests.ps1`'s guard now lists no remaining site. No verdict changes; the suites covering the three evaluators, the group collector and group hygiene pass unchanged.
+
+- **[Refactor] Five two-line presence checks now call `Test-TPFieldPresent`.** The plain presence checks the field-presence guard listed are folded:
+  - `authenticationDetails` in `Collectors/AAD/Invoke-TPCollectAADSignInEvidence.ps1`;
+  - `scheduledActionsForRule` in `Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1`;
+  - `AllowedSenderDomains` in `Evaluators/Test-TPControlEXO.ps1`;
+  - `NonCompliantDevices` in `Lib/Get-TPChangeImpact.ps1`;
+  - `ExternalTenantsMembers` in `Lib/Get-TPEffectiveCoverage.ps1`.
+
+  They come off the guard's list in `TP.ObjectField.Tests.ps1`, which now holds only the nine sites that also read the value. No verdict changes; the suites covering the five files, including the Conditional Access corpus regression, pass unchanged.
+
 - **[Test] A static test keeps new private field-presence checks out.** `TP.ObjectField.Tests.ps1` scans every PowerShell file outside `Testing/` for the two-shape check (a line testing `IDictionary` that, on that line or the next, calls `.Contains(` and reads `PSObject.Properties[`) outside `Lib/Get-TPObjectField.ps1`, where `Test-TPFieldPresent` is the one definition. It fails on a site not on its reviewed list, on more occurrences than listed, and on a listed site that no longer exists, so the list only shrinks. The list holds 14 two-line sites in nine files that the earlier folds did not reach: five plain presence checks, and nine that also read the value and keep an empty list apart from an absent field, which `Get-TPObjectField` does not. Shown failing on `main` before the folds, on a planted copy, and on a folded site left on the list.
 
 - **[Fix] App-only and managed-identity runs could not read the device registration policy, so AAD-16.3 to AAD-16.7 were never assessed there.** `GET /policies/deviceRegistrationPolicy` accepts `Policy.Read.All` only for delegated access; its application permission is `Policy.Read.DeviceConfiguration` (Microsoft Learn, "Get deviceRegistrationPolicy", Permissions), which the app-only list did not request. The five controls (Entra join restriction, device quota, Global Administrators and the registering user as local administrators, Entra LAPS) fell to a generic "not collected". `Policy.Read.DeviceConfiguration` is added to `Get-TPAppPermissionList`, so `Register-TPTenant.ps1` and `Onboard/Grant-TPManagedIdentityAccess.ps1` request it. Delegated runs are unchanged: they read the policy under `Policy.Read.All`. `Get-TPConsentScopeMap` takes `-Mode AppOnly` and lists it with the five controls, so an app-only run without it prints the permission and those controls at sign-in, and each control's finding names the missing consent and the app registration fix (`Test-TPGraphScopeMissing -Mode AppOnly`; a delegated token never blames it). **Each existing app registration needs this permission added once and admin consent granted** (`docs/AUTH-APP-ONLY.md`, "Adding a permission to an app registered earlier"); a managed identity gets it by running `Grant-TPManagedIdentityAccess.ps1` again. Found by tracing every Graph read against its Learn permissions table; not yet observed on a live tenant. New cases in `TP.GraphConsent.Tests.ps1`.

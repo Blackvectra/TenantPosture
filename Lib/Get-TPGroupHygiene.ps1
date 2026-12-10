@@ -153,9 +153,9 @@ function Get-TPGroupHygieneType {
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowNull()] [object] $Group)
-    $types = $null
-    if ($Group -is [System.Collections.IDictionary]) { if ($Group.Contains('GroupTypes')) { $types = $Group['GroupTypes'] } }
-    elseif ($null -ne $Group -and $null -ne $Group.PSObject.Properties['GroupTypes']) { $types = $Group.PSObject.Properties['GroupTypes'].Value }
+    # An empty GroupTypes is a real answer (a plain security or distribution
+    # group); only an absent or null one is unknown. Get-TPRuleList keeps @().
+    $types = Get-TPRuleList -Item $Group -Key 'GroupTypes'
     if ($null -eq $types) { return 'Unknown' }
     if (@(@($types) | Where-Object { [string]$_ -ieq 'Unified' }).Count -gt 0) { return 'Microsoft365' }
     $sec = Get-TPObjectField -Item $Group -Key 'SecurityEnabled' -Default $null
@@ -278,9 +278,7 @@ function Get-TPGroupHygiene {
         foreach ($g in @(Get-TPObjectField -Item $data -Key 'Groups' -Default @() | Where-Object { $null -ne $_ })) {
             $type = Get-TPGroupHygieneType -Group $g
             $rule = [string](Get-TPObjectField -Item $g -Key 'MembershipRule' -Default '')
-            $typeList = $null
-            if ($g -is [System.Collections.IDictionary]) { if ($g.Contains('GroupTypes')) { $typeList = $g['GroupTypes'] } }
-            elseif ($null -ne $g.PSObject.Properties['GroupTypes']) { $typeList = $g.PSObject.Properties['GroupTypes'].Value }
+            $typeList = Get-TPRuleList -Item $g -Key 'GroupTypes'
             $dynamic = ($rule.Trim() -ne '') -or (@(@($typeList) | Where-Object { [string]$_ -ieq 'DynamicMembership' }).Count -gt 0)
             $labels = [System.Collections.Generic.List[string]]::new()
             if ($dynamic) { $labels.Add('Dynamic membership') }

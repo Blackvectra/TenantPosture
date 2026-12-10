@@ -87,9 +87,7 @@ function ConvertTo-TPSignInAuthDetails {
     param([Parameter(Mandatory)] [AllowNull()] [object] $SignIn)
     $raw = Get-TPObjectField -Item $SignIn -Key 'authenticationDetails' -Default $null
     if ($null -eq $raw) {
-        $present = ($SignIn -is [System.Collections.IDictionary] -and $SignIn.Contains('authenticationDetails')) -or
-                   ($SignIn -isnot [System.Collections.IDictionary] -and $null -ne $SignIn.PSObject.Properties['authenticationDetails'])
-        if ($present) { return ,@() }
+        if (Test-TPFieldPresent -Item $SignIn -Key 'authenticationDetails') { return ,@() }
         return $null
     }
     $rows = [System.Collections.Generic.List[object]]::new()

@@ -777,9 +777,8 @@ function Test-TPControlDNSCAA {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
-        $caa = $null
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('CAA')) { $caa = $d['CAA'] }
-        elseif ($d.PSObject.Properties['CAA'])             { $caa = $d.CAA }
+        # An object, judged by -not first, so absent, null and empty read alike.
+        $caa = Get-TPObjectField -Item $d -Key 'CAA' -Default $null
 
         if (Add-TPDnsLookupFailedFinding -Control $control -ControlId $controlId -Citations $citations `
                 -Domain $domain -DomainEntry $d -Record 'CAA' -Label 'CAA') { continue }
@@ -857,17 +856,16 @@ function Test-TPControlDNSTLSCertExpiry {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
-        $tls = $null
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('TLSCerts')) { $tls = $d['TLSCerts'] }
-        elseif ($d.PSObject.Properties['TLSCerts'])             { $tls = $d.TLSCerts }
+        # An object, judged by -not first, so absent, null and empty read alike.
+        $tls = Get-TPObjectField -Item $d -Key 'TLSCerts' -Default $null
 
         # Pull collector-side per-domain errors (TimeBudget, refused SSRF
         # targets, etc.) so NotApplicable findings explain WHY no TLS data
         # exists. Differentiates "domain has no HTTPS endpoint" from "we
         # ran out of time budget before probing this domain".
-        $domainErrs = @()
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('Errors')) { $domainErrs = @($d['Errors']) }
-        elseif ($d.PSObject.Properties['Errors'])             { $domainErrs = @($d.Errors) }
+        # Assigned, then defaulted: @() around a $null return is one element.
+        $domainErrs = Get-TPRuleList -Item $d -Key 'Errors'
+        if ($null -eq $domainErrs) { $domainErrs = @() }
         $budgetSkipped = @($domainErrs | Where-Object { $_ -like 'TimeBudget:*TLS probe*' -or $_ -like '*before TLS probe*' })
 
         if (-not $tls) {
@@ -1011,16 +1009,14 @@ function Test-TPControlDNSCertTransparency {
     foreach ($domain in @($dnsDomainMap.Keys)) {
         $d = $dnsDomainMap[$domain]
 
-        $ct = $null
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('CTLog')) { $ct = $d['CTLog'] }
-        elseif ($d.PSObject.Properties['CTLog'])             { $ct = $d.CTLog }
+        # An object, judged by -not first, so absent, null and empty read alike.
+        $ct = Get-TPObjectField -Item $d -Key 'CTLog' -Default $null
 
         # Pull collector-side per-domain errors so we can distinguish
         # "crt.sh actually returned zero certs" (genuine finding) from
         # "we skipped crt.sh because the time budget expired" (clarity).
-        $domainErrs = @()
-        if ($d -is [System.Collections.IDictionary] -and $d.Contains('Errors')) { $domainErrs = @($d['Errors']) }
-        elseif ($d.PSObject.Properties['Errors'])             { $domainErrs = @($d.Errors) }
+        $domainErrs = Get-TPRuleList -Item $d -Key 'Errors'
+        if ($null -eq $domainErrs) { $domainErrs = @() }
         $ctSkipped = @($domainErrs | Where-Object { $_ -like '*crt.sh*' -or $_ -like '*after TLS probe*' })
 
         if (-not $ct) {

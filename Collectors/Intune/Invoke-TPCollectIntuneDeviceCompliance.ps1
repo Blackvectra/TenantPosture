@@ -30,10 +30,7 @@ function Get-TPComplianceActionList {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowNull()] $Policy)
-    $present = $false
-    if ($Policy -is [System.Collections.IDictionary]) { $present = $Policy.Contains('scheduledActionsForRule') }
-    elseif ($null -ne $Policy) { $present = $null -ne $Policy.PSObject.Properties['scheduledActionsForRule'] }
-    if (-not $present) { return @{ Read = $false; Actions = @() } }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'scheduledActionsForRule')) { return @{ Read = $false; Actions = @() } }
     $list = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($rule in @(Get-TPObjectField -Item $Policy -Key 'scheduledActionsForRule' -Default @())) {
         if ($null -eq $rule) { continue }
