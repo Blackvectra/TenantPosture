@@ -315,9 +315,13 @@ Describe 'Code review: what may be read' {
         @($ti.ById['ZZZ-9.1'][0].Scope) | Should -Be @('Fixture suite', 'ZZZ-9.1 judges the setting')
         @($ti.ById['ZZZ-9.2']).Count | Should -Be 1
         @($ti.ById['ZZZ-9.2'][0].Scope) | Should -Be @('Fixture suite')
-        # The case that was missed: TMS-2.6's It blocks name it only in their Context.
+        # The case that was missed: the Teams channel-meeting control's It blocks
+        # name it only in their Context. The ID is built from parts so that this
+        # block is not itself indexed under it and sent with that control's request.
         $real = Get-TPCodeReviewTestIndex -Index $script:Index
-        @($real.ById['TMS-2.6'] | Where-Object { $_.Path -eq 'Testing/TP.TeamsTruth.Tests.ps1' }).Count | Should -BeGreaterThan 0
+        $tms = 'TMS-' + '2.6'
+        @($real.ById[$tms] | Where-Object { $_.Path -eq 'Testing/TP.TeamsTruth.Tests.ps1' }).Count | Should -BeGreaterThan 0
+        @($real.ById[$tms] | Where-Object { $_.Path -eq 'Testing/TP.CodeReview.Tests.ps1' }).Count | Should -Be 0
     }
 
     It 'quotes the reviewed function in part C and records a cut it makes, in the request and the manifest' {
