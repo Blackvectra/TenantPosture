@@ -43,6 +43,8 @@ Describe 'The Exchange session command lists match the cmdlets the code calls' {
             'Get-Acl', 'Set-Acl', 'Get-AuthenticodeSignature', 'Set-AuthenticodeSignature', 'New-SelfSignedCertificate', 'Resolve-DnsName', 'Get-CimInstance', 'Get-WinEvent'
             # Azure Automation runbook sandbox.
             'Get-AutomationVariable'
+            # Microsoft.PowerShell.SecretManagement: the AI commentary reads the operator's API key from a vault.
+            'Get-Secret'
         )
         # '-Team' is the Microsoft Teams module (Get-Team, Get-TeamUser, Get-TeamsApp), but
         # Get-TeamsProtectionPolicy and Get-TeamsProtectionPolicyRule are Exchange Online
