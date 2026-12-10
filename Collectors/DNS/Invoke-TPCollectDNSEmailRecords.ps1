@@ -260,6 +260,8 @@ function Invoke-TPCollectDNSEmailRecords {
 
     # [ordered] because this envelope is serialised into the results JSON.
     $result = [ordered]@{
+        CollectorId = 'DNS-EmailRecords'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success     = $false
         Data        = [ordered]@{ Domains = [ordered]@{}; DomainCount = 0 }
     }
