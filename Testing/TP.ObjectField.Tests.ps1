@@ -46,6 +46,36 @@ Describe 'Get-TPObjectField' {
         }
     }
 
+    # A generic Dictionary implements IDictionary.Contains explicitly, so
+    # $Item.Contains($Key) threw "Cannot find an overload for Contains": the
+    # reader's catch returned the default (every field read as absent), and
+    # Get-TPRuleList and Test-TPFieldPresent, which have no catch, threw.
+    Context 'Generic Dictionary inputs' {
+        BeforeAll {
+            $script:Gd = [System.Collections.Generic.Dictionary[string, object]]::new()
+            $script:Gd['A'] = 1
+            $script:Gd['Rules'] = @()
+            $script:Gd['Names'] = @('x', 'y')
+        }
+        It 'Get-TPObjectField reads a present key and returns the default for a missing one' {
+            Set-StrictMode -Version Latest
+            Get-TPObjectField -Item $script:Gd -Key 'A' | Should -Be 1
+            Get-TPObjectField -Item $script:Gd -Key 'Missing' -Default 'd' | Should -Be 'd'
+        }
+        It 'Get-TPRuleList keeps an empty list distinct from an absent one' {
+            $empty = Get-TPRuleList -Item $script:Gd -Key 'Rules'
+            $null -eq $empty | Should -BeFalse
+            @($empty).Count | Should -Be 0
+            $names = Get-TPRuleList -Item $script:Gd -Key 'Names'   # assigned, as callers do
+            ($names -join ',') | Should -BeExactly 'x,y'
+            Get-TPRuleList -Item $script:Gd -Key 'Missing' | Should -BeNullOrEmpty
+        }
+        It 'Test-TPFieldPresent tells a present key from an absent one' {
+            Test-TPFieldPresent -Item $script:Gd -Key 'Rules' | Should -BeTrue
+            Test-TPFieldPresent -Item $script:Gd -Key 'Missing' | Should -BeFalse
+        }
+    }
+
     Context 'PSCustomObject inputs (ConvertFrom-Json shape)' {
         It 'Returns the property value when present' {
             $p = [pscustomobject]@{ Foo = 'bar' }
@@ -99,7 +129,9 @@ Describe 'Get-TPObjectField' {
 # (line numbers move), with how many times it appears and why. The test
 # fails on any site not listed, on more occurrences than listed, and on a
 # listed site that no longer exists, so the list can only shrink. It is
-# empty: every copy found has been folded.
+# empty: every copy found has been folded. It complements the one-line
+# guard below ('Test-TPFieldPresent has no inline copy'), which does not
+# see a copy split across two lines.
 Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
@@ -149,5 +181,42 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
             $w = $lines[0] + "`n" + $(if ($lines.Count -gt 1) { $lines[1] } else { '' })
             ($lines[0] -match 'IDictionary' -and $w -match '\.Contains\(' -and $w -match 'PSObject\.Properties\[') | Should -BeTrue
         }
+    }
+}
+
+# Test-TPFieldPresent is the one definition of "is this field present at all"
+# (CLAUDE.md honesty principle 10). The inline form,
+#   if ($x -is [System.Collections.IDictionary]) { $x.Contains($k) } else { $null -ne $x.PSObject.Properties[$k] }
+# was copied into collectors, evaluators and Lib helpers; each copy called
+# Contains directly, which a generic Dictionary cannot answer. This guard fails
+# when a production script writes that form again on one line. A copy split
+# across lines is not caught here.
+Describe 'Test-TPFieldPresent has no inline copy' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        # The same pattern as: git grep -nE '<pattern>' -- '*.ps1' ':!Testing'
+        $script:CopyPattern = '\.Contains\(.*PSObject\.Properties\[|PSObject\.Properties\[.*\.Contains\('
+        $script:Production = @(& git -C $script:RepoRoot ls-files -- '*.ps1' 2>$null |
+            Where-Object { $_ -notmatch '^Testing/' -and $_ -ne 'Lib/Get-TPObjectField.ps1' })
+    }
+
+    It 'reads the tracked production scripts (an empty list would pass on nothing)' {
+        $LASTEXITCODE | Should -Be 0
+        $script:Production.Count | Should -BeGreaterThan 50
+        $script:Production | Should -Contain 'Lib/Test-TPHubAppCredential.ps1'
+    }
+
+    It 'matches the inline form it guards against' {
+        'if ($o -is [System.Collections.IDictionary]) { $o.Contains($k) } else { $null -ne $o.PSObject.Properties[$k] }' |
+            Should -Match $script:CopyPattern
+        'Test-TPFieldPresent -Item $o -Key $k' | Should -Not -Match $script:CopyPattern
+    }
+
+    It 'finds no production script outside Lib/Get-TPObjectField.ps1 that re-implements it' {
+        $hits = @(foreach ($rel in $script:Production) {
+            Select-String -LiteralPath (Join-Path $script:RepoRoot $rel) -Pattern $script:CopyPattern |
+                ForEach-Object { "${rel}:$($_.LineNumber): $($_.Line.Trim())" }
+        })
+        $hits | Should -BeNullOrEmpty -Because 'call Test-TPFieldPresent (Lib/Get-TPObjectField.ps1) instead of an inline IDictionary/PSObject presence check'
     }
 }

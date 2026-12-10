@@ -410,9 +410,7 @@ function Test-TPControlDefenderPresetPolicies {
         # all empty there are no recipient restrictions: it applies to everyone. That reading is only safe
         # when the collector demonstrably read the exception fields (current results carry them); an older
         # result lacking them cannot tell "empty" from "not read", so scope stays not established.
-        $shaped = @($rules | Where-Object {
-            $r0 = $_
-            Test-TPFieldPresent -Item $r0 -Key 'ExceptIfSentToMemberOf' }).Count -eq $rules.Count
+        $shaped = @($rules | Where-Object { Test-TPFieldPresent -Item $_ -Key 'ExceptIfSentToMemberOf' }).Count -eq $rules.Count
         if ($doms.Count -eq 0 -and $shaped) { $cands += [pscustomobject]@{ Name = $g.Name; Exclusions = $ex }; continue }
         if ($doms.Count -eq 0) { $scopeUnknown += "$($g.Name): the rule returned no recipient scope and this result predates the exclusion fields, so who it applies to is not established"; continue }
         # A rule carrying neither the exclusion fields nor the HasExceptions flag says nothing about

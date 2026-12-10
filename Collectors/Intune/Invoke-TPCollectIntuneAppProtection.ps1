@@ -250,8 +250,7 @@ function Get-TPAppProtectionSettingSnapshot {
     $out = [ordered]@{}
     if ($null -eq $Policy) { return $out }
     foreach ($n in $names) {
-        $present = Test-TPFieldPresent -Item $Policy -Key $n
-        if ($present) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
+        if (Test-TPFieldPresent -Item $Policy -Key $n) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
     }
     return $out
 }

@@ -51,10 +51,15 @@ function Get-TPObjectField {
     if ($null -eq $Item) { return $Default }
 
     try {
-        # [hashtable], [OrderedDictionary], Synchronized hashtable, and any
-        # custom IDictionary implementation all flow through this branch.
+        # [hashtable], [OrderedDictionary], Synchronized hashtable, a generic
+        # Dictionary[string, object] and any custom IDictionary implementation
+        # all flow through this branch. Contains and the indexer are called
+        # through the interface, cast inline: a generic Dictionary implements
+        # IDictionary.Contains explicitly, so $Item.Contains($Key) threw
+        # "Cannot find an overload for Contains", the catch below returned
+        # $Default, and every field of such an object read as absent.
         if ($Item -is [System.Collections.IDictionary]) {
-            if ($Item.Contains($Key)) { return $Item[$Key] }
+            if (([System.Collections.IDictionary]$Item).Contains($Key)) { return ([System.Collections.IDictionary]$Item)[$Key] }
             return $Default
         }
         # PSCustomObject + any other object with a PSObject view (covers
@@ -91,7 +96,8 @@ function Get-TPRuleList {
     if ($null -eq $Item) { return $null }
     $v = $null
     if ($Item -is [System.Collections.IDictionary]) {
-        if ($Item.Contains($Key)) { $v = $Item[$Key] }
+        # Through the interface, as in Get-TPObjectField (generic Dictionary).
+        if (([System.Collections.IDictionary]$Item).Contains($Key)) { $v = ([System.Collections.IDictionary]$Item)[$Key] }
     } else {
         $p = $Item.PSObject.Properties[$Key]
         if ($p) { $v = $p.Value }
@@ -157,6 +163,7 @@ function Test-TPFieldPresent {
     [OutputType([bool])]
     param([AllowNull()] $Item, [Parameter(Mandatory)] [string] $Key)
     if ($null -eq $Item) { return $false }
-    if ($Item -is [System.Collections.IDictionary]) { return [bool]$Item.Contains($Key) }
+    # Through the interface, as in Get-TPObjectField (generic Dictionary).
+    if ($Item -is [System.Collections.IDictionary]) { return [bool]([System.Collections.IDictionary]$Item).Contains($Key) }
     return ($null -ne $Item.PSObject.Properties[$Key])
 }
