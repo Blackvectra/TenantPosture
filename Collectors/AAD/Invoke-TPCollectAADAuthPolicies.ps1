@@ -62,10 +62,9 @@ function Get-TPRiskyUserCount {
             $stoppedBy = "throttled ($(Format-TPGraphError -ErrorRecord $_))"
             break
         }
-        # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
-        $raw = $null
-        if ($resp -is [System.Collections.IDictionary]) { if ($resp.Contains('value')) { $raw = $resp['value'] } }
-        elseif ($null -ne $resp -and $null -ne $resp.PSObject.Properties['value']) { $raw = $resp.PSObject.Properties['value'].Value }
+        # An empty 'value' is not an absent one: Get-TPRuleList returns $null only
+        # when the field is missing or null, and an empty page as an empty list.
+        $raw = Get-TPRuleList -Item $resp -Key 'value'
         if ($null -eq $raw) { throw 'Graph returned no value collection for the risky users list.' }
         foreach ($u in @($raw)) {
             if ($null -eq $u) { continue }
