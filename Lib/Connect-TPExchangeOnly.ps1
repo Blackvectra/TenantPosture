@@ -89,12 +89,8 @@ function Connect-TPExchangeOnly {
         if ($result.TenantId -and $result.TenantId -ieq $want) {
             $result.EXO = $true; $result.Reused = $true
             # A session this scan did not open may lack cmdlets the scan uses; name them.
-            $missing = Get-TPExoSessionMissingCommand -Session ExchangeOnline
-            if ($null -ne $missing -and @($missing).Count -gt 0) {
-                $text = "The reused Exchange Online session lacks $(@($missing).Count) cmdlet(s) TenantPosture uses: $(@($missing) -join ', '). Run Disconnect-ExchangeOnline and start again so TenantPosture opens its own session."
-                Write-Warning $text
-                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Connect-EXO' -Message $text }
-            }
+            $gap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Reused
+            if ($gap) { Write-Warning $gap }
             return $result
         }
     }
@@ -134,5 +130,8 @@ function Connect-TPExchangeOnly {
         }
     }
     $result.EXO = $true
+    # The signed-in account's Exchange roles decide which listed cmdlets the session has.
+    $gap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened
+    if ($gap) { Write-Warning $gap }
     return $result
 }
