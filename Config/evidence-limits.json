@@ -15,6 +15,11 @@
       "Control": "INT-2.6",
       "NotEstablished": "Office settings deployed through the Office cloud policy service or on-premises Group Policy, the values of Intune Administrative Templates policies, and whether devices run Microsoft 365 Apps for enterprise",
       "Reason": "INT-2.6 reads the Office settings of the assigned Intune Settings Catalog policies (including the Microsoft 365 Apps security baseline). The Office cloud policy service (config.office.com) and on-premises Group Policy are not visible through Microsoft Graph for Intune. Administrative Templates policies are listed and checked for Office settings but their values are not read, so a tenant whose Office settings live only there is not assessed, never a Gap. Microsoft documents the Office macro policies as applying to Microsoft 365 Apps for enterprise and not to Microsoft 365 Apps for business; the edition installed on devices is not read."
+    },
+    {
+      "Control": "TMS-2.6",
+      "NotEstablished": "guest members of teams whose Microsoft 365 group lacks the Team provisioning value (some unused old teams), and the members of private and shared channels",
+      "Reason": "TMS-2.6 finds teams by the Team value of their Microsoft 365 group's resourceProvisioningOptions and counts the guests among each team's members. Microsoft documents that certain unused old teams do not have that value set, so those teams are not listed or read. Private and shared channels keep their own member lists, which the assessment does not read. With channel meeting scheduling on, a pass therefore covers the teams read, and the finding names how many."
     }
   ]
 }

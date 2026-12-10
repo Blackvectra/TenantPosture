@@ -3136,7 +3136,7 @@
     {
       "ControlId": "TMS-2.6",
       "Title": "Broad Channel Meeting Invite Restricted",
-      "Description": "Advisory: a channel meeting is visible to every member of the team, guests included. The assessment reports AllowChannelMeetingScheduling in every meeting policy in force, but it does not read which teams have guest members, so it does not score this control.",
+      "Description": "A channel meeting reaches every member of the team, guests included. The assessment reads AllowChannelMeetingScheduling in every meeting policy in force and counts the guest members of each Teams-enabled Microsoft 365 group. Scheduling off in every policy in force passes; scheduling on with no guest member in any team read to its last page passes; scheduling on while at least one team has a guest member is a Gap; when guest membership was not read, was cut off at the cap or was partly refused, the control is not assessed unless a guest was found. Teams whose group lacks the Team provisioning value (some unused old teams) and the members of private and shared channels are not read.",
       "BusinessRisk": "Channel meetings can inadvertently include all members — including external guests — in sensitive meeting invites.",
       "Severity": "Low",
       "Workload": "TMS",
@@ -3144,7 +3144,7 @@
       "Automated": true,
       "CollectorDependency": "Teams",
       "EvaluatorFunction": "Test-TPControlTeamsBroadChannel",
-      "Remediation": "Review which teams have guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Where channel meetings in a team with guests must not reach them, assign the people who schedule there a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.",
+      "Remediation": "Review the teams the finding names as having guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Remove guests who no longer need access, or assign the people who schedule meetings in those teams a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.",
       "References": {
         "CISControls": [
           "4.1"

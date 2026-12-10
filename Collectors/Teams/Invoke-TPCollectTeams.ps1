@@ -12,16 +12,47 @@
 # Sets raw-data key 'Teams'. For the five policy types (Get-TPTeamsPolicyTypeMap),
 # Data.<Type> is the Global policy and Data.PolicyInstances.<Type> every instance;
 # Data.PolicyAssignments holds per-policy COUNTS of direct and group assignments
-# (no user names), read by Get-TPTeamsPoliciesInForce.
+# (no user names), read by Get-TPTeamsPoliciesInForce. Data.TeamGuestMembership
+# (TMS-2.6) holds how many teams have guest members: counts, and at most
+# $script:TPTeamGuestExampleMax team display names with their guest counts; no
+# member id, UPN or name.
 #
-# Required session: Teams (Connect-MicrosoftTeams).
+# Required session: Teams (Connect-MicrosoftTeams), plus Microsoft Graph for the
+# team guest membership section (GET only, Group.Read.All or Directory.Read.All,
+# both already held; Teams-only scopes such as Team.ReadBasic.All and
+# TeamMember.Read.All are not held and not used):
+#   GET /v1.0/groups?$filter=resourceProvisioningOptions/Any(x:x eq 'Team')
+#       &$select=id,displayName&$top=999            (Teams-enabled groups, paged)
+#   GET /v1.0/groups/{id}/members?$select=id,userType&$top=999
+#       (per team, paged, for at most $script:TPTeamGuestMaxTeams teams)
+# Microsoft Learn: "List all teams in Microsoft Teams for an organization",
+# "List group members", "group resource type" (resourceProvisioningOptions).
 #
 # NIST SP 800-53: AC-3 (access enforcement), AC-17 (remote access)
 # MITRE ATT&CK:   T1534 (Internal Spearphishing), T1078 (Valid Accounts)
 #
 
+# The most teams whose member list the guest membership section reads. Each team
+# is one request or more (999 members per page), sent one after another, so the
+# cap bounds the run time on a tenant with thousands of teams; at about 2 identity
+# resource units per request (Microsoft Graph throttling limits, $select applied)
+# it stays far inside even a small tenant's budget. Teams beyond it are counted
+# and the section is Truncated, never "no guests".
+$script:TPTeamGuestMaxTeams = 500
+# Team names kept as evidence of guest membership, the teams with the most guests first.
+$script:TPTeamGuestExampleMax = 5
+
 function Invoke-TPCollectTeams {
-    [CmdletBinding()] param()
+    [CmdletBinding()]
+    param(
+        # The most teams whose members are read (TMS-2.6); see $script:TPTeamGuestMaxTeams.
+        [ValidateRange(1, 5000)] [int] $MaxGuestTeams = $script:TPTeamGuestMaxTeams,
+
+        # Progress callback from the entry point's collector step (a long member read
+        # stays visibly moving). Never writes to the host itself.
+        [AllowNull()] [scriptblock] $Progress
+    )
+    $say = { param([string] $m) if ($null -ne $Progress) { try { & $Progress $m } catch { Write-Verbose "Progress callback failed: $($_.Exception.Message)" } } }
     # Every section runs its own try/catch, so an empty or absent section is
     # ambiguous without SectionStatus (CLAUDE.md, "Empty is not clean").
     # Every property is read through Get-TPObjectField with a $null default:
@@ -42,6 +73,10 @@ function Invoke-TPCollectTeams {
             MessagingPolicy      = $null
             PolicyInstances      = [ordered]@{}
             PolicyAssignments    = [ordered]@{ Direct = [ordered]@{}; Groups = [ordered]@{}; UsersRead = 0 }
+            # TMS-2.6 guest counts; $null until the team list is read (section below).
+            TeamGuestMembership  = $null
+            # Why a section was not collected, as a status code and Graph error code only.
+            SectionErrors        = [ordered]@{}
             SectionStatus        = @{
                 FederationConfig     = 'NotRun'
                 ExternalAccessPolicy = 'NotRun'
@@ -54,6 +89,7 @@ function Invoke-TPCollectTeams {
                 MessagingPolicy      = 'NotRun'
                 UserPolicyAssignments  = 'NotRun'
                 GroupPolicyAssignments = 'NotRun'
+                TeamGuestMembership    = 'NotRun'
             }
         }
     }
@@ -298,6 +334,109 @@ function Invoke-TPCollectTeams {
             $result.Data.SectionStatus.GroupPolicyAssignments = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'Teams-GroupPolicyAssignments' -Message $_.Exception.Message
+            }
+        }
+
+        # ── Team guest membership (TMS-2.6) ─────────────────────────────────────
+        # A channel meeting reaches every member of its team, guests included, so
+        # AllowChannelMeetingScheduling matters only where a team has guest members.
+        # Read from Microsoft Graph with the group scopes the tool already holds; the
+        # Teams endpoints (/teams, /teams/{id}/members) need permissions it does not hold.
+        # Per member: userType 'Guest' is a guest, 'Member' is not; a user whose userType
+        # was not returned is unresolved, never a member; an object whose @odata.type
+        # says it is not a user cannot be a guest. Only counts and at most
+        # $script:TPTeamGuestExampleMax team names leave this block.
+        # A team whose member read fails, 403 included (a group with hidden membership
+        # needs a permission the tool does not hold), is unread, never "no guests".
+        # No ConsistencyLevel header: the List group members page requires
+        # 'ConsistencyLevel: eventual' for $search, $filter, $orderby and OData casts, none
+        # of which is used here (the same page also says query parameters need advanced
+        # queries; docs/TP-LIVE-VALIDATION.md asks to confirm), and the AAD-Groups
+        # collector reads members with $select and $top the same way. Were the header
+        # required, the read would fail and leave the team unread, never "no guests".
+        try {
+            & $say 'listing teams'
+            $listUri = 'https://graph.microsoft.com/v1.0/groups?$filter=resourceProvisioningOptions/Any(x:x eq ''Team'')&$select=id,displayName&$top=999'
+            $list = Get-TPGraphPagesBounded -Uri $listUri -MaxPages 100 -RetryThrottled
+            $teams = @($list.Items)
+            $gm = [ordered]@{
+                TeamsListed      = $teams.Count
+                ListComplete     = [bool]$list.Complete
+                MaxTeams         = $MaxGuestTeams
+                TeamsRead        = 0     # member list read to its last page
+                TeamsWithGuests  = 0
+                GuestMemberships = 0     # guest members summed over the teams read
+                TeamsUnresolved  = 0     # read, no guest found, a member's userType not returned
+                TeamsFailed      = 0
+                TeamsBeyondCap   = 0
+                FailuresByStatus = [ordered]@{}
+                Examples         = @()
+            }
+            $withGuests = [System.Collections.Generic.List[object]]::new()
+            $attempted = 0
+            foreach ($t in $teams) {
+                if ($attempted -ge $MaxGuestTeams) { $gm.TeamsBeyondCap++; continue }
+                $attempted++
+                if (($attempted % 25) -eq 0) { & $say "members of team $attempted of $([math]::Min($teams.Count, $MaxGuestTeams))" }
+                $gid = [guid]::Empty
+                if (-not [guid]::TryParse([string](Get-TPObjectField -Item $t -Key 'id' -Default ''), [ref]$gid)) {
+                    # An id that is not a GUID is never put into a URL.
+                    $gm.TeamsFailed++
+                    $gm.FailuresByStatus['InvalidId'] = 1 + [int]($gm.FailuresByStatus['InvalidId'] ?? 0)
+                    continue
+                }
+                try {
+                    $mUri = 'https://graph.microsoft.com/v1.0/groups/' + $gid.ToString('D') + '/members?$select=id,userType&$top=999'
+                    $members = @(Get-TPGraphAllPages -Uri $mUri -RetryThrottled)
+                    $guests = 0; $unknown = 0
+                    foreach ($m in $members) {
+                        $type = [string](Get-TPObjectField -Item $m -Key 'userType' -Default '')
+                        if ($type -eq 'Guest') { $guests++; continue }
+                        if ($type -eq 'Member') { continue }
+                        $odataType = [string](Get-TPObjectField -Item $m -Key '@odata.type' -Default '')
+                        if (-not $odataType -or $odataType -eq '#microsoft.graph.user') { $unknown++ }
+                    }
+                    $gm.TeamsRead++
+                    if ($guests -gt 0) {
+                        $gm.TeamsWithGuests++
+                        $gm.GuestMemberships += $guests
+                        $withGuests.Add([ordered]@{ DisplayName = [string](Get-TPObjectField -Item $t -Key 'displayName' -Default ''); GuestCount = $guests })
+                    } elseif ($unknown -gt 0) {
+                        $gm.TeamsUnresolved++
+                    }
+                } catch {
+                    $gm.TeamsFailed++
+                    $sc = (Get-TPGraphErrorInfo -ErrorRecord $_).StatusCode
+                    $key = if ($null -ne $sc) { [string]$sc } else { 'NoStatus' }
+                    $gm.FailuresByStatus[$key] = 1 + [int]($gm.FailuresByStatus[$key] ?? 0)
+                    # Status code and Graph error code only; the first five, then a count.
+                    if ($gm.TeamsFailed -le 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
+                        Register-TPException -Source 'Teams-TeamGuestMembership' -Message "A team's member list was not read: $(Format-TPGraphError -ErrorRecord $_)."
+                    }
+                }
+            }
+            $gm.Examples = @($withGuests | Sort-Object -Property @{ Expression = { $_.GuestCount }; Descending = $true } -Stable | Select-Object -First $script:TPTeamGuestExampleMax)
+            $result.Data.TeamGuestMembership = $gm
+            if ($gm.TeamsFailed -gt 0) {
+                $result.Data.SectionStatus.TeamGuestMembership = 'Failed'
+                $fbs = $gm['FailuresByStatus']
+                $by = @($fbs.Keys | ForEach-Object { "$_ x$($fbs[$_])" }) -join ', '
+                $result.Data.SectionErrors.TeamGuestMembership = "$($gm.TeamsFailed) of $attempted team member read(s) failed ($by)"
+                if ($gm.TeamsFailed -gt 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
+                    Register-TPException -Source 'Teams-TeamGuestMembership' -Message "$($gm.TeamsFailed) team member reads failed in all ($by)."
+                }
+            } elseif (-not $gm.ListComplete -or $gm.TeamsBeyondCap -gt 0) {
+                # A designed bound, not an error: the record says how many were left.
+                $result.Data.SectionStatus.TeamGuestMembership = 'Truncated'
+            } else {
+                $result.Data.SectionStatus.TeamGuestMembership = 'Collected'
+            }
+        } catch {
+            $why = Format-TPGraphError -ErrorRecord $_
+            $result.Data.SectionStatus.TeamGuestMembership = 'Failed'
+            $result.Data.SectionErrors.TeamGuestMembership = "the list of teams was not read: $why"
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'Teams-TeamGuestMembership' -Message "The list of teams was not read: $why."
             }
         }
 

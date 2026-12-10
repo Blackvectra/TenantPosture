@@ -380,33 +380,151 @@ function Test-TPControlTeamsRecordingExternal {
         -Detail 'Enforced by the platform: guests and external participants cannot start a Teams meeting recording, and no tenant setting allows it (third-party compliance recording by another organization is the only exception, and organizers are notified). Nothing to score.'
 }
 
-# ── TMS-2.6 Broad Channel Meeting Invite Disabled ────────────────────────────
-# Advisory. AllowChannelMeetingScheduling only decides whether a user can
-# schedule a channel meeting (Learn, "Manage who can start instant meetings and
-# schedule meetings"); whether a channel meeting reaches guests depends on which
-# teams have guest members, which this assessment does not read. The setting
-# alone is therefore never a Gap and never a pass: the finding names the value
-# in every meeting policy in force and asks for a review of team guest
-# membership. Judging that membership is tracked in Config/coverage-exceptions.psd1.
+# ── TMS-2.6 Broad Channel Meeting Invite Restricted ──────────────────────────
+# AllowChannelMeetingScheduling decides whether a user can schedule a channel
+# meeting (Learn, "Manage who can start instant meetings and schedule meetings"),
+# and a channel meeting reaches every member of the team, guests included. So the
+# setting matters where a team has guest members, which the Teams collector reads
+# from Microsoft Graph (Data.TeamGuestMembership, Invoke-TPCollectTeams):
+#   Satisfied     - every meeting policy in force has the setting off
+#                   (Resolve-TPTeamsPolicyVerdict, its rule for unread assignments
+#                   included); or the guest read is Collected and no team read has
+#                   a guest member, whatever the setting
+#   Gap           - a policy in force allows it and at least one team has guest
+#                   members (a truncated or partly failed guest read can show that)
+#   NotApplicable - everything else, with the reason: the setting not returned, or
+#                   on with the guest read not run, failed, truncated or unresolved
+#                   and no guest found
+# Teams are found by the 'Team' value of their group's resourceProvisioningOptions;
+# Microsoft documents that certain unused old teams lack it, and the finding says so.
+
+# What the guest read established (TMS-2.6). Returns State: NoGuests (Collected, every
+# team listed was read, none has a guest, no member's userType unresolved),
+# GuestsFound (at least one team read has a guest, however complete the read was) or
+# NotEstablished; Found (the teams with guests, as text), Reason (why "no guests" was
+# not established), TeamsRead and BlindSpot. Counts not recorded are unknown, never 0.
+function Get-TPTeamGuestEvidence {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([AllowNull()] $Teams)
+    $out = [ordered]@{
+        State     = 'NotEstablished'; Found = ''; Reason = ''; TeamsRead = $null
+        BlindSpot = 'Teams are found by the Team value of their Microsoft 365 group''s resourceProvisioningOptions; Microsoft documents that certain unused old teams do not have it set, and such teams are not read.'
+    }
+    if (-not $Teams -or -not (Get-TPObjectField -Item $Teams -Key 'Success' -Default $false)) {
+        $out.Reason = 'the Teams collector did not return data'
+        return $out
+    }
+    $data   = Get-TPObjectField -Item $Teams -Key 'Data' -Default $null
+    $rec    = Get-TPObjectField -Item $data -Key 'TeamGuestMembership' -Default $null
+    $status = [string](Get-TPNestedProperty -Object $data -Path 'SectionStatus.TeamGuestMembership' -Default '')
+    if ($null -eq $rec) {
+        $why = [string](Get-TPNestedProperty -Object $data -Path 'SectionErrors.TeamGuestMembership' -Default '')
+        $out.Reason = if ($status -eq 'Failed') { $(if ($why) { $why.TrimEnd('.') } else { 'the list of teams was not read' }) }
+                      elseif (-not $status) { 'team guest membership was not read (a results file from before it was collected)' }
+                      else { 'team guest membership was not read' }
+        return $out
+    }
+    $int = { param($k) $x = Get-TPObjectField -Item $rec -Key $k -Default $null; if ($null -ne $x -and "$x" -match '^\d+$') { [int]"$x" } else { $null } }
+    $read = & $int 'TeamsRead'; $with = & $int 'TeamsWithGuests'
+    $unres  = & $int 'TeamsUnresolved'; $failed = & $int 'TeamsFailed'; $beyond = & $int 'TeamsBeyondCap'; $max = & $int 'MaxTeams'
+    $complete = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $rec -Key 'ListComplete' -Default $null)
+    $out.TeamsRead = $read
+
+    # Why the read was not complete, from the counts recorded.
+    $gaps = [System.Collections.Generic.List[string]]::new()
+    if ($null -eq $failed -or $failed -gt 0) {
+        $by = Get-TPObjectField -Item $rec -Key 'FailuresByStatus' -Default $null
+        $note = ''
+        if ($null -ne $by) {
+            # A dictionary when collected; an object with one property per status when replayed from JSON.
+            $keys = if ($by -is [System.Collections.IDictionary]) { @($by.Keys) } else { @($by.PSObject.Properties | ForEach-Object { $_.Name }) }
+            $parts = @($keys | ForEach-Object { $n = Get-TPObjectField -Item $by -Key ([string]$_) -Default 0; if ("$_" -match '^\d{3}$') { "HTTP $_ x$n" } else { "$_ x$n" } })
+            if ($parts.Count -gt 0) { $note = " ($($parts -join ', '))" }
+            if (@($keys | Where-Object { "$_" -eq '403' }).Count -gt 0) { $note += '; a team refused with HTTP 403 may have hidden membership, which needs a permission the tool does not hold' }
+        }
+        $gaps.Add($(if ($null -eq $failed) { 'the number of team member reads that failed was not recorded' } else { "the member lists of $failed team(s) could not be read$note" }))
+    }
+    if ($null -eq $beyond -or $beyond -gt 0) {
+        $gaps.Add($(if ($null -eq $beyond) { 'the number of teams left unread by the cap was not recorded' } else { "$beyond team(s) were beyond the cap of $max teams read and were not read" }))
+    }
+    if ($complete -ne $true) { $gaps.Add('the list of teams was not read to its last page') }
+    if ($null -eq $unres -or $unres -gt 0) {
+        $gaps.Add($(if ($null -eq $unres) { 'whether every member''s userType was returned was not recorded' } else { "$unres team(s) have a member whose userType was not returned" }))
+    }
+    if ($status -notin @('Collected', 'Truncated', 'Failed')) { $gaps.Add("the read recorded no completion status ('$status')") }
+
+    if ($null -ne $with -and $with -gt 0) {
+        $ex = @(Get-TPObjectField -Item $rec -Key 'Examples' -Default @()) | Where-Object { $null -ne $_ }
+        $names = @($ex | ForEach-Object {
+            $n = [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '')
+            if (-not $n) { $n = '(unnamed team)' }
+            "$n ($([string](Get-TPObjectField -Item $_ -Key 'GuestCount' -Default '?')) guest(s))"
+        })
+        $more = if ($with -gt $names.Count) { " and $($with - $names.Count) more" } else { '' }
+        $of = if ($null -ne $read) { " of the $read team(s) whose member list was read" } else { '' }
+        $out.State = 'GuestsFound'
+        $out.Found = "Guest members were found in $with team(s)$($of): $($names -join ', ')$more."
+        if ($status -ne 'Collected' -or $gaps.Count -gt 0) { $out.Found += " The guest read was incomplete ($($gaps -join '; ')), so other teams may have guests too." }
+        return $out
+    }
+    if ($null -ne $with -and $status -eq 'Collected' -and $gaps.Count -eq 0 -and $null -ne $read) {
+        $out.State = 'NoGuests'
+        return $out
+    }
+    if ($null -eq $with) { $gaps.Add('the number of teams with guest members was not recorded') }
+    $seen = if ($null -ne $read) { "; no guest member was found in the $read team(s) read" } else { '' }
+    $out.Reason = "whether any team has a guest member was not established: $($gaps -join '; ')$seen"
+    return $out
+}
+
 function Test-TPControlTeamsBroadChannel {
     [CmdletBinding()] param()
     $cid = 'TMS-2.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
-    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MeetingPolicy' -Judge {
-        param($m)
-        $broad = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AllowChannelMeetingScheduling' -Default $null)
-        if ($null -eq $broad) { return @{ State = 'Unread'; Value = 'AllowChannelMeetingScheduling not returned' } }
-        return @{ State = 'Satisfied'; Value = "AllowChannelMeetingScheduling = $broad" }
+    $tms = Get-TPRawData -Key 'Teams'
+    $guest = Get-TPTeamGuestEvidence -Teams $tms
+    $v = Resolve-TPTeamsPolicyVerdict -Teams $tms -PolicyType 'MeetingPolicy' -Context $guest -Judge {
+        param($m, $g)
+        $on = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'AllowChannelMeetingScheduling' -Default $null)
+        if ($null -eq $on) { return @{ State = 'Unread'; Value = 'AllowChannelMeetingScheduling not returned' } }
+        if (-not $on) { return @{ State = 'Satisfied'; Value = 'AllowChannelMeetingScheduling = False'; Detail = 'Channel meeting scheduling is off: users governed by these meeting policies cannot schedule a meeting in a channel.' } }
+        return @{ State = 'Gap'; Value = 'AllowChannelMeetingScheduling = True'
+                  Detail = "Users governed by this meeting policy can schedule a channel meeting, and a channel meeting reaches every member of the team, guests included. $($g.Found)" }
     }
-    $judged = @($v.Judged | Where-Object { $_.InForce -ne $false })
-    if ($judged.Count -eq 0) {
-        $reason = if ($v.Reason) { $v.Reason } else { 'No meeting policy in force was read; not assessed.' }
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $reason
+    $required = 'AllowChannelMeetingScheduling off in every meeting policy in force, or no team with guest members'
+
+    # The setting is off everywhere it applies, or it is on and guests are there to reach.
+    if ($v.State -eq 'Satisfied' -or ($v.State -eq 'Gap' -and $guest.State -eq 'GuestsFound')) {
+        Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue $required
         return
     }
-    $values = @($judged | ForEach-Object { "$($_.Name) ($($_.Scope)): $($_.Value)" }) -join '; '
-    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Remediation $ctrl.Remediation `
-        -Detail "Manual review required: AllowChannelMeetingScheduling only decides whether a user can schedule a channel meeting, and a channel meeting is visible to every member of the team, guests included. Team guest membership is not read by this assessment, so the setting is not scored. Meeting policies in force: $values."
+
+    $inForce = @($v.Judged | Where-Object { $_.InForce -ne $false })
+    $policies = if ($inForce.Count -gt 0) { (@($inForce | ForEach-Object { "$($_.Name) ($($_.Scope)): $($_.Value)" }) -join '; ') } else { 'not read' }
+
+    # No team has a guest member: a channel meeting reaches no guest through team membership.
+    if ($guest.State -eq 'NoGuests') {
+        $n = [int]$guest.TeamsRead
+        $lead = if ($n -eq 0) { 'No Teams-enabled group was found (the list of teams was read to its last page), so no team has a guest member.' }
+                else { "No team has a guest member: the member lists of all $n Teams-enabled group(s) were read to their last page and none holds a user whose userType is Guest, so a channel meeting in these teams reaches no guest through team membership." }
+        $values = if ($inForce.Count -gt 0) { (@($inForce | ForEach-Object { "$($_.Name): $($_.Value)" }) -join '; ') } else { 'meeting policies not read' }
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "$lead Channel meeting scheduling in the meeting policies as read: $policies. $($guest.BlindSpot)" `
+            -CurrentValue "0 of $n team(s) read have guest members; $values" -RequiredValue $required
+        return
+    }
+
+    # Neither established: not assessed, with the reason.
+    $detail = if ($v.State -eq 'Gap') {
+        $on = @($v.Judged | Where-Object { $_.InForce -eq $true -and $_.State -eq 'Gap' } | ForEach-Object { "$($_.Name) ($($_.Scope))" }) -join '; '
+        "Not assessed: channel meeting scheduling is on in the meeting policy in force ($on), and a channel meeting reaches every member of the team, guests included, but $($guest.Reason)."
+    } elseif ($guest.State -eq 'GuestsFound') {
+        "$($v.Reason) $($guest.Found)"
+    } else {
+        "$($v.Reason) Team guest membership does not settle it either: $($guest.Reason)."
+    }
+    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $detail
 }
 
 # ── TMS-2.7 Chat with External Users Restricted ──────────────────────────────

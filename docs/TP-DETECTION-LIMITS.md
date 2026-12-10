@@ -213,6 +213,16 @@ unconfigured tenant-wide policy is reported as not assessed, naming the policy t
 as a Gap. Reading that disabled tenant policy as "Windows Hello is off" was a false Gap on every
 tenant following Microsoft's pattern.
 
+**TMS-2.6 — Broad Channel Meeting Invite Restricted.** A channel meeting reaches every member of
+the team, guests included, so the control judges `AllowChannelMeetingScheduling` in every meeting
+policy in force together with the guest members of each team. Teams are listed from Microsoft Graph
+as the Microsoft 365 groups whose `resourceProvisioningOptions` holds `Team`, and Microsoft documents
+that certain unused old teams do not have that value set: those teams are not read. Private and
+shared channels keep their own member lists, which are not read either. With scheduling on, a pass
+therefore covers the teams read (the finding names how many). A team whose member list is refused
+(HTTP 403, which hidden membership can cause) or lies beyond the read cap is counted as unread, never
+as a team without guests, and leaves "no guests" not established.
+
 ## Open verification
 
 - INT-2.2's ASR settings parser and INT-1.5's antivirus settings readers (`Get-TPAvSettings`,

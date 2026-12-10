@@ -22,11 +22,16 @@
 #          where ~20 Graph collectors bailed with empty data and the evaluators
 #          scored empty as "Gap" (e.g. reported 0 Global Admins when 4 existed).
 #          Get-TPGraphAllPages reads a whole paged collection through it.
+#          Invoke-TPGraphRequestRetry retries a throttled (429) request after
+#          its Retry-After delay, a bounded number of times, and never retries
+#          anything else; Get-TPGraphErrorInfo / Format-TPGraphError turn a
+#          failure into its HTTP status and Graph error code only, never a
+#          message body, header or token.
 #
 # Consumes: nothing (stateless).
 # Sets:     nothing.
 # Graph:    proxies GET requests only (all current call sites are GET).
-# Cmdlets:  Invoke-MgGraphRequest (Microsoft.Graph.Authentication).
+# Cmdlets:  Invoke-MgGraphRequest (Microsoft.Graph.Authentication), Start-Sleep.
 
 function Invoke-TPGraphRequest {
     [CmdletBinding()]
@@ -83,7 +88,13 @@ function Get-TPGraphAllPages {
 
         [Parameter()]
         [ValidateRange(1, 1000)]
-        [int] $MaxPages = 100
+        [int] $MaxPages = 100,
+
+        # Send each page through Invoke-TPGraphRequestRetry: a throttled page
+        # (HTTP 429) is retried after the Retry-After delay, a bounded number of
+        # times; every other failure, 403 included, throws at once.
+        [Parameter()]
+        [switch] $RetryThrottled
     )
 
     Set-StrictMode -Version Latest
@@ -96,9 +107,9 @@ function Get-TPGraphAllPages {
         if ($pages -ge $MaxPages) {
             throw "Graph paging stopped at the $MaxPages-page cap with pages still pending for $Uri; the list is incomplete."
         }
-        $splat = @{ Uri = $next; Method = 'GET'; ErrorAction = 'Stop' }
+        $splat = @{ Uri = $next; ErrorAction = 'Stop' }
         if ($Headers) { $splat['Headers'] = $Headers }
-        $resp = Invoke-TPGraphRequest @splat
+        $resp = if ($RetryThrottled) { Invoke-TPGraphRequestRetry @splat } else { Invoke-TPGraphRequest -Method GET @splat }
         # Read 'value' by index, not through Get-TPObjectField: its return
         # unrolls an empty array to $null, which would read as "absent".
         $raw = $null
@@ -140,7 +151,13 @@ function Get-TPGraphPagesBounded {
         # failed part-way (the failed request counts: it was sent).
         [Parameter()]
         [AllowNull()]
-        [ref] $RequestCount
+        [ref] $RequestCount,
+
+        # As on Get-TPGraphAllPages: a throttled page is retried after the
+        # Retry-After delay (Invoke-TPGraphRequestRetry). RequestCount counts
+        # pages asked for, not the retries of one page.
+        [Parameter()]
+        [switch] $RetryThrottled
     )
 
     Set-StrictMode -Version Latest
@@ -153,7 +170,7 @@ function Get-TPGraphPagesBounded {
     try {
         while ($next -and $pages -lt $MaxPages) {
             $requests++
-            $resp = Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop
+            $resp = if ($RetryThrottled) { Invoke-TPGraphRequestRetry -Uri $next -ErrorAction Stop } else { Invoke-TPGraphRequest -Method GET -Uri $next -ErrorAction Stop }
             # By index, as in Get-TPGraphAllPages: an empty 'value' is not absent.
             $raw = $null
             if ($resp -is [System.Collections.IDictionary]) {
@@ -170,4 +187,150 @@ function Get-TPGraphPagesBounded {
         if ($null -ne $RequestCount) { $RequestCount.Value = $requests }
     }
     return [ordered]@{ Items = $items.ToArray(); Complete = (-not $next); Pages = $pages }
+}
+
+# What a failed Graph request says about itself that is safe to record: the HTTP
+# status, Microsoft Graph's error code and the Retry-After delay. Never the
+# exception message, the response body or any other header, so nothing built
+# from it can carry a token, a request header or tenant data (Format-TPGraphError).
+# Read from the exception chain without assuming the SDK's exception type:
+#   StatusCode        - an HttpResponseMessage on .Response (.StatusCode), an
+#                       HttpRequestException's own .StatusCode, or the sentence
+#                       "Response status code does not indicate success: <code or
+#                       name>"; $null when none says (no response was received)
+#   RetryAfterSeconds - .Response.Headers.RetryAfter, as seconds or as a date
+#                       (seconds from now, never below 0); $null when absent
+#   GraphCode         - the first "code" value of the error body in the error
+#                       record's ErrorDetails, kept only when it is a plain
+#                       identifier (letters, digits, '_', '.', '-'); '' otherwise
+#   ExceptionType     - the exception's type name, for a failure with no status
+function Get-TPGraphErrorInfo {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord)
+
+    Set-StrictMode -Version Latest
+
+    $info = [ordered]@{ StatusCode = $null; GraphCode = ''; RetryAfterSeconds = $null; ExceptionType = '' }
+    $ex = $null
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $ex = $ErrorRecord.Exception }
+    elseif ($ErrorRecord -is [System.Exception]) { $ex = $ErrorRecord }
+    if ($null -ne $ex) { $info.ExceptionType = $ex.GetType().Name }
+
+    # A status as an enum, a number or an enum name; $null when it is none of them.
+    $toCode = {
+        param($v)
+        if ($null -eq $v) { return $null }
+        if ($v -is [System.Net.HttpStatusCode] -or $v -is [int]) { return [int]$v }
+        $s = [string]$v
+        if ($s -match '^\d{3}$') { return [int]$s }
+        $parsed = [System.Net.HttpStatusCode]::OK
+        if ([enum]::TryParse([System.Net.HttpStatusCode], $s, $true, [ref]$parsed)) { return [int]$parsed }
+        return $null
+    }
+
+    $e = $ex
+    for ($depth = 0; $null -ne $e -and $depth -lt 5; $depth++) {
+        $resp = Get-TPObjectField -Item $e -Key 'Response' -Default $null
+        if ($null -eq $info.StatusCode) {
+            $info.StatusCode = & $toCode (Get-TPObjectField -Item $resp -Key 'StatusCode' -Default $null)
+        }
+        if ($null -eq $info.StatusCode) {
+            $info.StatusCode = & $toCode (Get-TPObjectField -Item $e -Key 'StatusCode' -Default $null)
+        }
+        if ($null -eq $info.StatusCode -and [string]$e.Message -match 'does not indicate success:\s*([A-Za-z0-9]+)') {
+            $info.StatusCode = & $toCode $Matches[1]
+        }
+        if ($null -eq $info.RetryAfterSeconds -and $null -ne $resp) {
+            # Headers is read off the property by plain assignment, never through a
+            # function's output or an if-expression: HttpResponseHeaders is
+            # enumerable, and the pipeline would unroll it into its key/value pairs,
+            # losing RetryAfter.
+            $hdr = $null; $rp = $null
+            $hp  = $resp.PSObject.Properties['Headers']
+            if ($null -ne $hp) { $hdr = $hp.Value }
+            if ($null -ne $hdr) { $rp = $hdr.PSObject.Properties['RetryAfter'] }
+            $ra  = if ($null -ne $rp) { $rp.Value } else { $null }
+            $delta = Get-TPObjectField -Item $ra -Key 'Delta' -Default $null
+            $date  = Get-TPObjectField -Item $ra -Key 'Date' -Default $null
+            if ($delta -is [timespan]) {
+                $info.RetryAfterSeconds = [math]::Max(0, $delta.TotalSeconds)
+            } elseif ($date -is [System.DateTimeOffset]) {
+                $info.RetryAfterSeconds = [math]::Max(0, ($date - [System.DateTimeOffset]::UtcNow).TotalSeconds)
+            }
+        }
+        $e = $e.InnerException
+    }
+
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord] -and $null -ne $ErrorRecord.ErrorDetails) {
+        if ([string]$ErrorRecord.ErrorDetails.Message -match '"code"\s*:\s*"([A-Za-z][A-Za-z0-9_.\-]{0,99})"') {
+            $info.GraphCode = $Matches[1]
+        }
+    }
+    return $info
+}
+
+# A failed Graph request as text that is safe to log or keep in a results file:
+# "HTTP 403 (Authorization_RequestDenied)", "HTTP 429", or, with no response,
+# "no HTTP status (CommandNotFoundException)". Built from Get-TPGraphErrorInfo
+# only: no exception message, response body, header or token.
+function Format-TPGraphError {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord)
+
+    $i = Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord
+    if ($null -ne $i.StatusCode) {
+        if ($i.GraphCode) { return "HTTP $($i.StatusCode) ($($i.GraphCode))" }
+        return "HTTP $($i.StatusCode)"
+    }
+    if ($i.ExceptionType) { return "no HTTP status ($($i.ExceptionType))" }
+    return 'no HTTP status'
+}
+
+# One Graph GET that keeps Microsoft Graph's throttling contract. An HTTP 429 is
+# retried after the delay its Retry-After header names (without one, after 2, 4,
+# then 8 seconds), at most -MaxRetries times; a delay longer than -MaxWaitSeconds
+# is not shortened: the error is thrown instead, because a retry sooner than
+# Graph asked extends the throttling. Every other failure, 403 included, is
+# thrown at once and never retried. The original error record is rethrown, so
+# the caller reads it through Get-TPGraphErrorInfo / Format-TPGraphError.
+function Invoke-TPGraphRequestRetry {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string] $Uri,
+
+        [Parameter()]
+        [AllowNull()]
+        [System.Collections.IDictionary] $Headers,
+
+        [Parameter()]
+        [ValidateRange(0, 5)]
+        [int] $MaxRetries = 3,
+
+        [Parameter()]
+        [ValidateRange(0, 300)]
+        [int] $MaxWaitSeconds = 120
+    )
+
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+
+    $splat = @{ Uri = $Uri; Method = 'GET'; ErrorAction = 'Stop' }
+    if ($Headers) { $splat['Headers'] = $Headers }
+    # Bounded: at most MaxRetries + 1 requests; every path returns or throws.
+    for ($attempt = 0; $attempt -le $MaxRetries; $attempt++) {
+        try {
+            return (Invoke-TPGraphRequest @splat)
+        } catch {
+            $info = Get-TPGraphErrorInfo -ErrorRecord $_
+            if ($info.StatusCode -ne 429 -or $attempt -ge $MaxRetries) { throw }
+            $wait = if ($null -ne $info.RetryAfterSeconds) { [int][math]::Ceiling([double]$info.RetryAfterSeconds) } else { [int][math]::Pow(2, $attempt + 1) }
+            if ($wait -gt $MaxWaitSeconds) { throw }
+            Write-Verbose "Graph throttled the request (HTTP 429); retry $($attempt + 1) of $MaxRetries after $wait s."
+            if ($wait -gt 0) { Start-Sleep -Seconds $wait }
+        }
+    }
 }
