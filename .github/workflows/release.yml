@@ -33,7 +33,7 @@ env:
   # fails when one is not. A dot-folder (.github) can never ship: Compress-Archive
   # leaves hidden folders out of the zip on Linux, so a file a shipped script reads
   # goes in a listed folder (the runtime requirements files are in tools/).
-  SHIP_DIRS: 'Apply Build Collectors Config Device Email-IR Evaluators Lib Mcp Onboard Publishers Web baselines docs sample-headers sample-report tools'
+  SHIP_DIRS: 'AI Apply Build Collectors Config Device Email-IR Evaluators Lib Mcp Onboard Publishers Web baselines docs sample-headers sample-report tools'
   SHIP_ROOT_EXTENSIONS: '.ps1 .psm1 .psd1 .md .txt'
 
 # One run per workflow and ref at a time; a release or scorecard run in

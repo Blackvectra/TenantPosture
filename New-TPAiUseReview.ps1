@@ -94,17 +94,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$profileEnvBefore = $env:TP_PROFILE
 try {
     $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
-    if ($Profile) { $env:TP_PROFILE = $Profile }
-    try { Import-Module (Join-Path $scriptDir 'TenantPosture.psm1') -Force -ErrorAction Stop }
-    finally {
-        if ($Profile) {
-            if ($null -eq $profileEnvBefore) { Remove-Item -LiteralPath Env:TP_PROFILE -ErrorAction SilentlyContinue }
-            else { $env:TP_PROFILE = $profileEnvBefore }
-        }
-    }
+    # Through the shared entry helper (Lib/Initialize-TPEntryScript.ps1) with -Loader: the
+    # psm1, not the manifest, whose RequiredModules (the Graph module) this script does not
+    # need. A profile name that is not a profile is refused before anything loads, and
+    # TP_PROFILE is put back. A failed import is thrown to the catch below (exit 4).
+    . (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
+    . (Join-Path $scriptDir 'Lib' 'Initialize-TPEntryScript.ps1')
+    $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile -Loader
+    if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
     $resultsFull = (Resolve-Path -LiteralPath $ResultsPath).Path
     if (-not $OutputPath) { $OutputPath = Split-Path -Parent $resultsFull }
