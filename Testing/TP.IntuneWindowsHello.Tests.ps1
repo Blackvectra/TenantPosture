@@ -6,7 +6,7 @@
 # Drives the REAL collectors (Invoke-TPCollectIntuneDeviceCompliance and
 # Invoke-TPCollectIntuneEndpointSecurity) with raw beta Graph shapes (Invoke-TPGraphRequest
 # replaced in module scope: settingInstance, choiceSettingValue.value,
-# assignments[].target.@odata.type), then runs the real evaluator.
+# each assignment target's '@odata.type'), then runs the real evaluator.
 #
 # Data keys: Intune-DeviceCompliance (WindowsHelloPolicies), Intune-EndpointSecurity
 #            (WindowsHelloSettingPolicies, WindowsHelloPoliciesRead).

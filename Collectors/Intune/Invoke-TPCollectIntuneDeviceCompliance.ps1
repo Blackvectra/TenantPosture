@@ -72,7 +72,7 @@ function Get-TPExpandedAssignmentState {
 }
 
 # Whom a policy read with $expand=assignments reaches, from each assignment's target as
-# Graph returns it (target.@odata.type, and the assignment filter fields
+# Graph returns it (the target's '@odata.type', and the assignment filter fields
 # deviceAndAppManagementAssignmentFilterId / deviceAndAppManagementAssignmentFilterType).
 # Counts and flags only, never a group id. AllUsers (allLicensedUsersAssignmentTarget) and
 # AllDevices (allDevicesAssignmentTarget) are 'None' when no such target exists, else
