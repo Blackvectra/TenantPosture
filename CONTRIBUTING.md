@@ -71,11 +71,22 @@ assessment needs. You only need those to run against a tenant.
 ./tools/Sync-ExportedFunctions.ps1 -Validate   # the one export list is valid
 python3 tools/Test-MarkdownDocs.py             # code fences and relative links
 ./tools/Test-TPNoClientData.ps1                # no client output, certificates or unreviewed mail domains
+./tools/Find-TPAffectedDoc.ps1 -Base origin/main   # README.md and every doc naming what changed
 ```
+
+Every pull request updates `README.md` and each other document that
+describes what it changed. `Find-TPAffectedDoc.ps1` lists the candidates; it
+only searches, so read each one against the code.
 
 Use the gate, not a bare `Invoke-Pester`: a test file that fails to parse runs
 no tests and reports no failures. To iterate on one suite, run
 `Invoke-Pester Testing/TP.<Name>.Tests.ps1` and then the gate before pushing.
+
+Optional, for a change to an evaluator: `./tools/Invoke-TPCodeReview.ps1
+-ChangedSince main` plans a Claude review of the evaluators the change touches.
+Planning sends nothing; submitting needs your own Anthropic key, a spend cap and
+a configuration outside the repository, and a finding counts only once a failing
+test reproduces it ([docs/TP-AI-CODE-REVIEW.md](docs/TP-AI-CODE-REVIEW.md)).
 
 ---
 

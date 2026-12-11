@@ -45,6 +45,10 @@ Describe 'The Exchange session command lists match the cmdlets the code calls' {
             'Get-AutomationVariable'
             # Microsoft.PowerShell.SecretManagement: the AI commentary reads the operator's API key from a vault.
             'Get-Secret'
+            # A repository function, defined in tools/Test-TPNoClientData.ps1 (a folder this scan
+            # skips): the code review's source guard (AI/Get-TPCodeReviewSource.ps1) calls it for
+            # the client-data path rule, which lives in that one place.
+            'Get-TPNcdForbiddenPathReason'
         )
         # '-Team' is the Microsoft Teams module (Get-Team, Get-TeamUser, Get-TeamsApp), but
         # Get-TeamsProtectionPolicy and Get-TeamsProtectionPolicyRule are Exchange Online

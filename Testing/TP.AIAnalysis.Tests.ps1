@@ -25,7 +25,7 @@ Describe 'AI commentary (BYOK)' {
         foreach ($f in 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPFindingAdjustment.ps1', 'Get-TPSecurityDefaultsState.ps1') {
             . (Join-Path $script:Root 'Lib' $f)
         }
-        foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
+        foreach ($f in 'ConvertTo-TPAIPayload.ps1', 'ConvertTo-TPAIReadinessPayload.ps1', 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Invoke-TPAIBatch.ps1', 'Test-TPAIResponse.ps1', 'Publish-TPAIReport.ps1') {
             . (Join-Path $script:Root 'AI' $f)
         }
         # The catalog the entry script uses: controls.json and device-controls.json.
@@ -1113,7 +1113,9 @@ Describe 'AI commentary (BYOK)' {
 
     Context 'Static boundaries' {
         BeforeAll {
-            $script:AIFiles = @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @(Get-Item $script:Entry)
+            # The development-time code review is the other caller of the API (repository source only).
+            $script:CodeReviewEntry = Join-Path $script:Root 'tools' 'Invoke-TPCodeReview.ps1'
+            $script:AIFiles = @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @(Get-Item $script:Entry) + @(Get-Item $script:CodeReviewEntry)
         }
         It '<_.Name> reaches no tenant, loads no module and runs nothing it is given' -ForEach @(
             @(Get-ChildItem (Join-Path (Split-Path -Parent $PSScriptRoot) 'AI') -Filter *.ps1)) {
@@ -1165,6 +1167,38 @@ Describe 'AI commentary (BYOK)' {
             foreach ($n in 'Read-TPRunRecord', 'Get-TPAiUseReviewScope', 'Get-TPAiUseReview', 'Read-TPAiUseFacts') { [void]$own.Add($n) }
             @($cmds | Where-Object { $_ -match '-TP' -and -not $own.Contains($_) } | Sort-Object -Unique) | Should -BeNullOrEmpty
         }
+        It 'the code review entry script imports no module, loads no connect code and dot-sources only its own helpers' {
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:CodeReviewEntry, [ref]$tokens, [ref]$errors)
+            $errors | Should -BeNullOrEmpty
+            $cmds = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+            # No import of any kind, and no network call of its own: the API is reached only through AI/.
+            $cmds | Where-Object { $_ -match '\A(Connect-|Invoke-MgGraphRequest|Get-Mg|Get-Cs|Get-EXO|Import-Module|Import-TPEntryModule|Invoke-Expression|iex|Start-Process|Invoke-Command|Invoke-RestMethod|Invoke-WebRequest|Add-Type)' } | Should -BeNullOrEmpty
+            (Get-Content -LiteralPath $script:CodeReviewEntry -Raw) | Should -Not -Match 'TenantPosture\.psm1|Connect-TPServices'
+            # The files it dot-sources (file names; the run folder's tool name is a path, not one of them).
+            # Any other file is a change to this boundary and is named here first.
+            $own = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Initialize-TPEntryScript.ps1', 'Split-TPCollectorDependency.ps1', 'Test-TPNoClientData.ps1',
+                'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Invoke-TPAIBatch.ps1', 'Get-TPCodeReviewSource.ps1', 'New-TPCodeReviewRequest.ps1', 'Read-TPCodeReviewResult.ps1')
+            $named = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value | Where-Object { $_ -match '\A[\w.-]+\.ps1\z' } | Sort-Object -Unique)
+            $named | Should -Be @($own | Sort-Object)
+            # Every TenantPosture command it runs is its own or defined in one of those files.
+            $defined = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            $paths = @(foreach ($n in $own) { Get-ChildItem -LiteralPath (Join-Path $script:Root 'AI'), (Join-Path $script:Root 'Lib'), (Join-Path $script:Root 'tools') -Filter $n -File | Select-Object -First 1 }) + @(Get-Item -LiteralPath $script:CodeReviewEntry)
+            foreach ($f in $paths) {
+                $fa = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+                foreach ($d in $fa.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$defined.Add($d.Name) }
+            }
+            @($cmds | Where-Object { $_ -match '-TP' -and -not $defined.Contains($_) } | Sort-Object -Unique) | Should -BeNullOrEmpty
+        }
+        It 'the batch client calls only the batch endpoint, through the shared transport' {
+            $script:TPAIBatchEndpoint | Should -BeExactly 'https://api.anthropic.com/v1/messages/batches'
+            $src = Get-Content -LiteralPath (Join-Path $script:Root 'AI' 'Invoke-TPAIBatch.ps1') -Raw
+            # Create, status, results and delete: four calls, each through Invoke-TPAIHttp (one header and error definition).
+            ([regex]::Matches($src, 'Invoke-TPAIHttp -Method')).Count | Should -Be 4
+            ([regex]::Matches((Get-Content -LiteralPath (Join-Path $script:Root 'AI' 'Invoke-TPAIClaude.ps1') -Raw), 'Invoke-WebRequest @')).Count | Should -Be 1
+            # The results URL is built from the validated batch id, never taken from the API's answer.
+            $src | Should -Not -Match 'results_url\]|\[.results_url.\]'
+        }
         It 'the deterministic engine never references the AI layer or the API' {
             $engine = @('Collectors', 'Evaluators', 'Publishers', 'Lib', 'Email-IR', 'Mcp', 'Web') | ForEach-Object { Join-Path $script:Root $_ } | Where-Object { Test-Path $_ }
             $hits = @(Get-ChildItem $engine -Recurse -File -Include *.ps1, *.psm1, *.js | Select-String -Pattern 'api\.anthropic\.com|Invoke-TPAIClaude|ConvertTo-TPAIPayload' -List)
@@ -1174,6 +1208,7 @@ Describe 'AI commentary (BYOK)' {
         }
         It 'sends only to the documented endpoint' {
             $script:TPAIEndpoint | Should -Be 'https://api.anthropic.com/v1/messages'
+            $script:TPAIBatchEndpoint | Should -Be 'https://api.anthropic.com/v1/messages/batches'
             $urls = @($script:AIFiles | Select-String -Pattern 'https?://[^\s''"]+' -AllMatches | ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
             $urls | Where-Object { $_ -notmatch '\Ahttps://(api\.anthropic\.com/v1/messages|docs\.claude\.com|platform\.claude\.com|www\.anthropic\.com)' } | Should -BeNullOrEmpty
         }
