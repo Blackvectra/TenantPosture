@@ -68,6 +68,25 @@ $script:TPNcdServiceDomains = @(
     'anthropic.com'            # Co-Authored-By noreply trailer
 )
 
+function Get-TPNcdForbiddenPathReason {
+    <#
+    .SYNOPSIS
+        Why a repository-relative path may never be tracked (one of the
+        forbidden path rules above), or $null when no rule matches. The one
+        definition of those rules: this check and the code review's data guard
+        (AI/Get-TPCodeReviewSource.ps1), which refuses to send such a path, both
+        call it.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Path)
+    $relN = $Path -replace '\\', '/'
+    foreach ($rule in $script:TPNcdForbiddenPaths) {
+        if ($relN -match $rule.Pattern) { return $rule.Reason }
+    }
+    return $null
+}
+
 function Test-TPNcdAllowedDomain {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string] $Domain)
@@ -133,11 +152,9 @@ function Test-TPNoClientData {
     foreach ($rel in $Files) {
         $relN = $rel -replace '\\', '/'
         if ($relN -match '(^|/)\.git/') { continue }
-        foreach ($rule in $script:TPNcdForbiddenPaths) {
-            if ($relN -match $rule.Pattern) {
-                $findings.Add([pscustomobject]@{ Kind = 'ForbiddenPath'; Path = $relN; Line = 0; Value = $relN; Message = "forbidden path: $($rule.Reason). Remove it from the index (git rm --cached) and keep it out of the repository." })
-                break
-            }
+        $forbidden = Get-TPNcdForbiddenPathReason -Path $relN
+        if ($forbidden) {
+            $findings.Add([pscustomobject]@{ Kind = 'ForbiddenPath'; Path = $relN; Line = 0; Value = $relN; Message = "forbidden path: $forbidden. Remove it from the index (git rm --cached) and keep it out of the repository." })
         }
         $full = Join-Path $Root $rel
         $info = [System.IO.FileInfo]::new($full)
