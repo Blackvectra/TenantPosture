@@ -211,13 +211,18 @@ function Test-TPControlPurview {
         } else {
             $labels   = @($d.SensitivityLabels | Where-Object { $_ })
             $policies = @(Get-TPObjectField -Item $d -Key 'LabelPolicies' -Default @() | Where-Object { $_ })
-            if ($labels.Count -gt 0 -and $policies.Count -gt 0) {
+            # A label policy counts only when it publishes a label (Get-TPLabelPolicyPublishing).
+            $pub = Get-TPLabelPolicyPublishing -Policies $policies
+            if ($labels.Count -gt 0 -and $pub.Publishing.Count -gt 0) {
                 Add-TPFinding -ControlId 'PVW-1.4' -State 'Satisfied' -Category 'Compliance' -Title $c.Title -Severity 'Informational' -FrameworkIds $cit14 `
-                    -CurrentValue "$($labels.Count) label(s), $($policies.Count) publishing policy(ies)"
+                    -CurrentValue "$($labels.Count) label(s), $($pub.Publishing.Count) publishing policy(ies)"
+            } elseif ($labels.Count -gt 0 -and $pub.Unread.Count -gt 0) {
+                Add-TPFinding -ControlId 'PVW-1.4' -State 'NotApplicable' -Category 'Compliance' -Title $c.Title -FrameworkIds $cit14 `
+                    -Detail "$($labels.Count) sensitivity label(s) are defined, but $($pub.Unread.Count) label policy(ies) did not return the labels they publish, so whether any publishes them was not established; not assessed."
             } else {
-                $what = if ($labels.Count -gt 0) { "$($labels.Count) sensitivity label(s) are defined but no label policy publishes them, so users cannot apply them." } else { 'No sensitivity labels are defined or published. Users cannot classify documents or emails by sensitivity.' }
+                $what = if ($labels.Count -gt 0) { "$($labels.Count) sensitivity label(s) are defined but no label policy publishes them$(if ($pub.Empty.Count) { " ($($pub.Empty.Count) label policy(ies) list no label)" }), so users cannot apply them." } else { 'No sensitivity labels are defined or published. Users cannot classify documents or emails by sensitivity.' }
                 Add-TPFinding -ControlId 'PVW-1.4' -State 'Gap' -Category 'Compliance' -Title $c.Title -Severity $c.Severity -FrameworkIds $cit14 `
-                    -Detail $what -Remediation $c.Remediation
+                    -Detail $what -CurrentValue "$($labels.Count) label(s), 0 publishing policy(ies) of $($policies.Count)" -Remediation $c.Remediation
             }
         }
     }
@@ -862,10 +867,16 @@ function Test-TPControlPurviewLabelsPublished {
         return
     }
     $labelPolicies = @($pvw.Data['LabelPolicies'] ?? @())
-    if ($labels.Count -gt 0 -and $labelPolicies.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($labels.Count) sensitivity label(s) defined, $($labelPolicies.Count) label policy(ies) published to users."
+    # A label policy counts only when it publishes a label (Get-TPLabelPolicyPublishing).
+    $pub = Get-TPLabelPolicyPublishing -Policies $labelPolicies
+    if ($labels.Count -gt 0 -and $pub.Publishing.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($labels.Count) sensitivity label(s) defined, $($pub.Publishing.Count) label policy(ies) publish them to users." `
+            -CurrentValue "$($labels.Count) label(s), $($pub.Publishing.Count) publishing policy(ies)"
+    } elseif ($labels.Count -gt 0 -and $pub.Unread.Count -gt 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail "$($labels.Count) sensitivity label(s) defined, but $($pub.Unread.Count) label policy(ies) did not return the labels they publish, so whether any is published was not established; not assessed."
     } elseif ($labels.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "$($labels.Count) sensitivity label(s) defined but no label policies published. Labels exist but users cannot apply them." -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Medium' -FrameworkIds $cit -Detail "$($labels.Count) sensitivity label(s) defined but no label policy publishes them$(if ($pub.Empty.Count) { " ($($pub.Empty.Count) label policy(ies) list no label)" }). Labels exist but users cannot apply them." `
+            -CurrentValue "$($labels.Count) label(s), 0 publishing policy(ies) of $($labelPolicies.Count)" -Remediation $ctrl.Remediation
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'No sensitivity labels configured. Without labels, data classification is impossible and DLP cannot enforce label-based protection.' -Remediation $ctrl.Remediation
     }

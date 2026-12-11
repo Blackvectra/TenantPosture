@@ -176,6 +176,30 @@ Describe 'Purview Security & Compliance sections' {
         (Get-Verdict 'Test-TPControlPurviewLabelsPublished' 'PVW-4.3').State | Should -Be 'Partial'
     }
 
+    # Learn, "Create and publish sensitivity labels": a label policy makes the labels it includes
+    # available to users, so a policy that lists none publishes nothing (Get-TPLabelPolicyPublishing).
+    It 'a label policy that lists no label does not publish: PVW-4.3 Partial, PVW-1.4 Gap (were: Satisfied)' {
+        $c = $script:Full.Clone(); $c['Get-LabelPolicy'] = { @([pscustomobject]@{ Name = 'Empty'; Labels = @() }) }
+        $r = Invoke-Purview $c
+        @($r.Data.LabelPolicies[0].Labels).Count | Should -Be 0
+        $f = Get-Verdict 'Test-TPControlPurviewLabelsPublished' 'PVW-4.3'
+        $f.State  | Should -Be 'Partial'
+        $f.Detail | Should -Match '1 label policy\(ies\) list no label'
+        $f = Get-Verdict 'Test-TPControlPurview' 'PVW-1.4'
+        $f.State  | Should -Be 'Gap'
+        $f.Detail | Should -Match 'no label policy publishes them'
+    }
+
+    It 'a label policy that did not return its labels is not read: not assessed, never published or empty' {
+        $c = $script:Full.Clone(); $c['Get-LabelPolicy'] = { @([pscustomobject]@{ Name = 'NoField' }) }
+        $r = Invoke-Purview $c
+        $null -eq $r.Data.LabelPolicies[0].Labels | Should -BeTrue
+        $f = Get-Verdict 'Test-TPControlPurviewLabelsPublished' 'PVW-4.3'
+        $f.State  | Should -Be 'NotApplicable'
+        $f.Detail | Should -Match 'did not return the labels they publish'
+        (Get-Verdict 'Test-TPControlPurview' 'PVW-1.4').State | Should -Be 'NotApplicable'
+    }
+
     It 'PVW-4.2 / 2.6 / 4.4 / 2.2 / 2.3 reach a verdict from collected data' {
         Invoke-Purview $script:Full | Out-Null
         (Get-Verdict 'Test-TPControlPurviewAuditRetention'      'PVW-4.2').State | Should -Be 'Satisfied'
@@ -570,7 +594,7 @@ Describe 'Purview and Copilot controls judge what enforces' {
             function script:Invoke-Copilot([object[]] $AutoLabel, [switch] $NoAutoCmd) {
                 & $script:Mod { param($auto, $noCmd)
                     Clear-TPState
-                    Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'Confidential' }); LabelPolicies = @(@{ Name = 'Global' }) } })
+                    Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'Confidential' }); LabelPolicies = @(@{ Name = 'Global'; Labels = @('Confidential') }) } })
                     Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
                         [CmdletBinding()] param([string] $Method, [string] $Uri, $Body, $Headers)
                         if ($Uri -match 'subscribedSkus') { return [pscustomobject]@{ value = @([pscustomobject]@{ skuId = 's1'; skuPartNumber = 'Microsoft_365_Copilot'; consumedUnits = 1; prepaidUnits = [pscustomobject]@{ enabled = 10 }; servicePlans = @() }) } }
@@ -603,7 +627,7 @@ Describe 'Purview and Copilot controls judge what enforces' {
         }
         It 'a results file from before the Enabled read cannot pass on Mode alone' {
             & $script:Mod { Clear-TPState }
-            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @(@{ Name = 'Global' }) } })
+            Set-TPRawData -Key 'Purview' -Data ([ordered]@{ Success = $true; Data = @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @(@{ Name = 'Global'; Labels = @('Confidential') }) } })
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 1; AutoLabelPoliciesEnabled = $true } })
             (Get-Verdict 'Test-TPControlAICopilotSensitivityLabels' 'PPL-3.1').State | Should -Be 'NotApplicable'
             Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{ Success = $true; Data = @{ CopilotLicensedUserCount = 5; SensitivityLabelsEnabled = $true; SensitivityLabelCount = 1; AutoLabelPoliciesEnabled = $false } })
@@ -624,6 +648,16 @@ Describe 'Purview and Copilot controls judge what enforces' {
             $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @() }
             $f.State  | Should -Be 'Gap'
             $f.Detail | Should -Match 'no label policy publishes them'
+        }
+        It 'a label policy that lists no label is not publishing: Gap (was: counted as published)' {
+            $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @(@{ Name = 'Empty'; Labels = @() }) }
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'no label policy publishes them'
+        }
+        It 'a label policy whose labels were not returned is not assessed' {
+            $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Collected' }; SensitivityLabels = @(@{ Name = 'C' }); LabelPolicies = @(@{ Name = 'NoField'; Labels = $null }) }
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'did not return the labels they publish'
         }
         It 'label policies not collected is not assessed' {
             $f = Set-Copilot @{ SectionStatus = @{ SensitivityLabels = 'Collected'; LabelPolicies = 'Failed' }; SensitivityLabels = @(@{ Name = 'C' }) }
