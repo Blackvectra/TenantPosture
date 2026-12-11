@@ -82,6 +82,14 @@ Describe 'Run log: Start-TPRunLog, Write-TPRunEvent, Stop-TPRunLog' {
         @($log.Events | ForEach-Object { $_.event }) | Should -Be @('run.start', 'collector.start')
     }
 
+    It 'creates an output folder that does not exist yet' {
+        $dir = Join-Path (New-RunDir) 'not' 'yet'
+        $info = Start-TPRunLog -OutputPath $dir -Mode 'Assessment'
+        Stop-TPRunLog -ExitCode 0 -Outcome 'Completed'
+        $info | Should -Not -BeNullOrEmpty
+        Test-Path -LiteralPath (Join-Path $dir $info.FileName) | Should -BeTrue
+    }
+
     It 'leaves no run.end when the run never reaches Stop-TPRunLog, so an interrupted run shows where it stopped' {
         $dir = New-RunDir
         $null = Start-TPRunLog -OutputPath $dir -Mode 'Assessment'

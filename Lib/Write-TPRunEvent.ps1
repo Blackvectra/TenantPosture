@@ -92,9 +92,8 @@ function Start-TPRunLog {
 
     Close-TPRunLogFile
     try {
-        if (-not (Test-Path -LiteralPath $OutputPath -PathType Container)) {
-            $null = New-Item -ItemType Directory -LiteralPath $OutputPath -Force -ErrorAction Stop
-        }
+        # New-Item has no -LiteralPath; its -Path is not wildcard-expanded, and the guard reads it literally.
+        if (-not (Test-Path -LiteralPath $OutputPath -PathType Container)) { $null = New-Item -ItemType Directory -Path $OutputPath -Force -ErrorAction Stop }
         $runId = [guid]::NewGuid().ToString('N')
         $fileName = 'run-{0}-{1}.jsonl' -f (Get-Date).ToString('yyyyMMdd-HHmmss', [cultureinfo]::InvariantCulture), $runId.Substring(0, 8)
         $path = Join-Path $OutputPath $fileName
