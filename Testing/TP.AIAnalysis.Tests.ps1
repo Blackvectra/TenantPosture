@@ -1151,9 +1151,11 @@ Describe 'AI commentary (BYOK)' {
             # scripts' output-folder and import rules, and the report's
             # counting rules (field read, link map, scoring, dependency split,
             # and the Security Defaults dependency rule with the license-gating
-            # detail parser it reads). Any other Lib file is a change
-            # to this boundary and is named here first.
-            $libHelpers = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Resolve-TPProfilePath.ps1', 'Initialize-TPEntryScript.ps1', 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPFindingAdjustment.ps1', 'Get-TPSecurityDefaultsState.ps1')
+            # detail parser it reads), and, for the ledger pass only, the run
+            # event value rule and the run ledger it reads and records
+            # proposals in. Any other Lib file is a change to this boundary
+            # and is named here first.
+            $libHelpers = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Resolve-TPProfilePath.ps1', 'Initialize-TPEntryScript.ps1', 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPFindingAdjustment.ps1', 'Get-TPSecurityDefaultsState.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1')
             $libNames = @(Get-ChildItem (Join-Path $script:Root 'Lib') -Filter *.ps1 -Recurse | ForEach-Object Name)
             $named = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value | Where-Object { $_ -in $libNames } | Sort-Object -Unique)
             $named | Should -Be @($libHelpers | Sort-Object)

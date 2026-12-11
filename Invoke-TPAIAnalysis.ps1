@@ -10,7 +10,11 @@
              manifest, and only with -Send calls the Claude API. The validated
              answers become labeled Markdown reports for the operator copy:
              developer and performance; tenant and framework; AI deployment
-             readiness, governance and licensing.
+             readiness, governance and licensing. With -Category ledger it
+             reads the run ledger instead (Invoke-TPRunLedger.ps1) and writes
+             proposals into it: a likely cause, a hypothesis and a next check
+             for each fingerprint, as Proposed, for the owner to accept or
+             reject (AI/ConvertTo-TPAIProposalPayload.ps1).
              It connects to no tenant and holds no Graph, Exchange, Teams or
              SharePoint credential. For the readiness categories it imports the
              module only to run the AI use review offline (Get-TPAiUseReview,
@@ -30,15 +34,23 @@
              entitlement and seat counts, organizational areas: no names).
     Graph scopes / cmdlets: none. Network: https://api.anthropic.com/v1/messages,
              only with -Send.
-    Exit codes: 0 done (or dry run, or AI off), 1 API key missing or refused,
-             3 a request failed or returned no usable commentary, 4 fatal
-             (bad input or configuration).
+    Exit codes: 0 done (or dry run, or AI off, or no fingerprint needs a
+             proposal), 1 API key missing or refused, 3 a request failed or
+             returned no usable commentary, or the ledger changed during the
+             pass and nothing was written to it, 4 fatal (bad input or
+             configuration).
 
 .PARAMETER ResultsPath
     A <tenant>-<timestamp>-results.json written by Invoke-TPAssessment.ps1.
+    Required for every category but ledger, and refused with it.
 .PARAMETER Category
     developer, performance, tenant, framework, ai_readiness, governance,
-    licensing. Default: developer, performance. Every category but developer
+    licensing, ledger. Default: developer, performance. ledger runs alone and
+    reads the run ledger, not a results file: it sends Tier D data only (the
+    ledger's fingerprints and run summaries, by reference, and the tracked
+    source of the collector functions each fingerprint's step ran), one
+    request per collector step, most frequent first, and records each
+    validated proposal in the ledger as Proposed. Every category but developer
     and performance sends Tier T data and needs -IncludeTenantData plus
     AllowTenantTier = true in the configuration. ai_readiness, governance and
     licensing need a full assessment (the AI use review refuses a partial run
@@ -55,6 +67,11 @@
     Optional framework to prioritize (Get-TPAIPriorityFrameworks): CIS, NIST,
     HIPAA, CMMC, SCuBA, ISO27001, SOC2, PCIDSS. The tenant request then cites
     that framework only.
+.PARAMETER LedgerPath
+    -Category ledger: the run ledger. Default: $env:TP_RUN_LEDGER, else
+    <application data>/TenantPosture/run-ledger.json. A ledger inside the
+    repository is refused. The AI files go next to it unless -OutputPath says
+    otherwise.
 .PARAMETER Send
     Actually call the API. Without it the run is a dry run: the manifest of
     what would be sent is written and nothing leaves the machine.
@@ -72,10 +89,14 @@
     ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json -Category developer,performance,tenant,framework -IncludeTenantData -Send
 .EXAMPLE
     ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json -Category ai_readiness,governance,licensing -IncludeTenantData -Sector healthcare -PriorityFramework HIPAA -Send
+.EXAMPLE
+    ./Invoke-TPAIAnalysis.ps1 -Category ledger
+    Dry run over the run ledger: writes run-ledger-ai-manifest.json next to the
+    ledger and sends nothing. Add -Send to ask for proposals.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [string] $ResultsPath,
+    [string] $ResultsPath = '',
     # Validated after splitting, so 'a,b' works from pwsh -File as well.
     [string[]] $Category = @('developer', 'performance'),
     [switch] $IncludeTenantData,
@@ -83,7 +104,8 @@ param(
     [string] $Sector = '',
     [string] $PriorityFramework = '',
     [string] $ConfigPath = '',
-    [string] $OutputPath = ''
+    [string] $OutputPath = '',
+    [string] $LedgerPath = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -93,11 +115,24 @@ $kinds = [ordered]@{
     developer = @('developer', 'performance')
     tenant    = @('tenant', 'framework')
     readiness = @('ai_readiness', 'governance', 'licensing')
+    ledger    = @('ledger')
 }
 $allCategories = @($kinds.Values | ForEach-Object { $_ })
 $badCategory = @($Category | Where-Object { $_ -cnotin $allCategories })
 if ($badCategory.Count -or $Category.Count -eq 0) {
     Write-Host "[x] -Category takes $($allCategories -join ', '); got '$($badCategory -join ', ')'." -ForegroundColor Red
+    exit 4
+}
+# The ledger pass reads the run ledger, not a results file, and sends Tier D only.
+$isLedger = $Category -contains 'ledger'
+if ($isLedger) {
+    $why = if ($Category.Count -gt 1) { '-Category ledger runs alone.' }
+           elseif ($ResultsPath) { '-Category ledger reads the run ledger, not a results file: leave out -ResultsPath.' }
+           elseif ($IncludeTenantData -or $Sector -or $PriorityFramework) { '-Category ledger sends no tenant data: -IncludeTenantData, -Sector and -PriorityFramework do not apply.' }
+           else { $null }
+    if ($why) { Write-Host "[x] $why" -ForegroundColor Red; exit 4 }
+} elseif (-not $ResultsPath) {
+    Write-Host '[x] -ResultsPath is required (a *-results.json file) for every category but ledger.' -ForegroundColor Red
     exit 4
 }
 
@@ -134,6 +169,128 @@ if ($null -eq $cfg) {
     Write-Host '[-] AI commentary is off. Nothing was read or sent.' -ForegroundColor DarkGray
     Write-Host "    To turn it on, create $(Get-TPAIDefaultConfigPath) with Enabled = true (see docs/TP-AI-COMMENTARY.md)." -ForegroundColor DarkGray
     exit 0
+}
+
+# The output folder: -OutputPath, or beside the file the pass reads (the ledger
+# or the results file). One call of the entry scripts' shared rule.
+$resolveOutDir = { param([string] $Beside) [System.IO.Path]::GetFullPath((Resolve-TPEntryOutputPath -ScriptDir $root -OutputPath $(if ($OutputPath) { $OutputPath } else { $Beside }))) }
+
+# ── The ledger pass (-Category ledger) ───────────────────────────────────────
+# Tier D only: fingerprints and run summaries from the ledger, by reference, and
+# the tracked source of the collector functions they name. Validated proposals
+# are recorded as Proposed; the owner accepts or rejects them with
+# Invoke-TPRunLedger.ps1. The ledger is never written if it changed while the
+# model answered (an Update in between): the pass is run again instead.
+if ($isLedger) {
+    foreach ($f in 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1') { . (Join-Path $root 'Lib' $f) }
+    # The client-data path rules the source reader applies (Get-TPNcdForbiddenPathReason).
+    . (Join-Path $root 'tools' 'Test-TPNoClientData.ps1') -DefinitionsOnly
+    foreach ($f in 'Get-TPCodeReviewSource.ps1', 'ConvertTo-TPAIProposalPayload.ps1') { . (Join-Path $root 'AI' $f) }
+    $hashFile = { param([string] $p) [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($p))).Replace('-', '').ToLowerInvariant() }
+    try {
+        $lp = if ($LedgerPath) { $LedgerPath } else { Get-TPRunLedgerDefaultPath }
+        if (Test-TPEntryPathTraversal -Path $lp) { throw "LedgerPath rejected: contains a '..' traversal segment." }
+        $lp = [System.IO.Path]::GetFullPath($lp)
+        $repoPrefix = [System.IO.Path]::GetFullPath($root).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+        if ($lp.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "The ledger file is inside the repository folder. Keep it outside (default: $(Get-TPRunLedgerDefaultPath))." }
+        if (-not (Test-Path -LiteralPath $lp -PathType Leaf)) { throw "No run ledger at $lp. Build it first with Invoke-TPRunLedger.ps1." }
+        $ledgerHash = & $hashFile $lp
+        $ledger = Read-TPRunLedger -Path $lp
+        $toolVersion = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $root 'TenantPosture.psd1')).ModuleVersion
+        $outDir = & $resolveOutDir (Split-Path -Parent $lp)
+    } catch {
+        Write-Host "[x] $($_.Exception.Message)" -ForegroundColor Red
+        exit 4
+    }
+    $pass = ConvertTo-TPAIProposalPayload -Ledger $ledger -RepoRoot $root -MaxRequests $cfg.MaxRequestsPerRun -ToolVersion $toolVersion
+    if (@($pass.Requests).Count -eq 0) {
+        Write-Host '[-] No fingerprint needs a proposal: every open one has a current proposal, or the ledger has none. Nothing was sent.' -ForegroundColor DarkGray
+        exit 0
+    }
+    $base = 'run-ledger'
+    $manifest = [ordered]@{ Schema = 'tp-ai-manifest/1'; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o'); Endpoint = $script:TPAIEndpoint; Model = $cfg.Model; Send = [bool]$Send
+        LedgerSha256 = $ledgerHash; LeftOver = $pass.LeftOver; SourceNote = $pass.SourceNote; Requests = @() }
+    foreach ($b in $pass.Requests) {
+        $b.Body = New-TPAIProposalRequestBody -Config $cfg -Payload $b.Payload
+        $bodyJson = ConvertTo-Json -InputObject $b.Body -Depth 30 -Compress
+        $sha = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($bodyJson))).Replace('-', '').ToLowerInvariant()
+        $est = Get-TPAIInputEstimate -Json $bodyJson
+        $maxCost = Get-TPAICost -Prices $cfg.Prices -Model $cfg.Model -InputTokens $est -OutputTokens $cfg.MaxOutputTokens
+        $manifest.Requests += [ordered]@{ Kind = 'ledger'; Tier = 'D'; Collector = $b.Collector; Fingerprints = @($b.FingerprintRefs.Values); Sources = @($b.Sources)
+            Sha256 = $sha; EstimatedInputTokens = $est; MaxCostUsd = $maxCost; DroppedValues = $b.Dropped; Body = $b.Body }
+    }
+    $manifestPath = Join-Path $outDir "$base-ai-manifest.json"
+    Set-TPSensitiveFileContent -Path $manifestPath -Content (ConvertTo-Json -InputObject $manifest -Depth 40)
+    Write-Host "[+] Manifest of what would be sent: $manifestPath" -ForegroundColor Green
+    foreach ($r in $manifest.Requests) {
+        Write-Host ('    {0}: {1} fingerprint(s), {2} source function(s), ~{3:N0} input tokens, at most USD {4:N4}; {5} value(s) withheld' -f $r.Collector, @($r.Fingerprints).Count, @($r.Sources).Count, $r.EstimatedInputTokens, $r.MaxCostUsd, $r.DroppedValues) -ForegroundColor DarkGray
+    }
+    if ($pass.LeftOver -gt 0) { Write-Host "    $($pass.LeftOver) fingerprint(s) left for a later pass (MaxRequestsPerRun)." -ForegroundColor DarkGray }
+    if (-not $Send) {
+        Write-Host '[-] Dry run: nothing was sent. Review the manifest, then run again with -Send.' -ForegroundColor DarkGray
+        exit 0
+    }
+    try { $key = Get-TPAIApiKey -Config $cfg } catch { Write-Host "[x] $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+    if (-not $key) {
+        Write-Host "[x] No API key in the configured source ($($cfg.KeySourceType) '$($cfg.KeySourceName)'). Nothing was sent." -ForegroundColor Red
+        exit 1
+    }
+    $run = [ordered]@{ Schema = 'tp-ai-run/1'; Kind = 'ledger'; StartedUtc = (Get-Date).ToUniversalTime().ToString('o'); ConfiguredModel = $cfg.Model; Effort = $cfg.Effort; PricesAsOf = $cfg.PricesAsOf; Requests = @(); TotalCostUsd = 0.0 }
+    $spent = 0.0
+    $exit = 0
+    $results = [System.Collections.Generic.List[object]]::new()
+    foreach ($b in $pass.Requests) {
+        $res = Invoke-TPAIClaudeRequest -Config $cfg -Body $b.Body -ApiKey $key -SpentUsd $spent
+        if ($null -ne $res.CostUsd) { $spent += $res.CostUsd }
+        $status = 'ok'; $items = @(); $rejected = @()
+        if ($res.Ok) {
+            $check = Test-TPAIProposalResponse -Text $res.Text -Build $b
+            if ($check.Valid) { $items = @($check.Items); $rejected = @($check.Rejected) }
+            else { $status = "rejected: $($check.Error)"; $exit = [math]::Max($exit, 3) }
+        } else {
+            $status = "failed: $($res.ErrorKind)$(if ($res.HttpStatus) { " (HTTP $($res.HttpStatus)$(if ($res.ApiErrorType) { ", $($res.ApiErrorType)" }))" })"
+            $exit = if ($res.ErrorKind -eq 'auth') { 1 } else { [math]::Max($exit, 3) }
+        }
+        $results.Add([ordered]@{ Build = $b; Request = $res; Status = $status; Items = $items; Rejected = $rejected; Model = $(if ($res.Model) { $res.Model } else { $cfg.Model }) })
+        $run.Requests += [ordered]@{
+            Kind = 'ledger'; Tier = 'D'; Collector = $b.Collector; Status = $status; HttpStatus = $res.HttpStatus; ErrorKind = $res.ErrorKind; RequestId = $res.RequestId
+            ApiErrorType = $res.ApiErrorType; ApiErrorMessage = $res.ApiErrorMessage; ServedModel = $res.Model; StopReason = $res.StopReason; Attempts = $res.Attempts
+            DurationMs = $res.DurationMs; EstimatedInputTokens = $res.EstimatedInputTokens; Usage = $res.Usage; CostUsd = $res.CostUsd
+            ProposalsKept = @($items).Count; ProposalsDropped = @($rejected).Count; Rejections = @($rejected)
+        }
+        $color = if ($status -eq 'ok') { 'Green' } else { 'Yellow' }
+        Write-Host ('[{0}] {1}: {2}; {3} proposal(s) kept, {4} dropped; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $b.Collector, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(if ($null -ne $res.CostUsd) { 'USD {0:N4}' -f $res.CostUsd } else { 'cost unknown' })) -ForegroundColor $color
+        if ($res.ApiErrorMessage) { Write-Host "    API message: $($res.ApiErrorMessage)" -ForegroundColor Yellow }
+        if ($exit -eq 1) { break }
+    }
+    $key = $null
+    # Proposals go into the ledger only when it is the ledger the requests were built from.
+    $kept = @($results | ForEach-Object { $r = $_; @($r.Items) | ForEach-Object { [ordered]@{ Item = $_; Model = $r.Model } } })
+    $ledgerNote = ''
+    if ($kept.Count -gt 0) {
+        if ((& $hashFile $lp) -ne $ledgerHash) {
+            $ledgerNote = 'The ledger changed while the model answered, so no proposal was written to it. Run the pass again.'
+            $exit = [math]::Max($exit, 3)
+        } else {
+            foreach ($k in $kept) {
+                $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $k.Item.FingerprintId -Model $k.Model -Proposal ([ordered]@{
+                        CauseClass = $k.Item.CauseClass; Hypothesis = $k.Item.Hypothesis; NextCheck = $k.Item.NextCheck; Evidence = $k.Item.Evidence; Confidence = $k.Item.Confidence })
+            }
+            Save-TPRunLedger -Ledger $ledger -Path $lp
+            $ledgerNote = "$($kept.Count) proposal(s) were recorded in the ledger as Proposed."
+        }
+    }
+    $reportPath = Join-Path $outDir "$base-ai-ledger.md"
+    Set-TPSensitiveFileContent -Path $reportPath -Content (ConvertTo-TPAIProposalReportMarkdown -Results $results.ToArray() -LeftOver $pass.LeftOver -LedgerNote $ledgerNote)
+    $run.TotalCostUsd = [math]::Round($spent, 6)
+    $run.LedgerNote = $ledgerNote
+    $run.FinishedUtc = (Get-Date).ToUniversalTime().ToString('o')
+    $runPath = Join-Path $outDir "$base-ai-run.json"
+    Set-TPSensitiveFileContent -Path $runPath -Content (ConvertTo-Json -InputObject $run -Depth 10)
+    if ($ledgerNote) { Write-Host "[$(if ($exit -eq 3 -and $ledgerNote -match 'changed') { '!' } else { '+' })] $ledgerNote" -ForegroundColor $(if ($ledgerNote -match 'changed') { 'Yellow' } else { 'Green' }) }
+    Write-Host "[+] Report: $reportPath" -ForegroundColor Green
+    Write-Host "[+] Run record: $runPath" -ForegroundColor Green
+    exit $exit
 }
 
 # ── Input: one results file, treated as untrusted ────────────────────────────
@@ -201,7 +358,7 @@ if (@($plan | Where-Object Kind -eq 'readiness').Count) {
 # folder is passed as the value (the helper's own default, <repo>/output, does not
 # apply). The helper refuses a '..' traversal segment and creates the folder.
 try {
-    $outDir = [System.IO.Path]::GetFullPath((Resolve-TPEntryOutputPath -ScriptDir $root -OutputPath $(if ($OutputPath) { $OutputPath } else { Split-Path -Parent $full })))
+    $outDir = & $resolveOutDir (Split-Path -Parent $full)
 } catch {
     Write-Host "[x] $($_.Exception.Message)" -ForegroundColor Red
     exit 4

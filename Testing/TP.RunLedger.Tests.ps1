@@ -44,7 +44,7 @@ Describe 'Run ledger' {
             $info = Start-TPRunLog -OutputPath $Dir -Mode 'Assessment' -ToolVersion $Version -Settings $Settings
             Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'collect' })
             foreach ($c in $Collectors) {
-                Write-TPRunEvent -Name 'collector.start' -Data ([ordered]@{ label = $c.Label; functions = @('Get-TPX') })
+                Write-TPRunEvent -Name 'collector.start' -Data ([ordered]@{ label = $c.Label; functions = @($(if ($c.Functions) { $c.Functions } else { 'Get-TPX' })) })
                 if ($c.ContainsKey('Hang') -and $c.Hang) { break }
                 $cov = @(foreach ($k in @(($c.Coverage ?? @{}).Keys)) { [ordered]@{ family = $k; status = $c.Coverage[$k] } })
                 $statuses = if ($c.Status) { $c.Status } else { [ordered]@{} }
@@ -230,6 +230,127 @@ Describe 'Run ledger' {
         }
     }
 
+    Context 'Proposals' {
+        It 'a fingerprint keeps the functions its collector step ran; a run-level one has none' {
+            $ledger = New-TPRunLedger
+            $ca = $script:CaFailing.Clone(); $ca.Functions = @('Invoke-TPCollectA', 'Invoke-TPCollectB')
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($ca)))
+            foreach ($f in $ledger.fingerprints.Values) { @($f['Functions']) | Should -Be @('Invoke-TPCollectA', 'Invoke-TPCollectB') }
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Outcome 'Failed'))
+            @(@($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'RunFailed' })[0]['Functions']).Count | Should -Be 0
+            # Seen again with other functions: the latest run's list.
+            $ca.Functions = @('Invoke-TPCollectA')
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($ca)))
+            @(@($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Functions']) | Should -Be @('Invoke-TPCollectA')
+        }
+        It 'a proposal starts Proposed; a newer one supersedes it; history is capped' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id]) | Should -BeNullOrEmpty
+            $p = [ordered]@{ CauseClass = 'MissingPermission'; Hypothesis = 'The app lacks Policy.Read.All.'; NextCheck = 'Read the 403 body.'; Evidence = @('F1', 'R1'); Confidence = 'medium' }
+            $first = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'claude-opus-5-5'
+            $first['State'] | Should -Be 'Proposed'
+            $first['ToolVersion'] | Should -Be '4.14.3'
+            $first['Model'] | Should -Be 'claude-opus-5-5'
+            $first['Created'] | Should -Match '\.\d{3}Z$'
+            (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['Hypothesis'] | Should -Be 'The app lacks Policy.Read.All.'
+            $p.Hypothesis = 'second'
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'claude-opus-5-5'
+            $all = @($ledger.fingerprints[$id]['Proposals'])
+            $all.Count | Should -Be 2
+            $all[0]['State'] | Should -Be 'Superseded'
+            (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['Hypothesis'] | Should -Be 'second'
+            1..8 | ForEach-Object { $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'm' }
+            @($ledger.fingerprints[$id]['Proposals']).Count | Should -Be 5
+            @(@($ledger.fingerprints[$id]['Proposals']) | Where-Object { $_['State'] -ne 'Superseded' }).Count | Should -Be 1
+        }
+        It 'refuses a cause class outside the closed list and an unknown fingerprint' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            $bad = [ordered]@{ CauseClass = 'Compliant'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }
+            { Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $bad -Model 'm' } | Should -Throw '*cause class*'
+            $bad.CauseClass = 'Unknown'
+            { Add-TPLedgerProposal -Ledger $ledger -FingerprintId 'FP-0000000000' -Proposal $bad -Model 'm' } | Should -Throw '*No fingerprint*'
+            @(Get-TPLedgerCauseClasses) | Should -Be @('ToolDefect', 'MissingPermission', 'MissingLicense', 'ServiceSide', 'Expected', 'Unknown')
+        }
+        It 'the owner accepts or rejects the current proposal; a rejection needs a reason' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Accepted' } | Should -Throw '*no proposal*'
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'ToolDefect'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
+            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' } | Should -Throw '*reason*'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' -Note "the 403 is`r`nexpected"
+            $cur = Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id]
+            $cur['State'] | Should -Be 'Rejected'
+            $cur['StateNote'] | Should -Be 'the 403 is expected'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Accepted'
+            (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['State'] | Should -Be 'Accepted'
+        }
+        It 'candidates: open fingerprints with no current proposal, or seen again on another tool version since it, most frequent first' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'))
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'))
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Outcome 'Failed' -Version '4.14.2'))
+            $ids = @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] })
+            $ids.Count | Should -Be 5
+            # The run-level fingerprint was seen once, the collector ones twice: it comes last.
+            $ledger.fingerprints[$ids[-1]]['Kind'] | Should -Be 'RunFailed'
+
+            $sec = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Id']
+            $dis = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'GraphStatus' })[0]['Id']
+            $p = [ordered]@{ CauseClass = 'Unknown'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $sec -Proposal $p -Model 'm'
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $dis -Status 'Dismissed' -Note 'expected'
+            $ids = @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] })
+            $ids | Should -Not -Contain $sec
+            $ids | Should -Not -Contain $dis
+
+            # Seen again on the same version: still not a candidate. On another version: a candidate again.
+            Start-Sleep -Milliseconds 20
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'))
+            @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Not -Contain $sec
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.3'))
+            @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Contain $sec
+            # A rejected proposal is the owner's decision: the same rule applies to it.
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $sec -Proposal $p -Model 'm'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $sec -State 'Rejected' -Note 'no'
+            @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Not -Contain $sec
+        }
+        It 'a promoted fingerprint says whether it was seen again, and never credits a proposal' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'))
+            $id = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Id']
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -BeNullOrEmpty
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $id -Status 'Promoted'
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'no run of its collector since it was promoted'
+            Start-Sleep -Milliseconds 20
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean) -Version '4.14.3'))
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'not seen since it was promoted: 1 clean run(s), the latest on tool version 4.14.3'
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.4'))
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'seen again since it was promoted, on tool version 4.14.4'
+        }
+        It 'the issue text carries an accepted proposal, labeled as an unverified AI hypothesis, and never a proposed or rejected one' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            $p = [ordered]@{ CauseClass = 'MissingPermission'; Hypothesis = 'HYPOTHESIS-TEXT | pipe'; NextCheck = 'NEXT-CHECK-TEXT'; Evidence = @('F1', 'R2'); Confidence = 'medium' }
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'claude-opus-5-5'
+            ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id | Should -Not -Match 'HYPOTHESIS-TEXT|AI hypothesis'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' -Note 'no'
+            ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id | Should -Not -Match 'HYPOTHESIS-TEXT|AI hypothesis'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Accepted'
+            $md = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id
+            $md | Should -Match '## AI hypothesis \(not verified\)'
+            $md | Should -Match 'claude-opus-5-5'
+            $md | Should -Match 'MissingPermission'
+            $md | Should -Match ([regex]::Escape('HYPOTHESIS-TEXT \| pipe'))
+            $md | Should -Match 'NEXT-CHECK-TEXT'
+        }
+    }
+
     Context 'No tenant data' {
         It 'a tenant-shaped string handed to the run log never reaches the ledger or the issue text' {
             $settings = [ordered]@{ Authentication = 'Interactive'; Note = 'admin@contoso.onmicrosoft.com' }
@@ -299,6 +420,34 @@ Describe 'Run ledger' {
             $d.Code | Should -Be 0
             (Read-TPRunLedger -Path $ledgerPath).fingerprints[$other]['Status'] | Should -Be 'Dismissed'
             (Invoke-Entry @('-Action', 'List', '-LedgerPath', $ledgerPath)).Output | Should -Not -Match ([regex]::Escape($other))
+        }
+        It 'Accept and Reject decide the current proposal; List shows its cause and state and a promoted fingerprint''s outcome' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Id']
+            $other = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'GraphStatus' })[0]['Id']
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'MissingPermission'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
+            $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
+            Save-TPRunLedger -Ledger $ledger -Path $ledgerPath
+
+            $l = Invoke-Entry @('-Action', 'List', '-LedgerPath', $ledgerPath)
+            $l.Output | Should -Match ([regex]::Escape($id) + '.*proposal: MissingPermission, Proposed')
+
+            $r = Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $id, '-LedgerPath', $ledgerPath)
+            $r.Code | Should -Be 4
+            $r.Output | Should -Match 'reason'
+            (Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $other, '-LedgerPath', $ledgerPath, '-Reason', 'x')).Code | Should -Be 4
+            $r = Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $id, '-LedgerPath', $ledgerPath, '-Reason', 'the app has the scope')
+            $r.Code | Should -Be 0 -Because $r.Output
+            (Get-TPLedgerCurrentProposal -Fingerprint (Read-TPRunLedger -Path $ledgerPath).fingerprints[$id])['State'] | Should -Be 'Rejected'
+            $a = Invoke-Entry @('-Action', 'Accept', '-Fingerprint', $id, '-LedgerPath', $ledgerPath)
+            $a.Code | Should -Be 0 -Because $a.Output
+            (Get-TPLedgerCurrentProposal -Fingerprint (Read-TPRunLedger -Path $ledgerPath).fingerprints[$id])['State'] | Should -Be 'Accepted'
+
+            $issue = Join-Path (New-RunDir) 'issue.md'
+            $null = Invoke-Entry @('-Action', 'Promote', '-Fingerprint', $id, '-LedgerPath', $ledgerPath, '-OutFile', $issue)
+            Get-Content -LiteralPath $issue -Raw | Should -Match 'AI hypothesis \(not verified\)'
+            (Invoke-Entry @('-Action', 'List', '-All', '-LedgerPath', $ledgerPath)).Output | Should -Match 'no run of its collector since it was promoted'
         }
         It 'exits 2 when the folder has no run log, and writes no ledger' {
             $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
