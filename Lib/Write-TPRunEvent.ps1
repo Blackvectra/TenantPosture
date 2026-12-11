@@ -93,7 +93,7 @@ function Start-TPRunLog {
     Close-TPRunLogFile
     try {
         if (-not (Test-Path -LiteralPath $OutputPath -PathType Container)) {
-            $null = New-Item -ItemType Directory -Path $OutputPath -Force -ErrorAction Stop
+            $null = New-Item -ItemType Directory -LiteralPath $OutputPath -Force -ErrorAction Stop
         }
         $runId = [guid]::NewGuid().ToString('N')
         $fileName = 'run-{0}-{1}.jsonl' -f (Get-Date).ToString('yyyyMMdd-HHmmss', [cultureinfo]::InvariantCulture), $runId.Substring(0, 8)

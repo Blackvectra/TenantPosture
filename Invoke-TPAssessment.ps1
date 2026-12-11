@@ -2198,23 +2198,26 @@ try {
 # How the run went, written and flushed line by line next to the results
 # (Lib/Write-TPRunEvent.ps1), so an interrupted run still leaves a record. It
 # carries switches, phases, collectors, durations, statuses and counts: never a
-# tenant, an account, a path or exception text.
-$null = Start-TPRunLog -OutputPath $OutputPath -Mode 'Assessment' -ToolVersion ([string]$script:TPAssessmentVersion) -Settings ([ordered]@{
-    Authentication              = $(if ($FromResults) { 'None' } elseif ($ManagedIdentity) { 'ManagedIdentity' } elseif ($CertificateThumbprint) { 'Certificate' } else { 'Interactive' })
-    FromResults                 = [bool]$FromResults
-    Quick                       = [bool]$Quick
-    JsonOnly                    = [bool]$JsonOnly
-    AllFiles                    = [bool]$AllFiles
-    NonInteractive              = [bool]$NonInteractive
-    KeepSession                 = [bool]$KeepSession
-    WhatIfConnections           = [bool]$WhatIfConnections
-    Framework                   = [string]$Framework
-    BaselineTier                = [string]$BaselineTier
-    Environment                 = [string]$Environment
-    ControlSelection            = [bool]($ControlId -or $ExcludeControlId)
-    Skipped                     = @(foreach ($n in 'SkipPurview', 'SkipTeams', 'SkipSharePoint', 'SkipIntune', 'SkipPowerPlatform', 'SkipAzure', 'SkipDNS', 'SkipSignInEvidence', 'SkipCAWhatIf') { if ((Get-Variable -Name $n -ValueOnly)) { $n } })
-    SignInEvidenceBudgetMinutes = [int]$SignInEvidenceBudgetMinutes
-})
+# tenant, an account, a path or exception text. A -FromResults republish
+# writes none: it collects nothing, and a republish refused for another
+# tenant's file (F302) must leave the output folder untouched.
+if (-not $FromResults) {
+    $null = Start-TPRunLog -OutputPath $OutputPath -Mode 'Assessment' -ToolVersion ([string]$script:TPAssessmentVersion) -Settings ([ordered]@{
+        Authentication              = $(if ($ManagedIdentity) { 'ManagedIdentity' } elseif ($CertificateThumbprint) { 'Certificate' } else { 'Interactive' })
+        Quick                       = [bool]$Quick
+        JsonOnly                    = [bool]$JsonOnly
+        AllFiles                    = [bool]$AllFiles
+        NonInteractive              = [bool]$NonInteractive
+        KeepSession                 = [bool]$KeepSession
+        WhatIfConnections           = [bool]$WhatIfConnections
+        Framework                   = [string]$Framework
+        BaselineTier                = [string]$BaselineTier
+        Environment                 = [string]$Environment
+        ControlSelection            = [bool]($ControlId -or $ExcludeControlId)
+        Skipped                     = @(foreach ($n in 'SkipPurview', 'SkipTeams', 'SkipSharePoint', 'SkipIntune', 'SkipPowerPlatform', 'SkipAzure', 'SkipDNS', 'SkipSignInEvidence', 'SkipCAWhatIf') { if ((Get-Variable -Name $n -ValueOnly)) { $n } })
+        SignInEvidenceBudgetMinutes = [int]$SignInEvidenceBudgetMinutes
+    })
+}
 
 # ── Module prerequisite check ─────────────────────────────────────────────────
 # ExchangeOnlineManagement 3.7.2 added -DisableWAM, the supported way around
