@@ -175,11 +175,13 @@ Describe 'Get-TPCoverageScore' {
     }
 
     Context '-FrameworkId filter' {
-        It 'Counts only findings whose FrameworkIds match the framework prefix' {
+        # Citations have the Key:value shape Get-TPFrameworkCitations and
+        # Add-TPFinding produce ("CIS:1.1.1", "NIST:IA-2").
+        It 'Counts only findings whose FrameworkIds cite the framework' {
             $f = @(
-                @{State='Satisfied'; FrameworkIds=@('CIS-1.1.1','NIST-IA-2')},
-                @{State='Gap';       FrameworkIds=@('CIS-1.2.3')},
-                @{State='Satisfied'; FrameworkIds=@('SCuBA-AAD-1')}
+                @{State='Satisfied'; FrameworkIds=@('CIS:1.1.1','NIST:IA-2')},
+                @{State='Gap';       FrameworkIds=@('CIS:1.2.3')},
+                @{State='Satisfied'; FrameworkIds=@('SCuBA:MS.AAD.1.1v1')}
             )
             $cov = Get-TPCoverageScore -Findings $f -FrameworkId 'CIS'
             $cov.Total     | Should -Be 2
@@ -191,10 +193,44 @@ Describe 'Get-TPCoverageScore' {
             Set-StrictMode -Version Latest
             $f = @(
                 @{State='Satisfied'},                                              # no FrameworkIds
-                @{State='Satisfied'; FrameworkIds=@('CIS-1.1')}
+                @{State='Satisfied'; FrameworkIds=@('CIS:1.1')}
             )
             { Get-TPCoverageScore -Findings $f -FrameworkId 'CIS' } | Should -Not -Throw
             (Get-TPCoverageScore -Findings $f -FrameworkId 'CIS').Total | Should -Be 1
+        }
+
+        # "CIS" (the Microsoft 365 Foundations Benchmark) and "CISControls"
+        # (CIS Controls v8) are different frameworks that share a prefix. The
+        # CIS report card counted every CIS Controls-only control as a CIS
+        # control (Blackvectra/TenantPosture#411); the XLSX matrix matches
+        # "CIS:" and disagreed with it.
+        It 'A CIS Controls citation is not a CIS benchmark citation (was: counted)' {
+            $f = @(
+                @{State='Gap';       FrameworkIds=@('CISControls:4.1')},
+                @{State='Satisfied'; FrameworkIds=@('CIS:1.1.1','CISControls:5.4')}
+            )
+            $cov = Get-TPCoverageScore -Findings $f -FrameworkId 'CIS'
+            $cov.Total     | Should -Be 1
+            $cov.Satisfied | Should -Be 1
+            (Get-TPCoverageScore -Findings $f -FrameworkId 'CISControls').Total | Should -Be 2
+        }
+
+        It 'The CIS denominator over the whole catalog is the controls that cite the benchmark' {
+            # One finding per catalog control, cited Key:value as the catalog
+            # gives it, counted against an independent read of References.CIS.
+            $catalog = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw -Encoding utf8 | ConvertFrom-Json).controls)
+            $findings = foreach ($c in $catalog) {
+                $ids = foreach ($p in $c.References.PSObject.Properties) {
+                    foreach ($v in @($p.Value)) { if (-not [string]::IsNullOrWhiteSpace([string]$v)) { "$($p.Name):$v" } }
+                }
+                @{ State = 'Satisfied'; FrameworkIds = @($ids) }
+            }
+            $citingCis = @($catalog | Where-Object {
+                $_.References.PSObject.Properties['CIS'] -and
+                @($_.References.CIS | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0
+            }).Count
+            $citingCis | Should -BeGreaterThan 0
+            (Get-TPCoverageScore -Findings @($findings) -FrameworkId 'CIS').Total | Should -Be $citingCis
         }
     }
 

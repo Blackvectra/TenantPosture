@@ -453,9 +453,12 @@ function Publish-TPAssessmentHTML {
     }
 
     # ── Framework matrix HTML ────────────────────────────────────────────────
+    # Each label names the edition Config/frameworks.json encodes; TP.FrameworkDefault.Tests.ps1
+    # fails when they disagree. Where a framework is defined once is an open
+    # decision on the framework-lens map (Blackvectra/TenantPosture#413).
     $fwMeta = @{
         CIS   = @{Full='CIS M365 Foundations v7.0.0'; Bg='#1e40af'}
-        SCuBA = @{Full='CISA SCuBA v1.7.1';            Bg='#0c4a6e'}
+        SCuBA = @{Full='CISA SCuBA (ScubaGear 2.0.0)'; Bg='#0c4a6e'}
         NIST  = @{Full='NIST SP 800-53 Rev 5';         Bg='#4c1d95'}
         CMMC  = @{Full='CMMC 2.0 Level 2';             Bg='#134e4a'}
     }
