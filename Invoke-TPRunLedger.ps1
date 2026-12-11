@@ -1,0 +1,201 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+    The run ledger: what the tool has learned about its own runs. Reads the run
+    logs an assessment writes (run-*.jsonl) into one ledger file outside the
+    repository, lists the problems they show, and drafts issue text for the
+    ones the owner promotes. Offline: it connects to nothing.
+
+.DESCRIPTION
+    Each run log adds a run summary and its fingerprints to the ledger
+    (Lib/Get-TPRunLedger.ps1). A fingerprint is a deterministic name for a
+    problem a run met: a collector that failed or threw, a coverage family
+    that was Failed or Partial, Graph requests that failed with a status, an
+    exception source, a run that was interrupted or failed. Seen again, it
+    counts up; when a later run ran the same collector without it, it counts
+    clean runs, so a fix shows up as a fingerprint that went quiet.
+
+    Actions:
+      Update   (default) add every run log in -Path not yet in the ledger,
+               oldest first, and print what is new, recurring and clean.
+      List     print the open fingerprints, most frequent first (-All adds
+               promoted and dismissed ones).
+      Promote  write issue text for -Fingerprint to -OutFile and mark it
+               Promoted. Nothing is filed: the owner reviews and posts it.
+      Dismiss  mark -Fingerprint Dismissed with -Reason (expected, not a
+               defect). It keeps counting.
+
+    The ledger holds what the run logs hold: code-defined names, statuses,
+    counts, durations and versions. No tenant, account or exception text, so
+    run logs of every tenant go into one ledger. It is kept outside the
+    repository; a -LedgerPath inside it is refused.
+
+.PARAMETER Action
+    Update, List, Promote or Dismiss. Default: Update.
+.PARAMETER Path
+    The folder holding run logs (Update). Default: <script folder>\output. Not
+    recursive: for a batch client, pass its output\<domain> folder too.
+.PARAMETER LedgerPath
+    The ledger file. Default: $env:TP_RUN_LEDGER, else
+    <application data>\TenantPosture\run-ledger.json.
+.PARAMETER Fingerprint
+    The fingerprint ID (FP- and ten hex digits) for Promote and Dismiss.
+.PARAMETER OutFile
+    Where Promote writes the issue text. Default:
+    .\ledger-issue-<fingerprint>.md in the current folder.
+.PARAMETER Reason
+    Why a fingerprint is dismissed, or a note on a promotion (500 characters).
+.PARAMETER All
+    List: include promoted and dismissed fingerprints.
+.PARAMETER PassThru
+    Also return a result object: Action, ExitCode, Message and the action's
+    data (Update: the runs added; List: the fingerprints; Promote: the file).
+
+.EXAMPLE
+    .\Invoke-TPRunLedger.ps1
+.EXAMPLE
+    .\Invoke-TPRunLedger.ps1 -Action List
+.EXAMPLE
+    .\Invoke-TPRunLedger.ps1 -Action Promote -Fingerprint FP-0123456789
+
+.NOTES
+    Data consumed: run-*.jsonl files; the ledger file. Graph scopes / cmdlets:
+    none.
+    Exit codes: 0 done; 2 Update found no run log to read; 4 refused or failed
+    (a ledger path inside the repository, a ledger it cannot read, an unknown
+    fingerprint), with nothing written.
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Update', 'List', 'Promote', 'Dismiss')]
+    [string] $Action = 'Update',
+
+    [ValidateScript({
+        if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed.' }
+        if (-not (Test-Path -LiteralPath $_ -PathType Container)) { throw "Folder not found: $_" }
+        return $true
+    })]
+    [string] $Path,
+
+    [ValidateScript({
+        if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed.' }
+        return $true
+    })]
+    [string] $LedgerPath,
+
+    [ValidatePattern('\AFP-[0-9a-f]{10}\z', Options = 'None')]
+    [string] $Fingerprint,
+
+    [ValidateScript({
+        if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed.' }
+        return $true
+    })]
+    [string] $OutFile,
+
+    [ValidateLength(0, 500)]
+    [string] $Reason = '',
+
+    [switch] $All,
+
+    [switch] $PassThru
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# One exit point: the result object (with -PassThru) and the exit code agree.
+$finish = {
+    param([int] $Code, [string] $Message, [object] $Data = $null)
+    if ($Code -ne 0) {
+        Write-Host ''
+        Write-Host "  [!] $Message" -ForegroundColor Yellow
+        if ($Code -eq 4) { Write-Host '      Nothing was written.' -ForegroundColor Yellow }
+        Write-Host ''
+    }
+    if ($PassThru) { [pscustomobject]@{ Action = $Action; ExitCode = $Code; Message = $Message; Data = $Data } }
+    exit $Code
+}
+
+try {
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+    # The loader (psm1), not the manifest: nothing here needs the Graph module.
+    . (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
+    . (Join-Path $scriptDir 'Lib' 'Initialize-TPEntryScript.ps1')
+    $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName '' -Loader
+    if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
+
+    if (-not $LedgerPath) { $LedgerPath = Get-TPRunLedgerDefaultPath }
+    $LedgerPath = [System.IO.Path]::GetFullPath($LedgerPath)
+    # Kept out of the repository: a run history is the operator's, not the code's.
+    $repo = [System.IO.Path]::GetFullPath($scriptDir).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if ($LedgerPath.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) {
+        & $finish 4 "The ledger file is inside the repository folder. Keep it outside (default: $(Get-TPRunLedgerDefaultPath))."
+    }
+    try { $ledger = Read-TPRunLedger -Path $LedgerPath } catch { & $finish 4 "The ledger could not be read: $($_.Exception.Message)" }
+
+    switch ($Action) {
+        'Update' {
+            if (-not $Path) { $Path = Join-Path $scriptDir 'output' }
+            if (-not (Test-Path -LiteralPath $Path -PathType Container)) { & $finish 2 'The output folder does not exist, so there is no run log to read.' }
+            $files = @(Get-ChildItem -LiteralPath $Path -Filter 'run-*.jsonl' -File)
+            if ($files.Count -eq 0) { & $finish 2 "No run log (run-*.jsonl) in $Path." }
+            # Oldest first, by the run's own start time, so clean-run counts follow the order runs happened.
+            # The outer @(): a single dictionary is not an array, and its .Count counts its keys.
+            $logs = @(@(foreach ($f in $files) {
+                        try { Read-TPRunLogFile -Path $f.FullName } catch { Write-Warning "$($f.Name) could not be read: $($_.Exception.Message)" }
+                    }) | Where-Object { $_ -and $_.RunId } | Sort-Object { $s = @($_.Events)[0]; if ($s) { [string]$s['time'] } else { '' } })
+            $added = [System.Collections.Generic.List[object]]::new()
+            foreach ($log in $logs) {
+                $r = Add-TPRunLogToLedger -Ledger $ledger -Log $log
+                if ($r.Added) { $added.Add($r) }
+            }
+            if ($added.Count -gt 0) { Save-TPRunLedger -Ledger $ledger -Path $LedgerPath }
+
+            Write-Host ''
+            Write-Host "Run ledger: $LedgerPath" -ForegroundColor Cyan
+            Write-Host ("  {0} run log(s) read, {1} new run(s) added, {2} run(s) in the ledger, {3} fingerprint(s)." -f $logs.Count, $added.Count, $ledger.runs.Count, $ledger.fingerprints.Count)
+            foreach ($r in $added) {
+                $sum = @($ledger.runs | Where-Object { $_['RunId'] -eq $r.RunId })[0]
+                Write-Host ("  Run {0} ({1}, {2}): {3} new, {4} recurring, {5} clean." -f $r.RunId.Substring(0, 8), $sum['StartedAt'], $sum['Outcome'], @($r.New).Count, @($r.Recurring).Count, @($r.Clean).Count)
+                foreach ($id in @($r.New)) {
+                    $fp = $ledger.fingerprints[$id]
+                    Write-Host ("    new  {0}  {1}: {2}" -f $id, $fp['Kind'], $fp['Subject']) -ForegroundColor Yellow
+                }
+            }
+            & $finish 0 'Updated.' $added.ToArray()
+        }
+        'List' {
+            $list = @($ledger.fingerprints.Values | Where-Object { $All -or $_['Status'] -eq 'Open' } |
+                    Sort-Object @{ Expression = { [int]$_['RunCount'] }; Descending = $true }, @{ Expression = { [string]$_['LastSeen'] }; Descending = $true })
+            Write-Host ''
+            Write-Host "Run ledger: $LedgerPath ($($ledger.runs.Count) run(s))" -ForegroundColor Cyan
+            if ($list.Count -eq 0) { Write-Host '  No fingerprint to list.' }
+            foreach ($fp in $list) {
+                $state = if ($fp['Status'] -ne 'Open') { " [$($fp['Status'])]" } else { '' }
+                Write-Host ("  {0}  runs {1,3}  clean since {2,3}  {3}: {4}{5}" -f $fp['Id'], $fp['RunCount'], $fp['CleanRunsSince'], $fp['Kind'], $fp['Subject'], $state)
+            }
+            & $finish 0 'Listed.' $list
+        }
+        'Promote' {
+            if (-not $Fingerprint) { & $finish 4 'Promote needs -Fingerprint.' }
+            if (-not $ledger.fingerprints.Contains($Fingerprint)) { & $finish 4 "No fingerprint $Fingerprint in the ledger." }
+            $text = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $Fingerprint
+            if (-not $OutFile) { $OutFile = Join-Path (Get-Location).Path "ledger-issue-$Fingerprint.md" }
+            [System.IO.File]::WriteAllText([System.IO.Path]::GetFullPath($OutFile), $text, [System.Text.UTF8Encoding]::new($false))
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $Fingerprint -Status 'Promoted' -Note $Reason
+            Save-TPRunLedger -Ledger $ledger -Path $LedgerPath
+            Write-Host ''
+            Write-Host "Issue text for $Fingerprint written to $OutFile. Nothing was filed: review it, then post it yourself." -ForegroundColor Cyan
+            & $finish 0 'Promoted.' ([System.IO.Path]::GetFullPath($OutFile))
+        }
+        'Dismiss' {
+            if (-not $Fingerprint) { & $finish 4 'Dismiss needs -Fingerprint.' }
+            if (-not $ledger.fingerprints.Contains($Fingerprint)) { & $finish 4 "No fingerprint $Fingerprint in the ledger." }
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $Fingerprint -Status 'Dismissed' -Note $Reason
+            Save-TPRunLedger -Ledger $ledger -Path $LedgerPath
+            & $finish 0 "Dismissed $Fingerprint."
+        }
+    }
+} catch {
+    & $finish 4 "The run ledger failed: $($_.Exception.Message)"
+}

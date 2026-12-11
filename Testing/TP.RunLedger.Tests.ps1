@@ -1,0 +1,329 @@
+#Requires -Version 7.0
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
+<#
+.SYNOPSIS
+    TP.RunLedger.Tests.ps1 — TenantPosture
+    Purpose: Pins the run ledger (Lib/Get-TPRunLedger.ps1, Invoke-TPRunLedger.ps1):
+               - run logs are written by the real run-log writer
+                 (Lib/Write-TPRunEvent.ps1), so the ledger reads the shape a run
+                 actually writes;
+               - a half-written log is read as far as it goes and its run is
+                 Interrupted, never Completed;
+               - a fingerprint seen again counts up, and counts a clean run only
+                 when a later run ran its collector without it (a run that
+                 skipped the collector says nothing);
+               - the same run is never counted twice;
+               - a ledger of a newer schema, or a file that is not a ledger, is
+                 refused and left unchanged;
+               - the ledger and the issue text carry no tenant-shaped string;
+               - the entry script refuses a ledger inside the repository, files
+                 nothing, and exits 2 when there is no run log.
+    Data keys consumed: none. Graph scopes / cmdlets: none.
+#>
+
+Describe 'Run ledger' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Write-TPRunEvent.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1')
+        $script:Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-ledger-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $script:Tmp
+
+        function New-RunDir { $d = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N')); $null = New-Item -ItemType Directory -Path $d; $d }
+
+        # Writes one run log through the real writer. Each collector is a hashtable:
+        # Label, Outcome (Ok|Failed|Issues), Threw, Coverage (family -> status),
+        # Status (HTTP status -> count), Sources (source -> count).
+        # -Ended:$false leaves the log as a killed run leaves it (no run.end).
+        function New-RunLog {
+            param([string] $Dir, [object[]] $Collectors = @(), [bool] $Ended = $true, [string] $Outcome = 'Completed',
+                [string] $Version = '4.14.3', [System.Collections.IDictionary] $Settings = [ordered]@{ Authentication = 'Interactive'; FromResults = $false },
+                [System.Collections.IDictionary] $EvaluateSources = [ordered]@{})
+            $info = Start-TPRunLog -OutputPath $Dir -Mode 'Assessment' -ToolVersion $Version -Settings $Settings
+            Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'collect' })
+            foreach ($c in $Collectors) {
+                Write-TPRunEvent -Name 'collector.start' -Data ([ordered]@{ label = $c.Label; functions = @('Get-TPX') })
+                if ($c.ContainsKey('Hang') -and $c.Hang) { break }
+                $cov = @(foreach ($k in @(($c.Coverage ?? @{}).Keys)) { [ordered]@{ family = $k; status = $c.Coverage[$k] } })
+                $statuses = if ($c.Status) { $c.Status } else { [ordered]@{} }
+                $failed = 0; foreach ($v in $statuses.Values) { $failed += $v }
+                Write-TPRunEvent -Name 'collector.end' -Data ([ordered]@{
+                        label = $c.Label; seconds = 0.4; outcome = ($c.Outcome ?? 'Ok'); threw = [bool]$c.Threw
+                        coverage = $cov; newExceptions = 0
+                        exceptionSources = $(if ($c.Sources) { $c.Sources } else { [ordered]@{} })
+                        warnings = 0; graph = [ordered]@{ requests = 3; failed = $failed; failedByStatus = $statuses }
+                    })
+            }
+            if ($Ended) {
+                Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect' })
+                Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'evaluate' })
+                Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'evaluate'; findings = 10; exceptionSources = $EvaluateSources })
+                Stop-TPRunLog -ExitCode $(if ($Outcome -eq 'Failed') { 4 } else { 0 }) -Outcome $Outcome
+            } else {
+                Close-TPRunLogFile
+            }
+            return (Join-Path $Dir $info.FileName)
+        }
+        $script:CA = 'Conditional Access policies'
+        $script:CaFailing = @{ Label = $script:CA; Outcome = 'Failed'; Coverage = [ordered]@{ 'AAD-CAPolicies' = 'Failed' }; Status = [ordered]@{ '403' = 1 }; Sources = [ordered]@{ 'AAD-CAPolicies' = 1 } }
+        $script:CaClean = @{ Label = $script:CA; Outcome = 'Ok'; Coverage = [ordered]@{ 'AAD-CAPolicies' = 'Collected' } }
+        $script:Users = @{ Label = 'Users and MFA registration'; Outcome = 'Ok'; Coverage = [ordered]@{ 'AAD-Users' = 'Collected' } }
+    }
+    AfterAll {
+        Close-TPRunLogFile
+        if ($script:Tmp -and (Test-Path -LiteralPath $script:Tmp)) { Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    Context 'Reading a run log' {
+        It 'reads a completed run into a summary with each collector''s outcome' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing, $script:Users)
+            $log = Read-TPRunLogFile -Path $p
+            $log.RunId | Should -Match '^[0-9a-f]{32}$'
+            $log.Skipped | Should -Be 0
+            $s = Get-TPRunSummary -Log $log
+            $s.Ended | Should -BeTrue
+            $s.Outcome | Should -Be 'Completed'
+            $s.ExitCode | Should -Be 0
+            $s.ToolVersion | Should -Be '4.14.3'
+            $s.Authentication | Should -Be 'Interactive'
+            $s.Collectors[$script:CA].Outcome | Should -Be 'Failed'
+            $s.Collectors['Users and MFA registration'].Outcome | Should -Be 'Ok'
+            $s.LastCollector | Should -Be ''
+            # ConvertFrom-Json makes a DateTime of it; the ledger keeps the writer's text, to the millisecond.
+            $s.StartedAt | Should -Match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$'
+        }
+        It 'a log with no run.end is Interrupted and names the collector it stopped in, never Completed' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:Users, @{ Label = $script:CA; Hang = $true }) -Ended $false
+            $s = Get-TPRunSummary -Log (Read-TPRunLogFile -Path $p)
+            $s.Ended | Should -BeFalse
+            $s.Outcome | Should -Be 'Interrupted'
+            $s.ExitCode | Should -BeNullOrEmpty
+            $s.LastCollector | Should -Be $script:CA
+            $s.LastPhase | Should -Be 'collect'
+        }
+        It 'skips a half-written last line and a line that is not a run event, and counts them' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Ended $false
+            Add-Content -LiteralPath $p -Value '{"seq":9,"time":"2026-12-11T00:00:00.000Z","event":"collector.st'
+            Add-Content -LiteralPath $p -Value '{"note":"not an event"}'
+            $log = Read-TPRunLogFile -Path $p
+            $log.Skipped | Should -Be 2
+            @($log.Events).Count | Should -BeGreaterThan 2
+            (Get-TPRunSummary -Log $log).SkippedLines | Should -Be 2
+        }
+    }
+
+    Context 'Fingerprints' {
+        It 'names each problem a collector met, with the same ID in every run' {
+            $a = @(Get-TPRunFingerprints -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing, $script:Users))))
+            $b = @(Get-TPRunFingerprints -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing))))
+            @($a | ForEach-Object Kind | Sort-Object) | Should -Be @('CollectorFailed', 'ExceptionSource', 'GraphStatus', 'SectionFailed')
+            ($a | Where-Object Kind -EQ 'GraphStatus').Subject | Should -Be "${script:CA}: 403"
+            ($a | Where-Object Kind -EQ 'SectionFailed').Subject | Should -Be 'AAD-CAPolicies'
+            @($a | ForEach-Object Collector | Sort-Object -Unique) | Should -Be @($script:CA)
+            @($a | ForEach-Object Id | Sort-Object) | Should -Be @($b | ForEach-Object Id | Sort-Object)
+            foreach ($f in $a) { $f.Id | Should -Match '^FP-[0-9a-f]{10}$' }
+        }
+        It 'a clean run has no fingerprint' {
+            @(Get-TPRunFingerprints -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean, $script:Users)))).Count | Should -Be 0
+        }
+        It 'an interrupted run and a failed run are each named for the run as a whole' {
+            $i = @(Get-TPRunFingerprints -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @(@{ Label = $script:CA; Hang = $true }) -Ended $false)))
+            ($i | Where-Object Kind -EQ 'RunInterrupted').Subject | Should -Be $script:CA
+            ($i | Where-Object Kind -EQ 'RunInterrupted').Collector | Should -Be ''
+            $f = @(Get-TPRunFingerprints -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Outcome 'Failed')))
+            ($f | Where-Object Kind -EQ 'RunFailed').Subject | Should -Be 'phase evaluate'
+        }
+        It 'an exception the evaluation registered belongs to no collector' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -EvaluateSources ([ordered]@{ 'Evaluator-AAD' = 2 })
+            $e = @(Get-TPRunFingerprints -Log (Read-TPRunLogFile -Path $p))
+            $e.Count | Should -Be 1
+            $e[0].Kind | Should -Be 'ExceptionSource'
+            $e[0].Subject | Should -Be 'Evaluator-AAD'
+            $e[0].Collector | Should -Be ''
+        }
+    }
+
+    Context 'The ledger' {
+        It 'counts a recurring fingerprint, counts clean runs only when the collector ran, and never counts a run twice' {
+            $ledger = New-TPRunLedger
+            $r1 = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'))
+            $r1.Added | Should -BeTrue
+            @($r1.New).Count | Should -Be 4
+            $log2 = Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing))
+            $r2 = Add-TPRunLogToLedger -Ledger $ledger -Log $log2
+            @($r2.Recurring).Count | Should -Be 4
+            @($r2.New).Count | Should -Be 0
+            $sec = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]
+            $sec['RunCount'] | Should -Be 2
+            @($sec['ToolVersions']) | Should -Be @('4.14.2', '4.14.3')
+            @($sec['RunIds']).Count | Should -Be 2
+
+            # The same run again: not counted.
+            (Add-TPRunLogToLedger -Ledger $ledger -Log $log2).Added | Should -BeFalse
+            $sec['RunCount'] | Should -Be 2
+            $ledger.runs.Count | Should -Be 2
+
+            # A run that skipped the collector says nothing about it.
+            $r3 = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users)))
+            @($r3.Clean).Count | Should -Be 0
+            $sec['CleanRunsSince'] | Should -Be 0
+
+            # A run that ran it without the problem counts a clean run.
+            $r4 = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean)))
+            @($r4.Clean).Count | Should -Be 4
+            $sec['CleanRunsSince'] | Should -Be 1
+            $sec['LastCleanRun'] | Should -Not -BeNullOrEmpty
+
+            # And seeing it again resets the clean count.
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $sec['CleanRunsSince'] | Should -Be 0
+            $sec['RunCount'] | Should -Be 3
+        }
+        It 'an interrupted run counts no clean run for a run-level fingerprint, an ended one does' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Outcome 'Failed'))
+            $id = @($ledger.fingerprints.Keys)[0]
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @(@{ Label = $script:CA; Hang = $true }) -Ended $false))
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 0
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users)))
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 1
+        }
+        It 'saves and reads back the same counts, and leaves no temporary file' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $dir = New-RunDir
+            $path = Join-Path $dir 'sub' 'run-ledger.json'
+            Save-TPRunLedger -Ledger $ledger -Path $path
+            @(Get-ChildItem -LiteralPath (Split-Path $path) | ForEach-Object Name) | Should -Be @('run-ledger.json')
+            $back = Read-TPRunLedger -Path $path
+            $back.runs.Count | Should -Be 2
+            $back.fingerprints.Count | Should -Be 4
+            $back.runs[0]['StartedAt'] | Should -Be $ledger.runs[0]['StartedAt']
+            $back.runs[0]['StartedAt'] | Should -Match '\.\d{3}Z$'
+            foreach ($id in $ledger.fingerprints.Keys) { $back.fingerprints[$id]['RunCount'] | Should -Be 2 }
+            # It keeps counting after a round trip.
+            $null = Add-TPRunLogToLedger -Ledger $back -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            foreach ($id in $back.fingerprints.Keys) { $back.fingerprints[$id]['RunCount'] | Should -Be 3 }
+        }
+        It 'a missing file is a new ledger; a newer schema or a file that is not a ledger is refused' {
+            $dir = New-RunDir
+            (Read-TPRunLedger -Path (Join-Path $dir 'none.json')).runs.Count | Should -Be 0
+            $newer = Join-Path $dir 'newer.json'
+            Set-Content -LiteralPath $newer -Value '{"schema":99,"runs":[],"fingerprints":{}}'
+            { Read-TPRunLedger -Path $newer } | Should -Throw '*newer version*'
+            $other = Join-Path $dir 'other.json'
+            Set-Content -LiteralPath $other -Value '{"ControlId":"AAD-1.1"}'
+            { Read-TPRunLedger -Path $other } | Should -Throw '*not a run ledger*'
+            Get-Content -LiteralPath $newer -Raw | Should -Match '"schema":99'
+        }
+        It 'Set-TPLedgerFingerprintStatus marks a fingerprint and refuses an unknown one' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $id -Status 'Dismissed' -Note "expected`r`nno license"
+            $ledger.fingerprints[$id]['Status'] | Should -Be 'Dismissed'
+            $ledger.fingerprints[$id]['StatusNote'] | Should -Be 'expected no license'
+            { Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId 'FP-0000000000' -Status 'Open' } | Should -Throw
+        }
+    }
+
+    Context 'No tenant data' {
+        It 'a tenant-shaped string handed to the run log never reaches the ledger or the issue text' {
+            $settings = [ordered]@{ Authentication = 'Interactive'; FromResults = $false; Note = 'admin@contoso.onmicrosoft.com' }
+            $tenantCa = @{ Label = $script:CA; Outcome = 'Failed'; Coverage = [ordered]@{ 'contoso.com' = 'Failed' }; Sources = [ordered]@{ '0b7e1a52-9c1d-4f6e-8a3b-2d5c7e9f1a04' = 1 } }
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($tenantCa) -Settings $settings))
+            $path = Join-Path (New-RunDir) 'run-ledger.json'
+            Save-TPRunLedger -Ledger $ledger -Path $path
+            $text = Get-Content -LiteralPath $path -Raw
+            foreach ($id in $ledger.fingerprints.Keys) { $text += ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id }
+            $text | Should -Not -Match 'contoso'
+            $text | Should -Not -Match '0b7e1a52'
+            $text | Should -Not -Match '@'
+        }
+        It 'the issue text escapes a subject for Markdown and says nothing was filed' {
+            $ledger = New-TPRunLedger
+            $pipe = @{ Label = 'Step | with pipe'; Outcome = 'Failed' }
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($pipe)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            $md = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id
+            $md | Should -Match ([regex]::Escape("| Fingerprint | $id |"))
+            $md | Should -Match ([regex]::Escape('Step \| with pipe'))
+            $md | Should -Match 'Nothing was filed automatically'
+        }
+    }
+
+    Context 'Invoke-TPRunLedger.ps1' {
+        BeforeAll {
+            $script:Entry = Join-Path $script:RepoRoot 'Invoke-TPRunLedger.ps1'
+            function Invoke-Entry([string[]] $Arguments) {
+                $out = & pwsh -NoProfile -NonInteractive -File $script:Entry @Arguments 2>&1
+                return [pscustomobject]@{ Code = $LASTEXITCODE; Output = ($out | Out-String) }
+            }
+        }
+        It 'Update, List, Promote and Dismiss work end to end and file nothing' {
+            $logs = New-RunDir
+            $null = New-RunLog -Dir $logs -Collectors @($script:CaFailing)
+            $null = New-RunLog -Dir $logs -Collectors @($script:CaClean)
+            $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
+
+            $u = Invoke-Entry @('-Path', $logs, '-LedgerPath', $ledgerPath)
+            $u.Code | Should -Be 0 -Because $u.Output
+            $u.Output | Should -Match '2 run log\(s\) read, 2 new run\(s\) added'
+            $ledger = Read-TPRunLedger -Path $ledgerPath
+            $ledger.runs.Count | Should -Be 2
+            # Oldest first: the failing run came first, so the clean one counted clean.
+            foreach ($f in $ledger.fingerprints.Values) { $f['CleanRunsSince'] | Should -Be 1 }
+
+            # Running it again adds nothing.
+            $again = Invoke-Entry @('-Path', $logs, '-LedgerPath', $ledgerPath)
+            $again.Code | Should -Be 0
+            $again.Output | Should -Match '0 new run\(s\) added'
+
+            $l = Invoke-Entry @('-Action', 'List', '-LedgerPath', $ledgerPath)
+            $l.Code | Should -Be 0
+            $l.Output | Should -Match 'SectionFailed: AAD-CAPolicies'
+
+            $id = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Id']
+            $issue = Join-Path (New-RunDir) 'issue.md'
+            $p = Invoke-Entry @('-Action', 'Promote', '-Fingerprint', $id, '-LedgerPath', $ledgerPath, '-OutFile', $issue)
+            $p.Code | Should -Be 0 -Because $p.Output
+            Get-Content -LiteralPath $issue -Raw | Should -Match ([regex]::Escape($id))
+            (Read-TPRunLedger -Path $ledgerPath).fingerprints[$id]['Status'] | Should -Be 'Promoted'
+
+            $other = @($ledger.fingerprints.Keys | Where-Object { $_ -ne $id })[0]
+            $d = Invoke-Entry @('-Action', 'Dismiss', '-Fingerprint', $other, '-LedgerPath', $ledgerPath, '-Reason', 'expected')
+            $d.Code | Should -Be 0
+            (Read-TPRunLedger -Path $ledgerPath).fingerprints[$other]['Status'] | Should -Be 'Dismissed'
+            (Invoke-Entry @('-Action', 'List', '-LedgerPath', $ledgerPath)).Output | Should -Not -Match ([regex]::Escape($other))
+        }
+        It 'exits 2 when the folder has no run log, and writes no ledger' {
+            $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
+            $r = Invoke-Entry @('-Path', (New-RunDir), '-LedgerPath', $ledgerPath)
+            $r.Code | Should -Be 2
+            Test-Path -LiteralPath $ledgerPath | Should -BeFalse
+        }
+        It 'refuses a ledger inside the repository (exit 4) and an unknown fingerprint (exit 4)' {
+            $inside = Join-Path $script:RepoRoot 'output' 'run-ledger-test.json'
+            $r = Invoke-Entry @('-Action', 'List', '-LedgerPath', $inside)
+            $r.Code | Should -Be 4
+            $r.Output | Should -Match 'inside the repository'
+            Test-Path -LiteralPath $inside | Should -BeFalse
+            $u = Invoke-Entry @('-Action', 'Dismiss', '-Fingerprint', 'FP-0000000000', '-LedgerPath', (Join-Path (New-RunDir) 'l.json'))
+            $u.Code | Should -Be 4
+        }
+    }
+
+    Context 'Wiring' {
+        It 'the entry script imports through the shared entry helper and never calls Graph, Exchange or a web API' {
+            $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPRunLedger.ps1') -Raw
+            $text | Should -Match 'Import-TPEntryModule -ScriptDir \$scriptDir -ProfileName '''' -Loader'
+            $text | Should -Not -Match 'Invoke-MgGraphRequest|Invoke-TPGraphRequest|Connect-|Invoke-RestMethod|Invoke-WebRequest'
+            $lib = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1') -Raw
+            $lib | Should -Not -Match 'Invoke-MgGraphRequest|Invoke-TPGraphRequest|Invoke-RestMethod|Invoke-WebRequest'
+        }
+    }
+}

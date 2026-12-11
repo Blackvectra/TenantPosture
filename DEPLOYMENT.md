@@ -96,6 +96,20 @@ output\
 
 What the Graph counts cover: every request sent through `Invoke-TPGraphRequest`, which is every page of a paged read. A throttled request that the Microsoft Graph PowerShell SDK retried and then completed counts once, as sent; only a request that finally failed is counted by its status. The few direct `Invoke-MgGraphRequest` calls outside the wrapper are not counted.
 
+**The run ledger** (`Invoke-TPRunLedger.ps1`, `Lib/Get-TPRunLedger.ps1`) is the tool's memory across runs. It connects to nothing and reads only run logs. It keeps one JSON file outside the repository (`$env:TP_RUN_LEDGER`, else `<application data>\TenantPosture\run-ledger.json`; a path inside the repository is refused), with the operator-only permissions of the run log.
+
+```powershell
+.\Invoke-TPRunLedger.ps1                      # add the run logs in .\output not yet in the ledger, oldest first
+.\Invoke-TPRunLedger.ps1 -Path .\output\<tenantdomain>   # a batch client's folder (not recursive)
+.\Invoke-TPRunLedger.ps1 -Action List         # open fingerprints, most frequent first (-All adds the rest)
+.\Invoke-TPRunLedger.ps1 -Action Promote -Fingerprint FP-0123456789 -OutFile .\issue.md
+.\Invoke-TPRunLedger.ps1 -Action Dismiss -Fingerprint FP-0123456789 -Reason "license not held"
+```
+
+Each run log adds a run summary (start time, tool and PowerShell versions, how it ended, exit code, duration, each collector's duration and outcome) and its fingerprints. A fingerprint is a fixed name for a problem: a collector that failed or threw, a coverage family set to `Failed` or `Partial`, Graph requests that failed with a status, an exception source, a run that was interrupted (no `run.end`) or failed. The same problem gets the same ID on every run and machine. Seen again, it counts up; when a later run ran the same collector without it, it counts a clean run, so a fix shows as a fingerprint that went quiet. A run that skipped the collector counts nothing either way. A run already in the ledger is not added twice.
+
+`Promote` writes issue text built from the ledger alone and marks the fingerprint `Promoted`; nothing is filed. `Dismiss` marks it expected. Both keep counting. The ledger holds what the run logs hold: code-defined names, statuses, counts, durations and versions, never tenant data, so run logs of every tenant go into one ledger. Exit codes: 0 done, 2 no run log to read, 4 refused or failed with nothing written.
+
 ---
 
 ## MSP Batch Run (GDAP)
