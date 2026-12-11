@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **[Fix] `Get-TPNestedProperty` walks a generic `Dictionary`.** It called `$cur.Contains($segment)`, which a `System.Collections.Generic.Dictionary` implements only explicitly, so the call threw; its `catch` returned `-Default`, and a present value read as the caller's default. It now casts inline to `IDictionary`, as `Get-TPObjectField` does. No production path hands it a generic Dictionary today (the license-plan rule maps are read with `ContainsKey`), so no current verdict changes; the defect was latent.
+
+- **[Tests] `TP.FieldPresenceCallSites.Tests.ps1` drives the folded presence-check callers in every container shape.** For a hashtable, a PSCustomObject and a generic `Dictionary[string,object]`, it pins that each caller still tells an absent field (not read) from a present but empty one (a read answer):
+  - `Get-TPNestedProperty`;
+  - `Get-TPGroupHygieneType`;
+  - `Get-TPCAGuestScope`;
+  - `Get-TPWufbRingVerdict`;
+  - `Invoke-TPCAWhatIfEvaluation`, with `Invoke-MgGraphRequest` replaced inside the module, so nothing is sent;
+  - AAD-6.2 `Test-TPControlAADUserConsent`;
+  - EXO-5.3 `Test-TPControlEXOSafeSenderOverride`;
+  - DNS-2.3 `Test-TPControlDNSTLSCertExpiry`.
+
+  The generic-Dictionary cases need the `Get-TPObjectField` fix (#376) and the `Get-TPNestedProperty` fix above; without them, 19 and 3 of those cases fail. The README suite count goes up by one.
+
 - **[Docs] Every pull request checks README.md and lists the documents that name what it changed.** New `tools/Find-TPAffectedDoc.ps1 -Base <base branch>` collects the changed file names, functions, parameters (as `-Name`), control IDs (from `Config/controls.json`, so no second ID pattern) and permission names (`X.Read.Y`) from the branch's diff against its merge base, then lists `README.md` and every tracked Markdown file that names one, with the lines and whether the branch already changed it. A file that names only a changed file is listed with `-IncludeFileOnly`, because hub files such as `Invoke-TPAssessment.ps1` are named in most documents. It searches and decides nothing: each listed file is still read against the code. `CLAUDE.md` ("Documentation maintenance"), the pull request template and `CONTRIBUTING.md` now name it in place of a hand grep, and the rule names permissions and `README.md` explicitly. New suite `TP.AffectedDoc.Tests.ps1` pins the terms, the control-ID bounds, that `README.md` is always listed and one run against a real git repository.
 - **[Feature] A development-time review of the evaluators by the Claude API (`tools/Invoke-TPCodeReview.ps1`, `docs/TP-AI-CODE-REVIEW.md`).** It sends tracked repository source only, never a results file or client data, through the Message Batches API. Each request covers one evaluator function with its catalog entries, its collector, the helpers it calls and the tests that name its controls (in the `It` block or in an enclosing `Describe` or `Context` title). The model judges the function against the control's intent, the Honesty Principles and the PowerShell pitfalls and answers in a closed schema.
   - **Actions.** `-Action Plan` (the default) builds every request, the manifest of files sent (path, git blob id, bytes, HEAD) and a worst-case and expected cost, and sends nothing. `Submit` sends one batch only under `-MaxCostUsd`. `Collect` validates the results, writes `findings.json` and `report.md`, and deletes the batch unless `-KeepBatch` (batch data is otherwise kept 29 days).
