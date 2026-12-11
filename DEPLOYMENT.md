@@ -89,9 +89,12 @@ cd TenantPosture
 output\
   <tenant>-<yyyyMMdd-HHmmss>-results.json   Findings, metadata and raw data (machine-readable)
   <tenant>-<yyyyMMdd-HHmmss>-*.html / .md   The report and the other deliverables
+  run-<yyyyMMdd-HHmmss>-<id>.jsonl          The run log: how the run went, one event per line
 ```
 
-There is no separate log file: diagnostics are console output plus the `Exceptions` array in the results JSON.
+**The run log** (`Lib/Write-TPRunEvent.ps1`) records how the run went, not the tenant. Each line is one JSON event, written and flushed to disk as it happens: `run.start` (tool and PowerShell versions, platform, the run's switches), `phase.start` and `phase.end` for connect, collect, evaluate and publish (the services that signed in and the service module versions; the findings count), `collector.start` and `collector.end` (duration, outcome, the coverage families it changed with their status, the sources of the exceptions it registered and the Graph requests it sent, with failures by HTTP status), and `run.end` (exit code, how the main block ended, totals). A run that was interrupted has no `run.end`, and its last `collector.start` names the collector it stopped in. The log carries no tenant name or ID, no account, no path and no exception text; a string that still looks like an address, a domain name or a GUID is written as `[withheld]`. Exception messages stay in the results JSON's `Exceptions` array, and the results file's `Metadata.RunId` and `Metadata.RunLog` name the log. A failure to write the log is a warning; the run goes on.
+
+What the Graph counts cover: every request sent through `Invoke-TPGraphRequest`, which is every page of a paged read. A throttled request that the Microsoft Graph PowerShell SDK retried and then completed counts once, as sent; only a request that finally failed is counted by its status. The few direct `Invoke-MgGraphRequest` calls outside the wrapper are not counted.
 
 ---
 
