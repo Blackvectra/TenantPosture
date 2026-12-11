@@ -140,13 +140,8 @@ try {
     $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName '' -Loader
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
-    if (-not $LedgerPath) { $LedgerPath = Get-TPRunLedgerDefaultPath }
-    $LedgerPath = [System.IO.Path]::GetFullPath($LedgerPath)
-    # Kept out of the repository: a run history is the operator's, not the code's.
-    $repo = [System.IO.Path]::GetFullPath($scriptDir).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-    if ($LedgerPath.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) {
-        & $finish 4 "The ledger file is inside the repository folder. Keep it outside (default: $(Get-TPRunLedgerDefaultPath))."
-    }
+    # Kept out of the repository, no '..' segment: the rule the AI pass applies too.
+    try { $LedgerPath = Resolve-TPRunLedgerPath -Path $LedgerPath -RepoRoot $scriptDir } catch { & $finish 4 $_.Exception.Message }
     try { $ledger = Read-TPRunLedger -Path $LedgerPath } catch { & $finish 4 "The ledger could not be read: $($_.Exception.Message)" }
 
     switch ($Action) {

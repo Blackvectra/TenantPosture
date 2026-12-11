@@ -32,6 +32,8 @@ Set-StrictMode -Version Latest
 $script:TPAIProposalMaxFingerprints = 10
 $script:TPAIProposalMaxRunsPerFingerprint = 5
 $script:TPAIProposalMaxSourceChars = 60000
+# The confidence a proposal may state: the schema's enum and the validator's check.
+$script:TPAIProposalConfidence = @('low', 'medium', 'high')
 
 function Get-TPAIProposalSystemPrompt {
     <# The fixed instructions for a proposal pass. The data is passed separately and is never instructions. #>
@@ -78,7 +80,7 @@ function Get-TPAIProposalSchema {
                         hypothesis      = [ordered]@{ type = 'string' }
                         next_check      = [ordered]@{ type = 'string' }
                         evidence_refs   = [ordered]@{ type = 'array'; items = [ordered]@{ type = 'string' } }
-                        confidence      = [ordered]@{ type = 'string'; enum = @('low', 'medium', 'high') }
+                        confidence      = [ordered]@{ type = 'string'; enum = @($script:TPAIProposalConfidence) }
                     }
                 }
             }
@@ -130,7 +132,7 @@ function ConvertTo-TPAIProposalPayload {
     # The source index, read once and only when a step names functions. A
     # failure (no git, not a checkout) sends no source and says why.
     $fnIndex = $null; $repoIndex = $null; $sourceNote = ''
-    $wantSource = @($steps | ForEach-Object { $groups[$_] } | ForEach-Object { @($(if ($_.Contains('Functions')) { $_['Functions'] })) } | Where-Object { $_ }).Count -gt 0
+    $wantSource = @($steps | ForEach-Object { $groups[$_] } | ForEach-Object { @(Get-TPObjectField -Item $_ -Key 'Functions' -Default @()) } | Where-Object { $_ }).Count -gt 0
     if ($wantSource) {
         try {
             $repoIndex = Get-TPCodeReviewRepoIndex -RepoRoot $RepoRoot
@@ -150,6 +152,8 @@ function ConvertTo-TPAIProposalPayload {
             if ($out -is [string] -and $out.StartsWith('[withheld')) { $drop.Count++ }
             return $out
         }
+        # A count or duration from the ledger file: a number, else nothing.
+        $number = { param($v) if ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) { $v } else { $null } }
         $evidence = [ordered]@{}
         $fpRefs = [ordered]@{}
         $runRefs = [ordered]@{}
@@ -179,11 +183,11 @@ function ConvertTo-TPAIProposalPayload {
                         platform       = (& $safe ([string]$sum['Platform']))
                         authentication = (& $safe ([string]$sum['Authentication']))
                         outcome        = (& $safe ([string]$sum['Outcome']))
-                        exitCode       = $sum['ExitCode']
-                        seconds        = $sum['Seconds']
-                        graphRequests  = $sum['GraphRequests']
-                        graphFailed    = $sum['GraphFailed']
-                        collectorStep  = $(if ($col -is [System.Collections.IDictionary]) { [ordered]@{ seconds = $col['Seconds']; outcome = (& $safe ([string]$col['Outcome'])) } } else { $null })
+                        exitCode       = (& $number $sum['ExitCode'])
+                        seconds        = (& $number $sum['Seconds'])
+                        graphRequests  = (& $number $sum['GraphRequests'])
+                        graphFailed    = (& $number $sum['GraphFailed'])
+                        collectorStep  = $(if ($col -is [System.Collections.IDictionary]) { [ordered]@{ seconds = (& $number $col['Seconds']); outcome = (& $safe ([string]$col['Outcome'])) } } else { $null })
                     })
                 }
                 $mine.Add($runRefs[$rid])
@@ -202,14 +206,22 @@ function ConvertTo-TPAIProposalPayload {
                 lastToolVersion  = (& $safe ([string]$f['LastToolVersion']))
                 runRefs          = $mine.ToArray()
                 # The cause and the owner's decision only: the owner's note is free text and stays local.
-                previousProposal = $(if ($cur) { [ordered]@{ causeClass = [string]$cur['CauseClass']; state = [string]$cur['State'] } } else { $null })
+                # Both from closed lists; a value outside them is withheld, as any other.
+                previousProposal = $(if ($cur) { [ordered]@{
+                            causeClass = $(if ([string]$cur['CauseClass'] -cin (Get-TPLedgerCauseClasses)) { [string]$cur['CauseClass'] } else { $drop.Count++; '[withheld]' })
+                            state      = $(if ([string]$cur['State'] -cin $script:TPRunLedgerProposalStates) { [string]$cur['State'] } else { $drop.Count++; '[withheld]' })
+                        } } else { $null })
             })
         }
 
         # The functions the step ran, from the fingerprints' collector.start lists.
         $names = [System.Collections.Generic.List[string]]::new()
         foreach ($f in @($groups[$k] | Select-Object -First $script:TPAIProposalMaxFingerprints)) {
-            foreach ($n in @($(if ($f.Contains('Functions')) { $f['Functions'] }))) { if ($n -and -not $names.Contains([string]$n)) { $names.Add([string]$n) } }
+            # The ledger file is read back, so a name is checked again against the run log's rule.
+            foreach ($n in @(Get-TPObjectField -Item $f -Key 'Functions' -Default @())) {
+                if ($n -isnot [string] -or $n -cnotmatch $script:TPRunFunctionNamePattern) { if ($n) { $drop.Count++ }; continue }
+                if (-not $names.Contains($n)) { $names.Add($n) }
+            }
         }
         $source = [System.Collections.Generic.List[object]]::new()
         $sources = [System.Collections.Generic.List[object]]::new()
@@ -226,7 +238,6 @@ function ConvertTo-TPAIProposalPayload {
                 $source.Add([ordered]@{ ref = $sref; function = $n; path = $d.Path; startLine = $d.StartLine; text = $d.Text })
                 $sources.Add([ordered]@{ Ref = $sref; Function = $n; Path = $d.Path; Blob = [string]$repoIndex.Tracked[$d.Path].Blob })
                 $evidence[$sref] = "source of $n in $($d.Path)"
-                [void]$repoIndex.Sent.Add($d.Path)
             }
         }
         $payload = [ordered]@{
@@ -279,7 +290,7 @@ function Test-TPAIProposalResponse {
     $out = [ordered]@{ Valid = $false; Error = $null; Items = @(); Rejected = @() }
     if ([string]::IsNullOrWhiteSpace($Text)) { $out.Error = 'empty response'; return $out }
     try { $doc = $Text | ConvertFrom-Json -AsHashtable -Depth 20 -ErrorAction Stop } catch { $out.Error = 'response is not JSON'; return $out }
-    if ($doc -isnot [System.Collections.IDictionary] -or -not $doc.Contains('proposals') -or $doc['proposals'] -isnot [System.Collections.IList]) {
+    if (-not (Test-TPFieldPresent -Item $doc -Key 'proposals') -or $doc['proposals'] -isnot [System.Collections.IList]) {
         $out.Error = 'response does not match the schema (no proposals list)'; return $out
     }
     $claim = "$(Get-TPAIClaimPattern)|(?i)\b(is|are|was|were|has\s+been|have\s+been|now)\s+(now\s+)?(fixed|resolved)\b"
@@ -299,16 +310,18 @@ function Test-TPAIProposalResponse {
         if (-not $reason -and [string]$p['cause_class'] -cnotin $causes) { $reason = 'cause class is not on the closed list' }
         if (-not $reason -and $erefs.Count -eq 0) { $reason = 'cites no evidence' }
         if (-not $reason) { foreach ($e in $erefs) { if (-not $Build.Evidence.Contains($e)) { $reason = "cites evidence '$e' that was not in the data sent"; break } } }
+        # Source alone is not evidence of what a run met: a fingerprint or a run must be cited.
+        if (-not $reason -and @($erefs | Where-Object { $_ -cmatch '\A[FR]\d+\z' }).Count -eq 0) { $reason = 'cites no fingerprint or run' }
         if (-not $reason) {
             foreach ($f in 'hypothesis', 'next_check') {
                 $v = [string]$p[$f]
                 if ([string]::IsNullOrWhiteSpace($v)) { $reason = "missing $f"; break }
-                if ($v.Length -gt 2000) { $reason = "$f is too long"; break }
+                if ($v.Length -gt $script:TPRunLedgerMaxProposalText) { $reason = "$f is too long"; break }
                 if ($v -match '```|~~~') { $reason = "$f holds a code block"; break }
                 if ($v -match $claim) { $reason = "$f makes a fixed, compliance or clean-result claim"; break }
             }
         }
-        if (-not $reason -and [string]$p['confidence'] -cnotin 'low', 'medium', 'high') { $reason = 'confidence is not low, medium or high' }
+        if (-not $reason -and [string]$p['confidence'] -cnotin $script:TPAIProposalConfidence) { $reason = 'confidence is not low, medium or high' }
         if ($reason) { $rejected.Add([ordered]@{ index = $i; reason = $reason }); continue }
         $seen[$ref] = $true
         $accepted.Add([ordered]@{

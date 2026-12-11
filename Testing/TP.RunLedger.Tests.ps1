@@ -28,6 +28,8 @@ Describe 'Run ledger' {
         . (Join-Path $script:RepoRoot 'Lib' 'Write-TPRunEvent.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryScript.ps1')
         $script:Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-ledger-' + [guid]::NewGuid().ToString('N'))
         if (-not (Test-Path -LiteralPath $script:Tmp)) { $null = New-Item -ItemType Directory -Path $script:Tmp }
 
@@ -242,6 +244,12 @@ Describe 'Run ledger' {
             $ca.Functions = @('Invoke-TPCollectA')
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($ca)))
             @(@($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Functions']) | Should -Be @('Invoke-TPCollectA')
+            # Stored as a list whatever its length, so the file keeps one shape (was: a string or null).
+            $path = Join-Path (New-RunDir) 'ledger.json'
+            Save-TPRunLedger -Ledger $ledger -Path $path
+            $json = Get-Content -LiteralPath $path -Raw
+            $json | Should -Match '"Functions":\s*\[\s*"Invoke-TPCollectA"\s*\]'
+            $json | Should -Match '"Functions":\s*\[\s*\]'
         }
         It 'a proposal starts Proposed; a newer one supersedes it; history is capped' {
             $ledger = New-TPRunLedger
@@ -261,6 +269,13 @@ Describe 'Run ledger' {
             $all.Count | Should -Be 2
             $all[0]['State'] | Should -Be 'Superseded'
             (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['Hypothesis'] | Should -Be 'second'
+            # The owner's decision on a superseded proposal stays in the history.
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' -Note 'wrong scope'
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'm'
+            $old = @($ledger.fingerprints[$id]['Proposals'])[1]
+            $old['State'] | Should -Be 'Superseded'
+            $old['SupersededState'] | Should -Be 'Rejected'
+            $old['StateNote'] | Should -Be 'wrong scope'
             1..8 | ForEach-Object { $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'm' }
             @($ledger.fingerprints[$id]['Proposals']).Count | Should -Be 5
             @(@($ledger.fingerprints[$id]['Proposals']) | Where-Object { $_['State'] -ne 'Superseded' }).Count | Should -Be 1
@@ -314,6 +329,18 @@ Describe 'Run ledger' {
             @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Not -Contain $sec
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.3'))
             @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Contain $sec
+            # A run that started before the proposal but was added after it still counts (was: compared by start time).
+            $early = New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.1'
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $sec -Proposal $p -Model 'm'
+            @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Not -Contain $sec
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $early)
+            @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Contain $sec
+            # Seen on another version and then again on the proposal's own: still a candidate (was: latest version only).
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $sec -Proposal $p -Model 'm'
+            $v = $ledger.fingerprints[$sec]['LastToolVersion']
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.15.0'))
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version $v))
+            @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Contain $sec
             # A rejected proposal is the owner's decision: the same rule applies to it.
             $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $sec -Proposal $p -Model 'm'
             Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $sec -State 'Rejected' -Note 'no'
@@ -331,6 +358,24 @@ Describe 'Run ledger' {
             Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'not seen since it was promoted: 1 clean run(s), the latest on tool version 4.14.3'
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.4'))
             Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'seen again since it was promoted, on tool version 4.14.4'
+        }
+        It 'a run that started before the promotion but was added after it counts as seen again (was: compared by start time)' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'))
+            $early = New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing) -Version '4.14.2'
+            $id = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Id']
+            Start-Sleep -Milliseconds 20
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $id -Status 'Promoted'
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $early)
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'seen again since it was promoted, on tool version 4.14.2'
+            # Promoted before the counts were recorded: not judged, never "not seen".
+            $ledger.fingerprints[$id].Remove('RunCountAtStatus')
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Match '^not known'
+        }
+        It 'the ledger path is refused with a traversal segment or inside the repository, by one rule' {
+            { Resolve-TPRunLedgerPath -Path (Join-Path $script:Tmp '..' 'x.json') -RepoRoot $script:RepoRoot } | Should -Throw '*traversal*'
+            { Resolve-TPRunLedgerPath -Path (Join-Path $script:RepoRoot 'output' 'l.json') -RepoRoot $script:RepoRoot } | Should -Throw '*inside the repository*'
+            Resolve-TPRunLedgerPath -Path (Join-Path $script:Tmp 'l.json') -RepoRoot $script:RepoRoot | Should -Be ([System.IO.Path]::GetFullPath((Join-Path $script:Tmp 'l.json')))
         }
         It 'the issue text carries an accepted proposal, labeled as an unverified AI hypothesis, and never a proposed or rejected one' {
             $ledger = New-TPRunLedger
@@ -461,6 +506,10 @@ Describe 'Run ledger' {
             $r.Code | Should -Be 4
             $r.Output | Should -Match 'inside the repository'
             Test-Path -LiteralPath $inside | Should -BeFalse
+            # Refused when the parameter is bound (PowerShell's own exit code, 1), before anything is read.
+            $t = Invoke-Entry @('-Action', 'List', '-LedgerPath', (Join-Path (New-RunDir) '..' 'l.json'))
+            $t.Code | Should -Not -Be 0
+            $t.Output | Should -Match 'traversal'
             $u = Invoke-Entry @('-Action', 'Dismiss', '-Fingerprint', 'FP-0000000000', '-LedgerPath', (Join-Path (New-RunDir) 'l.json'))
             $u.Code | Should -Be 4
         }

@@ -26,7 +26,7 @@
 Describe 'AI proposals over the run ledger' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
-        foreach ($f in 'ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Invoke-TPGraphRequest.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1', 'Split-TPCollectorDependency.ps1') {
+        foreach ($f in 'ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Invoke-TPGraphRequest.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPObjectField.ps1') {
             . (Join-Path $script:Root 'Lib' $f)
         }
         . (Join-Path $script:Root 'tools' 'Test-TPNoClientData.ps1') -DefinitionsOnly
@@ -142,6 +142,24 @@ Describe 'AI proposals over the run ledger' {
             @($p.Payload.source).Count | Should -Be 1
             @($p.Payload.sourceNotFound) | Should -Be @('Invoke-TPNoSuchCollector')
         }
+        It 'a hand-edited ledger''s proposal state and function names are checked again before sending' {
+            $l = New-Ledger
+            $id = @($l.fingerprints.Keys)[0]
+            $null = Add-TPLedgerProposal -Ledger $l -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'Unknown'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
+            # Edited after the fact: a state and a cause outside the closed lists, a function name that is a domain.
+            $cur = Get-TPLedgerCurrentProposal -Fingerprint $l.fingerprints[$id]
+            $cur['State'] = 'admin@contoso.example'; $cur['CauseClass'] = 'contoso.example'
+            # Seen again on another version, so it is a candidate with a previous proposal.
+            $null = Add-TPRunLogToLedger -Ledger $l -Log (New-Log -Steps @($script:Ca) -Version '4.14.4')
+            $l.fingerprints[$id]['Functions'] = [string[]]@('Invoke-TPCollectAADCAPolicies', 'evil.contoso.example')
+            $l.runs[$l.runs.Count - 1]['GraphRequests'] = 'admin@contoso.example'
+            $pass = ConvertTo-TPAIProposalPayload -Ledger $l -RepoRoot $script:Root -MaxRequests 3
+            $req = @($pass.Requests | Where-Object { @($_.FingerprintRefs.Values) -contains $id })[0]
+            $json = ConvertTo-Json -InputObject ([ordered]@{ f = $req.Payload.fingerprints; r = $req.Payload.runs; n = $req.Payload.sourceNotFound }) -Depth 20 -Compress
+            $json | Should -Not -Match 'contoso'
+            $json | Should -Match '"previousProposal":\{"causeClass":"\[withheld\]","state":"\[withheld\]"\}'
+            $json | Should -Match '"graphRequests":null'
+        }
         It 'sends no run ID, no owner''s note and no tenant-shaped string' {
             $l = New-Ledger
             $id = @($l.fingerprints.Keys)[0]
@@ -195,6 +213,7 @@ Describe 'AI proposals over the run ledger' {
             @{ Name = 'an unknown fingerprint'; Override = @{ fingerprint_ref = 'F99' }; Reason = 'fingerprint' }
             @{ Name = 'an evidence ref that was not sent'; Override = @{ evidence_refs = @('F1', 'R99') }; Reason = 'evidence' }
             @{ Name = 'no evidence'; Override = @{ evidence_refs = @() }; Reason = 'evidence' }
+            @{ Name = 'source alone, with no fingerprint or run'; Override = @{ evidence_refs = @('S1') }; Reason = 'fingerprint or run' }
             @{ Name = 'a cause outside the list'; Override = @{ cause_class = 'Compliant' }; Reason = 'cause class' }
             @{ Name = 'a code block'; Override = @{ next_check = "Run this:`n``````powershell`nSet-MgPolicy`n``````" }; Reason = 'code' }
             @{ Name = 'a fixed claim'; Override = @{ hypothesis = 'This is fixed in 4.14.4.' }; Reason = 'claim' }

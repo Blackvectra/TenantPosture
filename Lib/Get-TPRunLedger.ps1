@@ -13,6 +13,10 @@
 #          clean runs. Nothing here judges a tenant, files an issue or changes
 #          code: the owner promotes a fingerprint, which writes issue text to a
 #          file for the owner to review and post (ADR 0002, decision 6).
+#          A fingerprint can also carry proposals: AI commentary on its likely
+#          cause, written as Proposed by Invoke-TPAIAnalysis.ps1 -Category
+#          ledger and accepted or rejected only by the owner. A proposal
+#          changes no count or status.
 #
 #          The ledger holds only what the run logs hold: code-defined names,
 #          statuses, counts, durations and versions. No tenant, account or
@@ -31,6 +35,12 @@ $script:TPRunLedgerMaxRunIds = 20
 # How many proposals per fingerprint the ledger keeps (the current one and the
 # ones it superseded, newest last).
 $script:TPRunLedgerMaxProposals = 5
+# The longest hypothesis or next check a proposal keeps (the AI validator drops a longer one).
+$script:TPRunLedgerMaxProposalText = 2000
+# A collector function name as the run log records it at collector.start.
+$script:TPRunFunctionNamePattern = '\A[A-Za-z][A-Za-z0-9-]{0,99}\z'
+# The states a proposal can be in; Superseded is set only by a newer proposal.
+$script:TPRunLedgerProposalStates = @('Proposed', 'Accepted', 'Rejected', 'Superseded')
 
 # The ledger path: $env:TP_RUN_LEDGER, else the user's application-data folder.
 function Get-TPRunLedgerDefaultPath {
@@ -177,7 +187,7 @@ function Get-TPRunCollectorFunctions {
     foreach ($e in @($Log.Events)) {
         if ([string]$e['event'] -ne 'collector.start') { continue }
         $label = [string](Get-TPRunEventField $e 'label' '')
-        $map[$label] = [string[]]@(@(Get-TPRunEventField $e 'functions' @()) | Where-Object { $_ -is [string] -and $_ -cmatch '\A[A-Za-z][A-Za-z0-9-]{0,99}\z' })
+        $map[$label] = [string[]]@(@(Get-TPRunEventField $e 'functions' @()) | Where-Object { $_ -is [string] -and $_ -cmatch $script:TPRunFunctionNamePattern })
     }
     return $map
 }
@@ -347,13 +357,15 @@ function Add-TPRunLogToLedger {
 
     foreach ($p in $prints) {
         $seenNow[$p.Id] = $true
+        # A string array whatever its length ($() around an if would unroll it).
+        [string[]] $stepFunctions = @(if ($p.Collector -and $functions.ContainsKey($p.Collector)) { $functions[$p.Collector] })
         if ($Ledger.fingerprints.Contains($p.Id)) {
             $f = $Ledger.fingerprints[$p.Id]
             $f['RunCount'] = [int]$f['RunCount'] + 1
             $f['LastSeen'] = $summary.StartedAt
             $f['LastToolVersion'] = $summary.ToolVersion
             $f['CleanRunsSince'] = 0
-            $f['Functions'] = $(if ($p.Collector -and $functions.ContainsKey($p.Collector)) { $functions[$p.Collector] } else { [string[]]@() })
+            $f['Functions'] = $stepFunctions
             $versions = [System.Collections.Generic.List[string]]::new()
             foreach ($v in @($f['ToolVersions'])) { if ($v) { $versions.Add([string]$v) } }
             if ($summary.ToolVersion -and -not $versions.Contains($summary.ToolVersion)) { $versions.Add($summary.ToolVersion) }
@@ -381,7 +393,7 @@ function Add-TPRunLogToLedger {
                 LastToolVersion = $summary.ToolVersion
                 ToolVersions    = @($(if ($summary.ToolVersion) { $summary.ToolVersion }))
                 RunIds          = @($summary.RunId)
-                Functions       = $(if ($p.Collector -and $functions.ContainsKey($p.Collector)) { $functions[$p.Collector] } else { [string[]]@() })
+                Functions       = $stepFunctions
             }
             $new.Add($p.Id)
         }
@@ -426,8 +438,41 @@ function Set-TPLedgerFingerprintStatus {
     if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
     $f = $Ledger.fingerprints[$FingerprintId]
     $f['Status'] = $Status
-    $f['StatusNote'] = ($Note -replace '[\x00-\x1F\x7F]+', ' ').Trim()
+    $f['StatusNote'] = ConvertTo-TPLedgerLine -Text $Note
     $f['StatusChanged'] = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
+    # The counts when the status changed, so what runs show afterwards is told by
+    # counting runs added since, not by comparing a run's start time with now.
+    $f['RunCountAtStatus'] = [int]$f['RunCount']
+    $f['CleanRunsAtStatus'] = [int]$f['CleanRunsSince']
+}
+
+# One line of owner or model text for the ledger: control characters become a
+# space, the ends are trimmed, and it is cut to -Max characters when given.
+function ConvertTo-TPLedgerLine {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Text, [int] $Max = 0)
+    $v = (([string]$Text) -replace '[\x00-\x1F\x7F]+', ' ').Trim()
+    if ($Max -gt 0 -and $v.Length -gt $Max) { $v = $v.Substring(0, $Max) }
+    return $v
+}
+
+# The ledger file's full path: -Path, else the default. Refused (throws) when it
+# has a '..' traversal segment or lies inside the repository folder: a run
+# history is the operator's, not the code's. The one rule both
+# Invoke-TPRunLedger.ps1 and Invoke-TPAIAnalysis.ps1 apply.
+function Resolve-TPRunLedgerPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowEmptyString()] [string] $Path, [Parameter(Mandatory)] [string] $RepoRoot)
+    $p = if ($Path) { $Path } else { Get-TPRunLedgerDefaultPath }
+    if (Test-TPEntryPathTraversal -Path $p) { throw "The ledger path has a '..' traversal segment." }
+    $full = [System.IO.Path]::GetFullPath($p)
+    $repo = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if ($full.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "The ledger file is inside the repository folder. Keep it outside (default: $(Get-TPRunLedgerDefaultPath))."
+    }
+    return $full
 }
 
 # The closed list of likely causes a proposal may name. The one definition: the
@@ -443,7 +488,7 @@ function Get-TPLedgerCauseClasses {
 function Get-TPLedgerCurrentProposal {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Fingerprint)
-    if (-not $Fingerprint.Contains('Proposals')) { return $null }
+    if (-not (Test-TPFieldPresent -Item $Fingerprint -Key 'Proposals')) { return $null }
     $current = @(@($Fingerprint['Proposals']) | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['State'] -ne 'Superseded' })
     if ($current.Count -eq 0) { return $null }
     return $current[$current.Count - 1]
@@ -468,17 +513,18 @@ function Add-TPLedgerProposal {
     if ($cause -cnotin (Get-TPLedgerCauseClasses)) { throw "'$cause' is not a cause class ($((Get-TPLedgerCauseClasses) -join ', '))." }
     $f = $Ledger.fingerprints[$FingerprintId]
     $list = [System.Collections.Generic.List[object]]::new()
-    foreach ($old in @($(if ($f.Contains('Proposals')) { $f['Proposals'] }))) {
+    foreach ($old in @(Get-TPObjectField -Item $f -Key 'Proposals' -Default @())) {
         if ($old -isnot [System.Collections.IDictionary]) { continue }
+        # The owner's decision on it stays readable in the history.
+        if ([string]$old['State'] -ne 'Superseded') { $old['SupersededState'] = [string]$old['State'] }
         $old['State'] = 'Superseded'
         $list.Add($old)
     }
-    $one = { param([string] $s, [int] $max) $v = (([string]$s) -replace '[\x00-\x1F\x7F]+', ' ').Trim(); if ($v.Length -gt $max) { $v.Substring(0, $max) } else { $v } }
     $new = [ordered]@{
         State        = 'Proposed'
         CauseClass   = $cause
-        Hypothesis   = (& $one $Proposal['Hypothesis'] 2000)
-        NextCheck    = (& $one $Proposal['NextCheck'] 2000)
+        Hypothesis   = (ConvertTo-TPLedgerLine -Text $Proposal['Hypothesis'] -Max $script:TPRunLedgerMaxProposalText)
+        NextCheck    = (ConvertTo-TPLedgerLine -Text $Proposal['NextCheck'] -Max $script:TPRunLedgerMaxProposalText)
         Evidence     = [string[]]@(@($Proposal['Evidence']) | Where-Object { $_ } | ForEach-Object { [string]$_ })
         Confidence   = [string]$Proposal['Confidence']
         Model        = $Model
@@ -486,6 +532,8 @@ function Add-TPLedgerProposal {
         # The tool version the fingerprint was last seen on when this was written,
         # so a reappearance on another version asks for a new proposal.
         ToolVersion  = [string]$f['LastToolVersion']
+        # The runs that had shown it, so the runs added since are counted, not timed.
+        RunCountAtProposal = [int]$f['RunCount']
         StateNote    = ''
         StateChanged = ''
     }
@@ -508,7 +556,7 @@ function Set-TPLedgerProposalState {
     if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
     $cur = Get-TPLedgerCurrentProposal -Fingerprint $Ledger.fingerprints[$FingerprintId]
     if ($null -eq $cur) { throw "Fingerprint $FingerprintId has no proposal to accept or reject." }
-    $clean = ($Note -replace '[\x00-\x1F\x7F]+', ' ').Trim()
+    $clean = ConvertTo-TPLedgerLine -Text $Note
     if ($State -eq 'Rejected' -and -not $clean) { throw 'Rejecting a proposal needs a reason (-Reason).' }
     $cur['State'] = $State
     $cur['StateNote'] = $clean
@@ -516,19 +564,25 @@ function Set-TPLedgerProposalState {
 }
 
 # The fingerprints an AI pass may write a proposal for: Open ones (never
-# promoted or dismissed) that have no current proposal, or whose current one
-# (whatever the owner decided) was written before the fingerprint was seen again
-# on another tool version. Most frequent first, then most recently seen.
-# Times are compared as the ledger's own UTC text, which sorts as it reads.
+# promoted or dismissed) that have no current proposal, or that a run added
+# since their current one (whatever the owner decided) showed on another tool
+# version than the proposal's. Runs are counted as added to the ledger, not by
+# start time, so a run log added late still counts; the versions are those of
+# the fingerprint's kept run IDs added since. Most frequent first, then most
+# recently seen.
 function Get-TPLedgerProposalCandidates {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger)
+    $versionOf = @{}
+    foreach ($r in @($Ledger.runs)) { if ($r -is [System.Collections.IDictionary]) { $versionOf[[string]$r['RunId']] = [string]$r['ToolVersion'] } }
     $due = foreach ($f in @($Ledger.fingerprints.Values)) {
         if ($f -isnot [System.Collections.IDictionary] -or [string]$f['Status'] -ne 'Open') { continue }
         $cur = Get-TPLedgerCurrentProposal -Fingerprint $f
         if ($null -eq $cur) { $f; continue }
-        $seenAfter = [string]::CompareOrdinal([string]$f['LastSeen'], [string]$cur['Created']) -gt 0
-        if ($seenAfter -and ([string]$f['LastToolVersion'] -ne [string]$cur['ToolVersion'])) { $f }
+        $since = [int]$f['RunCount'] - [int]$cur['RunCountAtProposal']
+        if ($since -le 0) { continue }
+        $ids = @(@($f['RunIds']) | Where-Object { $_ } | Select-Object -Last $since)
+        if (@($ids | Where-Object { $versionOf.ContainsKey([string]$_) -and $versionOf[[string]$_] -ne [string]$cur['ToolVersion'] }).Count -gt 0) { $f }
     }
     return @(@($due) | Sort-Object @{ Expression = { [int]$_['RunCount'] }; Descending = $true }, @{ Expression = { [string]$_['LastSeen'] }; Descending = $true })
 }
@@ -543,14 +597,16 @@ function Get-TPLedgerPromotionOutcome {
     [OutputType([string])]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Fingerprint)
     if ([string]$Fingerprint['Status'] -ne 'Promoted') { return $null }
-    $at = if ($Fingerprint.Contains('StatusChanged')) { [string]$Fingerprint['StatusChanged'] } else { '' }
-    if ([string]::CompareOrdinal([string]$Fingerprint['LastSeen'], $at) -gt 0) {
+    # Counted from the runs added since the promotion (Set-TPLedgerFingerprintStatus
+    # records the counts then). A fingerprint promoted without them is not judged.
+    if (-not (Test-TPFieldPresent -Item $Fingerprint -Key 'RunCountAtStatus')) { return 'not known: it was promoted before the ledger recorded run counts at promotion' }
+    if ([int]$Fingerprint['RunCount'] -gt [int]$Fingerprint['RunCountAtStatus']) {
         return "seen again since it was promoted, on tool version $([string]$Fingerprint['LastToolVersion'])"
     }
-    $clean = if ($Fingerprint.Contains('LastCleanRun')) { [string]$Fingerprint['LastCleanRun'] } else { '' }
-    if ($clean -and [string]::CompareOrdinal($clean, $at) -gt 0) {
-        $ver = if ($Fingerprint.Contains('LastCleanToolVersion')) { [string]$Fingerprint['LastCleanToolVersion'] } else { '' }
-        return "not seen since it was promoted: $([int]$Fingerprint['CleanRunsSince']) clean run(s), the latest on tool version $ver"
+    $cleanSince = [int]$Fingerprint['CleanRunsSince'] - [int]$Fingerprint['CleanRunsAtStatus']
+    if ($cleanSince -gt 0) {
+        $ver = [string](Get-TPObjectField -Item $Fingerprint -Key 'LastCleanToolVersion' -Default '')
+        return "not seen since it was promoted: $cleanSince clean run(s), the latest on tool version $ver"
     }
     return 'no run of its collector since it was promoted'
 }

@@ -141,6 +141,7 @@
         'Set-TPLedgerProposalState',
         'Get-TPLedgerProposalCandidates',
         'Get-TPLedgerPromotionOutcome',
+        'Resolve-TPRunLedgerPath',
         'Invoke-TPEvaluatorSafe',
         'Resolve-TPDns',
         'Resolve-TPTenantId',

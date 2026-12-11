@@ -188,11 +188,7 @@ if ($isLedger) {
     foreach ($f in 'Get-TPCodeReviewSource.ps1', 'ConvertTo-TPAIProposalPayload.ps1') { . (Join-Path $root 'AI' $f) }
     $hashFile = { param([string] $p) [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($p))).Replace('-', '').ToLowerInvariant() }
     try {
-        $lp = if ($LedgerPath) { $LedgerPath } else { Get-TPRunLedgerDefaultPath }
-        if (Test-TPEntryPathTraversal -Path $lp) { throw "LedgerPath rejected: contains a '..' traversal segment." }
-        $lp = [System.IO.Path]::GetFullPath($lp)
-        $repoPrefix = [System.IO.Path]::GetFullPath($root).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-        if ($lp.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "The ledger file is inside the repository folder. Keep it outside (default: $(Get-TPRunLedgerDefaultPath))." }
+        $lp = Resolve-TPRunLedgerPath -Path $LedgerPath -RepoRoot $root
         if (-not (Test-Path -LiteralPath $lp -PathType Leaf)) { throw "No run ledger at $lp. Build it first with Invoke-TPRunLedger.ps1." }
         $ledgerHash = & $hashFile $lp
         $ledger = Read-TPRunLedger -Path $lp
@@ -268,14 +264,17 @@ if ($isLedger) {
     $kept = @($results | ForEach-Object { $r = $_; @($r.Items) | ForEach-Object { [ordered]@{ Item = $_; Model = $r.Model } } })
     $ledgerNote = ''
     if ($kept.Count -gt 0) {
+        # Recorded in memory first, so the file is re-hashed directly before the
+        # save. The ledger script takes no lock, so an Update landing between the
+        # two is still possible; the window is the one save.
+        foreach ($k in $kept) {
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $k.Item.FingerprintId -Model $k.Model -Proposal ([ordered]@{
+                    CauseClass = $k.Item.CauseClass; Hypothesis = $k.Item.Hypothesis; NextCheck = $k.Item.NextCheck; Evidence = $k.Item.Evidence; Confidence = $k.Item.Confidence })
+        }
         if ((& $hashFile $lp) -ne $ledgerHash) {
             $ledgerNote = 'The ledger changed while the model answered, so no proposal was written to it. Run the pass again.'
             $exit = [math]::Max($exit, 3)
         } else {
-            foreach ($k in $kept) {
-                $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $k.Item.FingerprintId -Model $k.Model -Proposal ([ordered]@{
-                        CauseClass = $k.Item.CauseClass; Hypothesis = $k.Item.Hypothesis; NextCheck = $k.Item.NextCheck; Evidence = $k.Item.Evidence; Confidence = $k.Item.Confidence })
-            }
             Save-TPRunLedger -Ledger $ledger -Path $lp
             $ledgerNote = "$($kept.Count) proposal(s) were recorded in the ledger as Proposed."
         }
