@@ -89,7 +89,10 @@ function Get-TPAIErrorClass {
     param([AllowNull()] [AllowEmptyString()] [string] $Message)
     $m = [string]$Message
     switch -Regex ($m) {
-        # A missing cmdlet, in PowerShell 7's wording ("as a name of a cmdlet"),
+        # A missing cmdlet. Collectors now word it through Format-TPMissingCmdletMessage
+        # ("<cmdlet> is not available in the <session> session."); the other
+        # wordings below are kept for results files written before that.
+        # In PowerShell 7's wording ("as a name of a cmdlet"),
         # Windows PowerShell 5.1's ("as the name of a cmdlet") or the collectors'
         # own guard when Get-Command finds nothing ("<cmdlet> is not available in
         # the Exchange Online session.", "... from the Exchange Online session.",
