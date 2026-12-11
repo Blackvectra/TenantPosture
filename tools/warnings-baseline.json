@@ -15,14 +15,9 @@
       "Reason": "The stub Exchange module exports no read cmdlet; Register-TPExoSessionGap names the common cause once."
     },
     {
-      "Match": "^The term 'Get-[A-Za-z0-9]+' is not recognized as a name of a cmdlet, function, script file, or executable program\\.",
-      "Count": 29,
-      "Reason": "The stub Exchange module exports no read cmdlet, so each Exchange and Defender section that calls one directly fails on its own (22 Exchange, 7 Defender)."
-    },
-    {
-      "Match": "^Get-[A-Za-z0-9]+ is not available (in|from) (the Exchange Online|this) session\\.$",
-      "Count": 7,
-      "Reason": "The same missing stub cmdlets, reported by the sections that check for the cmdlet before calling it (5 Exchange, 2 Defender)."
+      "Match": "^Get-[A-Za-z0-9]+ is not available in the Exchange Online session\\.$",
+      "Count": 36,
+      "Reason": "The stub Exchange module exports no read cmdlet, so each Exchange (27) and Defender (9) section fails on its own, in the one wording of Format-TPMissingCmdletMessage."
     }
   ]
 }

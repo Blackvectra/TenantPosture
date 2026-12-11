@@ -206,7 +206,7 @@ function Invoke-TPCollectDistributionLists {
     $fail = {
         param([string] $Section, $ErrorRecord)
         $status[$Section] = 'Failed'
-        $msg = [string]$ErrorRecord.Exception.Message
+        $msg = Get-TPErrorRecordMessage -ErrorRecord $ErrorRecord -Session ExchangeOnline
         if ($msg.Length -gt 1500) { $msg = $msg.Substring(0, 1500) }
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
             Register-TPException -Source "EXO-DistributionLists-$Section" -Message $msg
@@ -225,7 +225,7 @@ function Invoke-TPCollectDistributionLists {
                 $d.BypassInputs.Source.AcceptedDomains = 'Reused EXO-MailboxConfig'
             } else {
                 $adCmd = (Get-TPExoCommand -Name 'Get-AcceptedDomain' -Session ExchangeOnline).Command
-                if (-not $adCmd) { throw 'Get-AcceptedDomain is not available in the Exchange Online session.' }
+                if (-not $adCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-AcceptedDomain' -Session ExchangeOnline) }
                 $domains = @(@(Invoke-TPDlRead -Command $adCmd -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats) |
                     ForEach-Object { ([string](Get-TPObjectField -Item $_ -Key 'DomainName' -Default '')).ToLowerInvariant() } | Where-Object { $_ })
                 $d.BypassInputs.Source.AcceptedDomains = 'Read'
@@ -241,7 +241,7 @@ function Invoke-TPCollectDistributionLists {
         $rawLists = [System.Collections.Generic.List[object]]::new()   # @{ Object; Kind }
         try {
             $dgCmd = (Get-TPExoCommand -Name 'Get-DistributionGroup' -Session ExchangeOnline).Command
-            if (-not $dgCmd) { throw 'Get-DistributionGroup is not available in the Exchange Online session.' }
+            if (-not $dgCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-DistributionGroup' -Session ExchangeOnline) }
             foreach ($g in @(Invoke-TPDlRead -Command $dgCmd -Parameters @{ ResultSize = 'Unlimited' } -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)) {
                 $t = [string](Get-TPObjectField -Item $g -Key 'RecipientTypeDetails' -Default '')
                 $rawLists.Add(@{ Object = $g; Kind = $(if ($t -match 'SecurityGroup') { 'MailEnabledSecurity' } elseif ($t -match 'RoomList') { 'RoomList' } else { 'Distribution' }) })
@@ -250,7 +250,7 @@ function Invoke-TPCollectDistributionLists {
         } catch { & $fail 'Lists' $_ }
         try {
             $ddCmd = (Get-TPExoCommand -Name 'Get-DynamicDistributionGroup' -Session ExchangeOnline).Command
-            if (-not $ddCmd) { throw 'Get-DynamicDistributionGroup is not available in the Exchange Online session.' }
+            if (-not $ddCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-DynamicDistributionGroup' -Session ExchangeOnline) }
             foreach ($g in @(Invoke-TPDlRead -Command $ddCmd -Parameters @{ ResultSize = 'Unlimited' } -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)) {
                 $rawLists.Add(@{ Object = $g; Kind = 'Dynamic' })
             }
@@ -341,7 +341,7 @@ function Invoke-TPCollectDistributionLists {
                         $raw = @(Invoke-TPDlRead -Command $recipCmd -Parameters @{ RecipientPreviewFilter = $filter; ResultSize = ($cap + 1) } -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)
                     } else { throw 'Neither Get-DynamicDistributionGroupMember nor Get-Recipient is available in the Exchange Online session.' }
                 } else {
-                    if (-not $memberCmd) { throw 'Get-DistributionGroupMember is not available in the Exchange Online session.' }
+                    if (-not $memberCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-DistributionGroupMember' -Session ExchangeOnline) }
                     $raw = @(Invoke-TPDlRead -Command $memberCmd -Parameters @{ Identity = $identity; ResultSize = ($cap + 1) } -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)
                 }
                 # The service may ignore -ResultSize, so the bound is enforced here too.
@@ -363,7 +363,7 @@ function Invoke-TPCollectDistributionLists {
                 $anyMemberFailed = $true
                 $stats.ListsMembersFailed++
                 $row.MemberStatus = 'Failed'
-                $m = [string]$_.Exception.Message
+                $m = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 $row.MemberError = $(if ($m.Length -gt 300) { $m.Substring(0, 300) } else { $m })
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'EXO-DistributionLists-Members' -Message ("[$primary] " + $row.MemberError)
@@ -383,7 +383,7 @@ function Invoke-TPCollectDistributionLists {
         # what make a bypass broad or narrow, so this reads the rules itself.
         try {
             $trCmd = (Get-TPExoCommand -Name 'Get-TransportRule' -Session ExchangeOnline).Command
-            if (-not $trCmd) { throw 'Get-TransportRule is not available in the Exchange Online session.' }
+            if (-not $trCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-TransportRule' -Session ExchangeOnline) }
             $allRules = @(Invoke-TPDlRead -Command $trCmd -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)
             $stats.TransportRulesTotal = $allRules.Count
             $tr = [System.Collections.Generic.List[object]]::new()
@@ -437,7 +437,7 @@ function Invoke-TPCollectDistributionLists {
                 $d.BypassInputs.Source.ConnectionFilter = 'Reused EXO-ConnectionFilter'
             } else {
                 $cfCmd = (Get-TPExoCommand -Name 'Get-HostedConnectionFilterPolicy' -Session ExchangeOnline).Command
-                if (-not $cfCmd) { throw 'Get-HostedConnectionFilterPolicy is not available in the Exchange Online session.' }
+                if (-not $cfCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-HostedConnectionFilterPolicy' -Session ExchangeOnline) }
                 $cfRows = @(@(Invoke-TPDlRead -Command $cfCmd -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats) | ForEach-Object {
                     [ordered]@{
                         Name        = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
@@ -463,18 +463,18 @@ function Invoke-TPCollectDistributionLists {
                 $d.BypassInputs.Source.AntiSpam = 'Reused EXO-MailboxConfig'
             } else {
                 $hcCmd = (Get-TPExoCommand -Name 'Get-HostedContentFilterPolicy' -Session ExchangeOnline).Command
-                if (-not $hcCmd) { throw 'Get-HostedContentFilterPolicy is not available in the Exchange Online session.' }
+                if (-not $hcCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-HostedContentFilterPolicy' -Session ExchangeOnline) }
                 $policies = @(Invoke-TPDlRead -Command $hcCmd -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)
                 # The rules say which custom policies apply to anyone. A failed rules read is recorded
                 # and leaves 'in force' unknown; it does not fail the section.
                 try {
                     $hrCmd = (Get-TPExoCommand -Name 'Get-HostedContentFilterRule' -Session ExchangeOnline).Command
-                    if (-not $hrCmd) { throw 'Get-HostedContentFilterRule is not available in the Exchange Online session.' }
+                    if (-not $hrCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-HostedContentFilterRule' -Session ExchangeOnline) }
                     $rulesRaw = @(Invoke-TPDlRead -Command $hrCmd -Retries $ThrottleRetries -BaseDelaySeconds $ThrottleBaseDelaySeconds -Stats $stats)
                     $rulesRead = $true
                 } catch {
                     if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                        Register-TPException -Source 'EXO-DistributionLists-AntiSpamRules' -Message ([string]$_.Exception.Message)
+                        Register-TPException -Source 'EXO-DistributionLists-AntiSpamRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                     }
                 }
                 $d.BypassInputs.Source.AntiSpam = 'Read'
@@ -523,10 +523,10 @@ function Invoke-TPCollectDistributionLists {
         }
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            Register-TPException -Source 'EXO-DistributionLists' -Message ([string]$_.Exception.Message)
+            Register-TPException -Source 'EXO-DistributionLists' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'EXO-DistributionLists' -Status 'Failed' -Note ([string]$_.Exception.Message)
+            Register-TPCoverage -Family 'EXO-DistributionLists' -Status 'Failed' -Note (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
     }
 
