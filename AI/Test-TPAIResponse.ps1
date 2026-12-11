@@ -60,7 +60,7 @@ function Test-TPAIResponse {
     $out = [ordered]@{ Valid = $false; Error = $null; Items = @(); Rejected = @(); MetricsNotCollected = @() }
     if ([string]::IsNullOrWhiteSpace($Text)) { $out.Error = 'empty response'; return $out }
     try { $doc = $Text | ConvertFrom-Json -AsHashtable -Depth 20 -ErrorAction Stop } catch { $out.Error = 'response is not JSON'; return $out }
-    if ($doc -isnot [System.Collections.IDictionary] -or -not $doc.Contains('items') -or $doc['items'] -isnot [System.Collections.IList]) {
+    if ($doc -isnot [System.Collections.IDictionary] -or -not (Test-TPFieldPresent -Item $doc -Key 'items') -or $doc['items'] -isnot [System.Collections.IList]) {
         $out.Error = 'response does not match the schema (no items list)'; return $out
     }
     $refs = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Build.Evidence.Keys))

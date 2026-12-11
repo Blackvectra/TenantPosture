@@ -69,7 +69,7 @@ function Get-TPWebLogoOrigin {
     }
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
     try { $data = Import-PowerShellDataFile -LiteralPath $file -ErrorAction Stop } catch { return '' }
-    $logo = if ($data -is [System.Collections.IDictionary] -and $data.Contains('LogoUrl')) { [string]$data['LogoUrl'] } else { '' }
+    $logo = [string](Get-TPObjectField -Item $data -Key 'LogoUrl' -Default '')
     # The same rule the run listing applies to a results file's Brand (an absolute https URL, or nothing).
     return (ConvertTo-TPWebImageOrigin -Url $logo)
 }
@@ -321,7 +321,7 @@ function Start-TPWebServer {
             # reaches the socket, not the key. After the Host rule, so a rebinding
             # page is still refused as one; before every route.
             $query = $WebEvent.Query
-            $queryKey = if ($query -is [System.Collections.IDictionary] -and $query.Contains('key')) { [string]$query['key'] } else { '' }
+            $queryKey = [string](Get-TPObjectField -Item $query -Key 'key' -Default '')
             $key = Test-TPWebGuiKey -CookieHeader (Get-PodeHeader -Name 'Cookie') -QueryKey $queryKey `
                 -Path $WebEvent.Path -Expected $cfg.GuiKey -CookieName $cfg.KeyCookie
             if (-not $key.Allowed) {

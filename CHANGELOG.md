@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **[Refactor] The inline `.Contains` reads on dictionaries now go through the shared readers.** Fifteen sites called `.Contains` directly on a value they had tested as `IDictionary`. A generic `Dictionary` implements `IDictionary.Contains` only explicitly, so each of those calls threw on one. Every input these sites receive today is a hashtable or `[ordered]` dictionary, so no verdict or view changes; the defect was latent. They now call the shared readers in `Lib/Get-TPObjectField.ps1`:
+  - `Get-TPObjectField` for value reads:
+    - `Lib/Get-TPBaseline.ps1`, three: run coverage, raw data, and sign-in coverage;
+    - `Lib/Get-TPChangeImpact.ps1`, two: the `Get-TPChangeImpactRaw` lookup and the account-risk catalog;
+    - `Lib/Get-TPSignInEffectiveness.ps1`;
+    - `Lib/Get-TPConditionalAccessView.ps1`. Its two branches for a dictionary and an object are now one;
+    - `Lib/Start-TPWebServer.ps1`, two: the branding logo and the viewer's `key` query value;
+    - `tools/Invoke-TPBaselineValidation.ps1`, three.
+  - `Test-TPFieldPresent` for presence checks:
+    - `AI/Test-TPAIResponse.ps1`, the response's `items` field;
+    - `Collectors/EXO/Invoke-TPCollectEXOMailboxConfig.ps1`, `IPAllowListReturned`;
+    - `Lib/Get-TPBaselinePlan.ps1`, an approved exception;
+    - the baseline-validation tool's contract check. There it also corrects a field present with a `$null` value on an object row, which used to be reported as missing; it now dot-sources `Lib/Get-TPObjectField.ps1`, because `Test-TPFieldPresent` is not exported.
+
+  `TP.ObjectField.Tests.ps1` pins `Get-TPChangeImpactRaw` for a hashtable, an object and a generic `Dictionary`. The generic case fails on the old code.
+
+  Left as they are:
+  - `TenantPosture.psm1`'s brand check, which runs before `Lib/` is loaded;
+  - `tools/Invoke-TPTestGate.ps1`'s own reader, which judges the module without loading it;
+  - `Get-TPNestedProperty` and `Test-TPSectionCollected`, which are listed exceptions in the presence guard;
+  - three private readers whose result shape differs from the shared readers: `Get-TPAIFieldValue` and `Get-TPMcpField` return an array without unrolling it, and `Get-TPRemediationRoadmap` has a fallback for when the helper is not loaded.
+
 - **[Docs] Every pull request checks README.md and lists the documents that name what it changed.** New `tools/Find-TPAffectedDoc.ps1 -Base <base branch>` collects the changed file names, functions, parameters (as `-Name`), control IDs (from `Config/controls.json`, so no second ID pattern) and permission names (`X.Read.Y`) from the branch's diff against its merge base, then lists `README.md` and every tracked Markdown file that names one, with the lines and whether the branch already changed it. A file that names only a changed file is listed with `-IncludeFileOnly`, because hub files such as `Invoke-TPAssessment.ps1` are named in most documents. It searches and decides nothing: each listed file is still read against the code. `CLAUDE.md` ("Documentation maintenance"), the pull request template and `CONTRIBUTING.md` now name it in place of a hand grep, and the rule names permissions and `README.md` explicitly. New suite `TP.AffectedDoc.Tests.ps1` pins the terms, the control-ID bounds, that `README.md` is always listed and one run against a real git repository.
 - **[Feature] A development-time review of the evaluators by the Claude API (`tools/Invoke-TPCodeReview.ps1`, `docs/TP-AI-CODE-REVIEW.md`).** It sends tracked repository source only, never a results file or client data, through the Message Batches API. Each request covers one evaluator function with its catalog entries, its collector, the helpers it calls and the tests that name its controls (in the `It` block or in an enclosing `Describe` or `Context` title). The model judges the function against the control's intent, the Honesty Principles and the PowerShell pitfalls and answers in a closed schema.
   - **Actions.** `-Action Plan` (the default) builds every request, the manifest of files sent (path, git blob id, bytes, HEAD) and a worst-case and expected cost, and sends nothing. `Submit` sends one batch only under `-MaxCostUsd`. `Collect` validates the results, writes `findings.json` and `report.md`, and deletes the batch unless `-KeepBatch` (batch data is otherwise kept 29 days).

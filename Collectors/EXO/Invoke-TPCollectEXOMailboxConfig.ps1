@@ -544,7 +544,7 @@ function Invoke-TPCollectEXOConnectionFilter {
                 IPAllowList     = @(@(Get-TPObjectField -Item $_ -Key 'IPAllowList' -Default @()) | ForEach-Object { [string]$_ })
                 # EXO-10.3 (CIS 2.1.12): an empty list above is also what an
                 # omitted property reads as, so record whether it was returned.
-                IPAllowListReturned = ($null -ne $_ -and $_.PSObject.Properties.Name -contains 'IPAllowList') -or ($_ -is [System.Collections.IDictionary] -and $_.Contains('IPAllowList'))
+                IPAllowListReturned = Test-TPFieldPresent -Item $_ -Key 'IPAllowList'
                 IPBlockList     = @(@(Get-TPObjectField -Item $_ -Key 'IPBlockList' -Default @()) | ForEach-Object { [string]$_ })
                 EnableSafeList  = Get-TPObjectField -Item $_ -Key 'EnableSafeList' -Default $null
             }
