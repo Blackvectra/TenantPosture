@@ -218,6 +218,66 @@ function Get-ConnectionInformation {
         }
     }
 
+    Context 'The run log (Lib/Write-TPRunEvent.ps1): how the run went, and nothing of the tenant' {
+        BeforeAll {
+            $script:RunLogFiles = @(Get-ChildItem -LiteralPath $script:Out -Filter 'run-*.jsonl' -ErrorAction SilentlyContinue)
+            $script:RunLogText = if ($script:RunLogFiles.Count -eq 1) { Get-Content -LiteralPath $script:RunLogFiles[0].FullName -Raw } else { '' }
+            $script:RunEvents = @($script:RunLogText -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable })
+        }
+        It 'writes one run log next to the results, opening with run.start and closing with run.end' {
+            $script:RunLogFiles.Count | Should -Be 1
+            $script:RunEvents[0].event  | Should -Be 'run.start'
+            $script:RunEvents[-1].event | Should -Be 'run.end'
+            $script:RunEvents[0].data.settings.NonInteractive | Should -BeTrue
+            @($script:RunEvents[0].data.settings.Skipped) | Should -Contain 'SkipDNS'
+        }
+        It 'run.end records the exit code the process ended with, and a completed run' {
+            $end = $script:RunEvents[-1].data
+            $end.exitCode | Should -Be $script:ExitCode
+            $end.outcome  | Should -Be 'Completed'
+            $end.findings | Should -Be @($script:Results.Findings).Count
+        }
+        It 'pairs every collector.start with a collector.end, and every phase.start with a phase.end' {
+            $starts = @($script:RunEvents | Where-Object { $_.event -eq 'collector.start' } | ForEach-Object { $_.data.label })
+            $ends   = @($script:RunEvents | Where-Object { $_.event -eq 'collector.end' } | ForEach-Object { $_.data.label })
+            $starts.Count | Should -BeGreaterThan 0
+            $ends | Should -Be $starts
+            @($script:RunEvents | Where-Object { $_.event -eq 'phase.end' } | ForEach-Object { $_.data.phase }) | Should -Be @('connect', 'collect', 'evaluate', 'publish')
+        }
+        It 'records the refused Conditional Access read as a failed collector with its 403' {
+            $ca = @($script:RunEvents | Where-Object { $_.event -eq 'collector.end' -and $_.data.label -eq 'Conditional Access policies' })
+            $ca.Count | Should -Be 1
+            $ca[0].data.outcome | Should -Be 'Failed'
+            @($ca[0].data.coverage | Where-Object { $_.family -eq 'AAD-CAPolicies' -and $_.status -eq 'Failed' }).Count | Should -Be 1
+            $ca[0].data.graph.failedByStatus['403'] | Should -BeGreaterThan 0
+            # Where the failure was registered, by source name only.
+            @($ca[0].data.exceptionSources.Keys).Count | Should -BeGreaterThan 0
+            $ca[0].data.Keys | Should -Not -Contain 'message'
+        }
+        It 'counts every Graph request the run sent and names the loaded service modules' {
+            $end = $script:RunEvents[-1].data
+            $end.graph.requests | Should -BeGreaterThan 0
+            $collectorRequests = (@($script:RunEvents | Where-Object { $_.event -eq 'collector.end' } | ForEach-Object { [int]$_.data.graph.requests }) | Measure-Object -Sum).Sum
+            $collectorRequests | Should -BeLessOrEqual $end.graph.requests
+            $connect = @($script:RunEvents | Where-Object { $_.event -eq 'phase.end' -and $_.data.phase -eq 'connect' })[0].data
+            $connect.services.Graph | Should -BeTrue
+            $connect.modules.Keys | Should -Contain 'Microsoft_Graph_Authentication'
+        }
+        It 'the results file names its run log and run ID, so each is found from the other' {
+            $script:Results.Metadata.RunLog | Should -Be $script:RunLogFiles[0].Name
+            $script:Results.Metadata.RunId  | Should -Be $script:RunEvents[0].runId
+        }
+        It 'carries no tenant name, tenant ID, account or exception text' {
+            $script:RunLogText | Should -Not -Match 'golden|example|60d1|@'
+            # No token or credential shape: a JWT, a bearer header, a thumbprint.
+            $script:RunLogText | Should -Not -Match 'eyJ[A-Za-z0-9_-]{10,}|Bearer\s|Authorization\s*:|\b[0-9A-Fa-f]{40}\b'
+            foreach ($e in @($script:Results.Exceptions)) {
+                $msg = [string]$e['Message']
+                if ($msg.Length -ge 12) { $script:RunLogText.Contains($msg) | Should -BeFalse }
+            }
+        }
+    }
+
     Context 'Invariant 1: the Critical count is Critical-severity Gaps only (#295)' {
         It 'every number the HTML summary labels Critical equals the Critical Gap control count' {
             & $script:Invariant 'CriticalTile' {
