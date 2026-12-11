@@ -151,7 +151,6 @@ function Get-TPRunSummary {
         Platform      = [string](Get-TPRunEventField $start 'platform' '')
         Mode          = [string](Get-TPRunEventField $start 'mode' '')
         Authentication = $(if ($settings.Contains('Authentication')) { [string]$settings['Authentication'] } else { '' })
-        FromResults   = ($settings.Contains('FromResults') -and $settings['FromResults'] -eq $true)
         Ended         = ($null -ne $end)
         Outcome       = $(if ($end) { [string](Get-TPRunEventField $end 'outcome' '') } else { 'Interrupted' })
         ExitCode      = $(if ($end) { Get-TPRunEventField $end 'exitCode' $null } else { $null })
@@ -288,6 +287,7 @@ function Save-TPRunLedger {
         [Parameter(Mandatory)] [string] $Path
     )
     $dir = Split-Path -Parent $Path
+    # New-Item has no -LiteralPath; its -Path is not wildcard-expanded, and the guard reads it literally.
     if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop }
     $Ledger.updated = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
     $json = $Ledger | ConvertTo-Json -Depth 20

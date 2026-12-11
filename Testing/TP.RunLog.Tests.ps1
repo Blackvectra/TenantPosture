@@ -261,6 +261,14 @@ Describe 'Invoke-TPAssessment.ps1 writes the run log around the run' {
         @(Get-Calls $script:Ast 'Start-TPRunLog').Count | Should -Be 1
         @(Get-Calls $script:MainTry.Body 'Start-TPRunLog').Count | Should -Be 1
     }
+    It 'writes no log on a -FromResults republish, which collects nothing and must write nothing when refused (F302)' {
+        $call = @(Get-Calls $script:MainTry.Body 'Start-TPRunLog')[0]
+        $if = $call.Parent
+        while ($if -and $if -isnot [System.Management.Automation.Language.IfStatementAst]) { $if = $if.Parent }
+        $if | Should -Not -BeNullOrEmpty
+        $if.Clauses[0].Item1.Extent.Text | Should -Be '-not $FromResults'
+        $if.ElseClause | Should -BeNullOrEmpty
+    }
     It 'ends the log in the finally, so a failed or stopped run still records how it ended' {
         @(Get-Calls $script:Ast 'Stop-TPRunLog').Count | Should -Be 1
         @(Get-Calls $script:MainTry.Finally 'Stop-TPRunLog').Count | Should -Be 1

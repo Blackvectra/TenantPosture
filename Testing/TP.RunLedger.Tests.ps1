@@ -29,9 +29,9 @@ Describe 'Run ledger' {
         . (Join-Path $script:RepoRoot 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1')
         $script:Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-ledger-' + [guid]::NewGuid().ToString('N'))
-        $null = New-Item -ItemType Directory -Path $script:Tmp
+        if (-not (Test-Path -LiteralPath $script:Tmp)) { $null = New-Item -ItemType Directory -Path $script:Tmp }
 
-        function New-RunDir { $d = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N')); $null = New-Item -ItemType Directory -Path $d; $d }
+        function New-RunDir { $d = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N')); if (-not (Test-Path -LiteralPath $d)) { $null = New-Item -ItemType Directory -Path $d }; $d }
 
         # Writes one run log through the real writer. Each collector is a hashtable:
         # Label, Outcome (Ok|Failed|Issues), Threw, Coverage (family -> status),
@@ -39,7 +39,7 @@ Describe 'Run ledger' {
         # -Ended:$false leaves the log as a killed run leaves it (no run.end).
         function New-RunLog {
             param([string] $Dir, [object[]] $Collectors = @(), [bool] $Ended = $true, [string] $Outcome = 'Completed',
-                [string] $Version = '4.14.3', [System.Collections.IDictionary] $Settings = [ordered]@{ Authentication = 'Interactive'; FromResults = $false },
+                [string] $Version = '4.14.3', [System.Collections.IDictionary] $Settings = [ordered]@{ Authentication = 'Interactive' },
                 [System.Collections.IDictionary] $EvaluateSources = [ordered]@{})
             $info = Start-TPRunLog -OutputPath $Dir -Mode 'Assessment' -ToolVersion $Version -Settings $Settings
             Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'collect' })
@@ -232,7 +232,7 @@ Describe 'Run ledger' {
 
     Context 'No tenant data' {
         It 'a tenant-shaped string handed to the run log never reaches the ledger or the issue text' {
-            $settings = [ordered]@{ Authentication = 'Interactive'; FromResults = $false; Note = 'admin@contoso.onmicrosoft.com' }
+            $settings = [ordered]@{ Authentication = 'Interactive'; Note = 'admin@contoso.onmicrosoft.com' }
             $tenantCa = @{ Label = $script:CA; Outcome = 'Failed'; Coverage = [ordered]@{ 'contoso.com' = 'Failed' }; Sources = [ordered]@{ '0b7e1a52-9c1d-4f6e-8a3b-2d5c7e9f1a04' = 1 } }
             $ledger = New-TPRunLedger
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($tenantCa) -Settings $settings))
