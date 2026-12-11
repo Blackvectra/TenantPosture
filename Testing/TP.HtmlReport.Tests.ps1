@@ -254,6 +254,66 @@ Describe 'Publish-TPAssessmentHTML end-to-end render' {
         }
     }
 
+    # The header's "Framework(s)" line must name every framework the report
+    # shows. With -Frameworks EssentialEight alone, no scored card is shown, and
+    # the line used to print the word "Frameworks" with nothing after it. The
+    # expected name is read from Config/frameworks.json, the one definition of a
+    # framework, never from the publisher.
+    Context 'Header names every framework shown' {
+
+        BeforeAll {
+            $defs = (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/frameworks.json') -Raw -Encoding utf8 |
+                ConvertFrom-Json).frameworks
+            $script:E8Name = [string]($defs | Where-Object Id -eq 'EssentialEight').FullName
+
+            # Returns the word ("Framework" or "Frameworks") and the value after it.
+            $script:HeaderOf = {
+                param([string]$Html)
+                $m = [regex]::Match($Html, '<span><strong>(Frameworks?)</strong>\s*([^<]*)</span>')
+                if (-not $m.Success) { return $null }
+                [pscustomobject]@{ Word = $m.Groups[1].Value; Value = $m.Groups[2].Value.Trim() }
+            }
+            $script:RenderWith = {
+                param([string[]]$Frameworks, [string]$Name)
+                $p = Join-Path $script:tmp $Name
+                Publish-TPAssessmentHTML -Metadata $script:metadata -Findings $script:findings `
+                    -Connections $script:connections -OutputPath $p -ClientName 'Contoso Ltd' `
+                    -Frameworks $Frameworks
+                Get-Content -LiteralPath $p -Raw
+            }
+        }
+
+        It 'the definition names Essential Eight (the oracle this context relies on)' {
+            $script:E8Name | Should -Not -BeNullOrEmpty
+        }
+
+        It 'Essential Eight alone: the header names it (was: "Frameworks" followed by nothing)' {
+            $h = & $script:HeaderOf (& $script:RenderWith @('EssentialEight') 'e8-only.html')
+            $h | Should -Not -BeNullOrEmpty -Because 'the header line must be present'
+            $h.Value | Should -Be ([System.Net.WebUtility]::HtmlEncode($script:E8Name))
+            $h.Word  | Should -Be 'Framework' -Because 'one framework is shown'
+        }
+
+        It 'Essential Eight with NIST: the header names both' {
+            $h = & $script:HeaderOf (& $script:RenderWith @('NIST', 'EssentialEight') 'e8-nist.html')
+            $h.Word  | Should -Be 'Frameworks'
+            $h.Value | Should -BeLike '*NIST SP 800-53 Rev 5*'
+            $h.Value | Should -BeLike ('*' + [System.Net.WebUtility]::HtmlEncode($script:E8Name) + '*')
+        }
+
+        It 'a definition without the Essential Eight name warns and shows the Id, never a blank line' {
+            Mock Get-TPFrameworkDefinitions -ModuleName TenantPosture { @() }
+            $p = Join-Path $script:tmp 'e8-nodef.html'
+            $w = $null
+            Publish-TPAssessmentHTML -Metadata $script:metadata -Findings $script:findings `
+                -Connections $script:connections -OutputPath $p -ClientName 'Contoso Ltd' `
+                -Frameworks @('EssentialEight') -WarningVariable w -WarningAction SilentlyContinue
+            $h = & $script:HeaderOf (Get-Content -LiteralPath $p -Raw)
+            $h.Value | Should -Be 'EssentialEight'
+            @($w | Where-Object { "$_" -like '*no name for EssentialEight*' }).Count | Should -Be 1 -Because 'the fallback must be reported, not silent'
+        }
+    }
+
     It 'leaks no object-stringification artifacts' {
         # These strings only appear when a hashtable/array is accidentally
         # interpolated instead of formatted — never in intentional report HTML.

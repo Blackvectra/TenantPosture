@@ -459,6 +459,22 @@ function Publish-TPAssessmentHTML {
         NIST  = @{Full='NIST SP 800-53 Rev 5';         Bg='#4c1d95'}
         CMMC  = @{Full='CMMC 2.0 Level 2';             Bg='#134e4a'}
     }
+    # Header "Framework(s)" line: every framework the report shows. A scored
+    # card takes its label from $fwMeta. Essential Eight has no scored card, so
+    # its name comes from Config/frameworks.json. A name that cannot be resolved
+    # is reported with a warning and shown as its Id, never left blank: an empty
+    # header line is the silent failure this guards against.
+    $hdrFw = [System.Collections.Generic.List[string]]::new()
+    foreach ($fw in $fwShow) { $hdrFw.Add([string]$fwMeta[$fw].Full) }
+    if ($showE8) {
+        $e8Def  = @(Get-TPFrameworkDefinitions) | Where-Object { $_.Id -eq 'EssentialEight' } | Select-Object -First 1
+        $e8Name = if ($e8Def) { [string]$e8Def.FullName } else { '' }
+        if ([string]::IsNullOrWhiteSpace($e8Name)) {
+            Write-Warning 'Publish-TPAssessmentHTML: Config/frameworks.json gives no name for EssentialEight; the report header shows its Id instead.'
+            $e8Name = 'EssentialEight'
+        }
+        $hdrFw.Add($e8Name)
+    }
     $fwHtml = ''
     foreach ($fw in $fwShow) {
         $fsc = $fwScores[$fw]; $col = scoreColor $fsc
@@ -1629,7 +1645,7 @@ th.nf-n{text-align:right}
         <span><strong>Tenant</strong> $tD</span>
         <span><strong>License Tier</strong> $(hx $tierLabel)</span>
         $(if($op){"<span><strong>Prepared by</strong> $op</span>"})
-        <span><strong>Framework$(if ($fwShow.Count -ne 1) { 's' })</strong> $(hx (($fwShow | ForEach-Object { $fwMeta[$_].Full }) -join ' · '))</span>
+        <span><strong>Framework$(if ($hdrFw.Count -ne 1) { 's' })</strong> $(hx ($hdrFw -join ' · '))</span>
       </div>
     </div>
     <div class="hdr-right">
