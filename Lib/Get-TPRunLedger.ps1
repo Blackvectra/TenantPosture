@@ -1,0 +1,468 @@
+#Requires -Version 7.0
+#
+# Get-TPRunLedger.ps1
+#
+# TenantPosture
+# Purpose: The run ledger: the tool's memory of how its runs went, built from
+#          run logs (Lib/Write-TPRunEvent.ps1) and kept in one JSON file outside
+#          the repository. Each run log adds a run summary and its
+#          fingerprints: deterministic names for a problem the run met (a
+#          collector that failed, a section that was not read, a Graph status,
+#          an exception source, a run that was interrupted). A fingerprint seen
+#          again counts up; one whose collector ran cleanly afterwards counts
+#          clean runs. Nothing here judges a tenant, files an issue or changes
+#          code: the owner promotes a fingerprint, which writes issue text to a
+#          file for the owner to review and post (ADR 0002, decision 6).
+#
+#          The ledger holds only what the run logs hold: code-defined names,
+#          statuses, counts, durations and versions. No tenant, account or
+#          exception text. A run log from any tenant adds to the same ledger.
+#
+# Data keys: consumes and sets none. Reads run-*.jsonl files; reads and writes
+#            the ledger file.
+# Graph scopes / cmdlets: none.
+
+# The ledger file's schema version. A ledger with a higher one is refused, not
+# rewritten in an older shape.
+$script:TPRunLedgerSchemaVersion = 1
+# How many run summaries and how many run IDs per fingerprint the ledger keeps.
+$script:TPRunLedgerMaxRuns = 500
+$script:TPRunLedgerMaxRunIds = 20
+
+# The ledger path: $env:TP_RUN_LEDGER, else the user's application-data folder.
+function Get-TPRunLedgerDefaultPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    if ($env:TP_RUN_LEDGER) { return [System.IO.Path]::GetFullPath($env:TP_RUN_LEDGER) }
+    $base = [Environment]::GetFolderPath('ApplicationData')
+    if (-not $base) { $base = Join-Path $HOME '.config' }
+    return (Join-Path $base 'TenantPosture' 'run-ledger.json')
+}
+
+# ConvertFrom-Json turns an ISO 8601 string into a DateTime, and [string] on a
+# DateTime drops the milliseconds and the zone (PowerShell 7.4 has no -DateKind).
+# Every time the run log and the ledger hold is put back to the one text form
+# the writer uses, UTC to the millisecond, so times sort and compare as written.
+function ConvertTo-TPRunTimeText {
+    [CmdletBinding()]
+    param([AllowNull()] $Value)
+    if ($Value -is [datetime]) {
+        return $Value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [cultureinfo]::InvariantCulture)
+    }
+    if ($Value -is [datetimeoffset]) {
+        return $Value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [cultureinfo]::InvariantCulture)
+    }
+    if ($Value -is [System.Collections.IDictionary]) {
+        foreach ($k in @($Value.Keys)) { $Value[$k] = ConvertTo-TPRunTimeText -Value $Value[$k] }
+        return $Value
+    }
+    if ($Value -is [System.Collections.IList] -and $Value -isnot [string]) {
+        for ($i = 0; $i -lt $Value.Count; $i++) { $Value[$i] = ConvertTo-TPRunTimeText -Value $Value[$i] }
+        # The comma keeps a one-element list from being unrolled on return.
+        return , $Value
+    }
+    return $Value
+}
+
+# Reads one run log. Tolerant of what a crash leaves: a line that is not JSON
+# (a half-written last line) or not a run event is counted and skipped, never
+# guessed at. Returns RunId (from the first event that carries one), FileName,
+# Events (in file order) and Skipped (lines not read).
+function Read-TPRunLogFile {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [string] $Path)
+
+    $events = [System.Collections.Generic.List[object]]::new()
+    $skipped = 0
+    # FileShare.ReadWrite: a run may still be writing it.
+    $fs = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $reader = [System.IO.StreamReader]::new($fs)
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if (-not $line.Trim()) { continue }
+            $e = $null
+            try { $e = $line | ConvertFrom-Json -AsHashtable -Depth 10 -ErrorAction Stop } catch { $e = $null }
+            if ($e -is [System.Collections.IDictionary] -and $e['event'] -is [string] -and $e['runId'] -is [string]) {
+                $events.Add((ConvertTo-TPRunTimeText -Value $e))
+            } else { $skipped++ }
+        }
+    } finally { $fs.Dispose() }
+    $runId = if ($events.Count -gt 0) { [string]$events[0]['runId'] } else { '' }
+    return [ordered]@{
+        RunId    = $runId
+        FileName = (Split-Path -Leaf $Path)
+        Events   = $events.ToArray()
+        Skipped  = $skipped
+    }
+}
+
+# A field of an event's data, or $Default when the event or field is absent.
+function Get-TPRunEventField {
+    [CmdletBinding()]
+    param([AllowNull()] $Event, [Parameter(Mandatory)] [string] $Key, $Default = $null)
+    if ($Event -isnot [System.Collections.IDictionary]) { return $Default }
+    $data = $Event['data']
+    if ($data -isnot [System.Collections.IDictionary] -or -not $data.Contains($Key)) { return $Default }
+    return $data[$Key]
+}
+
+# One run in a few fields: when, which versions, how it ended, how long it took
+# and each collector's duration and outcome. Outcome is run.end's, or
+# Interrupted when the log has no run.end; LastCollector then names the
+# collector that started and never ended.
+function Get-TPRunSummary {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Log)
+
+    $events = @($Log.Events)
+    $start = @($events | Where-Object { $_['event'] -eq 'run.start' }) | Select-Object -First 1
+    $end = @($events | Where-Object { $_['event'] -eq 'run.end' }) | Select-Object -Last 1
+    $settings = Get-TPRunEventField $start 'settings' @{}
+    if ($settings -isnot [System.Collections.IDictionary]) { $settings = @{} }
+
+    $collectors = [ordered]@{}
+    $open = [System.Collections.Generic.List[string]]::new()
+    $lastPhase = ''
+    foreach ($e in $events) {
+        switch ([string]$e['event']) {
+            'phase.start' { $lastPhase = [string](Get-TPRunEventField $e 'phase' '') }
+            'collector.start' { $open.Add([string](Get-TPRunEventField $e 'label' '')) }
+            'collector.end' {
+                $label = [string](Get-TPRunEventField $e 'label' '')
+                $null = $open.Remove($label)
+                $collectors[$label] = [ordered]@{
+                    Seconds = Get-TPRunEventField $e 'seconds' $null
+                    Outcome = [string](Get-TPRunEventField $e 'outcome' '')
+                }
+            }
+        }
+    }
+    $last = if ($events.Count -gt 0) { $events[-1] } else { $null }
+    $graph = Get-TPRunEventField $end 'graph' $null
+    return [ordered]@{
+        RunId         = [string]$Log.RunId
+        LogFile       = [string]$Log.FileName
+        StartedAt     = $(if ($start) { [string]$start['time'] } else { '' })
+        ToolVersion   = [string](Get-TPRunEventField $start 'toolVersion' '')
+        PowerShell    = [string](Get-TPRunEventField $start 'powershell' '')
+        Platform      = [string](Get-TPRunEventField $start 'platform' '')
+        Mode          = [string](Get-TPRunEventField $start 'mode' '')
+        Authentication = $(if ($settings.Contains('Authentication')) { [string]$settings['Authentication'] } else { '' })
+        Ended         = ($null -ne $end)
+        Outcome       = $(if ($end) { [string](Get-TPRunEventField $end 'outcome' '') } else { 'Interrupted' })
+        ExitCode      = $(if ($end) { Get-TPRunEventField $end 'exitCode' $null } else { $null })
+        Seconds       = $(if ($last) { $last['elapsed'] } else { $null })
+        LastPhase     = $lastPhase
+        LastCollector = $(if ($open.Count -gt 0) { $open[$open.Count - 1] } else { '' })
+        GraphRequests = $(if ($graph -is [System.Collections.IDictionary]) { $graph['requests'] } else { $null })
+        GraphFailed   = $(if ($graph -is [System.Collections.IDictionary]) { $graph['failed'] } else { $null })
+        Collectors    = $collectors
+        SkippedLines  = [int]$Log.Skipped
+    }
+}
+
+# The fingerprint ID: the kind and subject hashed, so the same problem gets the
+# same ID in every run, on every machine.
+function Get-TPRunFingerprintId {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [AllowEmptyString()] [string] $Subject)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$Kind|$Subject")) } finally { $sha.Dispose() }
+    return 'FP-' + ([System.BitConverter]::ToString($bytes, 0, 5) -replace '-', '').ToLowerInvariant()
+}
+
+# What a run log says went wrong, as fingerprints. Each has Id, Kind, Subject
+# and Collector (the collector step it belongs to, '' for the run as a whole),
+# so a later run that ran the same collector without it counts as clean.
+#   RunInterrupted   no run.end; Subject: the collector or phase it stopped in
+#   RunFailed        run.end outcome Failed; Subject: the last phase started
+#   CollectorFailed  a collector step's outcome was Failed
+#   CollectorThrew   a collector function threw past its own catch
+#   SectionFailed    a coverage family the step set to Failed
+#   SectionPartial   a coverage family the step set to Partial
+#   GraphStatus      Graph requests that failed with a status; Subject "<label>: <status>"
+#   ExceptionSource  an exception source the step or the evaluation registered
+function Get-TPRunFingerprints {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Log)
+
+    $found = [ordered]@{}
+    $add = {
+        param([string] $Kind, [string] $Subject, [string] $Collector)
+        $id = Get-TPRunFingerprintId -Kind $Kind -Subject $Subject
+        if (-not $found.Contains($id)) {
+            $found[$id] = [ordered]@{ Id = $id; Kind = $Kind; Subject = $Subject; Collector = $Collector }
+        }
+    }
+    foreach ($e in @($Log.Events)) {
+        $name = [string]$e['event']
+        if ($name -eq 'collector.end') {
+            $label = [string](Get-TPRunEventField $e 'label' '')
+            if ((Get-TPRunEventField $e 'outcome' '') -eq 'Failed') { & $add 'CollectorFailed' $label $label }
+            if ((Get-TPRunEventField $e 'threw' $false) -eq $true) { & $add 'CollectorThrew' $label $label }
+            foreach ($c in @(Get-TPRunEventField $e 'coverage' @())) {
+                if ($c -isnot [System.Collections.IDictionary]) { continue }
+                switch ([string]$c['status']) {
+                    'Failed'  { & $add 'SectionFailed' ([string]$c['family']) $label }
+                    'Partial' { & $add 'SectionPartial' ([string]$c['family']) $label }
+                }
+            }
+            $graph = Get-TPRunEventField $e 'graph' $null
+            if ($graph -is [System.Collections.IDictionary] -and $graph['failedByStatus'] -is [System.Collections.IDictionary]) {
+                foreach ($s in @($graph['failedByStatus'].Keys)) { & $add 'GraphStatus' "${label}: $s" $label }
+            }
+            $sources = Get-TPRunEventField $e 'exceptionSources' $null
+            if ($sources -is [System.Collections.IDictionary]) {
+                foreach ($s in @($sources.Keys)) { & $add 'ExceptionSource' ([string]$s) $label }
+            }
+        } elseif ($name -eq 'phase.end' -and (Get-TPRunEventField $e 'phase' '') -eq 'evaluate') {
+            $sources = Get-TPRunEventField $e 'exceptionSources' $null
+            if ($sources -is [System.Collections.IDictionary]) {
+                foreach ($s in @($sources.Keys)) { & $add 'ExceptionSource' ([string]$s) '' }
+            }
+        }
+    }
+    $summary = Get-TPRunSummary -Log $Log
+    if (-not $summary.Ended) {
+        $where = if ($summary.LastCollector) { $summary.LastCollector } elseif ($summary.LastPhase) { "phase $($summary.LastPhase)" } else { 'before the first phase' }
+        & $add 'RunInterrupted' $where ''
+    } elseif ($summary.Outcome -eq 'Failed') {
+        & $add 'RunFailed' $(if ($summary.LastPhase) { "phase $($summary.LastPhase)" } else { 'before the first phase' }) ''
+    }
+    return @($found.Values)
+}
+
+function New-TPRunLedger {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    $now = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
+    return [ordered]@{
+        schema       = $script:TPRunLedgerSchemaVersion
+        created      = $now
+        updated      = $now
+        runs         = [System.Collections.Generic.List[object]]::new()
+        fingerprints = [ordered]@{}
+    }
+}
+
+# Reads the ledger, or returns a new one when the file does not exist. Throws
+# on a file that is not a ledger, or a ledger of a newer schema, rather than
+# overwrite what it cannot read.
+function Read-TPRunLedger {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [string] $Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return New-TPRunLedger }
+    $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -Depth 20 -ErrorAction Stop
+    $raw = ConvertTo-TPRunTimeText -Value $raw
+    # -and and -or have equal precedence in PowerShell: the grouping is explicit.
+    if (($raw -isnot [System.Collections.IDictionary]) -or (($raw['schema'] -isnot [long]) -and ($raw['schema'] -isnot [int]))) {
+        throw "$(Split-Path -Leaf $Path) is not a run ledger."
+    }
+    if ([int]$raw['schema'] -gt $script:TPRunLedgerSchemaVersion) {
+        throw "$(Split-Path -Leaf $Path) was written by a newer version of the tool (schema $($raw['schema'])); it is left unchanged."
+    }
+    $ledger = New-TPRunLedger
+    $ledger.created = [string]$raw['created']
+    $ledger.updated = [string]$raw['updated']
+    foreach ($r in @($raw['runs'])) { if ($r -is [System.Collections.IDictionary]) { $ledger.runs.Add($r) } }
+    if ($raw['fingerprints'] -is [System.Collections.IDictionary]) {
+        foreach ($k in @($raw['fingerprints'].Keys)) { $ledger.fingerprints[$k] = $raw['fingerprints'][$k] }
+    }
+    return $ledger
+}
+
+# Writes the ledger through a temporary file in the same folder, then replaces
+# the old one, so an interrupted write never leaves half a ledger.
+function Save-TPRunLedger {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger,
+        [Parameter(Mandatory)] [string] $Path
+    )
+    $dir = Split-Path -Parent $Path
+    # New-Item has no -LiteralPath; its -Path is not wildcard-expanded, and the guard reads it literally.
+    if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop }
+    $Ledger.updated = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
+    $json = $Ledger | ConvertTo-Json -Depth 20
+    $tmp = "$Path.tmp-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        [System.IO.File]::WriteAllText($tmp, $json, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop
+        # The run log's permissions: readable by the operator only.
+        if (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue) { Set-TPSensitiveFileAcl -Path $Path }
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# Adds one run log to the ledger, in place. A run already in the ledger (same
+# run ID) is not added twice. Returns Added, and the fingerprint IDs that are
+# New, Recurring (seen before) and Clean (seen before, and this run ran their
+# collector, or ended, without them).
+# Logs are meant to be added oldest first; Invoke-TPRunLedger.ps1 sorts them.
+function Add-TPRunLogToLedger {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Log
+    )
+
+    $result = [ordered]@{ Added = $false; RunId = [string]$Log.RunId; New = @(); Recurring = @(); Clean = @() }
+    if (-not $Log.RunId) { return $result }
+    if (@($Ledger.runs | Where-Object { [string]$_['RunId'] -eq $Log.RunId }).Count -gt 0) { return $result }
+
+    $summary = Get-TPRunSummary -Log $Log
+    $prints = @(Get-TPRunFingerprints -Log $Log)
+    $seenNow = @{}
+    $new = [System.Collections.Generic.List[string]]::new()
+    $recurring = [System.Collections.Generic.List[string]]::new()
+    $clean = [System.Collections.Generic.List[string]]::new()
+
+    foreach ($p in $prints) {
+        $seenNow[$p.Id] = $true
+        if ($Ledger.fingerprints.Contains($p.Id)) {
+            $f = $Ledger.fingerprints[$p.Id]
+            $f['RunCount'] = [int]$f['RunCount'] + 1
+            $f['LastSeen'] = $summary.StartedAt
+            $f['LastToolVersion'] = $summary.ToolVersion
+            $f['CleanRunsSince'] = 0
+            $versions = [System.Collections.Generic.List[string]]::new()
+            foreach ($v in @($f['ToolVersions'])) { if ($v) { $versions.Add([string]$v) } }
+            if ($summary.ToolVersion -and -not $versions.Contains($summary.ToolVersion)) { $versions.Add($summary.ToolVersion) }
+            $f['ToolVersions'] = $versions.ToArray()
+            $ids = [System.Collections.Generic.List[string]]::new()
+            foreach ($r in @($f['RunIds'])) { if ($r) { $ids.Add([string]$r) } }
+            $ids.Add($summary.RunId)
+            while ($ids.Count -gt $script:TPRunLedgerMaxRunIds) { $ids.RemoveAt(0) }
+            $f['RunIds'] = $ids.ToArray()
+            $recurring.Add($p.Id)
+        } else {
+            $Ledger.fingerprints[$p.Id] = [ordered]@{
+                Id              = $p.Id
+                Kind            = $p.Kind
+                Subject         = $p.Subject
+                Collector       = $p.Collector
+                Status          = 'Open'
+                StatusNote      = ''
+                FirstSeen       = $summary.StartedAt
+                LastSeen        = $summary.StartedAt
+                RunCount        = 1
+                CleanRunsSince  = 0
+                LastCleanRun    = ''
+                FirstToolVersion = $summary.ToolVersion
+                LastToolVersion = $summary.ToolVersion
+                ToolVersions    = @($(if ($summary.ToolVersion) { $summary.ToolVersion }))
+                RunIds          = @($summary.RunId)
+            }
+            $new.Add($p.Id)
+        }
+    }
+
+    # A fingerprint this run did not show counts a clean run only when this run
+    # did what would have shown it: ran its collector, or (for a run-level one)
+    # ended. A run that skipped the collector says nothing about it.
+    foreach ($id in @($Ledger.fingerprints.Keys)) {
+        if ($seenNow.ContainsKey($id)) { continue }
+        $f = $Ledger.fingerprints[$id]
+        $col = [string]$f['Collector']
+        $ran = if ($col) { $summary.Collectors.Contains($col) } else { $summary.Ended }
+        if ($ran) {
+            $f['CleanRunsSince'] = [int]$f['CleanRunsSince'] + 1
+            $f['LastCleanRun'] = $summary.StartedAt
+            $f['LastCleanToolVersion'] = $summary.ToolVersion
+            $clean.Add($id)
+        }
+    }
+
+    $Ledger.runs.Add($summary)
+    while ($Ledger.runs.Count -gt $script:TPRunLedgerMaxRuns) { $Ledger.runs.RemoveAt(0) }
+    $result.Added = $true
+    $result.New = $new.ToArray()
+    $result.Recurring = $recurring.ToArray()
+    $result.Clean = $clean.ToArray()
+    return $result
+}
+
+# Marks a fingerprint Open, Promoted (the owner turned it into an issue) or
+# Dismissed (the owner judged it expected), with a note. A promoted or
+# dismissed fingerprint keeps counting.
+function Set-TPLedgerFingerprintStatus {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger,
+        [Parameter(Mandatory)] [ValidatePattern('^FP-[0-9a-f]{10}$')] [string] $FingerprintId,
+        [Parameter(Mandatory)] [ValidateSet('Open', 'Promoted', 'Dismissed')] [string] $Status,
+        [ValidateLength(0, 500)] [string] $Note = ''
+    )
+    if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
+    $f = $Ledger.fingerprints[$FingerprintId]
+    $f['Status'] = $Status
+    $f['StatusNote'] = ($Note -replace '[\x00-\x1F\x7F]+', ' ').Trim()
+    $f['StatusChanged'] = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
+}
+
+# What each fingerprint kind means, for the issue text and the listing.
+function Get-TPRunFingerprintKindText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Kind)
+    switch ($Kind) {
+        'RunInterrupted'  { 'The run stopped without its run.end event: it was killed, crashed or lost its host. Subject: the collector or phase it was in.' }
+        'RunFailed'       { 'The assessment''s main block threw and the run ended with a fatal exit code. Subject: the last phase it started.' }
+        'CollectorFailed' { 'A collector step ended Failed: it threw, or every section it set failed.' }
+        'CollectorThrew'  { 'A collector function threw past its own error handling.' }
+        'SectionFailed'   { 'A coverage family was set to Failed: the read behind it did not complete, so its controls are not assessed.' }
+        'SectionPartial'  { 'A coverage family was set to Partial: some of its reads did not complete.' }
+        'GraphStatus'     { 'Microsoft Graph requests from this collector failed with this HTTP status.' }
+        'ExceptionSource' { 'An exception was registered under this source. Its message is in the results file of the run, not in the ledger.' }
+        default           { 'Unknown kind.' }
+    }
+}
+
+# Issue text for one fingerprint, for the owner to review and post. Built from
+# the ledger only, so it carries no tenant data; it says so.
+function ConvertTo-TPLedgerIssueText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger,
+        [Parameter(Mandatory)] [ValidatePattern('^FP-[0-9a-f]{10}$')] [string] $FingerprintId
+    )
+    if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
+    $f = $Ledger.fingerprints[$FingerprintId]
+    $md = { param([string] $s) ConvertTo-TPMarkdownSafe -Value $s }
+    $sb = [System.Text.StringBuilder]::new()
+    $null = $sb.AppendLine("# Run ledger: $([string]$f['Kind']) — $(& $md ([string]$f['Subject']))")
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine((Get-TPRunFingerprintKindText -Kind ([string]$f['Kind'])))
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('| Field | Value |')
+    $null = $sb.AppendLine('|---|---|')
+    $rows = [ordered]@{
+        'Fingerprint'          = $FingerprintId
+        'Collector step'       = $(if ($f['Collector']) { [string]$f['Collector'] } else { '(the run as a whole)' })
+        'Runs that showed it'  = [string]$f['RunCount']
+        'First seen (UTC)'     = [string]$f['FirstSeen']
+        'Last seen (UTC)'      = [string]$f['LastSeen']
+        'Tool versions'        = (@($f['ToolVersions']) -join ', ')
+        'Clean runs since'     = [string]$f['CleanRunsSince']
+        'Recent run IDs'       = (@($f['RunIds']) | Select-Object -Last 5) -join ', '
+    }
+    foreach ($k in $rows.Keys) { $null = $sb.AppendLine("| $k | $(& $md ([string]$rows[$k])) |") }
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('## To investigate')
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('- Open the results file of a listed run (its `Metadata.RunId`) and read the `Exceptions` entries and the section statuses for this collector.')
+    $null = $sb.AppendLine('- Decide whether it is a defect in the tool, a permission or license the tenant lacks, or expected.')
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('_Drafted from the local run ledger (`Invoke-TPRunLedger.ps1`). It holds code-defined names, statuses, counts and versions only: no tenant, account or exception text. Nothing was filed automatically._')
+    return $sb.ToString()
+}
