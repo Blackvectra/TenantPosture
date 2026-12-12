@@ -193,6 +193,37 @@ function Get-TPRunScope {
     return 'Full'
 }
 
+# Whether a run read everything a view needs: Get-TPRunScope's run kind plus,
+# for a partial run, the given control ids its selection did not include and
+# the given raw-data keys it did not read (Metadata.ControlSelection
+# SelectedControlIds and RawDataKeys). A full run covers; a quick scan never
+# does (it evaluates Critical and High controls only); a partial run covers
+# only when nothing is missing. A selection that does not record its ids or
+# keys (an older file) misses all of them: what was not recorded was not read.
+function Get-TPRunSelectionCoverage {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [AllowNull()] [object] $Metadata,
+        [AllowEmptyCollection()] [string[]] $ControlIds = @(),
+        [AllowEmptyCollection()] [string[]] $RawDataKeys = @()
+    )
+    $scope = Get-TPRunScope -Metadata $Metadata
+    if ($scope -eq 'Partial' -and [bool](Get-TPObjectField -Item $Metadata -Key 'QuickScan' -Default $false)) { $scope = 'Quick' }
+    $out = [ordered]@{ RunScope = $scope; Covers = $false; MissingControlIds = @(); MissingRawDataKeys = @() }
+    if ($scope -eq 'Full') { $out.Covers = $true; return $out }
+    if ($scope -eq 'Quick') { return $out }
+    $sel = Get-TPObjectField -Item $Metadata -Key 'ControlSelection' -Default $null
+    $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($v in @(Get-TPObjectField -Item $sel -Key 'SelectedControlIds' -Default @())) { if ($v -is [string] -and $v) { $null = $ids.Add($v) } }
+    $keys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($v in @(Get-TPObjectField -Item $sel -Key 'RawDataKeys' -Default @())) { if ($v -is [string] -and $v) { $null = $keys.Add($v) } }
+    $out.MissingControlIds = @($ControlIds | Where-Object { $_ -and -not $ids.Contains($_) })
+    $out.MissingRawDataKeys = @($RawDataKeys | Where-Object { $_ -and -not $keys.Contains($_) })
+    $out.Covers = ($out.MissingControlIds.Count -eq 0 -and $out.MissingRawDataKeys.Count -eq 0)
+    return $out
+}
+
 # Why two run records cannot be compared as an earlier and a later run of ONE
 # tenant, or '' when they can. The one guard the proof of fix and the drift
 # report share: an incident-response output; a TenantId missing on either side

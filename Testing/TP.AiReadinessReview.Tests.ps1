@@ -1,10 +1,10 @@
 #Requires -Version 7.0
 #
-# TP.AiUseReview.Tests.ps1
+# TP.AiReadinessReview.Tests.ps1
 #
-# Guards the client-facing AI use readiness review (Config/ai-use-review.json,
-# Lib/Get-TPAiUseReview.ps1, Publishers/Publish-TPAiUseReview.ps1,
-# New-TPAiUseReview.ps1):
+# Guards the client-facing AI readiness review (Config/ai-readiness-review.json,
+# Lib/Get-TPAiReadinessReview.ps1, Publishers/Publish-TPAiReadinessReview.ps1,
+# New-TPAiReadinessReview.ps1 and the New-TPAiUseReview.ps1 forwarder):
 #   - the catalog is valid and a duplicate id, an id not in controls.json, a
 #     non-Microsoft or plaintext reference and a role outside the fixed set
 #     are errors, never dropped
@@ -24,12 +24,12 @@
 #   - the offline scope matches Get-TPAssessmentScope on the same objects, the
 #     source file is unchanged, no finding is emitted and the score is unmoved
 #   - the PDF is optional: no browser is a note and the HTML stays
-#   - the Copilot deployment gate: one shortfall on an approved blocker is
-#     "not ready"; a missing verdict is "cannot be determined", never a pass;
-#     "no blockers" is always beside what the assessment does not check; no
-#     approved list means no verdict; nothing says safe
-#   - named accounts appear only when the preparer names them, each requirement
-#     as met, to add, confirm, not established or not read
+#   - the list to fix before any rollout (section 2): the outcome code is
+#     model data for the commentary payload only; a missing verdict is never
+#     a pass; the page prints no verdict word and nothing says safe
+#   - slice 1 (issue #458): the 13 sections, their evidence lines and
+#     Appendix B, the reason codes and gap phrases, accepted and refused runs,
+#     Secure Score, and the entry scripts, against Testing/TP.AiReadinessFixtures.ps1
 # Data keys consumed: synthetic results files only. Graph scopes / cmdlets: none.
 
 BeforeAll {
@@ -102,7 +102,7 @@ BeforeAll {
             if ($o) { $list.Add((& $script:Finding $id $o[0] $o[1])) } else { $list.Add((& $script:Finding $id 'Satisfied' 'ok')) }
         }
         $list.Add((& $script:Finding 'AAD-4.1' 'Gap' 'duplicate row: worst state wins'))        # AAD-4.1 twice
-        $list.Add((& $script:Finding 'AAD-1.1' 'Gap' 'outside the catalog'))
+        $list.Add((& $script:Finding 'EXO-1.1' 'Gap' 'outside the catalog'))
         $list.Add(@{ ControlId = 'bogus'; State = 'Gap'; Severity = 'High'; Title = 'malformed'; Category = 'Governance'; Detail = $script:S.Marker })
         $list.ToArray()
     }
@@ -174,7 +174,7 @@ BeforeAll {
     $script:Rec   = Read-TPRunRecord -Path $script:MainPath
     $script:Facts = Read-TPAiUseFacts -Path $script:MainPath
     $script:Scope = Get-TPAiUseReviewScope -Path $script:MainPath
-    $script:M = Get-TPAiUseReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -ClientName 'Contoso <script>alert(1)</script> & Co' -PreparedBy 'Example Managed IT, LLC' -BlockerControlIds @('AAD-1.2', 'AAD-1.1', 'SPO-1.1', 'SPO-1.2', 'AAD-6.2', 'AAD-15.1', 'PVW-1.1', 'PPL-3.5', 'PPL-4.1', 'PPL-4.2')
+    $script:M = Get-TPAiReadinessReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -ClientName 'Contoso <script>alert(1)</script> & Co' -PreparedBy 'Example Managed IT, LLC' -BlockerControlIds @('AAD-1.2', 'AAD-1.1', 'SPO-1.1', 'SPO-1.2', 'AAD-6.2', 'AAD-15.1', 'PVW-1.1', 'PPL-3.5', 'PPL-4.1', 'PPL-4.2')
     $script:GroupOf = { param([string] $id) @($script:M.Groups.Keys | Where-Object { @($script:M.Groups[$_] | ForEach-Object ControlId) -contains $id }) }
     $script:ItemOf  = { param([string] $id) @($script:M.Groups.Values | ForEach-Object { $_ } | Where-Object { $_.ControlId -eq $id })[0] }
 
@@ -187,7 +187,7 @@ BeforeAll {
     }
     $script:ModelWith = {
         param([object] $CopilotData, [object] $Studio = $null)
-        Get-TPAiUseReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith $CopilotData $Studio) -ScopeBuckets @{}
+        Get-TPAiReadinessReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith $CopilotData $Studio) -ScopeBuckets @{}
     }
     $script:CountOf = { param($model, [string] $kind, [string] $label) @($model.Observed.Copilot.Counts | Where-Object { $_.Label -eq $label })[0] }
 }
@@ -203,12 +203,12 @@ AfterAll {
     if ($script:Tmp -and (Test-Path -LiteralPath $script:Tmp)) { Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Describe 'AI use review: the catalog' {
-    It 'is versioned, dated, and names 43 controls that all exist in controls.json' {
+Describe 'AI readiness review model: the catalog' {
+    It 'is versioned, dated, and names 48 controls that all exist in controls.json' {
         $script:Catalog.Version | Should -Not -BeNullOrEmpty
         $script:Catalog.VendorFactsRetrieved | Should -Match '^\d{4}-\d{2}-\d{2}$'
-        $script:CatalogIds.Count | Should -Be 43
-        @($script:CatalogIds | Sort-Object -Unique).Count | Should -Be 43
+        $script:CatalogIds.Count | Should -Be 48
+        @($script:CatalogIds | Sort-Object -Unique).Count | Should -Be 48
         foreach ($id in $script:CatalogIds) { $script:Defs.ContainsKey($id) | Should -BeTrue -Because "$id must be a control" }
         $script:CatalogIds | Should -Contain 'PPL-3.3'
         @($script:Catalog.Observations | ForEach-Object ControlId) | Should -Be @('PPL-3.3')
@@ -238,7 +238,7 @@ Describe 'AI use review: the catalog' {
     }
     Context 'a defective catalog is an error, never a silent drop' {
         BeforeAll {
-            $script:Raw = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config' 'ai-use-review.json') -Raw | ConvertFrom-Json -AsHashtable -Depth 32
+            $script:Raw = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config' 'ai-readiness-review.json') -Raw | ConvertFrom-Json -AsHashtable -Depth 32
             $script:Bad = {
                 param([scriptblock] $Mutate, [string] $Name)
                 $copy = $script:Raw | ConvertTo-Json -Depth 32 | ConvertFrom-Json -AsHashtable -Depth 32
@@ -249,7 +249,7 @@ Describe 'AI use review: the catalog' {
             }
         }
         It 'a control listed twice' {
-            $p = & $script:Bad { param($c) $c.controls += @{ ControlId = 'SPO-1.1'; Relationship = 'General'; Scope = 's'; Explanation = 'e'; Reference = $null } } 'dup'
+            $p = & $script:Bad { param($c) $c.placements += @{ ControlId = 'SPO-1.1'; Relationship = 'General'; Scope = 's'; Explanation = 'e'; Reference = $null } } 'dup'
             { & $script:LoadCatalog $p } | Should -Throw '*lists SPO-1.1 twice*'
         }
         It 'an observation that repeats a control' {
@@ -257,27 +257,39 @@ Describe 'AI use review: the catalog' {
             { & $script:LoadCatalog $p } | Should -Throw '*lists SPO-1.1 twice*'
         }
         It 'an id not in controls.json' {
-            $p = & $script:Bad { param($c) $c.controls += @{ ControlId = 'ZZZ-9.9'; Relationship = 'General'; Scope = 's'; Explanation = 'e'; Reference = $null } } 'unknown'
+            $p = & $script:Bad { param($c) $c.placements += @{ ControlId = 'ZZZ-9.9'; Relationship = 'General'; Scope = 's'; Explanation = 'e'; Reference = $null } } 'unknown'
             { & $script:LoadCatalog $p } | Should -Throw '*ZZZ-9.9, which is not in controls.json*'
         }
         It 'an id that is not a control id' {
-            $p = & $script:Bad { param($c) $c.controls += @{ ControlId = 'drop table'; Relationship = 'General'; Scope = 's'; Explanation = 'e'; Reference = $null } } 'shape'
+            $p = & $script:Bad { param($c) $c.placements += @{ ControlId = 'drop table'; Relationship = 'General'; Scope = 's'; Explanation = 'e'; Reference = $null } } 'shape'
             { & $script:LoadCatalog $p } | Should -Throw '*not a control id*'
         }
         It 'an unknown relationship' {
-            $p = & $script:Bad { param($c) $c.controls[0].Relationship = 'Vibes' } 'rel'
+            $p = & $script:Bad { param($c) $c.placements[0].Relationship = 'Vibes' } 'rel'
             { & $script:LoadCatalog $p } | Should -Throw '*unknown relationship*'
         }
         It 'a reference that is not https or not Microsoft' {
             $plain = 'ht' + 'tp://learn.microsoft.com/x'
-            $p = & $script:Bad { param($c) $c.controls[0].Reference = @{ Title = 't'; Url = $plain; Retrieved = '2026-11-10' } } 'http'
+            $p = & $script:Bad { param($c) $c.placements[0].Reference = @{ Title = 't'; Url = $plain; Retrieved = '2026-11-10' } } 'http'
             { & $script:LoadCatalog $p } | Should -Throw '*not an https Microsoft URL*'
             $p = & $script:Bad { param($c) $c.vendorFacts[0].Source = @{ Title = 't'; Url = 'https://example.com/microsoft.com/x'; Retrieved = '2026-11-10' } } 'host'
             { & $script:LoadCatalog $p } | Should -Throw '*not an https Microsoft URL*'
         }
         It 'a reference without a retrieval date' {
-            $p = & $script:Bad { param($c) $c.controls[0].Reference = @{ Title = 't'; Url = 'https://learn.microsoft.com/x' } } 'date'
+            $p = & $script:Bad { param($c) $c.placements[0].Reference = @{ Title = 't'; Url = 'https://learn.microsoft.com/x' } } 'date'
             { & $script:LoadCatalog $p } | Should -Throw '*retrieval date*'
+        }
+        It 'a definition that is not exactly the placed and observed controls' {
+            $p = & $script:Bad { param($c) $c.Controls = @($c.Controls | Where-Object { $_ -ne 'SPO-1.1' }) } 'def-missing'
+            { & $script:LoadCatalog $p } | Should -Throw '*places SPO-1.1, which is not in the definition*'
+            $p = & $script:Bad { param($c) $c.Controls = @($c.Controls) + 'EXO-1.1' } 'def-extra'
+            { & $script:LoadCatalog $p } | Should -Throw '*names EXO-1.1, which is neither placed nor observed*'
+        }
+        It 'RawDataKeys that leave out a dependency or name a key no collector sets' {
+            $p = & $script:Bad { param($c) $c.RawDataKeys = @($c.RawDataKeys | Where-Object { $_ -ne 'Purview' }) } 'keys-missing'
+            { & $script:LoadCatalog $p } | Should -Throw '*leaves out Purview*'
+            $p = & $script:Bad { param($c) $c.RawDataKeys = @($c.RawDataKeys) + 'Not-A-Key' } 'keys-unknown'
+            { & $script:LoadCatalog $p } | Should -Throw '*Not-A-Key, which no collector sets*'
         }
         It 'a suggested role outside the fixed set' {
             $p = & $script:Bad { param($c) $c.organizational[0].SuggestedRoles = @('Business owner', 'Chief Vibes Officer') } 'role'
@@ -286,20 +298,20 @@ Describe 'AI use review: the catalog' {
     }
 }
 
-Describe 'AI use review: placement' {
+Describe 'AI readiness review model: placement' {
     It 'puts every catalog control in exactly one group and the counts sum to the catalog' {
         $script:M.Available | Should -BeTrue
-        $script:M.CatalogControls | Should -Be 43
-        ($script:M.Counts.Values | Measure-Object -Sum).Sum | Should -Be 43
+        $script:M.CatalogControls | Should -Be 48
+        ($script:M.Counts.Values | Measure-Object -Sum).Sum | Should -Be 48
         $all = @($script:M.Groups.Values | ForEach-Object { $_ } | ForEach-Object ControlId)
-        $all.Count | Should -Be 43
+        $all.Count | Should -Be 48
         @($all | Group-Object | Where-Object Count -gt 1).Count | Should -Be 0
         foreach ($id in $script:CatalogIds) { @(& $script:GroupOf $id).Count | Should -Be 1 -Because "$id must be placed once" }
     }
     It 'PPL-3.3 is an observation and never a safeguard, whatever its finding says' {
         (& $script:GroupOf 'PPL-3.3') | Should -Be @('Observed')
         $passing = @(& $script:MainFindings | ForEach-Object { if ($_.ControlId -eq 'PPL-3.3') { $_.State = 'Satisfied' }; $_ })
-        $m = Get-TPAiUseReview -Findings $passing -Metadata (& $script:FullMeta) -Facts $script:Facts -ScopeBuckets @{}
+        $m = Get-TPAiReadinessReview -Findings $passing -Metadata (& $script:FullMeta) -Facts $script:Facts -ScopeBuckets @{}
         @($m.Groups.Verified | ForEach-Object ControlId) | Should -Not -Contain 'PPL-3.3'
         @($m.Groups.Observed | ForEach-Object ControlId) | Should -Be @('PPL-3.3')
     }
@@ -307,7 +319,7 @@ Describe 'AI use review: placement' {
         (& $script:GroupOf 'SPO-1.2') | Should -Be @('Verified')
         (& $script:GroupOf 'PPL-3.4') | Should -Be @('Attention')
         (& $script:GroupOf 'SPO-1.1') | Should -Be @('Attention')
-        (& $script:ItemOf 'SPO-1.1').ReasonText | Should -Match 'only partly in place'
+        (& $script:ItemOf 'SPO-1.1').Text | Should -Match 'only partly in place'
         (& $script:GroupOf 'AAD-4.1') | Should -Be @('Attention')
         (& $script:ItemOf 'AAD-4.1').State | Should -Be 'Gap'
         $script:M.Reconciliation.DuplicateFindingsCollapsed | Should -Be 1
@@ -323,12 +335,12 @@ Describe 'AI use review: placement' {
         $script:Rec.DroppedFindings | Should -Be 1
         $script:M.Reconciliation.FindingsSupplied | Should -Be (@($script:MainRun.Findings).Count - 1)
         $script:M.Reconciliation.FindingsDropped | Should -Be 0
-        $direct = Get-TPAiUseReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts $script:Facts -ScopeBuckets @{}
+        $direct = Get-TPAiReadinessReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts $script:Facts -ScopeBuckets @{}
         $direct.Reconciliation.FindingsDropped | Should -Be 1
         $direct.Reconciliation.DuplicateFindingsCollapsed | Should -Be 1
         $direct.Counts.Verified | Should -Be $script:M.Counts.Verified
         $all = @($script:M.Groups.Values | ForEach-Object { $_ } | ForEach-Object ControlId)
-        $all | Should -Not -Contain 'AAD-1.1'
+        $all | Should -Not -Contain 'EXO-1.1'
         $all | Should -Not -Contain 'bogus'
     }
     It 'a control with no finding is named as such, never dropped and never a pass' {
@@ -336,7 +348,7 @@ Describe 'AI use review: placement' {
         $it = & $script:ItemOf 'TMS-2.2'
         $it.Reason | Should -Be 'NoFinding'
         $it.State | Should -Be 'NoFinding'
-        $it.ReasonText | Should -Match 'No finding for this control'
+        $it.Text | Should -Match 'No finding for this control'
     }
     It 'every NotApplicable reason comes from the scope classifier, and the attested one is its own group' {
         (& $script:ItemOf 'PVW-4.3').Reason | Should -Be 'NotCollected'
@@ -347,7 +359,7 @@ Describe 'AI use review: placement' {
         (& $script:ItemOf 'AAD-6.4').Reason | Should -Be 'CheckErrored'
         (& $script:GroupOf 'AAD-6.3') | Should -Be @('Attested')
         (& $script:ItemOf 'AAD-6.3').Reason | Should -Be 'ThirdPartyDeclared'
-        (& $script:ItemOf 'AAD-6.3').ReasonText | Should -Match 'not verified by this assessment'
+        (& $script:ItemOf 'AAD-6.3').Text | Should -Match 'not verified by this assessment'
         $script:M.Counts.Attested | Should -Be 1
     }
     It 'a Satisfied finding beside a collector that did not complete is a conflict, not a safeguard' {
@@ -359,25 +371,25 @@ Describe 'AI use review: placement' {
         $script:M.Counts.Observed | Should -Be 1
         $script:M.Counts.Attention | Should -Be 4
         $script:M.Counts.Attested | Should -Be 1
-        $script:M.Counts.NotVerified | Should -Be 11
-        $script:M.Counts.Verified | Should -Be 26
+        $script:M.Counts.NotVerified | Should -Be 14 -Because 'PVW-1.1, PVW-2.5 and PVW-2.6 read Satisfied beside the failed Purview collector'
+        $script:M.Counts.Verified | Should -Be 28
         $script:M.EvidenceGaps.NotCollected | Should -Be 6
     }
     It 'refuses a partial run, a quick scan and an incident-response file with a reason' {
         foreach ($meta in @(
             @{ TenantDomain = 'x.com'; ControlSelection = @{ Partial = $true; SelectedCount = 1; TotalControls = 253 } },
             @{ TenantDomain = 'x.com'; QuickScan = $true })) {
-            $m = Get-TPAiUseReview -Findings @(& $script:MainFindings) -Metadata $meta -Facts $script:Facts -ScopeBuckets @{}
+            $m = Get-TPAiReadinessReview -Findings @(& $script:MainFindings) -Metadata $meta -Facts $script:Facts -ScopeBuckets @{}
             $m.Available | Should -BeFalse
             $m.Refused | Should -BeTrue
-            $m.Note | Should -Match 'not written from a (partial run|quick scan)'
+            $m.Note | Should -Match 'not written from (this partial run|a quick scan)'
         }
-        $ir = Get-TPAiUseReview -Findings @() -Metadata (& $script:FullMeta) -Facts @{ IsIncidentResponse = $true } -ScopeBuckets @{}
+        $ir = Get-TPAiReadinessReview -Findings @() -Metadata (& $script:FullMeta) -Facts @{ IsIncidentResponse = $true } -ScopeBuckets @{}
         $ir.Refused | Should -BeTrue
         $ir.Note | Should -Match 'incident-response'
     }
     It 'an eligible run whose reads failed is rendered, with the gaps visible' {
-        $m = Get-TPAiUseReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith @{ SectionStatus = @{ Licensing = 'Failed'; Users = 'NotRun' } } @{ Success = $false; ListStatus = 'Failed'; Environments = @(); MaxEnvironments = 50 }) -ScopeBuckets @{}
+        $m = Get-TPAiReadinessReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith @{ SectionStatus = @{ Licensing = 'Failed'; Users = 'NotRun' } } @{ Success = $false; ListStatus = 'Failed'; Environments = @(); MaxEnvironments = 50 }) -ScopeBuckets @{}
         $m.Available | Should -BeTrue
         $m.Observed.Copilot.Summary | Should -Match 'was not read, so whether any Copilot seat exists is unknown'
         $m.Observed.CopilotStudio.Summary | Should -Match 'could not be read, so the agent inventory is unknown'
@@ -385,7 +397,7 @@ Describe 'AI use review: placement' {
     }
 }
 
-Describe 'AI use review: counts' {
+Describe 'AI readiness review model: counts' {
     It 'the main scenario: a complete count, a lower bound and a truncated enumeration are told apart' {
         $cp = $script:M.Observed.Copilot
         $cp.Assignment | Should -Be 'Assigned'
@@ -397,7 +409,7 @@ Describe 'AI use review: counts' {
         (& $script:CountOf $script:M 'x' 'Distinct accounts holding a seat').Status | Should -Be 'LowerBound'
         (& $script:CountOf $script:M 'x' 'Enabled member accounts').Display | Should -Be 'at least 100'
         $cp.UsersRead | Should -Be 'Truncated'
-        (& $script:ItemOf 'PPL-3.3').ReasonText | Should -Match 'user enumeration did not complete'
+        (& $script:ItemOf 'PPL-3.3').Text | Should -Match 'user enumeration did not complete'
     }
     It 'a collected zero is zero, stated with the Chat note and never as "no AI"' {
         $m = & $script:ModelWith @{
@@ -411,7 +423,7 @@ Describe 'AI use review: counts' {
         (& $script:CountOf $m 'x' 'Distinct accounts holding a seat').Display | Should -Be '0'
         (& $script:CountOf $m 'x' 'Distinct accounts holding a seat').Status | Should -Be 'Complete'
         (& $script:ItemOf 'PPL-3.3') | Out-Null
-        @($m.Groups.Observed)[0].ReasonText | Should -Be '0 of 40 enabled member accounts hold a Copilot seat'
+        @($m.Groups.Observed)[0].Text | Should -Be '0 of 40 enabled member accounts hold a Copilot seat'
         $m.Observed.Statements.Chat | Should -Be (& $script:ChatNote)
     }
     It 'an incomplete read that found none is "not established", never zero' {
@@ -451,7 +463,7 @@ Describe 'AI use review: counts' {
         $p = & $script:WriteRun $legacy 'legacy-results.json'
         $facts = Read-TPAiUseFacts -Path $p
         ($facts | ConvertTo-Json -Depth 20) | Should -Not -Match $script:S.Compat
-        $m = Get-TPAiUseReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts $facts -ScopeBuckets @{}
+        $m = Get-TPAiReadinessReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts $facts -ScopeBuckets @{}
         $m.Observed.Copilot.Basis | Should -Be 'Legacy'
         $m.Observed.Copilot.Reason | Should -Be 'StatusNotRecorded'
         $m.Observed.Copilot.Summary | Should -Match 'does not record whether the subscription list was read'
@@ -509,7 +521,7 @@ Describe 'AI use review: counts' {
     }
 }
 
-Describe 'AI use review: organizational areas and next steps' {
+Describe 'AI readiness review model: organizational areas and next steps' {
     It 'the five areas are always present and never recorded by the assessment; roles are suggestions' {
         $areas = @($script:M.Organizational)
         $areas.Count | Should -Be 5
@@ -519,7 +531,7 @@ Describe 'AI use review: organizational areas and next steps' {
         foreach ($s in $steps) { $s.ResponsibleRole | Should -Match '\(suggested\)$'; $s.Effort | Should -Be 'Review only' }
     }
     It 'the HIPAA switch selects the ePHI wording only and says so' {
-        $h = Get-TPAiUseReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -Hipaa
+        $h = Get-TPAiReadinessReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -Hipaa
         @($h.Organizational | Where-Object Id -eq 'sensitive-information')[0].Wording | Should -Match 'ePHI'
         $h.Statements.Hipaa | Should -Match 'does not assess, verify or determine HIPAA compliance'
         @($script:M.Organizational | Where-Object Id -eq 'sensitive-information')[0].Wording | Should -Not -Match 'ePHI'
@@ -549,7 +561,7 @@ Describe 'AI use review: organizational areas and next steps' {
     }
 }
 
-Describe 'AI use review: privacy' {
+Describe 'AI readiness review model: privacy' {
     It 'the facts reader keeps only the allowlisted aggregates' {
         $json = $script:Facts | ConvertTo-Json -Depth 20
         foreach ($k in 'Marker', 'Upn', 'TenantId', 'Operator', 'Domain', 'EnvName', 'EnvId', 'Agent', 'Error', 'SkuId', 'Compat') { $json | Should -Not -Match ([regex]::Escape($script:S[$k])) -Because "facts must not carry $k" }
@@ -574,7 +586,7 @@ Describe 'AI use review: privacy' {
         { Read-TPAiUseFacts -Path $p } | Should -Throw 'The results file is not valid JSON.'
         $p = Join-Path $script:Tmp 'array.json'; Set-Content -LiteralPath $p -Value "[1,2,`"$($script:S.Upn)`"]" -Encoding utf8
         { Read-TPAiUseFacts -Path $p } | Should -Throw 'The file is not an assessment results file.'
-        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPAiUseReview.ps1') -Raw
+        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPAiReadinessReview.ps1') -Raw
         $src | Should -Match 'Get-TPRunRecordMaxBytes'
         $src | Should -Match 'larger than this tool reads'
     }
@@ -587,18 +599,18 @@ Describe 'AI use review: privacy' {
     }
 }
 
-Describe 'AI use review: the page' {
+Describe 'AI readiness review model: the page' {
     BeforeAll {
         Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
-        $script:Files = Publish-TPAiUseReview -Model $script:M -OutputPath (Join-Path $script:Tmp 'contoso-ai-use-review.html') -Pdf -GeneratedAt ([datetime]::new(2041, 1, 2, 3, 4, 0, [DateTimeKind]::Utc))
+        $script:Files = Publish-TPAiReadinessReview -Model $script:M -OutputPath (Join-Path $script:Tmp 'contoso-ai-readiness-review.html') -Pdf -GeneratedAt ([datetime]::new(2041, 1, 2, 3, 4, 0, [DateTimeKind]::Utc))
         $script:Html = Get-Content -LiteralPath $script:Files.Html -Raw
-        $h = Get-TPAiUseReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -ClientName 'Clinic' -Hipaa
-        $script:HipaaHtml = Get-Content -LiteralPath (Publish-TPAiUseReview -Model $h -OutputPath (Join-Path $script:Tmp 'clinic-ai-use-review.html')).Html -Raw
+        $h = Get-TPAiReadinessReview -Findings @($script:Rec.Findings) -Metadata $script:Rec.Metadata -Facts $script:Facts -ScopeBuckets $script:Scope.Buckets -ClientName 'Clinic' -Hipaa
+        $script:HipaaHtml = Get-Content -LiteralPath (Publish-TPAiReadinessReview -Model $h -OutputPath (Join-Path $script:Tmp 'clinic-ai-readiness-review.html')).Html -Raw
     }
     It 'says what it is and is not before any number' {
         $not = $script:Html.IndexOf('What this is not.')
         $not | Should -BeGreaterThan 0
-        $script:Html.IndexOf('class="tp-kpis"') | Should -BeGreaterThan $not
+        $script:Html.IndexOf('id="fix-before-rollout"') | Should -BeGreaterThan $not
         $script:Html | Should -Match 'not an AI risk assessment'
         $script:Html | Should -Match 'not a determination of compliance'
         $script:Html | Should -Match 'not a statement that AI use is safe, approved or governed'
@@ -628,10 +640,10 @@ Describe 'AI use review: the page' {
         $script:Html | Should -Not -Match '>0</td>' -Because 'the main scenario has no collected zero'
     }
     It 'keeps technical evidence, third-party declarations and unrecorded organizational evidence apart' {
-        $script:Html | Should -Match 'Declared by a third party, not verified here'
-        $script:Html | Should -Match 'Not recorded in this assessment|Not recorded'
-        $script:Html | Should -Match 'Safeguards in place'
-        $script:Html | Should -Match 'No finding for this control is recorded'
+        $script:Html | Should -Match 'the declaration was not verified by this assessment'
+        $script:Html | Should -Match 'Not recorded'
+        $script:Html | Should -Match '>In place<'
+        $script:Html | Should -Match 'Not read in this run: '
         $script:Html | Should -Match 'The two records disagree'
         $script:Html | Should -Match 'Operational impact not documented|If changed:'
     }
@@ -655,7 +667,7 @@ Describe 'AI use review: the page' {
         if (-not $IsWindows) { (Get-Item -LiteralPath $script:Files.Html).UnixMode | Should -Be '-rw-------' }
     }
     It 'refuses to render a refused model' {
-        { Publish-TPAiUseReview -Model @{ Available = $false; Note = 'refused' } -OutputPath (Join-Path $script:Tmp 'never.html') } | Should -Throw '*not generated*'
+        { Publish-TPAiReadinessReview -Model @{ Available = $false; Note = 'refused' } -OutputPath (Join-Path $script:Tmp 'never.html') } | Should -Throw '*not generated*'
         Test-Path -LiteralPath (Join-Path $script:Tmp 'never.html') | Should -BeFalse
     }
     It 'prints a real PDF when a headless browser is available' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
@@ -665,7 +677,7 @@ Describe 'AI use review: the page' {
     }
 }
 
-Describe 'AI use review: parity, immutability and reuse' {
+Describe 'AI readiness review model: parity, immutability and reuse' {
     It 'the offline scope equals Get-TPAssessmentScope on the same objects' {
         $full = Get-Content -LiteralPath $script:MainPath -Raw | ConvertFrom-Json -AsHashtable -Depth 64
         $dropped = @()
@@ -691,7 +703,7 @@ Describe 'AI use review: parity, immutability and reuse' {
         ($script:M | ConvertTo-Json -Depth 24) | Should -Not -Match '(?i)"(score|percent|rank|grade)"'
     }
     It 'licensing state is read through Get-TPCopilotLicensingState; no SKU regex, no compatibility count, no network' {
-        $lib = Join-Path $script:RepoRoot 'Lib' 'Get-TPAiUseReview.ps1'
+        $lib = Join-Path $script:RepoRoot 'Lib' 'Get-TPAiReadinessReview.ps1'
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($lib, [ref]$null, [ref]$null)
         $cmds = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
         $cmds | Should -Contain 'Get-TPCopilotLicensingState'
@@ -699,22 +711,26 @@ Describe 'AI use review: parity, immutability and reuse' {
         $cmds | Should -Contain 'Get-TPAssessmentScope'
         $cmds | Should -Contain 'Select-TPReplayedFinding'
         foreach ($bad in 'Invoke-TPGraphRequest', 'Connect-MgGraph', 'Invoke-RestMethod', 'Invoke-WebRequest', 'Connect-ExchangeOnline', 'Get-TPRawData', 'Add-TPFinding', 'Set-TPRawData') { $cmds | Should -Not -Contain $bad }
-        foreach ($f in @($lib, (Join-Path $script:RepoRoot 'Publishers' 'Publish-TPAiUseReview.ps1'), (Join-Path $script:RepoRoot 'New-TPAiUseReview.ps1'))) {
+        foreach ($f in @($lib, (Join-Path $script:RepoRoot 'Publishers' 'Publish-TPAiReadinessReview.ps1'), (Join-Path $script:RepoRoot 'New-TPAiReadinessReview.ps1'))) {
             $text = Get-Content -LiteralPath $f -Raw
             $text | Should -Not -Match 'CopilotLicensed[U]serCount|Total[U]serCount' -Because (Split-Path -Leaf $f)
             $text | Should -Not -Match 'Microsoft_365_Copilot|M365_Copilot' -Because 'SKU recognition belongs to the collector'
         }
     }
     It 'the four public functions are exported and the headers are in place' {
-        foreach ($fn in 'Get-TPAiUseReview', 'Publish-TPAiUseReview', 'Read-TPAiUseFacts', 'Get-TPAiUseReviewScope', 'Read-TPAiUseUserFacts') { (Get-Command $fn -Module TenantPosture -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty -Because $fn }
+        foreach ($fn in 'Get-TPAiReadinessReview', 'Publish-TPAiReadinessReview', 'Read-TPAiUseFacts', 'Get-TPAiUseReviewScope') { (Get-Command $fn -Module TenantPosture -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty -Because $fn }
         $manifest = Import-PowerShellDataFile -Path (Join-Path $script:RepoRoot 'TenantPosture.psd1')
-        $manifest.FunctionsToExport | Should -Contain 'Get-TPAiUseReview'
+        $manifest.FunctionsToExport | Should -Contain 'Get-TPAiReadinessReview'
+        foreach ($gone in 'Get-TPAiUseReview', 'Publish-TPAiUseReview', 'Read-TPAiUseUserFacts', 'Get-TPAiUseUserReadiness') {
+            $manifest.FunctionsToExport | Should -Not -Contain $gone
+            (Get-Command $gone -Module TenantPosture -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty -Because "$gone was removed"
+        }
     }
 }
 
-Describe 'AI use review: the standalone script' {
+Describe 'AI readiness review model: the standalone script' {
     BeforeAll {
-        $script:Script = Join-Path $script:RepoRoot 'New-TPAiUseReview.ps1'
+        $script:Script = Join-Path $script:RepoRoot 'New-TPAiReadinessReview.ps1'
         $script:Run = {
             param([string] $Results, [string[]] $More = @())
             $out = Join-Path $script:Tmp ('out-' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -727,7 +743,7 @@ Describe 'AI use review: the standalone script' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:Script, [ref]$null, [ref]$null)
         $cmds = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
         foreach ($bad in 'Connect-TPServices', 'Connect-MgGraph', 'Invoke-TPGraphRequest', 'Invoke-RestMethod', 'Invoke-WebRequest', 'Connect-ExchangeOnline', 'Invoke-TPAssessment.ps1', 'Start-Process') { $cmds | Should -Not -Contain $bad }
-        foreach ($need in 'Read-TPRunRecord', 'Read-TPAiUseFacts', 'Get-TPAiUseReviewScope', 'Get-TPAiUseReview', 'Publish-TPAiUseReview', 'Test-TPSensitiveOutputFolder') { $cmds | Should -Contain $need }
+        foreach ($need in 'Get-TPAiReadinessReview', 'Publish-TPAiReadinessReview', 'Test-TPSensitiveOutputFolder') { $cmds | Should -Contain $need }
         $src = Get-Content -LiteralPath $script:Script -Raw
         $src | Should -Match '\[switch\] \$HIPAA'
         $src | Should -Match '\[switch\] \$Pdf'
@@ -737,7 +753,7 @@ Describe 'AI use review: the standalone script' {
         $r = & $script:Run $script:MainPath @('-HIPAA')
         $r.Exit | Should -Be 0 -Because $r.Log
         $r.Html.Count | Should -Be 1
-        $r.Html[0].Name | Should -Match '^ContosoCo-ai-use-review-\d{8}-\d{6}\.html$'
+        $r.Html[0].Name | Should -Match '^ContosoCo-ai-readiness-review-\d{8}-\d{6}\.html$'
         $html = Get-Content -LiteralPath $r.Html[0].FullName -Raw
         $html | Should -Match 'ePHI'
         $html | Should -Not -Match ([regex]::Escape($script:S.Upn))
@@ -751,7 +767,7 @@ Describe 'AI use review: the standalone script' {
         $r = & $script:Run $p
         $r.Exit | Should -Be 4
         $r.Html.Count | Should -Be 0
-        $r.Log | Should -Match 'not written from a partial run'
+        $r.Log | Should -Match 'not written from this partial run'
     }
     It 'refuses an incident-response output (exit 4) and writes nothing' {
         $p = & $script:WriteRun @{ Metadata = (& $script:FullMeta); DeepDives = @(@{ User = $script:S.Upn }); Findings = @() } 'ir-results.json'
@@ -762,13 +778,13 @@ Describe 'AI use review: the standalone script' {
     }
 }
 
-Describe 'AI use review: Copilot deployment gate' {
+Describe 'AI readiness review model: Copilot deployment gate' {
     BeforeAll {
         $script:Blockers = @('AAD-1.2', 'AAD-1.1', 'SPO-1.1', 'SPO-1.2', 'AAD-6.2', 'AAD-15.1', 'PVW-1.1', 'PPL-3.5', 'PPL-4.1', 'PPL-4.2')
         $script:GateModel = {
             param([hashtable] $States, [hashtable] $Buckets = @{}, [object] $Ids = $script:Blockers)
             $f = @(foreach ($id in $script:Blockers) { $st = if ($States.ContainsKey($id)) { $States[$id] } else { 'Satisfied' }; if ($st) { & $script:Finding $id $st 'x' } })
-            Get-TPAiUseReview -Findings $f -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith $null) -ScopeBuckets $Buckets -BlockerControlIds $Ids
+            Get-TPAiReadinessReview -Findings $f -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith $null) -ScopeBuckets $Buckets -BlockerControlIds $Ids
         }
     }
     It 'every listed blocker (approved or proposed) is a real control with a reason' {
@@ -782,10 +798,9 @@ Describe 'AI use review: Copilot deployment gate' {
     It 'one shortfall on a blocker is "not ready", whatever else passed' {
         $m = & $script:GateModel @{ 'SPO-1.2' = 'Partial' }
         $m.Readiness.Outcome | Should -Be 'BlockersFound'
-        $m.Readiness.Label | Should -Be 'Not ready: blockers found'
         @($m.Readiness.Blockers | ForEach-Object ControlId) | Should -Be @('SPO-1.2')
         $m.Readiness.Passed.Count | Should -Be 9
-        $m.Readiness.Summary | Should -Match '1 of the 10 blocker control'
+        $m.Readiness.Summary | Should -Match '1 of the 10 listed control'
     }
     It 'a missing verdict is "cannot be determined", never a pass' -ForEach @(
         @{ Label = 'no finding'; State = $null }, @{ Label = 'an errored check'; State = 'Error' }, @{ Label = 'an unclassified not-applicable'; State = 'NotApplicable' }
@@ -802,14 +817,13 @@ Describe 'AI use review: Copilot deployment gate' {
         $f = @(foreach ($id in $script:Blockers) { & $script:Finding $id 'Satisfied' 'x' })
         $facts = & $script:FactsWith $null
         $facts.Coverage = @{ ($script:Defs['SPO-1.1'].CollectorDependency) = 'Failed' }
-        $m = Get-TPAiUseReview -Findings $f -Metadata (& $script:FullMeta) -Facts $facts -ScopeBuckets @{} -BlockerControlIds $script:Blockers
+        $m = Get-TPAiReadinessReview -Findings $f -Metadata (& $script:FullMeta) -Facts $facts -ScopeBuckets @{} -BlockerControlIds $script:Blockers
         $m.Readiness.Outcome | Should -Be 'NotDetermined'
         @($m.Readiness.NotVerified | ForEach-Object Reason | Sort-Object -Unique) | Should -Be @('EvidenceConflict')
     }
     It 'every blocker in place reads "no blockers found in the controls checked", beside what is not checked' {
         $m = & $script:GateModel @{ 'PPL-4.1' = 'NotApplicable'; 'PPL-4.2' = 'NotApplicable' } @{ 'PPL-4.1' = 'NotApplicableToTenant'; 'PPL-4.2' = 'NotApplicableToTenant' }
         $m.Readiness.Outcome | Should -Be 'NoBlockersInCheckedControls'
-        $m.Readiness.Label | Should -Be 'No blockers found in the controls checked'
         $m.Readiness.DoesNotApply.Count | Should -Be 2
         $m.Readiness.Passed.Count | Should -Be 8
         $m.Readiness.Summary | Should -Match 'only the controls checked'
@@ -837,10 +851,10 @@ Describe 'AI use review: Copilot deployment gate' {
         $shipped.CopilotReadinessBlockersState | Should -BeIn @('Proposed', 'Approved', 'NotConfigured')
     }
     It 'the no-verdict summary names why: proposed, unreadable or empty' {
-        foreach ($c in @(@{ S = 'Proposed'; R = 'no recorded approval' }, @{ S = 'Unreadable'; R = 'missing or could not be read' }, @{ S = 'NotConfigured'; R = 'No list of blocker controls is approved' })) {
+        foreach ($c in @(@{ S = 'Proposed'; R = 'no recorded approval' }, @{ S = 'Unreadable'; R = 'missing or could not be read' }, @{ S = 'NotConfigured'; R = 'No list of controls to fix before any rollout is recorded' })) {
             $st = [ordered]@{ CopilotReadinessBlockers = @(); CopilotReadinessBlockersProposed = @('SPO-1.1'); CopilotReadinessBlockersState = $c.S }
             Mock -ModuleName 'TenantPosture' Get-TPStandards -MockWith { $st }.GetNewClosure()
-            $m = Get-TPAiUseReview -Findings @() -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith $null) -ScopeBuckets @{}
+            $m = Get-TPAiReadinessReview -Findings @() -Metadata (& $script:FullMeta) -Facts (& $script:FactsWith $null) -ScopeBuckets @{}
             $m.Readiness.Outcome | Should -Be 'NotConfigured'
             $m.Readiness.GateState | Should -Be $c.S
             $m.Readiness.Summary | Should -Match $c.R
@@ -849,7 +863,7 @@ Describe 'AI use review: Copilot deployment gate' {
     It 'a satisfied blocker is never a pass when any collector it depends on did not complete' {
         $f = @(& $script:Finding 'AAD-1.2' 'Satisfied' 'x')
         $run = { param($cov, $ok) $fx = & $script:FactsWith $null; $fx.Coverage = $cov; $fx.RawDataSuccess = $ok
-                 Get-TPAiUseReview -Findings $f -Metadata (& $script:FullMeta) -Facts $fx -ScopeBuckets @{} -BlockerControlIds @('AAD-1.2') }
+                 Get-TPAiReadinessReview -Findings $f -Metadata (& $script:FullMeta) -Facts $fx -ScopeBuckets @{} -BlockerControlIds @('AAD-1.2') }
         (& $run @{ 'AAD-CAPolicies' = 'Collected'; 'AAD-AuthPolicies' = 'Collected' } @{}).Readiness.Outcome | Should -Be 'NoBlockersInCheckedControls'
         foreach ($bad in @('Failed', 'Skipped', 'NotCollected')) {
             $m = & $run @{ 'AAD-CAPolicies' = 'Collected'; 'AAD-AuthPolicies' = $bad } @{}
@@ -869,21 +883,21 @@ Describe 'AI use review: Copilot deployment gate' {
         $dup = & $script:GateModel @{} @{} @('SPO-1.1', 'spo-1.1', 'SPO-1.1')
         $dup.Readiness.Total | Should -Be 1
     }
-    It 'the main scenario is not ready, and the page shows the gate with what is not checked and never says safe' {
+    It 'the main scenario records blockers in the model, and the page lists them with what is not checked and prints no verdict' {
         $script:M.Readiness.Outcome | Should -Be 'BlockersFound'
-        @($script:M.Readiness.Blockers | ForEach-Object ControlId | Sort-Object) | Should -Be @('AAD-1.1', 'PPL-4.1', 'SPO-1.1')
-        @($script:M.Readiness.NotVerified | ForEach-Object ControlId | Sort-Object) | Should -Be @('AAD-1.2', 'PVW-1.1')
+        @($script:M.Readiness.Blockers | ForEach-Object ControlId | Sort-Object) | Should -Be @('PPL-4.1', 'SPO-1.1')
+        @($script:M.Readiness.NotVerified | ForEach-Object ControlId | Sort-Object) | Should -Be @('PVW-1.1')
         Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
-        $html = Get-Content -LiteralPath (Publish-TPAiUseReview -Model $script:M -OutputPath (Join-Path $script:Tmp 'gate.html')).Html -Raw
-        $html | Should -Match 'id="readiness"'
-        $html | Should -Match 'Not ready: blockers found'
+        $html = Get-Content -LiteralPath (Publish-TPAiReadinessReview -Model $script:M -OutputPath (Join-Path $script:Tmp 'gate.html')).Html -Raw
+        $html | Should -Match 'id="fix-before-rollout"'
         $html | Should -Match 'Internal oversharing of sites and files'
-        $html | Should -Match 'makes no safety determination'
-        $html.IndexOf('What this is not.') | Should -BeLessThan $html.IndexOf('id="readiness"')
+        $html | Should -Match 'not a safety determination'
+        $html.IndexOf('What this is not.') | Should -BeLessThan $html.IndexOf('id="fix-before-rollout"')
         $clean = & $script:GateModel @{}
-        $page = Get-Content -LiteralPath (Publish-TPAiUseReview -Model $clean -OutputPath (Join-Path $script:Tmp 'gate-clean.html')).Html -Raw
-        $page | Should -Match 'No blockers found in the controls checked'
+        $page = Get-Content -LiteralPath (Publish-TPAiReadinessReview -Model $clean -OutputPath (Join-Path $script:Tmp 'gate-clean.html')).Html -Raw
         foreach ($p in @($html, $page)) {
+            # Settled gap 3: the outcome is data for the commentary payload; the page prints no verdict word.
+            $p | Should -Not -Match '(?i)\bnot ready\b|\bblockers found\b|\bno blockers\b'
             $p | Should -Not -Match '(?i)\bCopilot is safe\b|\bCopilot[- ]ready\b|\bready to deploy\b|\bsafe to (use|deploy|enable)\b|\bapproved for\b'
             $p | Should -Not -Match '(?i)<script|<img|<iframe'
         }
@@ -891,106 +905,405 @@ Describe 'AI use review: Copilot deployment gate' {
     }
 }
 
-Describe 'AI use review: named accounts' {
+# ── Slice 1 of the AI readiness review (issue #458) ─────────────────────────
+# Every block below runs against the shared contoso.com fixture builder
+# (Testing/TP.AiReadinessFixtures.ps1) through the seams the spec names: the
+# view model Get-TPAiReadinessReview, the rendered page, the entry scripts and
+# the AAD-Inventory collector (TP.SecureScore.Tests.ps1).
+
+Describe 'AI readiness review: the shared fixture and the review definition' {
     BeforeAll {
-        $run = & $script:NewRun (& $script:FullMeta) (& $script:MainFindings) (& $script:MainCopilotData) (& $script:MainStudioData) @(
-            @{ SkuPartNumber = 'Microsoft_365_Copilot'; SkuId = 'c0000000-0000-0000-0000-000000000001'; ServicePlans = @('M365_COPILOT_APPS') },
-            @{ SkuPartNumber = 'SPB'; SkuId = 'b0000000-0000-0000-0000-000000000002'; ServicePlans = @('AAD_PREMIUM') })
-        $user = { param($upn, $enabled, $type, $skus) @{ Id = [guid]::NewGuid().ToString(); DisplayName = "DISPLAY-$upn"; UserPrincipalName = $upn; AccountEnabled = $enabled; UserType = $type; AssignedSkuIds = @($skus) } }
-        $run.RawData['AAD-Users'] = @{ CollectorId = 'AAD-Users'; Success = $true; Data = @{
-            SectionStatus = @{ Users = 'Collected'; MFARegistration = 'Collected' }
-            Users = @(
-                (& $user 'ready@contoso.example' $true 'Member' @('C0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000002')),
-                (& $user 'needs@contoso.example' $true 'Member' @('b0000000-0000-0000-0000-000000000002')),
-                (& $user 'bare@contoso.example' $false 'Member' @()),
-                (& $user 'guest_x#EXT#@contoso.example' $true 'Guest' @()),
-                (& $user 'odd@contoso.example' $true 'Member' @('dddddddd-0000-0000-0000-000000000009')),
-                (& $user $script:S.Upn $true 'Member' @()))
-            MFARegistration = @{ RegistrationDetails = @(
-                @{ UserPrincipalName = 'READY@contoso.example'; IsMfaRegistered = $true; IsMfaCapable = $true },
-                @{ UserPrincipalName = 'needs@contoso.example'; IsMfaRegistered = $false; IsMfaCapable = $false }) } } }
-        $run.RawData['Intune-DeviceCompliance'] = @{ CollectorId = 'Intune-DeviceCompliance'; Success = $true; Data = @{
-            SectionStatus = @{ OSComplianceSummary = 'Collected' }
-            OSComplianceSummary = @{ NonCompliantTruncated = $false; NonCompliantDevices = @(
-                @{ DeviceName = 'DEVICE-NAME-SENTINEL'; ComplianceState = 'noncompliant'; UserPrincipalName = 'needs@contoso.example' }) } } }
-        $script:UserPath = & $script:WriteRun $run 'users-results.json'
-        $script:UF = @(Read-TPAiUseUserFacts -Path $script:UserPath -UserPrincipalName @('Ready@Contoso.example', 'needs@contoso.example', 'bare@contoso.example', 'guest_x#EXT#@contoso.example', 'odd@contoso.example', 'absent@contoso.example', 'ready@contoso.example'))
-        $script:UM = Get-TPAiUseReview -Findings @(& $script:MainFindings) -Metadata (& $script:FullMeta) -Facts (Read-TPAiUseFacts -Path $script:UserPath) -ScopeBuckets @{} -UserFacts $script:UF
-        $script:Acct = { param([string] $upn) @($script:UM.Users | Where-Object { $_.UserPrincipalName -ieq $upn })[0] }
-        $script:RowOf = { param([string] $upn, [string] $req) @((& $script:Acct $upn).Rows | Where-Object { $_.Requirement -like "$req*" })[0] }
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:FxDir = Join-Path $script:Tmp 'fx'
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory $script:FxDir -RepoRoot $script:RepoRoot
+        $script:Def = Get-TPAiReadinessFixtureDefinition -RepoRoot $script:RepoRoot
+        $script:Review = { param([string] $Path, [hashtable] $Extra = @{}) Get-TPAiReadinessReview -ResultsPath $Path @Extra }
     }
-    It 'reads only the named accounts, once each, and nothing else about anyone' {
-        $script:UF.Count | Should -Be 6
-        $json = $script:UF | ConvertTo-Json -Depth 8
-        $json | Should -Not -Match ([regex]::Escape($script:S.Upn))
-        $json | Should -Not -Match 'DISPLAY-|DEVICE-NAME-SENTINEL'
-        ($script:UM | ConvertTo-Json -Depth 24) | Should -Not -Match 'DISPLAY-|DEVICE-NAME-SENTINEL'
+    It 'the fixture builder writes the nine results files every slice starts from' {
+        foreach ($k in 'Full', 'SkipSharePoint', 'CoveringPartial', 'PartialMissingControl', 'PartialMissingKey', 'Quick', 'IncidentResponse', 'SecureScoreComplete', 'SecureScoreLegacy') {
+            Test-Path -LiteralPath $script:Fx[$k] -PathType Leaf | Should -BeTrue -Because $k
+        }
+        $full = Get-Content -LiteralPath $script:Fx.Full -Raw | ConvertFrom-Json -AsHashtable -Depth 64
+        @($full.RawData['AAD-Users'].Data.Users).Count | Should -Be 30
+        @($full.RawData['AAD-Users'].Data.Users | Where-Object { $_.UserPrincipalName -notmatch '@contoso\.com$' }).Count | Should -Be 0
+        @((Get-Content -LiteralPath $script:Fx.SecureScoreLegacy -Raw | ConvertFrom-Json -AsHashtable -Depth 64).RawData['AAD-Inventory'].Data.SecureScore.ControlScores).Count | Should -Be 20
     }
-    It 'an account with a base license, a Copilot license and usable MFA has nothing to add' {
-        (& $script:RowOf 'Ready@Contoso.example' 'Work account').Status | Should -Be 'Met'
-        (& $script:RowOf 'Ready@Contoso.example' 'Microsoft Copilot license').Status | Should -Be 'Met'
-        $base = & $script:RowOf 'Ready@Contoso.example' 'Eligible'
-        $base.Status | Should -Be 'Confirm' -Because 'the review names the license and does not judge eligibility'
-        $base.Detail | Should -Match 'Assigned: SPB'
-        (& $script:RowOf 'Ready@Contoso.example' 'Multifactor').Status | Should -Be 'Met'
-        (& $script:RowOf 'Ready@Contoso.example' 'Managed device').Status | Should -Be 'NotEstablished' -Because 'only non-compliant devices are kept by account'
-        @((& $script:Acct 'Ready@Contoso.example').ToAdd).Count | Should -Be 0
+    It 'the definition holds exactly 48 controls, all in controls.json, each placed once' {
+        $script:Def.Controls.Count | Should -Be 48
+        @($script:Def.Controls | Sort-Object -Unique).Count | Should -Be 48
+        foreach ($id in $script:Def.Controls) { $script:Defs.ContainsKey($id) | Should -BeTrue -Because $id }
+        foreach ($id in 'AAD-1.1', 'AAD-1.2', 'PVW-1.1', 'PVW-2.5', 'PVW-2.6') { $script:Def.Controls | Should -Contain $id }
+        $cat = & $script:LoadCatalog
+        @(@($cat.Controls | ForEach-Object ControlId) + @($cat.Observations | ForEach-Object ControlId) | Sort-Object) | Should -Be @($script:Def.Controls | Sort-Object)
+        @($cat.Definition.Controls | Sort-Object) | Should -Be @($script:Def.Controls | Sort-Object)
     }
-    It 'names what to add: a Copilot license, MFA registration and a compliant device' {
-        (& $script:RowOf 'needs@contoso.example' 'Microsoft Copilot license').Status | Should -Be 'NotMet'
-        (& $script:RowOf 'needs@contoso.example' 'Multifactor').Status | Should -Be 'NotMet'
-        (& $script:RowOf 'needs@contoso.example' 'Managed device').Status | Should -Be 'NotMet'
-        @((& $script:Acct 'needs@contoso.example').ToAdd).Count | Should -Be 3
+    It 'RawDataKeys is the set of keys those controls'' collectors set' {
+        $sel = Resolve-TPControlSelection -Include $script:Def.Controls
+        $sel.Valid | Should -BeTrue
+        @($script:Def.RawDataKeys | Sort-Object) | Should -Be @($sel.RawDataKeys | Sort-Object)
     }
-    It 'a blocked account with no license, a guest, an unnamed license and an absent account are told apart' {
-        (& $script:RowOf 'bare@contoso.example' 'Work account').Detail | Should -Match 'sign-in is blocked'
-        (& $script:RowOf 'bare@contoso.example' 'Eligible').Status | Should -Be 'NotMet'
-        (& $script:RowOf 'bare@contoso.example' 'Multifactor').Status | Should -Be 'NotEstablished'
-        (& $script:RowOf 'guest_x#EXT#@contoso.example' 'Work account').Detail | Should -Match 'guest accounts are not licensed'
-        (& $script:RowOf 'odd@contoso.example' 'Microsoft Copilot license').Status | Should -Be 'NotEstablished'
-        $absent = & $script:Acct 'absent@contoso.example'
-        $absent.Found | Should -BeFalse
-        $absent.Rows.Count | Should -Be 1
-        $absent.Rows[0].Status | Should -Be 'NotMet'
-        $absent.Rows[0].Detail | Should -Match 'complete user list'
+    It 'every Copilot readiness blocker, proposed or approved, is a review control' {
+        $std = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config' 'tp-standards.json') -Raw | ConvertFrom-Json
+        foreach ($id in @($std.CopilotReadinessBlockers.Values)) { $script:Def.Controls | Should -Contain $id }
     }
-    It 'an account missing from a truncated or unread user list is not established, never absent' {
-        $get = { param($status) & $script:Mod { param($f) Get-TPAiUseUserReadiness -UserFacts $f } @{ UserPrincipalName = 'a@b.example'; UsersRead = $status; Found = $false } }
-        foreach ($st in 'Truncated', 'Failed', 'NotRecorded') { (& $get $st).Rows[0].Status | Should -Be 'NotEstablished' -Because $st }
-        (& $get 'Truncated').Rows[0].Detail | Should -Match 'does not show the account is absent'
+    It 'the review reads no raw-data key outside RawDataKeys' {
+        # Statically: the facts reader reaches RawData through one guarded accessor, and every
+        # key it names is in RawDataKeys; the scope helper filters RawData to RawDataKeys.
+        $src = (Get-Command Read-TPAiUseFacts).Definition
+        ([regex]::Matches($src, '\$prop \$rawData\b')).Count | Should -Be 1 -Because 'only the guarded accessor touches RawData'
+        $named = @([regex]::Matches($src, "& \`$readKey '([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        $named.Count | Should -BeGreaterThan 2
+        foreach ($k in $named) { $script:Def.RawDataKeys | Should -Contain $k }
+        (Get-Command Get-TPAiUseReviewScope).Definition | Should -Match 'RawDataKeys'
+        # Dynamically: a definition without a key the reader reads is refused, never read anyway.
+        foreach ($k in $named) {
+            { Read-TPAiUseFacts -Path $script:Fx.Full -RawDataKeys @($script:Def.RawDataKeys | Where-Object { $_ -ne $k }) } | Should -Throw "*$k*outside RawDataKeys*"
+        }
     }
-    It 'licenses cannot be named when the subscription list was not read' {
-        $r = & $script:Mod { param($f) Get-TPAiUseUserReadiness -UserFacts $f } @{ UserPrincipalName = 'a@b.example'; UsersRead = 'Collected'; Found = $true; AccountEnabled = $true; UserType = 'Member'; AssignedSkuIds = @('x'); SkuCatalogRead = $false }
-        @($r.Rows | Where-Object { $_.Requirement -like '*license' } | ForEach-Object Status | Sort-Object -Unique) | Should -Be @('NotEstablished')
+}
+
+Describe 'AI readiness review: accepted and refused runs' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-runs') -RepoRoot $script:RepoRoot
+        $script:Ids = @('summary', 'fix-before-rollout', 'who-meets', 'copilot-licensing', 'data-exposure', 'third-party-ai', 'agents', 'adoption', 'tenant-controls', 'organizational-decisions', 'next-steps', 'appendix-a', 'appendix-b')
     }
-    It 'refuses a name that is not a user principal name, more than 25 names, and an incident-response file' {
-        { Read-TPAiUseUserFacts -Path $script:UserPath -UserPrincipalName @('not a upn') } | Should -Throw '*not a user principal name*'
-        { Read-TPAiUseUserFacts -Path $script:UserPath -UserPrincipalName @('<script>@x.example') } | Should -Throw '*not a user principal name*'
-        { Read-TPAiUseUserFacts -Path $script:UserPath -UserPrincipalName @(1..26 | ForEach-Object { "u$_@x.example" }) } | Should -Throw '*at most 25*'
-        @(Read-TPAiUseUserFacts -Path $script:UserPath -UserPrincipalName @(' ')).Count | Should -Be 0
-        $ir = & $script:WriteRun @{ Metadata = (& $script:FullMeta); DeepDives = @(@{ User = 'x' }); Findings = @() } 'ir-users.json'
-        { Read-TPAiUseUserFacts -Path $ir -UserPrincipalName @('a@b.example') } | Should -Throw '*incident-response*'
+    It 'accepts <Name> and carries the thirteen sections in the fixed order' -ForEach @(
+        @{ Name = 'Full' }, @{ Name = 'SkipSharePoint' }, @{ Name = 'CoveringPartial' }, @{ Name = 'SecureScoreComplete' }, @{ Name = 'SecureScoreLegacy' }) {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx[$Name]
+        $m.Available | Should -BeTrue -Because $m.Note
+        @($m.Sections).Count | Should -Be 13
+        @($m.Sections | ForEach-Object Id) | Should -Be $script:Ids
+        @($m.Sections | ForEach-Object Number) | Should -Be (1..13)
+        foreach ($s in $m.Sections) {
+            $s.Title | Should -Not -BeNullOrEmpty
+            $s.Evidence.Text | Should -Match '^Based on: .+\. Complete: .+\. Not read: .+\. Declared: .+\.$' -Because $s.Id
+        }
     }
-    It 'the page names an account only when the preparer named it, and escapes it' {
-        Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
-        $html = Get-Content -LiteralPath (Publish-TPAiUseReview -Model $script:UM -OutputPath (Join-Path $script:Tmp 'users.html')).Html -Raw
-        $html | Should -Match 'id="accounts"'
-        $html | Should -Match 'needs@contoso\.example'
-        $html | Should -Match 'guest_x#EXT#@contoso\.example'
-        $html | Should -Match 'What this account can reach'
-        $html | Should -Not -Match ([regex]::Escape($script:S.Upn))
-        $html | Should -Not -Match 'DISPLAY-|DEVICE-NAME-SENTINEL'
-        $script:Html | Should -Not -Match 'id="accounts"'
+    It 'a run with -SkipSharePoint reads "Not read in this run (skipped with -SkipSharePoint)" where the flag removed the read' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.SkipSharePoint
+        $de = @($m.Sections | Where-Object Id -eq 'data-exposure')[0]
+        $de.Assessed | Should -BeFalse
+        $de.NotAssessed.Text | Should -Match '^Not read in this run \(skipped with `-SkipSharePoint`\)'
+        $tc = @($m.Sections | Where-Object Id -eq 'tenant-controls')[0]
+        $spo = @($tc.Content.Items | Where-Object { $_.ControlId -like 'SPO-*' })
+        $spo.Count | Should -BeGreaterThan 5
+        foreach ($i in $spo) { $i.Text | Should -Match 'Not read in this run \(skipped with `-SkipSharePoint`\)' -Because $i.ControlId }
+        $full = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full
+        (@($full.Sections | Where-Object Id -eq 'data-exposure')[0]).NotAssessed.Text | Should -Match '^Not checked by this tool'
     }
-    It 'the script takes -User, prints the gate and leaves the file unchanged' {
-        $before = & $script:Hash $script:UserPath
-        $out = Join-Path $script:Tmp 'out-users'; $null = New-Item -ItemType Directory -Path $out -Force
-        $log = & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'New-TPAiUseReview.ps1') -ResultsPath $script:UserPath -OutputPath $out -ClientName 'Contoso' -User 'needs@contoso.example' 2>&1 | Out-String
-        $LASTEXITCODE | Should -Be 0 -Because $log
-        # The shipped list has no recorded approval, so the script prints no verdict.
-        $log | Should -Match 'Copilot deployment gate: No deployment gate is approved'
-        $log | Should -Match 'names 1 account'
-        (Get-Content -LiteralPath (Get-ChildItem -LiteralPath $out -Filter '*.html')[0].FullName -Raw) | Should -Match 'needs@contoso\.example'
-        (& $script:Hash $script:UserPath) | Should -Be $before
+    It 'refuses <Name> with a reason naming what is missing' -ForEach @(
+        @{ Name = 'PartialMissingControl'; Want = 'PVW-2\.6' }
+        @{ Name = 'PartialMissingKey'; Want = 'AAD-SignInEvidence' }
+        @{ Name = 'Quick'; Want = 'quick scan' }
+        @{ Name = 'IncidentResponse'; Want = 'incident-response' }) {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx[$Name]
+        $m.Available | Should -BeFalse
+        $m.Refused | Should -BeTrue
+        $m.Note | Should -Match $Want
+        $m.Contains('Sections') | Should -BeFalse
+    }
+    It 'refuses an oversized or non-results file with a fixed sentence' {
+        $notJson = Join-Path $script:Tmp 'not-json-results.json'; Set-Content -LiteralPath $notJson -Value 'not json {'
+        $array = Join-Path $script:Tmp 'array-results.json'; Set-Content -LiteralPath $array -Value '[1,2,3]'
+        foreach ($p in $notJson, $array) {
+            $m = Get-TPAiReadinessReview -ResultsPath $p
+            $m.Refused | Should -BeTrue
+            $m.Note | Should -Match 'not valid JSON|not an assessment results file'
+        }
+        $big = Join-Path $script:Tmp 'big-results.json'
+        $fs = [System.IO.File]::Create($big); $fs.SetLength((& $script:Mod { Get-TPRunRecordMaxBytes }) + 1); $fs.Dispose()
+        $m = Get-TPAiReadinessReview -ResultsPath $big
+        $m.Refused | Should -BeTrue
+        $m.Note | Should -Match 'larger than this tool reads'
+    }
+}
+
+Describe 'AI readiness review: sections, evidence lines and Appendix B' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-sections') -RepoRoot $script:RepoRoot
+        $script:FullM = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full
+        $script:Sec = { param($m, [string] $id) @($m.Sections | Where-Object Id -eq $id)[0] }
+    }
+    It 'a section with no evidence prints Not assessed with its reason and what would enable it' {
+        foreach ($id in 'who-meets', 'data-exposure', 'third-party-ai', 'adoption', 'appendix-a') {
+            $s = & $script:Sec $script:FullM $id
+            $s.Assessed | Should -BeFalse -Because $id
+            $s.NotAssessed.Gap | Should -Be 'NotChecked'
+            $s.NotAssessed.Text | Should -Match '^Not checked by this tool: .+\. What you can do instead: .+\.$'
+            $s.Evidence.NotRead.Count | Should -BeGreaterThan 0 -Because $id
+        }
+        foreach ($id in 'copilot-licensing', 'agents', 'tenant-controls', 'organizational-decisions', 'next-steps', 'appendix-b') { (& $script:Sec $script:FullM $id).Assessed | Should -BeTrue -Because $id }
+    }
+    It 'a section whose read was removed names the flag; one whose read failed names the permission or role' {
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results (New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -Skip SkipPowerPlatform) -Directory (Join-Path $script:Tmp 'fx-sections') -Name 'skippp-results.json')
+        (& $script:Sec $m 'agents').NotAssessed.Text | Should -Match '^Not read in this run \(skipped with `-SkipPowerPlatform`\): .+ A run without `-SkipPowerPlatform` reads it\.$'
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results (New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -OmitRawDataKey CopilotStudio) -Directory (Join-Path $script:Tmp 'fx-sections') -Name 'nocs-results.json')
+        (& $script:Sec $m 'agents').NotAssessed.Text | Should -Match '^Not read in this run: .+ It needs a Dataverse security role'
+    }
+    It 'every evidence line comes from the one shared function, and Appendix B is generated from them' {
+        $b = & $script:Sec $script:FullM 'appendix-b'
+        @($b.Content.Rows).Count | Should -Be 12
+        foreach ($row in $b.Content.Rows) {
+            $s = @($script:FullM.Sections | Where-Object Number -eq $row.Number)[0]
+            $row.Title | Should -Be $s.Title
+            @($row.NotRead) | Should -Be @($s.Evidence.NotRead)
+            @($row.Incomplete | ForEach-Object { "$($_.Label) $($_.Display)" }) | Should -Be @($s.Evidence.Complete | Where-Object Status -ne 'Collected' | ForEach-Object { "$($_.Label) $($_.Display)" })
+            $row.NotAssessed | Should -Be $(if ($s.Assessed) { '' } else { $s.NotAssessed.Text })
+        }
+        $b.Content.NotAssessedCount | Should -Be @($script:FullM.Sections | Where-Object { -not $_.Assessed }).Count
+        (& $script:Sec $script:FullM 'summary').Content.AppendixPointer | Should -Match "^$($b.Content.NotAssessedCount) of the 13 parts of this review were not assessed"
+    }
+    It 'a change to one evidence line is the same change in Appendix B' {
+        $t = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results (New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -CopilotStudioTruncated) -Directory (Join-Path $script:Tmp 'fx-sections') -Name 'cs-trunc-results.json')
+        $before = & $script:Sec $script:FullM 'agents'
+        $after = & $script:Sec $t 'agents'
+        $after.Evidence.Text | Should -Not -Be $before.Evidence.Text
+        @($after.Evidence.Complete | Where-Object Status -eq 'Truncated').Count | Should -Be 1
+        $rowBefore = @((& $script:Sec $script:FullM 'appendix-b').Content.Rows | Where-Object Number -eq 7)[0]
+        $rowAfter = @((& $script:Sec $t 'appendix-b').Content.Rows | Where-Object Number -eq 7)[0]
+        @($rowBefore.Incomplete).Count | Should -Be 0
+        @($rowAfter.Incomplete | ForEach-Object { "$($_.Label) $($_.Display)" }) | Should -Be @($after.Evidence.Complete | Where-Object Status -eq 'Truncated' | ForEach-Object { "$($_.Label) $($_.Display)" })
+        foreach ($n in 1..6 + 8..12) {
+            $r1 = @((& $script:Sec $script:FullM 'appendix-b').Content.Rows | Where-Object Number -eq $n)[0]
+            $r2 = @((& $script:Sec $t 'appendix-b').Content.Rows | Where-Object Number -eq $n)[0]
+            ($r2 | ConvertTo-Json -Depth 8) | Should -Be ($r1 | ConvertTo-Json -Depth 8) -Because "section $n did not change"
+        }
+    }
+}
+
+Describe 'AI readiness review: reason codes and gap phrases' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Ev = { param([hashtable] $P = @{}) & $script:Mod { param($x) Get-TPAiReadinessEvidence @x } $P }
+        $script:Vocab = & $script:Ev
+    }
+    It 'the reason-code set is exactly the thirteen codes, each with one fixed sentence' {
+        @($script:Vocab.ReasonCodes.Keys) | Should -Be @('AccountStateUnread', 'LicenseNotInCatalog', 'ReadFailed', 'ReadTruncated', 'GroupMembershipIncomplete', 'PerUserMfaUnread', 'RoleMissing', 'ReportConcealed', 'ReportConcealedInferred', 'NotInUsageReport', 'DeviceStateIndeterminate', 'SecurityDefaultsUnread', 'NotAvailableInCloud')
+        @($script:Vocab.ReasonCodes.Values | Sort-Object -Unique).Count | Should -Be 13
+        foreach ($k in $script:Vocab.ReasonCodes.Keys) { (& $script:Ev @{ ReasonCode = $k }) | Should -Be $script:Vocab.ReasonCodes[$k] }
+        $script:Vocab.ReasonCodes.ReportConcealed | Should -Not -Be $script:Vocab.ReasonCodes.ReportConcealedInferred
+        $script:Vocab.ReasonCodes.ReportConcealedInferred | Should -Match 'setting was not read'
+        $script:Vocab.ReasonCodes.NotAvailableInCloud | Should -Be 'Not available in this Microsoft cloud.'
+        { & $script:Ev @{ ReasonCode = 'SomethingFreeText' } } | Should -Throw '*not an AI readiness reason code*'
+    }
+    It 'the three gap phrases: "Not licensed" only when licensing was read; "Not read" names its fix; "Not checked" names what the client can do' {
+        @($script:Vocab.GapPhrases.Values) | Should -Be @('Not licensed', 'Not read in this run', 'Not checked by this tool')
+        { & $script:Ev @{ Gap = 'NotLicensed'; Subject = 'x' } } | Should -Throw '*only said when licensing was read*'
+        (& $script:Ev @{ Gap = 'NotLicensed'; Subject = 'Auto-labeling'; LicensingRead = $true; Fix = 'M365 E5 Compliance add-on' }).Text | Should -Be 'Not licensed: Auto-labeling. It needs M365 E5 Compliance add-on.'
+        { & $script:Ev @{ Gap = 'NotRead'; Subject = 'x' } } | Should -Throw '*names the flag, permission or role*'
+        (& $script:Ev @{ Gap = 'NotRead'; Subject = 'Agents'; SkipFlag = '-SkipPowerPlatform' }).Text | Should -Match 'skipped with `-SkipPowerPlatform`'
+        (& $script:Ev @{ Gap = 'NotRead'; Subject = 'Agents'; Fix = 'the Reports Reader role' }).Text | Should -Be 'Not read in this run: Agents. It needs the Reports Reader role.'
+        { & $script:Ev @{ Gap = 'NotChecked'; Subject = 'x' } } | Should -Throw '*names what the client can do*'
+        (& $script:Ev @{ Gap = 'NotChecked'; Subject = 'Adoption'; Fix = 'read the usage report' }).Text | Should -Be 'Not checked by this tool: Adoption. What you can do instead: read the usage report.'
+    }
+    It '"Not licensed" appears only when licensing was read and the license is absent' {
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results (New-TPAiReadinessFixture -RepoRoot $script:RepoRoot) -Directory (Join-Path $script:Tmp 'fx-gap') -Name 'lic-results.json')
+        $tc = @($m.Sections | Where-Object Id -eq 'tenant-controls')[0]
+        (@($tc.Content.Items | Where-Object ControlId -eq 'PVW-2.6')[0]).Text | Should -Match '^Not licensed: '
+        # The same file with the license read failed: no item says Not licensed.
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot
+        $r.RawData['AAD-Inventory'].Data.SubscribedSkus = @()
+        $r.RawData['AAD-Inventory'].Data.SectionStatus.SubscribedSkus = 'Failed'
+        $m2 = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory (Join-Path $script:Tmp 'fx-gap') -Name 'nolic-results.json')
+        ($m2 | ConvertTo-Json -Depth 32) | Should -Not -Match 'Not licensed'
+    }
+    It 'no free-text reason reaches the model' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -FailedRawDataKey Purview
+        $r.RawData['M365Copilot'].Data['SectionErrors'] = @{ Users = 'FREE-TEXT-SENTINEL page cap' }
+        $r.Coverage['Purview'].Note = 'FREE-TEXT-SENTINEL coverage'
+        $r.Exceptions = @(@{ Source = 'Purview'; Message = 'FREE-TEXT-SENTINEL exception' })
+        foreach ($f in $r.Findings) { $f.Detail = "FREE-TEXT-SENTINEL $($f.Detail)" }
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory (Join-Path $script:Tmp 'fx-gap') -Name 'free-results.json')
+        ($m | ConvertTo-Json -Depth 32) | Should -Not -Match 'FREE-TEXT-SENTINEL'
+    }
+}
+
+Describe 'AI readiness review: section 2, the proposed blockers' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-s2') -RepoRoot $script:RepoRoot
+        $script:Std = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config' 'tp-standards.json') -Raw | ConvertFrom-Json -AsHashtable -Depth 16
+        $script:Approved = Join-Path $script:Tmp 'tp-standards-approved.json'
+        $a = $script:Std | ConvertTo-Json -Depth 16 | ConvertFrom-Json -AsHashtable -Depth 16
+        $a.CopilotReadinessBlockers.ApprovedBy = 'Owner Name'; $a.CopilotReadinessBlockers.ApprovedDate = '2026-12-01'
+        ($a | ConvertTo-Json -Depth 16) | Set-Content -LiteralPath $script:Approved -Encoding utf8
+        $script:S2 = { param($m) @($m.Sections | Where-Object Id -eq 'fix-before-rollout')[0] }
+        $script:Verdict = '(?i)\b(not ready|ready|blockers found|no blockers)\b'
+    }
+    It 'lists the CopilotReadinessBlockers controls with state and evidence, titled "proposed" while ApprovedBy is empty' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full
+        $s = & $script:S2 $m
+        $s.Title | Should -Match 'proposed'
+        @($s.Content.Items | ForEach-Object ControlId | Sort-Object) | Should -Be @($script:Std.CopilotReadinessBlockers.Values | Sort-Object)
+        foreach ($i in $s.Content.Items) { $i.State | Should -Not -BeNullOrEmpty; $i.Text | Should -Not -BeNullOrEmpty }
+        (@($s.Content.Items | Where-Object ControlId -eq 'AAD-6.2')[0]).State | Should -Be 'Gap'
+        ($s | ConvertTo-Json -Depth 12) | Should -Not -Match $script:Verdict
+    }
+    It 'with ApprovedBy set the title drops "proposed" and still no verdict word is printed' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full -StandardsPath $script:Approved
+        $s = & $script:S2 $m
+        $s.Title | Should -Not -Match 'proposed'
+        ($s | ConvertTo-Json -Depth 12) | Should -Not -Match $script:Verdict
+        $m.Readiness.Outcome | Should -Be 'BlockersFound' -Because 'the closed outcome code stays as data for the AI commentary payload'
+        $f = Publish-TPAiReadinessReview -Model $m -OutputPath (Join-Path $script:Tmp 'approved-ai-readiness-review.html')
+        $html = Get-Content -LiteralPath $f.Html -Raw
+        ($html -replace '<[^>]+>', ' ') | Should -Not -Match $script:Verdict
+    }
+}
+
+Describe 'AI readiness review: section 9 and Secure Score' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-s9') -RepoRoot $script:RepoRoot
+        $script:S9 = { param($m) @($m.Sections | Where-Object Id -eq 'tenant-controls')[0] }
+    }
+    It 'orders Gap and Partial, then Satisfied, then not assessed' {
+        $s = & $script:S9 (Get-TPAiReadinessReview -ResultsPath $script:Fx.Full)
+        $order = @($s.Content.Items | ForEach-Object Standing)
+        $rank = @{ Shortfall = 0; InPlace = 1; NotAssessed = 2 }
+        for ($i = 1; $i -lt $order.Count; $i++) { $rank[$order[$i]] | Should -BeGreaterOrEqual $rank[$order[$i - 1]] }
+        $order | Should -Contain 'Shortfall'; $order | Should -Contain 'InPlace'; $order | Should -Contain 'NotAssessed'
+        # Every review control except the observations (PPL-3.3, the seat share, in section 4).
+        $def = Get-TPAiReadinessFixtureDefinition -RepoRoot $script:RepoRoot
+        @($s.Content.Items).Count | Should -Be ($def.Controls.Count - 1)
+        @($s.Content.Items | ForEach-Object ControlId) | Should -Not -Contain 'PPL-3.3'
+    }
+    It 'prints the Secure Score as Microsoft reported it, never compared, with category totals only when the read is marked complete' {
+        $c = & $script:S9 (Get-TPAiReadinessReview -ResultsPath $script:Fx.SecureScoreComplete)
+        $c.Content.SecureScore.Text | Should -Be 'Microsoft Secure Score, as reported by Microsoft: 387 of 697'
+        @($c.Content.SecureScore.CategoryTotals).Count | Should -Be 4
+        ((@($c.Content.SecureScore.CategoryTotals) | ForEach-Object ControlScores | Measure-Object -Sum).Sum) | Should -Be 24
+        ($c.Content.SecureScore | ConvertTo-Json -Depth 8) | Should -Not -Match '(?i)average|benchmark|percent|peer|industry|ready'
+        $l = & $script:S9 (Get-TPAiReadinessReview -ResultsPath $script:Fx.SecureScoreLegacy)
+        $l.Content.SecureScore.Text | Should -Be 'Microsoft Secure Score, as reported by Microsoft: 387 of 697'
+        @($l.Content.SecureScore.CategoryTotals).Count | Should -Be 0
+        $l.Content.SecureScore.CategoryNote | Should -Match 'not shown'
+    }
+}
+
+Describe 'AI readiness review: sections 10 and 11, and principle 4' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-p4') -RepoRoot $script:RepoRoot
+    }
+    It 'organizational decisions read "Not recorded" when nothing was declared' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full
+        $s = @($m.Sections | Where-Object Id -eq 'organizational-decisions')[0]
+        @($s.Content.Areas).Count | Should -BeGreaterThan 0
+        foreach ($a in $s.Content.Areas) { $a.Display | Should -Be 'Not recorded' }
+        $s.Evidence.Declared.Count | Should -Be 0
+    }
+    It 'next steps point to section 2 first, then the four groups' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full
+        $s = @($m.Sections | Where-Object Id -eq 'next-steps')[0]
+        $s.Content.Pointer | Should -Match 'section 2'
+        @($s.Content.Groups.Keys) | Should -Be @('CurrentCapabilities', 'ClientDecisions', 'AdditionalCollection', 'LicensingOrProjects')
+    }
+    It 'rendering leaves the results file, the score and the finding count unchanged and creates no finding; the model has no score key' {
+        $p = $script:Fx.Full
+        $hash = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
+        $findings = @((Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -Depth 64).Findings)
+        $score = ((& $script:Scoring $findings) | ForEach-Object { "$($_.ControlId)=$($_.State)" }) -join ';'
+        $count = @(Get-TPFindings).Count
+        $m = Get-TPAiReadinessReview -ResultsPath $p
+        $null = Publish-TPAiReadinessReview -Model $m -OutputPath (Join-Path $script:Tmp 'p4-ai-readiness-review.html')
+        (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash | Should -Be $hash
+        @(Get-TPFindings).Count | Should -Be $count
+        (((& $script:Scoring $findings) | ForEach-Object { "$($_.ControlId)=$($_.State)" }) -join ';') | Should -Be $score
+        $keys = [System.Collections.Generic.List[string]]::new()
+        $walk = { param($o) if ($o -is [System.Collections.IDictionary]) { foreach ($k in $o.Keys) { $keys.Add([string]$k); & $walk $o[$k] } } elseif ($o -is [System.Collections.IEnumerable] -and $o -isnot [string]) { foreach ($x in $o) { & $walk $x } } }
+        & $walk $m
+        @($keys | Where-Object { $_ -match '(?i)^(score|percent\w*|percentage|rank\w*|grade\w*|maturity\w*)$' }) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'AI readiness review: the page' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-page') -RepoRoot $script:RepoRoot
+        $script:PM = Get-TPAiReadinessReview -ResultsPath $script:Fx.SkipSharePoint -ClientName 'Contoso'
+        $script:PHtml = Get-Content -LiteralPath (Publish-TPAiReadinessReview -Model $script:PM -OutputPath (Join-Path $script:Tmp 'page-ai-readiness-review.html')).Html -Raw
+    }
+    It 'carries the thirteen sections in order, each ending with its evidence line' {
+        $pos = -1
+        foreach ($s in $script:PM.Sections) {
+            $at = $script:PHtml.IndexOf("id=""$($s.Id)""")
+            $at | Should -BeGreaterThan $pos -Because "$($s.Number) $($s.Id) comes after the section before it"
+            $pos = $at
+            $script:PHtml | Should -Match ([regex]::Escape((ConvertTo-TPHtmlSafe $s.Evidence.Text)))
+        }
+        $script:PHtml | Should -Match 'AI readiness review'
+        $script:PHtml | Should -Not -Match 'AI use readiness review'
+    }
+    It 'prints Not assessed with the reason for every section without evidence, and Appendix B with the same lines' {
+        foreach ($s in @($script:PM.Sections | Where-Object { -not $_.Assessed })) {
+            $script:PHtml | Should -Match ([regex]::Escape((ConvertTo-TPHtmlSafe $s.NotAssessed.Text)))
+        }
+        $script:PHtml | Should -Match 'Not read in this run \(skipped with <code>-SkipSharePoint</code>\)|Not read in this run \(skipped with `-SkipSharePoint`\)'
+        $script:PHtml | Should -Match 'Microsoft Secure Score, as reported by Microsoft: 387 of 697'
+    }
+    It 'names no account until Appendix A lists them' {
+        $script:PHtml | Should -Not -Match '@contoso\.com'
+    }
+}
+
+Describe 'AI readiness review: the entry scripts' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-scripts') -RepoRoot $script:RepoRoot
+        $script:NewScript = Join-Path $script:RepoRoot 'New-TPAiReadinessReview.ps1'
+        $script:OldScript = Join-Path $script:RepoRoot 'New-TPAiUseReview.ps1'
+        $script:RunScript = {
+            param([string] $Script, [string[]] $ScriptArgs)
+            $log = & pwsh -NoProfile -NonInteractive -File $Script @ScriptArgs 2>&1 | Out-String
+            [ordered]@{ Exit = $LASTEXITCODE; Log = ($log -replace "\e\[[0-9;]*m", '') }
+        }
+    }
+    It 'New-TPAiReadinessReview.ps1 connects to nothing, takes no -User and imports through Import-TPEntryModule -Loader' {
+        $cmd = Get-Command $script:NewScript
+        foreach ($p in 'ResultsPath', 'ClientName', 'PreparedBy', 'Profile', 'OutputPath', 'HIPAA', 'Pdf') { $cmd.Parameters.Keys | Should -Contain $p }
+        $cmd.Parameters.Keys | Should -Not -Contain 'User'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:NewScript, [ref]$null, [ref]$null)
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+        $names = @($calls | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+        foreach ($bad in 'Connect-TPServices', 'Connect-MgGraph', 'Invoke-TPGraphRequest', 'Invoke-RestMethod', 'Invoke-WebRequest', 'Connect-ExchangeOnline', 'Start-Process', 'Import-Module') { $names | Should -Not -Contain $bad }
+        @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' })[0].Extent.Text | Should -Match '-Loader\b'
+    }
+    It 'exits 0 on an accepted file and writes the renamed output beside it' {
+        $dir = Join-Path $script:Tmp 'beside'
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        $p = Join-Path $dir 'contoso-20261201-143000-results.json'
+        Copy-Item -LiteralPath $script:Fx.Full -Destination $p
+        $r = & $script:RunScript $script:NewScript @('-ResultsPath', $p, '-ClientName', 'Contoso')
+        $r.Exit | Should -Be 0 -Because $r.Log
+        @(Get-ChildItem -LiteralPath $dir -Filter 'Contoso-ai-readiness-review-*.html').Count | Should -Be 1
+        $r.Log | Should -Match 'connected to nothing'
+    }
+    It 'exits 4 on a refused file (<Name>) and writes nothing' -ForEach @(@{ Name = 'Quick' }, @{ Name = 'PartialMissingControl' }, @{ Name = 'IncidentResponse' }) {
+        $dir = Join-Path $script:Tmp ('refused-' + $Name)
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        $r = & $script:RunScript $script:NewScript @('-ResultsPath', $script:Fx[$Name], '-OutputPath', $dir)
+        $r.Exit | Should -Be 4
+        @(Get-ChildItem -LiteralPath $dir -Filter '*.html').Count | Should -Be 0
+    }
+    It 'New-TPAiUseReview.ps1 forwards with a warning and returns the new script''s exit code' {
+        $dir = Join-Path $script:Tmp 'fwd'
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        $r = & $script:RunScript $script:OldScript @('-ResultsPath', $script:Fx.Full, '-OutputPath', $dir, '-ClientName', 'Contoso')
+        $r.Log | Should -Match 'New-TPAiUseReview\.ps1 is deprecated.*New-TPAiReadinessReview\.ps1'
+        $r.Exit | Should -Be 0 -Because $r.Log
+        @(Get-ChildItem -LiteralPath $dir -Filter 'Contoso-ai-readiness-review-*.html').Count | Should -Be 1
+        $r = & $script:RunScript $script:OldScript @('-ResultsPath', $script:Fx.Quick, '-OutputPath', $dir)
+        $r.Exit | Should -Be 4
+    }
+    It 'New-TPAiUseReview.ps1 refuses -User with exit 4 and names Appendix A' {
+        $dir = Join-Path $script:Tmp 'fwd-user'
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        $r = & $script:RunScript $script:OldScript @('-ResultsPath', $script:Fx.Full, '-OutputPath', $dir, '-User', 'adele.1@contoso.com')
+        $r.Exit | Should -Be 4
+        $r.Log | Should -Match 'Appendix A'
+        @(Get-ChildItem -LiteralPath $dir -Filter '*.html').Count | Should -Be 0
     }
 }

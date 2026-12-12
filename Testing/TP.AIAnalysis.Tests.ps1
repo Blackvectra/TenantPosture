@@ -10,7 +10,7 @@
 # spend and retry controls, strict validation of the answer, and isolation from
 # the assessment (the results file and every verdict stay as they were). The
 # readiness categories restate the tool's own Copilot deployment gate
-# (Get-TPAiUseReview): the model never decides it, and no client, preparer or
+# (Get-TPAiReadinessReview): the model never decides it, and no client, preparer or
 # account name reaches the request.
 # The network is never reached: Invoke-WebRequest and Start-Sleep are mocked.
 
@@ -369,7 +369,7 @@ Describe 'AI commentary (BYOK)' {
             @(Split-TPCollectorDependency $null).Count | Should -Be 0
         }
         It 'the Lib callers use the shared split, not their own' {
-            foreach ($f in 'Get-TPAssessmentScope.ps1', 'Resolve-TPControlSelection.ps1', 'Get-TPAiUseReview.ps1') {
+            foreach ($f in 'Get-TPAssessmentScope.ps1', 'Resolve-TPControlSelection.ps1', 'Get-TPAiReadinessReview.ps1') {
                 $src = Get-Content (Join-Path $script:Root 'Lib' $f) -Raw
                 $src | Should -Match 'Split-TPCollectorDependency' -Because $f
             }
@@ -954,7 +954,7 @@ Describe 'AI commentary (BYOK)' {
                 param([hashtable] $Extra = @{}, [string] $Path = $script:RdyFile)
                 $rec = Read-TPRunRecord -Path $Path
                 $scope = Get-TPAiUseReviewScope -Path $Path
-                Get-TPAiUseReview -Findings @($rec.Findings) -Metadata $rec.Metadata -Facts (Read-TPAiUseFacts -Path $Path) -ScopeBuckets $scope.Buckets @Extra
+                Get-TPAiReadinessReview -Findings @($rec.Findings) -Metadata $rec.Metadata -Facts (Read-TPAiUseFacts -Path $Path) -ScopeBuckets $scope.Buckets @Extra
             }
         }
         AfterAll { Remove-Module TenantPosture -Force -ErrorAction SilentlyContinue }
@@ -984,8 +984,7 @@ Describe 'AI commentary (BYOK)' {
             @($b.Payload.gate.passed).Count | Should -Be 0
         }
         It 'sends no client, preparer, account, tenant or tool-sentence text' {
-            $extra = @{ ClientName = 'Contoso-Secret Clinic'; PreparedBy = 'Alice Victim'; BlockerControlIds = @('AAD-1.1')
-                UserFacts = @(Read-TPAiUseUserFacts -Path $script:RdyFile -UserPrincipalName 'alice.victim@seededtenant.example') }
+            $extra = @{ ClientName = 'Contoso-Secret Clinic'; PreparedBy = 'Alice Victim'; BlockerControlIds = @('AAD-1.1') }
             $review = Get-Review $extra
             $b = ConvertTo-TPAIReadinessPayload -Review $review -Controls $script:Controls
             $json = ConvertTo-Json -InputObject $b.Payload -Depth 30 -Compress
@@ -1158,13 +1157,13 @@ Describe 'AI commentary (BYOK)' {
             $named = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value | Where-Object { $_ -in $libNames } | Sort-Object -Unique)
             $named | Should -Be @($libHelpers | Sort-Object)
             # Every TenantPosture command it runs is its own, a dot-sourced helper,
-            # or one of the four offline review functions New-TPAiUseReview.ps1 uses.
+            # or the offline review function New-TPAiReadinessReview.ps1 uses.
             $own = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($f in @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @($libHelpers | ForEach-Object { Get-Item (Join-Path $script:Root 'Lib' $_) })) {
                 $fa = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
                 foreach ($d in $fa.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$own.Add($d.Name) }
             }
-            foreach ($n in 'Read-TPRunRecord', 'Get-TPAiUseReviewScope', 'Get-TPAiUseReview', 'Read-TPAiUseFacts') { [void]$own.Add($n) }
+            foreach ($n in 'Get-TPAiReadinessReview') { [void]$own.Add($n) }
             @($cmds | Where-Object { $_ -match '-TP' -and -not $own.Contains($_) } | Sort-Object -Unique) | Should -BeNullOrEmpty
         }
         It 'the code review entry script imports no module, loads no connect code and dot-sources only its own helpers' {

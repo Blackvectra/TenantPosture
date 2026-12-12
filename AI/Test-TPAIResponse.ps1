@@ -20,7 +20,7 @@ function Get-TPAIClaimPattern {
     .SYNOPSIS
         Phrases AI commentary may never use: a compliance or clean-bill claim,
         or a readiness verdict the tool did not make. The deployment gate is
-        decided by Get-TPAiUseReview; the model restates it ("the gate reports
+        decided by Get-TPAiReadinessReview; the model restates it ("the gate reports
         blockers", "not ready", "no blockers found in the controls checked")
         and never declares a tenant ready, safe or approved for deployment.
     #>

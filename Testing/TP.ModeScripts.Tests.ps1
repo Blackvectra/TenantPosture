@@ -3,7 +3,8 @@
     TP.ModeScripts.Tests.ps1
     Purpose: -Web, -RegisterApp and -DistributionListsOnly moved out of Invoke-TPAssessment.ps1 into
              Start-TPViewer.ps1, Register-TPTenant.ps1 and Invoke-TPDistributionListAssessment.ps1.
-             The old switches forward to the new scripts for one release. Pinned here: each switch
+             New-TPAiUseReview.ps1 forwards to New-TPAiReadinessReview.ps1 the same way and refuses
+             -User. The old switches forward to the new scripts for one release. Pinned here: each switch
              runs its script with the parameters that script takes and names the ones it ignores,
              the exit code is the script's, a refused combination is still refused before anything
              forwards, and the shared helpers (Get-TPForwardedParameter, Resolve-TPEntryOutputPath,
@@ -96,6 +97,22 @@ function Get-ConnectionInformation { @() }
             $r.Output | Should -Match 'stub refuses Exchange sign-in'
             $r.Output | Should -Not -Match 'stub refuses Graph' -Because 'the scan signs in to nothing but Exchange'
             $r.ExitCode | Should -Not -Be 0
+        }
+
+        It 'New-TPAiUseReview.ps1 forwards to New-TPAiReadinessReview.ps1 with a warning and returns its exit code' {
+            # A results file that does not exist: the new script refuses it (exit 4), and that the
+            # refusal is the new script's proves the forward.
+            $missing = Join-Path $script:Tmp 'missing-20260101-000000-results.json'
+            $r = & $script:Run 'New-TPAiUseReview.ps1' "-ResultsPath '$missing' -OutputPath '$($script:Out)'"
+            $r.Output | Should -Match 'New-TPAiUseReview\.ps1 is deprecated and will be removed in the next release\. Run \.\\New-TPAiReadinessReview\.ps1 instead'
+            $r.ExitCode | Should -Be 4
+        }
+
+        It 'New-TPAiUseReview.ps1 refuses -User (exit 4) before anything forwards, naming Appendix A' {
+            $r = & $script:Run 'New-TPAiUseReview.ps1' "-ResultsPath '$(Join-Path $script:Tmp 'x-results.json')' -User adele@contoso.com"
+            $r.ExitCode | Should -Be 4
+            $r.Output | Should -Match 'Appendix A'
+            $r.Output | Should -Match 'Nothing was written'
         }
 
         It 'a refused pair of modes is still refused before anything forwards' {
