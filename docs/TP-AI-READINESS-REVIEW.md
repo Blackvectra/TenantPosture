@@ -44,7 +44,7 @@ fill it:
 | Phrase | When |
 |---|---|
 | Not licensed: ... It needs ... | Only when the licensing was read and the license is absent. An unread license list is never "not licensed". |
-| Not read in this run: ... | The data was not read in this run: with the `-Skip` flag that skipped it ("A run without `-SkipX` reads it."), or with the read it needs. |
+| Not read in this run: ... | The data was not read in this run: with the `-Skip` flag that skipped it ("A run without `-SkipX` reads it."), or with what stopped that control's read: the permission a failed collector needs, the role a failed section needs (a Purview cmdlet the signed-in account is not given), or `-IncludeSharePointShell` with the SharePoint Administrator role when the SharePoint shell did not connect. When the results file does not say which read stopped it (a full run where only sections the control does not read failed), it says so and points to the control's finding in the assessment report rather than naming a fix. |
 | Not checked by this tool: ... What you can do instead: ... | The tool does not read this; the client can check it another way. |
 
 Every section ends with one evidence line in four parts: **Based on** (the

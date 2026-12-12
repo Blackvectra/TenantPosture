@@ -312,8 +312,12 @@ function Read-TPAiUseFacts {
         subscribed SKUs (part numbers and service plan names), the Microsoft
         Secure Score as Microsoft reported it (points, maximum, each control
         score's category and points, and whether the read was complete), and
-        for each raw-data key in RawDataKeys its coverage status, success flag
-        and collection time. Nothing else is materialized.
+        for each raw-data key in RawDataKeys its coverage status, success flag,
+        collection time and section statuses (names and closed-set states
+        only), and whether the SharePoint shell's settings were read
+        (Collected, NotConnected, Failed or Unknown, from the settings block
+        and the run's SharePoint connection flag). Nothing else is
+        materialized.
     .DESCRIPTION
         A JsonDocument is parsed once and only the named elements are turned
         into objects; the file is bounded by Get-TPRunRecordMaxBytes. Agent
@@ -351,6 +355,8 @@ function Read-TPAiUseFacts {
         RawDataSuccess     = [ordered]@{}
         RawDataPresent     = [ordered]@{}
         CollectedAt        = [ordered]@{}
+        SectionStatus      = [ordered]@{}
+        SharePointShell    = ''
     }
     $kinds = [System.Text.Json.JsonValueKind]
     $prop = {
@@ -418,6 +424,30 @@ function Read-TPAiUseFacts {
                     $facts.RawDataSuccess[$k] = ($s -is [bool] -and $s)
                     $at = ConvertTo-TPUtcDateTime (& $text (& $prop $env 'CollectedAt'))
                     $facts.CollectedAt[$k] = $(if ($null -ne $at) { $at.ToString('o', [cultureinfo]::InvariantCulture) } else { '' })
+                    # Section names and closed-set states only; an absent block is
+                    # recorded as none (treated as collected, honesty principle 1).
+                    $secs = [ordered]@{}
+                    $ssk = & $prop (& $prop $env 'Data') 'SectionStatus'
+                    if ($null -ne $ssk -and $ssk.ValueKind -eq $kinds::Object) {
+                        foreach ($p in $ssk.EnumerateObject()) {
+                            $v = & $text $p.Value
+                            if ([string]$p.Name -cmatch '\A[A-Za-z][A-Za-z0-9]{0,63}\z' -and $v -cin @('Collected', 'Failed', 'Truncated', 'NotRun')) { $secs[[string]$p.Name] = $v }
+                        }
+                    }
+                    $facts.SectionStatus[$k] = $secs
+                }
+
+                # The SharePoint shell (Get-SPOTenant): its settings block when it
+                # read, else the run's SharePoint connection flag says whether the
+                # shell connected. Nothing else under Connections is read.
+                $spo = & $readKey 'SharePoint'
+                if ($null -ne $spo) {
+                    $shell = & $prop (& $prop $spo 'Data') 'TenantSettingsSPO'
+                    $connected = & $scalar (& $prop (& $prop $root 'Connections') 'SharePoint')
+                    $facts.SharePointShell = if ($null -ne $shell -and $shell.ValueKind -eq $kinds::Object) { 'Collected' }
+                                             elseif ($connected -is [bool] -and -not $connected) { 'NotConnected' }
+                                             elseif ($connected -is [bool]) { 'Failed' }
+                                             else { 'Unknown' }
                 }
 
                 # Subscribed SKUs: part number and service plan names only.
@@ -857,6 +887,9 @@ function Get-TPAiReadinessReview {
         $standing = switch ($group) { 'Verified' { 'InPlace' } 'Attention' { 'Shortfall' } default { 'NotAssessed' } }
         $gap = $null
         $text = ''
+        # A code from the closed reason set when a read the control depends on
+        # failed or stopped at its limit; '' otherwise.
+        $readCode = ''
         switch ($reason) {
             'Satisfied'             { $text = [string]$vocab.ControlReasons.Satisfied.Text }
             'Shortfall'             { $text = [string]$(if ($state -eq 'Partial') { $vocab.ControlReasons.ShortfallPartial.Text } else { $vocab.ControlReasons.Shortfall.Text }) }
@@ -869,12 +902,37 @@ function Get-TPAiReadinessReview {
             'ManualReview'        { $gap = Get-TPAiReadinessEvidence -Gap NotChecked -Subject $title -Fix "verify the setting by hand, as the remediation for $cid in the assessment report describes" }
             'StandardNotApproved' { $gap = Get-TPAiReadinessEvidence -Gap NotChecked -Subject $title -Fix 'approve the standard this control judges against (Config/tp-standards.json) and run again' }
             default {
+                # What stopped the control, most specific first: a -Skip flag; a
+                # key that failed or is absent; an errored check; a section the
+                # control reads (or the SharePoint shell) that was not read. A
+                # failed section the control does not read is not its reason:
+                # then the file cannot tell, and the sentence points to the
+                # assessment report. A fix is always from the fixed tables.
                 $skippedDep = @($deps | Where-Object { (& $keyState $_) -eq 'Skipped' -and $skipFlagOf.ContainsKey($_) })
-                $missingDep = @($deps | Where-Object { (& $keyState $_) -in @('Failed', 'Absent', 'Partial') -and $vocab.ReadFixes.Contains($_) })
+                $missingDep = @($deps | Where-Object { (& $keyState $_) -in @('Failed', 'Absent') -and $vocab.ReadFixes.Contains($_) })
+                $sectionFix = [System.Collections.Generic.List[string]]::new()
+                if (-not $skippedDep.Count -and -not $missingDep.Count -and $reason -ne 'CheckErrored') {
+                    foreach ($r in @($(if ($vocab.SectionReads.Contains($cid)) { $vocab.SectionReads[$cid] } else { @() }))) {
+                        $rk, $rs = ([string]$r) -split '/', 2
+                        if ($rk -notin $deps) { continue }
+                        $st = if ($rs -eq 'Shell') { [string](Get-TPObjectField -Item $Facts -Key 'SharePointShell' -Default '') }
+                              else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item (Get-TPObjectField -Item $Facts -Key 'SectionStatus' -Default $null) -Key $rk -Default $null) -Key $rs -Default '') }
+                        if ($rs -eq 'Shell' -and $st -in @('NotConnected', 'Failed')) {
+                            $sectionFix.Add([string]$vocab.ShellFixes[$st])
+                            if ($st -eq 'Failed') { $readCode = 'ReadFailed' }
+                        } elseif ($st -in @('Failed', 'NotRun')) {
+                            $sectionFix.Add([string]$(if ($vocab.SectionFixes.Contains($r)) { $vocab.SectionFixes[$r] } else { $vocab.ReadFixes[$rk] }))
+                            $readCode = 'ReadFailed'
+                        } elseif ($st -eq 'Truncated' -and -not $readCode) { $readCode = 'ReadTruncated' }
+                    }
+                }
+                if ($missingDep.Count -and @($missingDep | Where-Object { (& $keyState $_) -eq 'Failed' }).Count) { $readCode = 'ReadFailed' }
                 $gap = if ($skippedDep.Count) { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -SkipFlag $skipFlagOf[$skippedDep[0]] }
                        elseif ($missingDep.Count) { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -Fix (@($missingDep | ForEach-Object { [string]$vocab.ReadFixes[$_] } | Select-Object -Unique) -join '; and ') }
                        elseif ($reason -eq 'CheckErrored') { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -Fix 'a run in which this check completes (the error is listed in the assessment report)' }
-                       else { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -Fix "a full assessment run that records a verdict for $cid" }
+                       elseif ($sectionFix.Count) { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -Fix (@($sectionFix | Select-Object -Unique) -join '; and ') }
+                       elseif ($runScope -ne 'Full') { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -Fix "a full assessment run that records a verdict for $cid" }
+                       else { Get-TPAiReadinessEvidence -Gap NotRead -Subject $title -ReasonInReport }
             }
         }
         if ($null -ne $gap) { $text = [string]$gap.Text }
@@ -898,6 +956,7 @@ function Get-TPAiReadinessReview {
             Standing      = $standing
             Reason        = $reason
             Gap           = $(if ($null -ne $gap) { [string]$gap.Gap } else { '' })
+            ReadCode      = $readCode
             Text          = $text
             Dependencies  = $deps
             CoverageStatus = $cov

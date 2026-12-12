@@ -1019,6 +1019,105 @@ Describe 'AI readiness review: accepted and refused runs' {
     }
 }
 
+Describe 'AI readiness review: what stopped a read in a full run' {
+    # Found when a full run was rendered offline: "Not read in this run" named
+    # a fix the run did not need. The reason comes from what stopped the
+    # control: the section it reads, the shell connection, or, when the file
+    # cannot tell, the assessment report. Never "a full assessment run" for a
+    # full run, and never a fix copied from the finding's Detail.
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:StopDir = Join-Path $script:Tmp 'fx-stopped'
+        $script:StopItem = { param($m, [string] $id) @($m.Groups.Values | ForEach-Object { $_ } | Where-Object ControlId -eq $id)[0] }
+        $script:StopFallback = 'a full assessment run that records a verdict'
+    }
+    It 'a full run whose SharePoint shell did not connect names -IncludeSharePointShell and the SharePoint Administrator role' {
+        $ids = @('SPO-1.2', 'SPO-1.4', 'SPO-2.2', 'SPO-3.4', 'SPO-5.3')
+        $states = @{}; $details = @{}
+        foreach ($id in $ids) { $states[$id] = 'NotApplicable'; $details[$id] = 'Requires the SharePoint Online Management Shell (Get-SPOTenant); not connected. Not exposed by Graph. Re-run with -IncludeSharePointShell to read it.' }
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SharePointShell NotConnected -States $states -Details $details
+        $r.Connections.SharePoint | Should -BeFalse
+        $r.RawData['SharePoint'].Success | Should -BeTrue
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150000-results.json')
+        $m.Available | Should -BeTrue -Because $m.Note
+        $m.RunScope | Should -Be 'Full'
+        foreach ($id in $ids) {
+            $i = & $script:StopItem $m $id
+            $i.Group | Should -Be 'NotVerified' -Because $id
+            $i.Text | Should -Match '^Not read in this run: .+ It needs `?-IncludeSharePointShell`?' -Because $id
+            $i.Text | Should -Match 'SharePoint Administrator role' -Because $id
+            $i.Text | Should -Not -Match ([regex]::Escape($script:StopFallback)) -Because $id
+            $i.Text | Should -Not -Match 'Re-run with' -Because "${id}: the fix comes from a fixed table, not the finding Detail"
+        }
+    }
+    It 'a full run where one Purview section failed inside a collected key names the role that section needs' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SectionStatus @{ 'Purview' = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; AutoLabelPolicies = 'Failed' } } `
+            -States @{ 'PVW-2.6' = 'NotApplicable' } -Details @{ 'PVW-2.6' = 'AutoLabelPolicies was not collected; not assessed.' }
+        $r.Coverage['Purview'].Status | Should -Be 'Partial'
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150100-results.json')
+        $m.Available | Should -BeTrue -Because $m.Note
+        $i = & $script:StopItem $m 'PVW-2.6'
+        $i.Group | Should -Be 'NotVerified'
+        $i.Text | Should -Match '^Not read in this run: .+ It needs the Purview role that exposes Get-AutoSensitivityLabelPolicy'
+        $i.Text | Should -Match 'Information Protection Administrator|Compliance Administrator'
+        $i.Text | Should -Not -Match ([regex]::Escape($script:StopFallback))
+        $i.Text | Should -Not -Match 'a run without -SkipPurview' -Because 'the Security & Compliance session worked; another section collected'
+        $i.ReadCode | Should -Be 'ReadFailed'
+        (& $script:Mod { param($c) Get-TPAiReadinessEvidence -ReasonCode $c } $i.ReadCode) | Should -Not -BeNullOrEmpty
+    }
+    It 'a full run where an unrelated section failed in the key a control reads points to the assessment report, not the key''s permissions' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SectionStatus @{ 'AAD-AuthPolicies' = @{ AgentBlueprintCreation = 'Collected'; RiskyUsers = 'Failed'; RiskyServicePrincipals = 'Failed' } } `
+            -States @{ 'AAD-6.4' = 'NotApplicable' } -Details @{ 'AAD-6.4' = 'Microsoft Graph did not return the setting; not assessed.' }
+        $r.Coverage['AAD-AuthPolicies'].Status | Should -Be 'Partial'
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150200-results.json')
+        $m.Available | Should -BeTrue -Because $m.Note
+        $i = & $script:StopItem $m 'AAD-6.4'
+        $i.Group | Should -Be 'NotVerified'
+        $i.Text | Should -Match '^Not read in this run: .+ assessment report'
+        $i.Text | Should -Not -Match 'Policy\.Read\.All and Directory\.Read\.All' -Because 'the section AAD-6.4 reads was collected'
+        $i.Text | Should -Not -Match ([regex]::Escape($script:StopFallback))
+        $i.Text | Should -Not -Match 'Microsoft Graph did not return' -Because 'the finding Detail is never copied'
+        $i.ReadCode | Should -Be ''
+    }
+    It 'a full run whose SharePoint shell connected but recorded no settings says the shell read failed' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SharePointShell ConnectedNoSettings -States @{ 'SPO-2.2' = 'NotApplicable' } `
+            -Details @{ 'SPO-2.2' = 'Requires the SharePoint Online Management Shell (Get-SPOTenant); not connected. Not exposed by Graph. Re-run with -IncludeSharePointShell to read it.' }
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150300-results.json')
+        $i = & $script:StopItem $m 'SPO-2.2'
+        $i.Text | Should -Match 'It needs a SharePoint Online Management Shell read \(Get-SPOTenant\) that completes'
+        $i.Text | Should -Not -Match 'IncludeSharePointShell'
+        $i.ReadCode | Should -Be 'ReadFailed'
+    }
+    It 'a partial run that covers the review keeps the full-run sentence; a full run never prints it' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -RunKind Partial -States @{ 'AAD-6.4' = 'NotApplicable' } -Details @{ 'AAD-6.4' = 'Microsoft Graph did not return the setting; not assessed.' }
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150400-results.json')
+        $m.RunScope | Should -Be 'Partial'
+        (& $script:StopItem $m 'AAD-6.4').Text | Should -Match ([regex]::Escape("$($script:StopFallback) for AAD-6.4"))
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -States @{ 'AAD-6.4' = 'NotApplicable' } -Details @{ 'AAD-6.4' = 'Microsoft Graph did not return the setting; not assessed.' }
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150500-results.json')
+        @($m.Groups.Values | ForEach-Object { $_ } | Where-Object { $_.Text -match [regex]::Escape($script:StopFallback) }).Count | Should -Be 0
+        (& $script:StopItem $m 'AAD-6.4').Text | Should -Match 'assessment report gives the reason'
+    }
+    It 'each section a review control is said to read is read by that control''s evaluator' {
+        $vocab = & $script:Mod { Get-TPAiReadinessEvidence }
+        $catalog = (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config' 'controls.json') -Raw | ConvertFrom-Json).controls
+        foreach ($cid in @($vocab.SectionReads.Keys)) {
+            $def = @($catalog | Where-Object ControlId -eq $cid)[0]
+            $def | Should -Not -BeNullOrEmpty -Because $cid
+            $src = & $script:Mod { param($n) (Get-Command $n).Definition } ([string]$def.EvaluatorFunction)
+            foreach ($r in @($vocab.SectionReads[$cid])) {
+                $key, $sec = $r -split '/', 2
+                @(([string]$def.CollectorDependency) -split ',' | ForEach-Object { $_.Trim() }) | Should -Contain $key -Because "$cid reads $r"
+                if ($sec -eq 'Shell') { $src | Should -Match 'TenantSettingsSPO|Get-TPCollabSpoContext' -Because "$cid reads the SharePoint shell" }
+                else { $src | Should -Match "['.]$sec\b" -Because "$cid reads $r" }
+            }
+        }
+        $said = @($vocab.SectionReads.Values | ForEach-Object { $_ })
+        foreach ($k in @($vocab.SectionFixes.Keys)) { $said | Should -Contain $k -Because 'a section fix belongs to a section a review control reads' }
+        { & $script:Mod { Get-TPAiReadinessEvidence -Gap NotRead -Subject 'Agents' } } | Should -Throw '*points to the assessment report*'
+    }
+}
+
 Describe 'AI readiness review: sections, evidence lines and Appendix B' {
     BeforeAll {
         . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')

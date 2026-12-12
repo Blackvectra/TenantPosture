@@ -83,6 +83,18 @@ function New-TPAiReadinessFixture {
         The second Copilot Studio environment reads Truncated.
     .PARAMETER AccountCount
         How many contoso.com accounts AAD-Users lists (default 30).
+    .PARAMETER SectionStatus
+        Raw-data key -> @{ section = status } merged into that key's
+        Data.SectionStatus, as the collector records it. A Failed or Truncated
+        section makes the key's coverage Partial (Get-TPSectionCoverageStatus).
+    .PARAMETER SharePointShell
+        Connected (default): Data.TenantSettingsSPO holds the shell's settings
+        and Connections.SharePoint is true. NotConnected: no shell session, so
+        TenantSettingsSPO is null and Connections.SharePoint false.
+        ConnectedNoSettings: the shell connected and Get-SPOTenant returned
+        nothing (TenantSettingsSPO null, Connections.SharePoint true).
+    .PARAMETER Details
+        ControlId -> finding Detail overrides.
     #>
     [CmdletBinding()]
     param(
@@ -96,6 +108,9 @@ function New-TPAiReadinessFixture {
         [string[]] $FailedRawDataKey = @(),
         [switch] $CopilotStudioTruncated,
         [int] $AccountCount = 30,
+        [hashtable] $SectionStatus = @{},
+        [ValidateSet('Connected', 'NotConnected', 'ConnectedNoSettings')] [string] $SharePointShell = 'Connected',
+        [hashtable] $Details = @{},
         [datetime] $AssessmentTime = [datetime]::new(2026, 12, 1, 14, 30, 0, [System.DateTimeKind]::Utc),
         [string] $RepoRoot = (Split-Path -Parent $PSScriptRoot)
     )
@@ -130,6 +145,7 @@ function New-TPAiReadinessFixture {
         if ($skipDep.Count) { $state = 'NotApplicable'; $detail = "$($skipDep[0]) data not collected; not assessed." }
         elseif ($goneDep.Count) { $state = 'NotApplicable'; $detail = "$($goneDep[0]) data not collected; not assessed." }
         elseif ($state -eq 'NotApplicable' -and $cid -eq 'PVW-2.6') { $detail = 'Not licensed (upgrade opportunity): original result Gap' }
+        if ($Details.ContainsKey($cid)) { $detail = [string]$Details[$cid] }
         $findings.Add([ordered]@{
             ControlId = $cid; State = $state; Severity = [string]$d.Severity; Category = [string]$d.Category; Title = [string]$d.Title
             Detail = $detail; CurrentValue = 'fixture'; RequiredValue = 'fixture'; FrameworkIds = 'NIST:AC-1'
@@ -185,6 +201,15 @@ function New-TPAiReadinessFixture {
             )
             Limits = [ordered]@{ MaxEnvironments = 50 }
         }
+        # The SharePoint collector records no SectionStatus: Graph's tenant
+        # settings, and the shell's (Get-SPOTenant) only when a shell session ran.
+        'SharePoint'    = [ordered]@{
+            TenantSettings    = [ordered]@{ SharingCapability = 'ExternalUserSharingOnly'; SharingDomainRestrictionMode = 'none'; IsResharingByExternalUsersEnabled = $false }
+            TenantSettingsSPO = $(if ($SharePointShell -eq 'Connected') {
+                [ordered]@{ RequireAnonymousLinksExpireInDays = 30; ExternalUserExpirationRequired = $true; ExternalUserExpireInDays = 60; DefaultSharingLinkType = 'Internal'
+                            EnableAzureADB2BIntegration = $true; OneDriveSharingCapability = 'ExternalUserSharingOnly'; WhoCanShareAuthenticatedGuestAllowListCount = 1; DefaultLinkPermission = 'View' }
+            } else { $null })
+        }
     }
 
     $raw = [ordered]@{}
@@ -194,8 +219,17 @@ function New-TPAiReadinessFixture {
         if ($skipped.ContainsKey($k)) { $cov[$k] = [ordered]@{ Status = 'Skipped'; Note = "Skipped for this run with $($skipped[$k])." }; continue }
         $ok = $k -notin $FailedRawDataKey
         $data = if ($dataFor.ContainsKey($k)) { $dataFor[$k] } else { [ordered]@{ SectionStatus = [ordered]@{} } }
+        $partly = $false
+        if ($SectionStatus.ContainsKey($k)) {
+            if (-not $data.Contains('SectionStatus')) { $data['SectionStatus'] = [ordered]@{} }
+            foreach ($sec in @($SectionStatus[$k].Keys)) {
+                $data.SectionStatus[[string]$sec] = [string]$SectionStatus[$k][$sec]
+                if ([string]$SectionStatus[$k][$sec] -in @('Failed', 'Truncated')) { $partly = $true }
+            }
+        }
         $raw[$k] = [ordered]@{ CollectorId = $k; CollectedAt = $collectedAt; Success = $ok; Data = $data }
-        $cov[$k] = [ordered]@{ Status = $(if ($ok) { 'Collected' } else { 'Failed' }); Note = $(if ($ok) { 'Fixture read.' } else { 'Fixture read failed.' }) }
+        $status = if (-not $ok) { 'Failed' } elseif ($partly) { 'Partial' } else { 'Collected' }
+        $cov[$k] = [ordered]@{ Status = $status; Note = $(if ($ok) { 'Fixture read.' } else { 'Fixture read failed.' }) }
     }
 
     $meta = [ordered]@{
@@ -214,7 +248,13 @@ function New-TPAiReadinessFixture {
             SelectedControlIds = @($selected); EvaluatorFunctions = @(); RawDataKeys = @($def.RawDataKeys | Where-Object { $_ -notin $OmitRawDataKey }); Services = @('Graph', 'Purview', 'Teams', 'PowerPlatform'); Fallback = $false; DroppedFindings = @()
         }
     }
-    $results = [ordered]@{ Metadata = $meta; Findings = $findings.ToArray(); Coverage = $cov; RawData = $raw; Exceptions = @() }
+    # Connections as Invoke-TPAssessment.ps1 records them; SharePoint is the shell session.
+    $conn = [ordered]@{
+        Graph = $true; EXO = $true; IPPSSession = ('SkipPurview' -notin $Skip); Teams = ('SkipTeams' -notin $Skip)
+        SharePoint = ($SharePointShell -ne 'NotConnected' -and 'SkipSharePoint' -notin $Skip)
+        TenantDomain = 'contoso.com'; TenantId = '00000000-0000-4000-8000-0000000000c0'; AuthMode = 'Interactive'
+    }
+    $results = [ordered]@{ Metadata = $meta; Connections = $conn; Findings = $findings.ToArray(); Coverage = $cov; RawData = $raw; Exceptions = @() }
     if ($RunKind -eq 'IncidentResponse') {
         $results['DeepDives'] = @([ordered]@{ User = 'adele.1@contoso.com'; Window = 30 })
         $results['Findings'] = @([ordered]@{ ControlId = 'EMAIL-1.1'; State = 'Gap'; Severity = 'High'; Category = 'IR'; Title = 'Inbox rule'; Detail = 'Fixture'; CurrentValue = ''; RequiredValue = '' })

@@ -7,8 +7,9 @@
 #   with one fixed sentence; the three gap phrases ("Not licensed", "Not read
 #   in this run", "Not checked by this tool"); the sentences the review gives a
 #   control with no verdict (the reasons Get-TPAiReadinessReview places a
-#   control by); what fixes a read of each raw-data key the review reads; and
-#   the four-part evidence line every section ends with (Based on, Complete,
+#   control by); what fixes a read of each raw-data key the review reads, of
+#   each collector section a review control reads (and which sections those
+#   are), and of the SharePoint shell; and the four-part evidence line every section ends with (Based on, Complete,
 #   Not read, Declared). Appendix B is built from those lines, so the two
 #   cannot disagree.
 #
@@ -52,6 +53,10 @@ function Get-TPAiReadinessEvidence {
         # NotLicensed: only when licensing was read and the license is absent.
         [Parameter(ParameterSetName = 'Gap')]
         [switch] $LicensingRead,
+        # NotRead: the results file does not record what stopped the read, so
+        # the sentence points to the assessment report instead of naming a fix.
+        [Parameter(ParameterSetName = 'Gap')]
+        [switch] $ReasonInReport,
 
         # Each read: @{ Label; CollectedAt } (CollectedAt an ISO 8601 string or '').
         [Parameter(Mandatory, ParameterSetName = 'Line')]
@@ -131,6 +136,57 @@ function Get-TPAiReadinessEvidence {
         'SharePoint'             = 'SharePointTenantSettings.Read.All on Microsoft Graph (and -IncludeSharePointShell for the settings only the SharePoint shell reads)'
         'Teams'                  = 'the Microsoft Teams PowerShell session (a run without -SkipTeams)'
     }
+    # The collector sections each review control's evaluator reads ('Key/Section';
+    # 'SharePoint/Shell' is the SharePoint Online Management Shell's settings,
+    # Data.TenantSettingsSPO). A control not listed is judged by its keys alone.
+    # A test holds each entry to the evaluator's own source.
+    $sectionReads = [ordered]@{
+        'AAD-4.1'  = @('AAD-IdentityGovernance/ExternalCollab')
+        'AAD-6.2'  = @('AAD-IdentityGovernance/ConsentPolicy', 'AAD-IdentityGovernance/ExternalCollab', 'AAD-IdentityGovernance/PermissionGrantPolicyConditions')
+        'AAD-6.3'  = @('AAD-IdentityGovernance/ConsentPolicy')
+        'AAD-6.4'  = @('AAD-AuthPolicies/AgentBlueprintCreation')
+        'AAD-12.4' = @('AAD-Inventory/OAuthGrantedApps')
+        'DEF-4.1'  = @('Purview/DLPPolicies')
+        'DEF-4.2'  = @('Purview/DLPPolicies', 'Purview/DLPRules')
+        'DEF-4.3'  = @('Purview/ProtectionAlerts')
+        'DEF-4.5'  = @('Purview/DLPPolicies', 'Purview/DLPRules')
+        'PVW-1.1'  = @('Purview/AuditConfig')
+        'PVW-1.3'  = @('Purview/DLPPolicies', 'Purview/DLPRules')
+        'PVW-1.4'  = @('Purview/LabelPolicies', 'Purview/SensitivityLabels')
+        'PVW-2.5'  = @('Purview/RetentionPolicies')
+        'PVW-2.6'  = @('Purview/AutoLabelPolicies')
+        'PVW-4.3'  = @('Purview/LabelPolicies', 'Purview/SensitivityLabels')
+        'SPO-1.2'  = @('SharePoint/Shell')
+        'SPO-1.4'  = @('SharePoint/Shell')
+        'SPO-2.2'  = @('SharePoint/Shell')
+        'SPO-3.4'  = @('SharePoint/Shell')
+        'SPO-5.2'  = @('SharePoint/Shell')
+        'SPO-5.3'  = @('SharePoint/Shell')
+        'SPO-5.6'  = @('SharePoint/Shell')
+        'SPO-5.7'  = @('SharePoint/Shell')
+    }
+    # What fixes a section that was not read. A section not listed takes its
+    # key's fix (ReadFixes). Each Security & Compliance cmdlet is exposed only
+    # to an account holding the role that grants it, so a section that failed
+    # while the session worked names that role; the collector's exception says
+    # whether the cmdlet was missing or the query failed.
+    $purviewRole = { param([string] $cmdlet) "the Purview role that exposes $cmdlet to the signed-in account (for example Information Protection Administrator or Compliance Administrator); the exception in the assessment report says whether the cmdlet was missing or the query failed" }
+    $sectionFixes = [ordered]@{
+        'Purview/AuditConfig'       = 'an Exchange Online session in which Get-AdminAuditLogConfig completes (the exception is listed in the assessment report)'
+        'Purview/DLPPolicies'       = (& $purviewRole 'Get-DlpCompliancePolicy')
+        'Purview/DLPRules'          = (& $purviewRole 'Get-DlpComplianceRule')
+        'Purview/LabelPolicies'     = (& $purviewRole 'Get-LabelPolicy')
+        'Purview/SensitivityLabels' = (& $purviewRole 'Get-Label')
+        'Purview/RetentionPolicies' = (& $purviewRole 'Get-RetentionCompliancePolicy')
+        'Purview/AutoLabelPolicies' = (& $purviewRole 'Get-AutoSensitivityLabelPolicy')
+        'Purview/ProtectionAlerts'  = (& $purviewRole 'Get-ProtectionAlert')
+    }
+    # The SharePoint Online Management Shell: not connected in the run, or
+    # connected with no settings recorded.
+    $shellFixes = [ordered]@{
+        NotConnected = '`-IncludeSharePointShell`, run by an account with the SharePoint Administrator role (the SharePoint Online Management Shell was not connected in this run, and Microsoft Graph does not expose this setting)'
+        Failed       = 'a SharePoint Online Management Shell read (Get-SPOTenant) that completes, by an account with the SharePoint Administrator role (the shell connected but recorded no settings; the exception is listed in the assessment report)'
+    }
     # What each raw-data key is called on the page.
     $readLabels = [ordered]@{
         'AAD-AppPermissions'     = 'Microsoft Entra application permissions'
@@ -158,6 +214,9 @@ function Get-TPAiReadinessEvidence {
                 GapPhrases     = $phrases
                 ControlReasons = $controlReasons
                 ReadFixes      = $readFixes
+                SectionReads   = $sectionReads
+                SectionFixes   = $sectionFixes
+                ShellFixes     = $shellFixes
                 ReadLabels     = $readLabels
                 StatusWords    = $statusWords
                 LineParts      = @('Based on', 'Complete', 'Not read', 'Declared')
@@ -183,7 +242,10 @@ function Get-TPAiReadinessEvidence {
                         $text = "$($phrases.NotRead) (skipped with ``$flag``): $subjectText. A run without ``$flag`` reads it."
                     } elseif ($Fix) {
                         $text = "$($phrases.NotRead): $subjectText. It needs $($Fix.Trim().TrimEnd('.'))."
-                    } else { throw 'Not read in this run names the flag, permission or role that fixes it.' }
+                    } elseif ($ReasonInReport) {
+                        # Fixed: the file does not say which read stopped it, so no fix is invented.
+                        $text = "$($phrases.NotRead): $subjectText. The results file does not record which read stopped it; this control's finding in the assessment report gives the reason and the fix."
+                    } else { throw 'Not read in this run names the flag, permission or role that fixes it, or points to the assessment report.' }
                 }
                 'NotChecked' {
                     if (-not $Fix) { throw 'Not checked by this tool names what the client can do instead.' }
