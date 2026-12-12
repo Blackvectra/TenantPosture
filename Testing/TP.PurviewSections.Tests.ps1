@@ -245,6 +245,27 @@ Describe 'Purview Security & Compliance sections' {
             $f.State  | Should -Be 'Partial'
             $f.Detail | Should -Match 'Mail 90 \(Priority 1, 90 days, record types ExchangeItem\)'
         }
+        # A shorter policy that a higher-priority one-year policy fully covers
+        # keeps no record: every record it matches is decided first by the
+        # longer one. Only a single covering policy counts, and named users are
+        # read as a count, so a policy scoped to users covers no other policy.
+        It 'a shorter policy fully covered by a higher-priority one-year policy keeps no records and is not a carve-out (was: Partial)' {
+            $f = (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 2 'ThreeMonths' @('ExchangeItem')), (Ret 'Mail 1y' 1 'TwelveMonths' @('ExchangeItem')))).Finding
+            $f.State  | Should -Be 'Satisfied'
+        }
+        It 'a higher-priority one-year policy narrower than the shorter one does not cover it' {
+            $f = (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 2 'ThreeMonths' @('ExchangeItem')), (Ret 'Mail read 1y' 1 'TwelveMonths' @('ExchangeItem') @('MailItemsAccessed')))).Finding
+            $f.State  | Should -Be 'Partial' -Because 'ExchangeItem records of other activities are still kept 90 days'
+            $f.Detail | Should -Match 'Mail 90 \(Priority 2'
+            $f.Detail | Should -Not -Match 'Mail read 1y \(Priority 1'
+        }
+        It 'a higher-priority one-year policy for named users covers no all-users policy (only a count of users is read)' {
+            (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 2 'ThreeMonths' @('ExchangeItem')), (Ret 'Mail 1y one' 1 'TwelveMonths' @('ExchangeItem') @() @('one.user@contoso.com')))).Finding.State | Should -Be 'Partial'
+        }
+        It 'a covering policy of unknown duration covers nothing, and a fully covered unknown duration decides nothing' {
+            (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 2 'ThreeMonths' @('ExchangeItem')), (Ret 'Mail odd' 1 'SevenDays' @('ExchangeItem')))).Finding.State | Should -Be 'Partial'
+            (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Odd' 2 'SevenDays' @('ExchangeItem')), (Ret 'Mail 1y' 1 'TwelveMonths' @('ExchangeItem', 'SharePoint')))).Finding.State | Should -Be 'Satisfied'
+        }
         It 'a shorter policy of LOWER priority than the all-scope one changes nothing' {
             (Pvw42 @((Ret 'All 1y' 5 'TwelveMonths'), (Ret 'Mail 90' 50 'ThreeMonths' @('ExchangeItem')))).Finding.State | Should -Be 'Satisfied'
         }

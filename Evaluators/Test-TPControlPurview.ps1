@@ -805,8 +805,29 @@ function Test-TPControlPurviewAuditRetention {
                 -CurrentValue (& $describe $broad) -RequiredValue $required -Remediation $ctrl.Remediation
             return
         }
-        $short   = @($higher | Where-Object { $d = & $daysOf $_; $null -ne $d -and $d -lt 365 })
-        $unknown = @($higher | Where-Object { $null -eq (& $daysOf $_) })
+        # A shorter policy keeps no record when a single policy of higher
+        # priority still, kept a year or more, matches every record it does:
+        # each of its record types, activities and users is within the other's
+        # (blank means all). Users are read only as a count, so a policy scoped
+        # to named users covers no other policy. Coverage pieced together from
+        # several policies is not credited, which can leave a Partial a full
+        # reading would pass but never passes a shortfall.
+        $within = { param([string[]] $inner, [string[]] $outer)
+            if ($outer.Count -eq 0) { return $true }
+            if ($inner.Count -eq 0) { return $false }
+            foreach ($i in $inner) { if (-not ($outer -contains $i)) { return $false } }
+            $true }
+        $covered = { param($p)
+            foreach ($q in $byPriority) {
+                if ((& $prioOf $q) -ge (& $prioOf $p)) { continue }
+                $qd = & $daysOf $q
+                if ($null -eq $qd -or $qd -lt 365) { continue }
+                if ([int](Get-TPObjectField -Item $q -Key 'UserCount' -Default 0) -gt 0) { continue }
+                if ((& $within @(& $listOf $p 'RecordTypes') @(& $listOf $q 'RecordTypes')) -and (& $within @(& $listOf $p 'Operations') @(& $listOf $q 'Operations'))) { return $true }
+            }
+            $false }
+        $short   = @($higher | Where-Object { $d = & $daysOf $_; $null -ne $d -and $d -lt 365 -and -not (& $covered $_) })
+        $unknown = @($higher | Where-Object { $null -eq (& $daysOf $_) -and -not (& $covered $_) })
         if ($short.Count -gt 0) {
             $names = @($short | ForEach-Object { & $describe $_ }) -join '; '
             Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
@@ -820,7 +841,7 @@ function Test-TPControlPurviewAuditRetention {
             return
         }
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail "$(& $describe $broad) keeps audit records of all users, record types and activities for $bd days, and no higher-priority policy keeps any for less. Records are kept beyond 180 days only for users who hold an Audit (Premium) license (PVW-4.1 names any enabled member who does not)." `
+            -Detail "$(& $describe $broad) keeps audit records of all users, record types and activities for $bd days, and no higher-priority policy keeps any for less (a shorter policy whose records a one-year policy of still higher priority matches first keeps none). Records are kept beyond 180 days only for users who hold an Audit (Premium) license (PVW-4.1 names any enabled member who does not)." `
             -CurrentValue (& $describe $broad)
         return
     }

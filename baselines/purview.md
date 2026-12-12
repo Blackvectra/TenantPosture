@@ -480,7 +480,7 @@ Assign Microsoft 365 E5 or E5 Compliance license to users, then enable Audit Pre
 **License required:** M365 E5 or E5 Compliance add-on
 
 **Description:**
-A custom audit log retention policy keeps the audit records of all users, record types and activities for at least 365 days, and no higher-priority policy keeps any for less (a lower Priority number wins, and every custom policy outranks the default). Without one, the Audit (Premium) default decides: one year for Exchange, SharePoint, OneDrive and Microsoft Entra records of users with the license, 180 days for everything else, which is part-way.
+A custom audit log retention policy keeps the audit records of all users, record types and activities for at least 365 days, and no higher-priority policy keeps any for less (a lower Priority number wins, and every custom policy outranks the default). A shorter policy keeps no record when a one-year policy of still higher priority, scoped to all users, matches every record it does. Without one, the Audit (Premium) default decides: one year for Exchange, SharePoint, OneDrive and Microsoft Entra records of users with the license, 180 days for everything else, which is part-way.
 
 **Business risk:**
 Breaches have a median detection time over 200 days. Audit (Standard) keeps audit records for 180 days, and the Audit (Premium) default keeps only Exchange, SharePoint, OneDrive and Microsoft Entra records for a year, so the forensic record of other activity is purged before many breaches are even detected.
