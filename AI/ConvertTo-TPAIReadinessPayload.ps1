@@ -65,12 +65,12 @@ function ConvertTo-TPAIReadinessPayload {
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Controls,
         [AllowNull()] [System.Collections.IDictionary] $Context
     )
-    if ((Get-TPAIFieldValue -Item $Review -Key 'Available') -ne $true) { throw 'The AI use review is not available for this results file.' }
+    if ((Get-TPObjectField -NoEnumerate -Item $Review -Key 'Available') -ne $true) { throw 'The AI use review is not available for this results file.' }
     $drops = [System.Collections.Generic.List[string]]::new()
     $evidence = [ordered]@{}
     $catalog = @{}
     foreach ($c in $Controls) {
-        $cid = [string](Get-TPAIFieldValue -Item $c -Key 'ControlId')
+        $cid = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'ControlId')
         if (Test-TPAIToken -Value $cid -Pattern '\A[A-Z]{2,6}-\d{1,3}(\.\d{1,3}){1,3}\z') { $catalog[$cid] = $c }
     }
     $citable = [System.Collections.Generic.HashSet[string]]::new()
@@ -80,24 +80,24 @@ function ConvertTo-TPAIReadinessPayload {
     # markup, brackets or backticks, so it can carry no structure.
     $plain = { param($v, [int] $max) $s = [string]$v; if ($s -and $s.Length -le $max -and $s -cmatch '\A[^\p{C}<>`{}\[\]\\]+\z') { $s } else { '' } }
 
-    $toolVersion = [string](Get-TPAIFieldValue -Item $Review -Key 'ToolVersion')
+    $toolVersion = [string](Get-TPObjectField -NoEnumerate -Item $Review -Key 'ToolVersion')
     if (-not (Test-TPAIToken -Value $toolVersion -Pattern '\A\d{1,3}(\.\d{1,4}){1,3}\z')) { if ($toolVersion) { $drops.Add('toolVersion') }; $toolVersion = '' }
 
     # ── The Copilot deployment gate: the tool's outcome, restated ─────────────
-    $rd = Get-TPAIFieldValue -Item $Review -Key 'Readiness'
-    $outcome = & $pick (Get-TPAIFieldValue -Item $rd -Key 'Outcome') $script:TPAIReadinessOutcomes
-    $gateState = & $pick (Get-TPAIFieldValue -Item $rd -Key 'GateState') $script:TPAIGateStates
+    $rd = Get-TPObjectField -NoEnumerate -Item $Review -Key 'Readiness'
+    $outcome = & $pick (Get-TPObjectField -NoEnumerate -Item $rd -Key 'Outcome') $script:TPAIReadinessOutcomes
+    $gateState = & $pick (Get-TPObjectField -NoEnumerate -Item $rd -Key 'GateState') $script:TPAIGateStates
     if (-not $outcome) { throw 'The AI use review returned no recognized deployment-gate outcome.' }
     $gateRows = { param([string] $key, [bool] $withReason)
         foreach ($r in (Get-TPAIList -Item $rd -Key $key)) {
-            $id = [string](Get-TPAIFieldValue -Item $r -Key 'ControlId')
+            $id = [string](Get-TPObjectField -NoEnumerate -Item $r -Key 'ControlId')
             if (-not (& $known $id)) { continue }
             if (-not $withReason) { $id; continue }
             [ordered]@{
                 id       = $id
-                severity = (& $pick (Get-TPAIFieldValue -Item $r -Key 'Severity') $script:TPAISeverities)
-                state    = (& $pick (Get-TPAIFieldValue -Item $r -Key 'State') $script:TPAIReviewStates)
-                reason   = (& $pick (Get-TPAIFieldValue -Item $r -Key 'Reason') $script:TPAIReviewReasons)
+                severity = (& $pick (Get-TPObjectField -NoEnumerate -Item $r -Key 'Severity') $script:TPAISeverities)
+                state    = (& $pick (Get-TPObjectField -NoEnumerate -Item $r -Key 'State') $script:TPAIReviewStates)
+                reason   = (& $pick (Get-TPObjectField -NoEnumerate -Item $r -Key 'Reason') $script:TPAIReviewReasons)
             }
         }
     }
@@ -117,61 +117,61 @@ function ConvertTo-TPAIReadinessPayload {
 
     # ── The review's controls, by group ──────────────────────────────────────
     $rows = [System.Collections.Generic.List[object]]::new()
-    $groups = Get-TPAIFieldValue -Item $Review -Key 'Groups'
+    $groups = Get-TPObjectField -NoEnumerate -Item $Review -Key 'Groups'
     $counts = [ordered]@{}
     foreach ($g in $script:TPAIReviewGroups) {
         $counts[$g] = 0
         foreach ($it in (Get-TPAIList -Item $groups -Key $g)) {
-            $id = [string](Get-TPAIFieldValue -Item $it -Key 'ControlId')
+            $id = [string](Get-TPObjectField -NoEnumerate -Item $it -Key 'ControlId')
             if (-not (& $known $id)) { continue }
             $c = $catalog[$id]
-            $sev = [string](Get-TPAIFieldValue -Item $c -Key 'Severity')
-            $licensed = Get-TPAIFieldValue -Item $it -Key 'Licensed'
-            $reason = & $pick (Get-TPAIFieldValue -Item $it -Key 'Reason') $script:TPAIReviewReasons
+            $sev = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Severity')
+            $licensed = Get-TPObjectField -NoEnumerate -Item $it -Key 'Licensed'
+            $reason = & $pick (Get-TPObjectField -NoEnumerate -Item $it -Key 'Reason') $script:TPAIReviewReasons
             $rows.Add([ordered]@{
                 id                 = $id
                 group              = $g
-                relationship       = (& $pick (Get-TPAIFieldValue -Item $it -Key 'Relationship') $script:TPAIRelationships)
-                state              = (& $pick (Get-TPAIFieldValue -Item $it -Key 'State') $script:TPAIReviewStates)
+                relationship       = (& $pick (Get-TPObjectField -NoEnumerate -Item $it -Key 'Relationship') $script:TPAIRelationships)
+                state              = (& $pick (Get-TPObjectField -NoEnumerate -Item $it -Key 'State') $script:TPAIReviewStates)
                 reason             = $reason
                 severity           = $(if ($sev -cin $script:TPAISeverities) { $sev } else { '' })
-                title              = (& $plain (Get-TPAIFieldValue -Item $c -Key 'Title') 160)
-                licenseRequirement = (& $plain (Get-TPAIFieldValue -Item $c -Key 'LicenseRequirement') 160)
+                title              = (& $plain (Get-TPObjectField -NoEnumerate -Item $c -Key 'Title') 160)
+                licenseRequirement = (& $plain (Get-TPObjectField -NoEnumerate -Item $c -Key 'LicenseRequirement') 160)
                 licensed           = $(if ($licensed -is [bool]) { $licensed } else { $null })
-                effort             = (& $plain (Get-TPAIFieldValue -Item (Get-TPAIFieldValue -Item $it -Key 'Impact') -Key 'Effort') 60)
+                effort             = (& $plain (Get-TPObjectField -NoEnumerate -Item (Get-TPObjectField -NoEnumerate -Item $it -Key 'Impact') -Key 'Effort') 60)
             })
             $counts[$g]++
-            $evidence[$id] = "$id $([string](Get-TPAIFieldValue -Item $c -Key 'Title')): $g$(if ($reason) { " ($reason)" })"
+            $evidence[$id] = "$id $([string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Title')): $g$(if ($reason) { " ($reason)" })"
         }
     }
 
     # ── Licensing as read (entitlement and seat counts; never usage) ─────────
-    $obs = Get-TPAIFieldValue -Item $Review -Key 'Observed'
+    $obs = Get-TPObjectField -NoEnumerate -Item $Review -Key 'Observed'
     $ent = @(Get-TPAIList -Item $obs -Key 'Entitlement')
     $entOf = { param([string] $name)
-        $e = @($ent | Where-Object { [string](Get-TPAIFieldValue -Item $_ -Key 'Label') -ceq $name })
-        if ($e.Count) { & $pick (Get-TPAIFieldValue -Item $e[0] -Key 'Status') $script:TPAIEntitlementStates } else { '' }
+        $e = @($ent | Where-Object { [string](Get-TPObjectField -NoEnumerate -Item $_ -Key 'Label') -ceq $name })
+        if ($e.Count) { & $pick (Get-TPObjectField -NoEnumerate -Item $e[0] -Key 'Status') $script:TPAIEntitlementStates } else { '' }
     }
-    $cop = Get-TPAIFieldValue -Item $obs -Key 'Copilot'
+    $cop = Get-TPObjectField -NoEnumerate -Item $obs -Key 'Copilot'
     $seatCounts = @(foreach ($m in (Get-TPAIList -Item $cop -Key 'Counts')) {
-        $kind = & $pick (Get-TPAIFieldValue -Item $m -Key 'Kind') $script:TPAICountKinds
-        $measure = & $plain (Get-TPAIFieldValue -Item $m -Key 'Label') 80
+        $kind = & $pick (Get-TPObjectField -NoEnumerate -Item $m -Key 'Kind') $script:TPAICountKinds
+        $measure = & $plain (Get-TPObjectField -NoEnumerate -Item $m -Key 'Label') 80
         if (-not $kind -or -not $measure) { $drops.Add('seatCount'); continue }
-        $val = Get-TPAIFieldValue -Item $m -Key 'Value'
+        $val = Get-TPObjectField -NoEnumerate -Item $m -Key 'Value'
         [ordered]@{
             measure      = $measure
             value        = $(if ($val -is [int] -or $val -is [long]) { [long]$val } else { $null })
-            completeness = (& $pick (Get-TPAIFieldValue -Item $m -Key 'Completeness') @('Complete', 'Incomplete', 'NotRead'))
+            completeness = (& $pick (Get-TPObjectField -NoEnumerate -Item $m -Key 'Completeness') @('Complete', 'Incomplete', 'NotRead'))
         }
     })
-    $assign = [string](Get-TPAIFieldValue -Item $cop -Key 'Assignment')
+    $assign = [string](Get-TPObjectField -NoEnumerate -Item $cop -Key 'Assignment')
     $licensing = [ordered]@{
         ref            = 'L1'
         copilotAddOn   = (& $entOf 'Microsoft Copilot (paid add-on)')
         copilotStudio  = (& $entOf 'Copilot Studio')
         seatAssignment = $(if ($assign -cin $script:TPAISeatAssignment) { $assign } else { 'Unknown' })
         # Get-TPCopilotLicensingState's own reason codes.
-        assignmentBasis = (& $pick (Get-TPAIFieldValue -Item $cop -Key 'Reason') @('Established', 'AtLeast', 'NoRecognizedSku', 'LicensingNotCollected', 'StatusNotRecorded', 'MeasurementsDisagree', 'NoData', 'LegacyPositiveEvidence', 'AssignmentEvidenceMissing'))
+        assignmentBasis = (& $pick (Get-TPObjectField -NoEnumerate -Item $cop -Key 'Reason') @('Established', 'AtLeast', 'NoRecognizedSku', 'LicensingNotCollected', 'StatusNotRecorded', 'MeasurementsDisagree', 'NoData', 'LegacyPositiveEvidence', 'AssignmentEvidenceMissing'))
         seatCounts     = $seatCounts
     }
     $evidence['L1'] = "Copilot licensing as read: paid add-on $(if ($licensing.copilotAddOn) { $licensing.copilotAddOn } else { 'unknown' }), Copilot Studio $(if ($licensing.copilotStudio) { $licensing.copilotStudio } else { 'unknown' }); seat assignment $($licensing.seatAssignment). Seats are licensing, not usage."
@@ -179,8 +179,8 @@ function ConvertTo-TPAIReadinessPayload {
     # ── Organizational review areas (never recorded by this tool) ────────────
     $org = [System.Collections.Generic.List[object]]::new()
     foreach ($a in (Get-TPAIList -Item $Review -Key 'Organizational')) {
-        $id = [string](Get-TPAIFieldValue -Item $a -Key 'Id')
-        $area = & $plain (Get-TPAIFieldValue -Item $a -Key 'Area') 120
+        $id = [string](Get-TPObjectField -NoEnumerate -Item $a -Key 'Id')
+        $area = & $plain (Get-TPObjectField -NoEnumerate -Item $a -Key 'Area') 120
         if (-not (Test-TPAIToken -Value $id -Pattern '\A[a-z][a-z0-9-]{0,40}\z') -or -not $area) { $drops.Add('organizational'); continue }
         $ref = "O$($org.Count + 1)"
         $evidence[$ref] = "Organizational review area '$area': not recorded in this assessment (a decision and a record, not a tenant setting)"
@@ -190,8 +190,8 @@ function ConvertTo-TPAIReadinessPayload {
     # ── What the review states it does not read (its own catalog) ────────────
     $notChecked = [System.Collections.Generic.List[object]]::new()
     foreach ($n in (Get-TPAIList -Item $rd -Key 'NotChecked')) {
-        $id = [string](Get-TPAIFieldValue -Item $n -Key 'Id')
-        $title = & $plain (Get-TPAIFieldValue -Item $n -Key 'Title') 120
+        $id = [string](Get-TPObjectField -NoEnumerate -Item $n -Key 'Id')
+        $title = & $plain (Get-TPObjectField -NoEnumerate -Item $n -Key 'Title') 120
         if (-not (Test-TPAIToken -Value $id -Pattern '\A[a-z][a-z0-9-]{0,40}\z') -or -not $title) { $drops.Add('notChecked'); continue }
         $ref = "N$($notChecked.Count + 1)"
         $evidence[$ref] = "Not read by this assessment: $title"
@@ -199,8 +199,8 @@ function ConvertTo-TPAIReadinessPayload {
     }
 
     # ── Next steps the tool already derived (control IDs only) ───────────────
-    $ns = Get-TPAIFieldValue -Item $Review -Key 'NextSteps'
-    $stepIds = { param([string] $key) @(Get-TPAIList -Item $ns -Key $key | ForEach-Object { [string](Get-TPAIFieldValue -Item $_ -Key 'ControlId') } | Where-Object { $_ -and $citable.Contains($_) }) }
+    $ns = Get-TPObjectField -NoEnumerate -Item $Review -Key 'NextSteps'
+    $stepIds = { param([string] $key) @(Get-TPAIList -Item $ns -Key $key | ForEach-Object { [string](Get-TPObjectField -NoEnumerate -Item $_ -Key 'ControlId') } | Where-Object { $_ -and $citable.Contains($_) }) }
     $nextSteps = [ordered]@{
         currentCapabilities  = @(& $stepIds 'CurrentCapabilities')
         licensingOrProjects  = @(& $stepIds 'LicensingOrProjects')
@@ -226,8 +226,8 @@ function ConvertTo-TPAIReadinessPayload {
 
     $header = @(
         "Copilot deployment gate (computed by the tool, not by the model): $gateLabel."
-        [string](Get-TPAIFieldValue -Item $rd -Key 'Summary')
-        [string](Get-TPAIFieldValue -Item $rd -Key 'Statement')
+        [string](Get-TPObjectField -NoEnumerate -Item $rd -Key 'Summary')
+        [string](Get-TPObjectField -NoEnumerate -Item $rd -Key 'Statement')
     ) | Where-Object { $_ }
 
     return [ordered]@{
