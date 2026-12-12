@@ -450,7 +450,7 @@ function Invoke-TPMcpRunSummary {
     $maturity = if ($null -ne $mat) {
         $m = [ordered]@{ recorded = $true }
         foreach ($k in 'Label', 'ObservedLabel', 'Tier', 'Score', 'EvidenceComplete', 'Qualification', 'ScoredControls', 'ErrorFindings', 'UnknownStates', 'CriticalGaps', 'HighGaps', 'Satisfied', 'Partial', 'Gap', 'NotApplicable', 'Total') {
-            $v = Get-TPMcpField -Item $mat -Key $k
+            $v = Get-TPObjectField -NoEnumerate -Item $mat -Key $k
             if ($null -ne $v) { $m[$k] = $v }
         }
         $m
@@ -486,8 +486,8 @@ function Invoke-TPMcpRunSummary {
         foreach ($k in 'RequiredControls', 'Satisfied', 'Failed', 'NotVerified', 'NotApplicable', 'LicenseBlocked', 'ApprovedException', 'StaleEvidence', 'NoEvidence') {
             $s.counts[$k] = Get-TPObjectField -Item $sum -Key $k -Default $null
         }
-        $ev  = Get-TPMcpField -Item $bc -Key 'EvidenceCoverage'
-        $eff = Get-TPMcpField -Item $bc -Key 'EffectivenessCoverage'
+        $ev  = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EvidenceCoverage'
+        $eff = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EffectivenessCoverage'
         $s['evidenceCoverage']      = $(if ($null -ne $ev)  { $ev }  else { [ordered]@{ recorded = $false; note = 'Not recorded in this results file.' } })
         $s['effectivenessCoverage'] = $(if ($null -ne $eff) { $eff } else { [ordered]@{ recorded = $false; note = 'Not recorded in this results file.' } })
         $s['note'] = 'Coverage lines are not scores: they say how much of the baseline the evidence reached, not how well the tenant meets it.'
@@ -579,7 +579,7 @@ function Invoke-TPMcpGetFinding {
     foreach ($f in @($run.Findings)) {
         if ([string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '') -ne $cid) { continue }
         $one = [ordered]@{}
-        foreach ($k in $fields) { $one[$k] = Get-TPMcpField -Item $f -Key $k }
+        foreach ($k in $fields) { $one[$k] = Get-TPObjectField -NoEnumerate -Item $f -Key $k }
         $instances.Add($one)
     }
     $baseline = Get-TPMcpBaselineRowFor -Run $run -ControlId $cid
@@ -613,7 +613,7 @@ function Invoke-TPMcpGetControl {
 
     $control = [ordered]@{}
     foreach ($k in 'ControlId', 'Title', 'Description', 'BusinessRisk', 'Severity', 'Workload', 'Category', 'Automated', 'CollectorDependency', 'EvaluatorFunction', 'LicenseRequirement', 'Remediation', 'References') {
-        $control[$k] = Get-TPMcpField -Item $def -Key $k
+        $control[$k] = Get-TPObjectField -NoEnumerate -Item $def -Key $k
     }
 
     if ($null -eq $Ctx.Benchmarks) { $Ctx.Benchmarks = Get-TPBenchmarkMapping }
@@ -753,8 +753,8 @@ function Invoke-TPMcpGetBaseline {
     $sum = Get-TPObjectField -Item $bc -Key 'Summary' -Default $null
     $summary = [ordered]@{}
     foreach ($k in 'RequiredControls', 'Satisfied', 'Failed', 'NotVerified', 'NotApplicable', 'LicenseBlocked', 'ApprovedException') { $summary[$k] = Get-TPObjectField -Item $sum -Key $k -Default $null }
-    $ev  = Get-TPMcpField -Item $bc -Key 'EvidenceCoverage'
-    $eff = Get-TPMcpField -Item $bc -Key 'EffectivenessCoverage'
+    $ev  = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EvidenceCoverage'
+    $eff = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EffectivenessCoverage'
     $page = Get-TPMcpPage -Items $rows.ToArray() -Offset $offset -Limit $limit
     return [ordered]@{
         recorded              = $true
@@ -787,16 +787,16 @@ function Invoke-TPMcpGetChangeImpact {
     if ($cidArg -and -not (Test-TPMcpControlId -Value $cidArg)) { Stop-TPMcpTool -Message 'controlId must look like AAD-1.1 (workload prefix, a hyphen, then the number). tenantposture_list_findings lists the control IDs a run recorded.' }
     $names = [ordered]@{ implementNow = 'ImplementNow'; needsPlanning = 'NeedsPlanning'; couldBreakAccounts = 'CouldBreakAccounts'; licenseDecision = 'LicenseDecision' }
     $want = [string]($Arguments['list'] ?? '')
-    $out = [ordered]@{ recorded = $true; summary = (Get-TPMcpField -Item $ci -Key 'Summary') }
+    $out = [ordered]@{ recorded = $true; summary = (Get-TPObjectField -NoEnumerate -Item $ci -Key 'Summary') }
     foreach ($k in $names.Keys) {
         if ($want -and $k -ne $want) { continue }
-        # Get-TPMcpField returns the list whole; assign it before enumerating.
-        $list = Get-TPMcpField -Item $ci -Key $names[$k]
+        # Get-TPObjectField -NoEnumerate returns the list whole; assign it before enumerating.
+        $list = Get-TPObjectField -NoEnumerate -Item $ci -Key $names[$k]
         $items = @($list | Where-Object { $null -ne $_ })
         if ($cidArg) { $items = @($items | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ControlId' -Default '') -eq $cidArg }) }
         $out[$k] = $items
     }
-    $out['emergencyAccess'] = Get-TPMcpField -Item $ci -Key 'EmergencyAccess'
+    $out['emergencyAccess'] = Get-TPObjectField -NoEnumerate -Item $ci -Key 'EmergencyAccess'
     $out['scopeNotice'] = [string](Get-TPObjectField -Item $ci -Key 'ScopeNotice' -Default '')
     $out['note'] = 'As the run recorded it. Accounts are named only from what the run read: a block whose status is NotRead or NotEstablished, or that is not Complete, is not a list of everyone affected, and NoneFound never means nothing can break. EmergencyAccess accounts are to be excluded from a new policy, not fixed. Changes nothing in the tenant.'
     if ($cidArg -and -not (@($names.Keys | Where-Object { $out.Contains($_) -and @($out[$_]).Count -gt 0 }).Count)) {
