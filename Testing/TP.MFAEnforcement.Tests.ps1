@@ -208,7 +208,6 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
             @{ id = $Id; displayName = $Name; state = 'enabled'
                conditions = @{ clientAppTypes = @('all'); applications = @{ includeApplications = @('All') }; users = @{ includeUsers = @('All') } }
                grantControls = @{ operator = 'OR'; builtInControls = @(); customAuthenticationFactors = @(); termsOfUse = @()
-                                  'authenticationStrength@odata.context' = "https://graph.microsoft.com/v1.0/`$metadata#identity/conditionalAccess/policies('$Id')/grantControls/authenticationStrength/`$entity"
                                   authenticationStrength = $Strength } }
         }
         $script:SingleFactorStrength = @{ id = $script:Custom; displayName = 'Frontline sign-in'; description = 'Password or SMS sign-in'
