@@ -57,6 +57,73 @@ Describe 'Evaluators tightened to CIS Microsoft 365 Foundations v7.0.0' {
             $f.CurrentValue | Should -Match 'portal-automation \(app\)'
             $f.CurrentValue | Should -Not -Match ',\s*,'
         }
+        # Global Administrator held by role-assignable groups (client run
+        # 2026-12-12: three users and two groups). The groups' assigned members
+        # are read; who is only ELIGIBLE for a group through PIM for Groups is
+        # not, so a count that more members could change is not assessed unless
+        # Graph said the tenant has no PIM licence (owner's decision, 2026-12-12).
+        Context 'Global Administrator held by groups' {
+            BeforeAll {
+                $script:GaId = '62e90394-69f5-4237-9190-012177145e10'
+                function script:GroupGa {
+                    param([int] $Direct, [hashtable] $Groups, [string] $PimLicense = 'Absent', [string] $EligStatus = 'Collected')
+                    Clear-TPState
+                    $rows = @(1..$Direct | Where-Object { $Direct -gt 0 } | ForEach-Object { @{ RoleDefinitionId = $script:GaId; PrincipalId = "u$_"; PrincipalUPN = "admin$_@corp.example"; PrincipalType = '#microsoft.graph.user'; OnPremisesSyncEnabled = $false } })
+                    $members = @{}
+                    foreach ($g in $Groups.Keys) {
+                        $rows += @{ RoleDefinitionId = $script:GaId; PrincipalId = $g; PrincipalUPN = ''; PrincipalDisplayName = "Group $g"; PrincipalType = '#microsoft.graph.group'; OnPremisesSyncEnabled = $null }
+                        $members[$g] = $Groups[$g]
+                    }
+                    Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleAssignments = $rows; RoleGroupMembers = $members
+                        SectionStatus = @{ RoleAssignments = 'Collected'; RoleEligibilitySchedules = $EligStatus; RoleGroupMembers = 'Collected' } })
+                    Set-TPRawData -Key 'AAD-PIMSchedules' -Data (Bag @{ PimLicense = $PimLicense })
+                    Verdict 'Test-TPControlAADPrivAccess' 'AAD-3.1'
+                }
+                function script:Members([int] $Count, [string] $Prefix, [bool] $Synced = $false) {
+                    @{ Status = 'Collected'; Members = @(1..$Count | ForEach-Object { @{ Id = "$Prefix$_"; UserPrincipalName = "$Prefix$_@corp.example"; DisplayName = "$Prefix $_"; Type = '#microsoft.graph.user'; OnPremisesSyncEnabled = $Synced } }) }
+                }
+            }
+            It 'counts the members of a group holding Global Administrator (was: not assessed)' {
+                $f = GroupGa -Direct 1 -Groups @{ g1 = (Members 2 'm') }
+                $f.State | Should -Be 'Satisfied'
+                $f.CurrentValue | Should -Match '\b3 Global Administrator'
+            }
+            It 'counts a member who also holds the role directly once' {
+                $g = Members 2 'm'; $g.Members[0].Id = 'u1'
+                (GroupGa -Direct 1 -Groups @{ g1 = $g }).CurrentValue | Should -Match '\b2 Global Administrator'
+            }
+            It 'a group member synced from on-premises is Partial' {
+                $f = GroupGa -Direct 1 -Groups @{ g1 = (Members 2 'm' $true) }
+                $f.State | Should -Be 'Partial'
+            }
+            It 'more than four through groups is a Gap even when PIM for Groups eligibility is not read' {
+                (GroupGa -Direct 2 -Groups @{ g1 = (Members 3 'm') } -PimLicense '').State | Should -Be 'Gap'
+            }
+            It 'two to four through groups is not assessed when PIM for Groups eligibility could add members' {
+                $f = GroupGa -Direct 1 -Groups @{ g1 = (Members 2 'm') } -PimLicense ''
+                $f.State | Should -Be 'NotApplicable'
+                $f.Detail | Should -Match 'at least 3'
+                $f.Detail | Should -Match 'PIM for Groups'
+            }
+            It 'a group whose members were not read is not assessed and named' {
+                $f = GroupGa -Direct 1 -Groups @{ g1 = (Members 2 'm'); g2 = @{ Status = 'Failed'; Members = @() } }
+                $f.State | Should -Be 'NotApplicable'
+                $f.Detail | Should -Match 'Group g2'
+            }
+            It 'an unread eligibility list with PIM not known to be absent is not assessed for two to four' {
+                $f = GroupGa -Direct 3 -Groups @{} -PimLicense '' -EligStatus 'Failed'
+                $f.State | Should -Be 'NotApplicable'
+                $f.Detail | Should -Match 'eligible'
+            }
+            It 'one synchronized holder with an unread eligibility list is not assessed, never "fewer than two"' {
+                $f = GroupGa -Direct 0 -Groups @{ g1 = (Members 1 'm' $true) } -PimLicense ''
+                $f.State | Should -Be 'NotApplicable'
+                $f.CurrentValue | Should -Match 'synchronized'
+            }
+            It 'an unread eligibility list is no obstacle when Graph said the tenant has no PIM licence' {
+                (GroupGa -Direct 3 -Groups @{} -PimLicense 'Absent' -EligStatus 'Failed').State | Should -Be 'Satisfied'
+            }
+        }
         It 'the baseline row says two to four' {
             $b = Get-Content (Join-Path $script:RepoRoot 'Config/tp-baseline.json') -Raw | ConvertFrom-Json
             $row = @($b.controls | Where-Object ControlId -eq 'AAD-3.1')[0]

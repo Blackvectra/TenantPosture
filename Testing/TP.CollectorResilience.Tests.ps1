@@ -111,4 +111,46 @@ Describe 'Directory roles collector resilience' {
         $r.Success | Should -BeTrue -Because 'a PIM tenant with only eligible assignments is a valid, fully-collected state'
         @($r.Data.RoleEligibilitySchedules | Where-Object { $_.RoleDefinitionName -eq 'Global Administrator' }).Count | Should -Be 1
     }
+
+    # Client run 2026-12-12: Global Administrator held by three users and two
+    # role-assignable groups, so AAD-3.1 could not count who holds it. The
+    # assigned members of each group holding a privileged role are read, one
+    # group at a time, and a group that fails to read says so without costing
+    # the others.
+    It 'reads the assigned members of each group holding a privileged role, each group on its own' {
+        $ga = $script:GA
+        function Invoke-TPGraphRequest {
+            param($Method, $Uri, $ErrorAction)
+            if ($Uri -match 'roleDefinitions')          { return @{ value = @(@{ id = $ga; displayName = 'Global Administrator'; isBuiltIn = $true; isEnabled = $true }) } }
+            if ($Uri -match 'roleEligibilitySchedules') { return @{ value = @() } }
+            if ($Uri -match '/groups/g1/transitiveMembers\?\$select=id,displayName,userPrincipalName,onPremisesSyncEnabled') {
+                return @{ value = @(
+                    @{ '@odata.type' = '#microsoft.graph.user'; id = 'm1'; displayName = 'Mia'; userPrincipalName = 'mia@x.org'; onPremisesSyncEnabled = $null }
+                    @{ '@odata.type' = '#microsoft.graph.user'; id = 'm2'; displayName = 'Max'; userPrincipalName = 'max@x.org'; onPremisesSyncEnabled = $true }
+                ) }
+            }
+            if ($Uri -match '/groups/g2/transitiveMembers') { throw [System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+            if ($Uri -match 'roleAssignments') {
+                return @{ value = @(
+                    @{ id = 'a1'; roleDefinitionId = $ga; principalId = 'u1'; principal = @{ '@odata.type' = '#microsoft.graph.user'; displayName = 'Alice'; userPrincipalName = 'alice@x.org' } }
+                    @{ id = 'a2'; roleDefinitionId = $ga; principalId = 'g1'; principal = @{ '@odata.type' = '#microsoft.graph.group'; displayName = 'GA Group One' } }
+                    @{ id = 'a3'; roleDefinitionId = $ga; principalId = 'g2'; principal = @{ '@odata.type' = '#microsoft.graph.group'; displayName = 'GA Group Two' } }
+                ) }
+            }
+            return @{ value = @() }
+        }
+        $r = Invoke-TPCollectAADRoles
+        $r.Data.SectionStatus.RoleGroupMembers | Should -Be 'Failed' -Because 'one group was not read'
+        $g1 = $r.Data.RoleGroupMembers['g1']
+        $g1.Status | Should -Be 'Collected'
+        @($g1.Members).Count | Should -Be 2
+        @($g1.Members | ForEach-Object { $_.UserPrincipalName }) | Should -Be @('mia@x.org', 'max@x.org')
+        ($g1.Members | Where-Object Id -eq 'm2').OnPremisesSyncEnabled | Should -BeTrue
+        ($g1.Members | Where-Object Id -eq 'm1').OnPremisesSyncEnabled | Should -BeNullOrEmpty
+        $g2 = $r.Data.RoleGroupMembers['g2']
+        $g2.Status | Should -Be 'Failed'
+        @($g2.Members).Count | Should -Be 0
+        $g2.Error | Should -Be 'HTTP 403' -Because 'the reason is the status, never the raw exception text'
+        $r.Data.RoleGroupMembers.Contains('u1') | Should -BeFalse -Because 'only groups are expanded'
+    }
 }

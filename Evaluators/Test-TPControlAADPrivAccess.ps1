@@ -63,10 +63,41 @@ function Test-TPControlAADPrivAccess {
         $seenGa.Add([string](Get-TPObjectField -Item $_ -Key 'PrincipalId' -Default (Get-TPObjectField -Item $_ -Key 'PrincipalUPN' -Default ([guid]::NewGuid().ToString()))))
     })
     # A role-assignable GROUP holding Global Administrator stands for all its
-    # members, whose number and sync state were never read — counting the group
-    # as one cloud-only admin is not an answer.
+    # members. The collector reads each such group's assigned members
+    # (Data.RoleGroupMembers); they count in the group's place, once each. A
+    # group whose members were not read leaves the count unknown, so the
+    # control is not assessed and the group is named.
     $gaGroups = @($globalAdmins | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'PrincipalType' -Default '') -match 'group' })
-    if ($gaGroups.Count -gt 0) {
+    $groupMembers = Get-TPNestedProperty -Object $roleRaw -Path 'Data.RoleGroupMembers' -Default $null
+    $unreadGroups = @($gaGroups | Where-Object {
+        $entry = if ($groupMembers -is [System.Collections.IDictionary]) { $groupMembers[[string](Get-TPObjectField -Item $_ -Key 'PrincipalId' -Default '')] } else { $null }
+        [string](Get-TPObjectField -Item $entry -Key 'Status' -Default '') -ne 'Collected'
+    })
+    if ($gaGroups.Count -gt 0 -and $unreadGroups.Count -eq 0) {
+        $direct = @($globalAdmins | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'PrincipalType' -Default '') -notmatch 'group' })
+        $viaGroups = foreach ($g in $gaGroups) {
+            $gName = [string](Get-TPObjectField -Item $g -Key 'PrincipalDisplayName' -Default '')
+            foreach ($m in @(Get-TPObjectField -Item $groupMembers[[string](Get-TPObjectField -Item $g -Key 'PrincipalId' -Default '')] -Key 'Members' -Default @())) {
+                if ($null -eq $m) { continue }
+                $mType = [string](Get-TPObjectField -Item $m -Key 'Type' -Default '')
+                if ($mType -match 'group') { continue }   # transitiveMembers already lists a nested group's members
+                $mId = [string](Get-TPObjectField -Item $m -Key 'Id' -Default '')
+                if (-not $mId -or -not $seenGa.Add($mId)) { continue }
+                @{
+                    RoleDefinitionId      = $GA_ROLE_ID
+                    PrincipalId           = $mId
+                    PrincipalUPN          = [string](Get-TPObjectField -Item $m -Key 'UserPrincipalName' -Default '')
+                    PrincipalDisplayName  = [string](Get-TPObjectField -Item $m -Key 'DisplayName' -Default '')
+                    PrincipalType         = $mType
+                    OnPremisesSyncEnabled = (Get-TPObjectField -Item $m -Key 'OnPremisesSyncEnabled' -Default $null)
+                    ViaGroup              = $gName
+                }
+            }
+        }
+        $globalAdmins = @($direct) + @($viaGroups)
+    }
+    if ($unreadGroups.Count -gt 0) {
+        $gaGroups = $unreadGroups
         Add-TPFinding -ControlId 'AAD-3.1' -State 'NotApplicable' `
             -Category 'Identity' -Title 'Global Administrator Count 2-4, Cloud-Only' `
             -FrameworkIds (Get-TPFrameworkCitations -ControlId 'AAD-3.1') `
@@ -80,6 +111,33 @@ function Test-TPControlAADPrivAccess {
     $gaCount        = $globalAdmins.Count
     $syncedGAs      = @($globalAdmins | Where-Object { (Get-TPObjectField -Item $_ -Key 'OnPremisesSyncEnabled') -eq $true })
 
+    # The count is a minimum when someone could hold the role through PIM
+    # eligibility that was not read: the role's eligibility list did not read,
+    # or a group holds the role and who is eligible for the group through PIM
+    # for Groups is never read (it needs a permission the owner chose not to
+    # add, 2026-12-12). Neither can add anyone when Graph said the tenant has no
+    # PIM licence (AAD-PIMSchedules Data.PimLicense = 'Absent'); an unknown
+    # licence is not absence. Above four is a Gap and a synchronized holder is
+    # judged either way; two to four, or fewer than two, is not assessed.
+    $eligSection  = Get-TPNestedProperty -Object $roleRaw -Path 'Data.SectionStatus.RoleEligibilitySchedules' -Default $null
+    $eligUnread   = ($null -ne $eligSection -and $eligSection -ne 'Collected')
+    $pimRaw       = Get-TPRawData -Key 'AAD-PIMSchedules'
+    $pimAbsent    = ([string](Get-TPNestedProperty -Object $pimRaw -Path 'Data.PimLicense' -Default '') -eq 'Absent')
+    $viaGroupCnt  = @($globalAdmins | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ViaGroup' -Default '') }).Count
+    $countIsMin   = (-not $pimAbsent) -and ($eligUnread -or $gaGroups.Count -gt 0)
+    $groupNote    = if ($gaGroups.Count -gt 0) { " ($viaGroupCnt through $($gaGroups.Count) group(s))" } else { '' }
+    if ($countIsMin -and $gaCount -le $maxGa -and ($syncedGAs.Count -eq 0 -or $gaCount -lt 2)) {
+        $why = @()
+        if ($eligUnread) { $why += 'the list of who is eligible for the role through PIM was not read' }
+        if ($gaGroups.Count -gt 0) { $why += "who is eligible for membership of the $($gaGroups.Count) group(s) holding the role through PIM for Groups is not read by this assessment" }
+        Add-TPFinding -ControlId 'AAD-3.1' -State 'NotApplicable' `
+            -Category 'Identity' -Title 'Global Administrator Count 2-4, Cloud-Only' `
+            -FrameworkIds (Get-TPFrameworkCitations -ControlId 'AAD-3.1') `
+            -CurrentValue "At least $gaCount Global Administrator(s)$groupNote$(if ($syncedGAs.Count) { ", $($syncedGAs.Count) synchronized from on-premises" })." `
+            -Detail "At least $gaCount Global Administrator(s) were read$groupNote, but $($why -join ', and '), so the number may be higher. Not assessed: confirm in Entra admin center (Roles and administrators, Global Administrator, Eligible assignments, and Privileged Identity Management, Groups) that at most 4 accounts can act as Global Administrator."
+        return
+    }
+
     # Satisfied  = count in [2..8] AND zero on-prem-synced GA
     # Partial    = count in [2..8] but at least one synced GA (correct count, wrong source)
     # Gap        = count outside [2..8]
@@ -87,7 +145,7 @@ function Test-TPControlAADPrivAccess {
         Add-TPFinding -ControlId 'AAD-3.1' -State 'Satisfied' `
             -Category 'Identity' -Title 'Global Administrator Count 2-4, Cloud-Only' `
             -Severity 'High' `
-            -CurrentValue "$gaCount Global Administrator(s) (permanent and eligible), all cloud-only." `
+            -CurrentValue "$gaCount Global Administrator(s) (permanent and eligible)$groupNote, all cloud-only." `
             -RequiredValue 'Between 2 and 4 Global Administrators (permanent and eligible), all cloud-only (no on-prem sync)' `
             -FrameworkIds (Get-TPFrameworkCitations -ControlId 'AAD-3.1')
     }
@@ -132,7 +190,7 @@ function Test-TPControlAADPrivAccess {
             -Category 'Identity' -Title 'Global Administrator Count 2-4, Cloud-Only' `
             -Severity 'High' `
             -Detail "More than $maxGa Global Administrators (permanent and eligible) expands the attack surface. Each additional GA is another account that can be compromised for full tenant takeover." `
-            -CurrentValue "Global Administrator count (permanent and eligible): $gaCount. Holders: $gaList" `
+            -CurrentValue "Global Administrator count (permanent and eligible)${groupNote}: $(if ($countIsMin) { "at least " })$gaCount. Holders: $gaList" `
             -RequiredValue 'At most 4 Global Administrators, permanent and eligible together' `
             -Remediation 'Reduce to 4 or fewer, the break-glass pair included. Reassign excess to scoped roles (Exchange Admin, User Admin, Security Admin, etc.). Migrate remaining to PIM eligible where Entra ID P2 is licensed.' `
             -FrameworkIds (Get-TPFrameworkCitations -ControlId 'AAD-3.1')

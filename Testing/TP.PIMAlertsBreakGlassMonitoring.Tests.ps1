@@ -275,6 +275,29 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
             (Uris '*roleManagementAlerts*').Count | Should -Be 0
         }
 
+        # Client run 2026-12-12: every PIM read answered 400 and the run kept
+        # only "Response status code does not indicate success: BadRequest", the
+        # same text for every cause. The reason is the status and Graph's error
+        # code (Format-TPGraphError), as the alert sections already record it,
+        # never the response body.
+        It 'a probe 400 records the status and Graph error code, never the body text (was: "BadRequest (Bad Request)")' {
+            Set-Scenario
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+$er = [System.Management.Automation.ErrorRecord]::new([System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: BadRequest (Bad Request).'), 'GraphBadRequest', 'InvalidOperation', $null)
+$er.ErrorDetails = [System.Management.Automation.ErrorDetails]::new("GET $Uri`nHTTP/1.1 400 Bad Request`n`n{`"error`":{`"code`":`"ExampleCode`",`"message`":`"BODY-TEXT-NOT-KEPT`"}}")
+throw $er
+} }
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Data.SectionErrors['Probe'] | Should -Match 'HTTP 400 \(ExampleCode\)'
+            $msgs = @(Get-TPExceptions | ForEach-Object { [string]$_.Message })
+            ($msgs -join "`n") | Should -Match 'HTTP 400 \(ExampleCode\)'
+            ($msgs -join "`n") | Should -Not -Match 'BODY-TEXT-NOT-KEPT|does not indicate success'
+        }
+
         # The collector starts PIMAvailable at $false, and an unexpected probe
         # error (not a 403 or 404) leaves it there with Success $false. That is
         # a failed read, not a tenant without P2: AAD-3.2, AAD-8.1 and AAD-8.2

@@ -604,7 +604,7 @@ function Invoke-TPCollectAADIdentityGovernance {
                         $extra.Add((& $projectPolicy $one))
                     } catch {
                         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                            Register-TPException -Source 'AAD-PIMPolicies' -Message "Role management policy $mid could not be read: $($_.Exception.Message)"
+                            Register-TPException -Source 'AAD-PIMPolicies' -Message "Role management policy $mid could not be read: $(Format-TPGraphError $_)"
                         }
                     }
                 }
@@ -616,14 +616,14 @@ function Invoke-TPCollectAADIdentityGovernance {
             } catch {
                 $result.Data.SectionStatus.PIMPolicyAssignments = 'Failed'
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'AAD-PIMPolicyAssignments' -Message $_.Exception.Message
+                    Register-TPException -Source 'AAD-PIMPolicyAssignments' -Message "PIM role policy assignments not read: $(Format-TPGraphError $_)"
                 }
             }
         } catch {
             # PIM not licensed — non-fatal
             $result.Data.SectionStatus.PIMRolePolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-PIMPolicies' -Message $_.Exception.Message
+                Register-TPException -Source 'AAD-PIMPolicies' -Message "PIM role policies not read: $(Format-TPGraphError $_)"
             }
         }
 
