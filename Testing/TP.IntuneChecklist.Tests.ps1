@@ -307,6 +307,24 @@ Describe 'Collector reads' {
             } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
         }
     }
+    It 'says why when neither organization read returns the MDM authority (was: Failed with no exception)' {
+        & $script:Mod {
+            Clear-TPState
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                if ($Uri -match '/organization') { return @{ value = @(@{ id = 'o1'; displayName = 'Contoso' }) } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
+                $e.Count | Should -Be 1
+                $e[0].Message | Should -Match 'mobileDeviceManagementAuthority'
+                $e[0].Message | Should -Match 'v1\.0.*beta'
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
     It 'reads the MDM authority from the organization with no $select, v1.0 first, then beta (2026-10-30 live run)' {
         & $script:Mod {
             Clear-TPState

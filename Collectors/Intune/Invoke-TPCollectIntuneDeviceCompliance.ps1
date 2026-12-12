@@ -537,6 +537,12 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             }
             $result.Data.MdmAuthority = $authority
             $result.Data.SectionStatus['MdmAuthority'] = if ($authority) { 'Collected' } else { 'Failed' }
+            # A read that answered without the property is a failed read, and the
+            # run says so: a Failed section with no exception left the operator
+            # nothing to act on (client run 2026-12-12).
+            if (-not $authority -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
+                Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message 'The organization read (v1.0, then beta) answered without mobileDeviceManagementAuthority, so the MDM authority was not read.'
+            }
         } catch {
             $result.Data.SectionStatus['MdmAuthority'] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $_.Exception.Message }
