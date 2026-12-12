@@ -9,7 +9,9 @@
 # Sets:     AAD-PIMSchedules (Data.EligibleSchedules, ActiveSchedules,
 #           AccessReviews, PIMAlertConfigurations, PIMAlerts, SectionStatus,
 #           SectionErrors: Probe, EligibleSchedules, ActiveSchedules,
-#           AccessReviews, PIMAlertConfigurations, PIMAlerts)
+#           AccessReviews, PIMAlertConfigurations, PIMAlerts;
+#           PimLicense: 'Absent' only when Graph answered the probe with its
+#           license code AadPremiumLicenseRequired, otherwise not set)
 # Required Graph scopes: RoleManagement.Read.All, PrivilegedEligibilitySchedule.Read.AzureADGroup,
 #   AccessReview.Read.All (AAD-8.2), RoleManagementAlert.Read.Directory (AAD-8.1;
 #   beta GET /identityGovernance/roleManagementAlerts/alertConfigurations and /alerts)
@@ -71,9 +73,21 @@ function Invoke-TPCollectAADPIM {
             # exception text alone: a client run (2026-12-12) kept only
             # "BadRequest (Bad Request)" for every PIM read, which names no cause.
             $result.Data.SectionErrors['Probe'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
-            $probeStatus = (Get-TPGraphErrorInfo -ErrorRecord $_).StatusCode
+            $probeInfo   = Get-TPGraphErrorInfo -ErrorRecord $_
+            $probeStatus = $probeInfo.StatusCode
+            # Graph answers HTTP 400 with code AadPremiumLicenseRequired when the
+            # tenant holds neither Entra ID P2 nor Entra ID Governance (probe of a
+            # client tenant, 2026-12-12: every PIM list, with or without $top or
+            # $expand). Microsoft Learn, "Microsoft Entra ID Governance licensing
+            # fundamentals": once the license expires the PIM API is no longer
+            # available and eligible assignments are removed. That code is the
+            # only positive evidence of no license, so only it sets PimLicense;
+            # a 403 or 404 is still "not available" but can also be a missing
+            # permission.
+            $licenseAbsent = ([string]$probeInfo.GraphCode -eq 'AadPremiumLicenseRequired')
+            if ($licenseAbsent) { $result.Data.PimLicense = 'Absent' }
             # 403 = no P2 license, 404 = not applicable — both are non-fatal
-            if ($probeStatus -in 401, 403, 404 -or ($null -eq $probeStatus -and $_.Exception.Message -match '403|Forbidden|Unauthorized|NotFound')) {
+            if ($licenseAbsent -or $probeStatus -in 401, 403, 404 -or ($null -eq $probeStatus -and $_.Exception.Message -match '403|Forbidden|Unauthorized|NotFound')) {
                 if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
                     Register-TPCoverage -Family 'AAD-PIM' -Status 'NotCollected' `
                         -Note 'PIM not available (requires Entra P2 license)'

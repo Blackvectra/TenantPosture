@@ -61,7 +61,7 @@ Describe 'Evaluators tightened to CIS Microsoft 365 Foundations v7.0.0' {
         # 2026-12-12: three users and two groups). The groups' assigned members
         # are read; who is only ELIGIBLE for a group through PIM for Groups is
         # not, so a count that more members could change is not assessed unless
-        # Graph said the tenant has no PIM licence (owner's decision, 2026-12-12).
+        # Graph said the tenant has no PIM license (owner's decision, 2026-12-12).
         Context 'Global Administrator held by groups' {
             BeforeAll {
                 $script:GaId = '62e90394-69f5-4237-9190-012177145e10'
@@ -120,7 +120,7 @@ Describe 'Evaluators tightened to CIS Microsoft 365 Foundations v7.0.0' {
                 $f.State | Should -Be 'NotApplicable'
                 $f.CurrentValue | Should -Match 'synchronized'
             }
-            It 'an unread eligibility list is no obstacle when Graph said the tenant has no PIM licence' {
+            It 'an unread eligibility list is no obstacle when Graph said the tenant has no PIM license' {
                 (GroupGa -Direct 3 -Groups @{} -PimLicense 'Absent' -EligStatus 'Failed').State | Should -Be 'Satisfied'
             }
         }

@@ -116,8 +116,8 @@ function Test-TPControlAADPrivAccess {
     # or a group holds the role and who is eligible for the group through PIM
     # for Groups is never read (it needs a permission the owner chose not to
     # add, 2026-12-12). Neither can add anyone when Graph said the tenant has no
-    # PIM licence (AAD-PIMSchedules Data.PimLicense = 'Absent'); an unknown
-    # licence is not absence. Above four is a Gap and a synchronized holder is
+    # PIM license (AAD-PIMSchedules Data.PimLicense = 'Absent'); an unknown
+    # license is not absence. Above four is a Gap and a synchronized holder is
     # judged either way; two to four, or fewer than two, is not assessed.
     $eligSection  = Get-TPNestedProperty -Object $roleRaw -Path 'Data.SectionStatus.RoleEligibilitySchedules' -Default $null
     $eligUnread   = ($null -ne $eligSection -and $eligSection -ne 'Collected')

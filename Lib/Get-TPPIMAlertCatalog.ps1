@@ -9,8 +9,9 @@
 #   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
 #   The collector (Invoke-TPCollectAADPIM) and the evaluator
 #   (Test-TPControlAADPIMAlerts) both read it. Also the one reading of
-#   whether PIM is available (Get-TPPIMAvailability), which AAD-3.2, AAD-8.1
-#   and AAD-8.2 share.
+#   whether PIM is available (Get-TPPIMAvailability) and of a tenant Graph
+#   says holds no PIM license (Get-TPPIMNotLicensedDetail), which AAD-3.2,
+#   AAD-8.1 and AAD-8.2 share.
 #
 # Sets:     nothing (pure functions)
 # Consumes: nothing.
@@ -88,4 +89,33 @@ function Get-TPPIMAvailability {
     if ($available -is [bool] -and $available) { return 'Available' }
     if ($available -is [bool] -and $success -is [bool] -and $success) { return 'NotAvailable' }
     return 'Unknown'
+}
+
+function Get-TPPIMNotLicensedDetail {
+    <#
+    .SYNOPSIS
+        The detail of a PIM control the tenant is not licensed for, when
+        Microsoft Graph said so; '' otherwise.
+    .DESCRIPTION
+        Invoke-TPCollectAADPIM sets Data.PimLicense = 'Absent' only when Graph
+        answered its probe with the license code AadPremiumLicenseRequired,
+        and keeps the status and code in Data.SectionErrors['Probe']. That is
+        positive evidence, so AAD-3.2, AAD-8.1 and AAD-8.2 are not scored and
+        carry the licensing upgrade marker Get-TPFindingAdjustment reads as
+        license-gated, as the inventory controls do when Graph says
+        signInActivity is unlicensed. A 403 or 404 without the code returns '':
+        it can also be a missing permission.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] $Raw,
+        # What the control needed from PIM, for the sentence's subject.
+        [Parameter(Mandatory)] [string] $Feature
+    )
+    if ($null -eq $Raw) { return '' }
+    if ([string](Get-TPNestedProperty -Object $Raw -Path 'Data.PimLicense' -Default '') -ne 'Absent') { return '' }
+    $note = [string](Get-TPNestedProperty -Object $Raw -Path 'Data.SectionErrors.Probe' -Default '')
+    $why  = if ($note) { " (Microsoft Graph answered the PIM read with $note)" } else { '' }
+    return "Not available due to licensing: $Feature requires Privileged Identity Management, which needs Microsoft Entra ID P2 or Microsoft Entra ID Governance, and this tenant does not hold either$why. Not scored — surfaced as a licensing upgrade opportunity, not counted against the score."
 }
