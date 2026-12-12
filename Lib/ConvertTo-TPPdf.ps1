@@ -7,7 +7,7 @@
 #   Windows, else Chrome or Chromium), headless. No new module and nothing to
 #   install: every supported Windows has Edge.
 #
-# Rules (pinned by TP.Pdf.Tests.ps1):
+# Rules (pinned by TP.HipaaClientReport.Tests.ps1, "PDF printing"):
 #   - Never throws. It returns Written = $false with the reason (no browser,
 #     the browser failed, timed out, or wrote no PDF), and the caller says so;
 #     the HTML stays the deliverable and prints to PDF from any browser.
@@ -17,6 +17,10 @@
 #     scripts are not switched off in the browser because its print-to-PDF
 #     pipeline needs them and writes nothing without them. Arguments go through ProcessStartInfo.ArgumentList, one per entry,
 #     never a command line a path could break out of.
+#   - The process started may exit before the PDF exists (msedge.exe on
+#     Windows hands the print to another Edge process), so the file is awaited
+#     within the same timeout until it is finished: size unchanged between
+#     two reads and %%EOF written.
 #   - The browser writes to the temp folder; the bytes are checked for a PDF
 #     header and written to the target through Set-TPSensitiveFileContent, so
 #     the PDF gets the same owner-only protection as every other output.
@@ -98,6 +102,7 @@ function ConvertTo-TPPdf {
             foreach ($a in $browserArgs) { $psi.ArgumentList.Add($a) }
             $psi.ArgumentList.Add(([System.Uri]::new((Resolve-Path -LiteralPath $HtmlPath).Path)).AbsoluteUri)
 
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
             $proc = [System.Diagnostics.Process]::Start($psi)
             $stdout = $proc.StandardOutput.ReadToEndAsync()
             $stderr = $proc.StandardError.ReadToEndAsync()
@@ -105,9 +110,37 @@ function ConvertTo-TPPdf {
                 try { $proc.Kill($true) } catch { Write-Verbose "Browser already exited: $($_.Exception.Message)" }
                 return (& $fail "The browser did not finish within $TimeoutSeconds seconds.")
             }
-            $null = $stdout.Result; $null = $stderr.Result
-            if (-not (Test-Path -LiteralPath $out -PathType Leaf)) { return (& $fail "The browser wrote no PDF (exit code $($proc.ExitCode)).") }
-            $bytes = [System.IO.File]::ReadAllBytes($out)
+            # Bounded: a browser process that outlives the one started can hold the pipes.
+            $null = $stdout.Wait(5000); $null = $stderr.Wait(5000)
+
+            # The process started is not always the one that prints: msedge.exe
+            # on Windows exits with code 0 in about 220 ms and another Edge
+            # process writes the PDF about 2 seconds later (probe, Edge 159,
+            # 2026-12-12). So wait, within the same timeout, for a PDF that is
+            # finished: its size unchanged between two reads and, when it starts
+            # %PDF-, its %%EOF written. Shared read: the writer may hold it open.
+            $bytes = $null; $lastLength = -1
+            while ($true) {
+                if (Test-Path -LiteralPath $out -PathType Leaf) {
+                    $read = $null
+                    try {
+                        $fs = [System.IO.FileStream]::new($out, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+                        try { $ms = [System.IO.MemoryStream]::new(); $fs.CopyTo($ms); $read = $ms.ToArray() } finally { $fs.Dispose() }
+                    } catch [System.IO.IOException] { Write-Verbose "PDF not readable yet: $($_.Exception.Message)" }
+                    if ($null -ne $read) {
+                        $isPdf = $read.Length -ge 5 -and [System.Text.Encoding]::ASCII.GetString($read, 0, 5) -eq '%PDF-'
+                        $tail = [System.Text.Encoding]::ASCII.GetString($read, [math]::Max(0, $read.Length - 1024), [math]::Min(1024, $read.Length))
+                        if ($read.Length -gt 0 -and $read.Length -eq $lastLength -and (-not $isPdf -or $tail.Contains('%%EOF'))) { $bytes = $read; break }
+                        $lastLength = $read.Length
+                    }
+                }
+                if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            if ($null -eq $bytes) {
+                if (Test-Path -LiteralPath $out -PathType Leaf) { return (& $fail "The browser did not finish writing the PDF within $TimeoutSeconds seconds.") }
+                return (& $fail "The browser wrote no PDF within $TimeoutSeconds seconds (exit code $($proc.ExitCode)).")
+            }
             if ($bytes.Length -lt 5 -or [System.Text.Encoding]::ASCII.GetString($bytes, 0, 5) -ne '%PDF-') { return (& $fail 'The browser wrote a file that is not a PDF.') }
             Set-TPSensitiveFileContent -Path $PdfPath -Bytes $bytes
             return [ordered]@{ Written = $true; Path = $PdfPath; Browser = $Browser; Reason = '' }

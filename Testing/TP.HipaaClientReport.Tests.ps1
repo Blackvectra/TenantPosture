@@ -163,6 +163,27 @@ Describe 'PDF printing' {
         [System.IO.File]::ReadAllBytes($p) | Should -Be $bytes
         if (-not $IsWindows) { ((Get-Item -LiteralPath $p).UnixMode) | Should -Be '-rw-------' }
     }
+    # Edge on Windows: msedge.exe exits with code 0 in about 220 ms and another
+    # Edge process writes the PDF about 2 seconds later (probe on a Windows
+    # workstation, Edge 159, 2026-12-12). The fake browser does the same, and
+    # writes the file in two parts so a half-written PDF is not taken.
+    It 'waits for the PDF when the browser exits before another of its processes writes it (was: "wrote no PDF (exit code 0)")' -Skip:$IsWindows {
+        $fake = Join-Path $script:Tmp 'fake-msedge'
+        Set-Content -LiteralPath $fake -NoNewline -Value @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+( sleep 1; printf '%%PDF-1.4\n' > "$out"; sleep 1; printf '1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n' >> "$out" ) </dev/null >/dev/null 2>&1 &
+exit 0
+'@
+        & chmod +x $fake
+        $html = Join-Path $script:Tmp 'handoff.html'
+        Set-Content -LiteralPath $html -Value '<!doctype html><title>t</title><p>t</p>'
+        $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'handoff.pdf') -Browser $fake -TimeoutSeconds 20
+        $r.Written | Should -BeTrue -Because $r.Reason
+        $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($r.Path))
+        $text | Should -Match '\A%PDF-'
+        $text | Should -Match '%%EOF\s*\z'
+    }
     It 'prints a real PDF when a headless browser is available' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
         Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
         $html = Join-Path $script:Tmp 'print.html'
