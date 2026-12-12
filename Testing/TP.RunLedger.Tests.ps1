@@ -12,7 +12,15 @@
                - a fingerprint seen again counts up, and counts a clean run only
                  when a later run ran its collector without it (a run that
                  skipped the collector says nothing);
-               - the same run is never counted twice;
+               - the same run is never counted twice, also after its summary
+                 was pruned, and Add returns the summary it built;
+               - the counts follow when the runs started, in every order their
+                 logs are added (two folders updated in turn included);
+               - a log with no run.end written to recently is left for a later
+                 Update, never recorded as Interrupted while its run goes on;
+               - a run counts clean only when it ran every function of the
+                 step the fingerprint recorded (the grouped PIM and EXO
+                 steps), and never for a run-level fingerprint when partial;
                - a ledger of a newer schema, or a file that is not a ledger, is
                  refused and left unchanged;
                - the ledger and the issue text carry no tenant-shaped string;
@@ -38,11 +46,14 @@ Describe 'Run ledger' {
         # Writes one run log through the real writer. Each collector is a hashtable:
         # Label, Outcome (Ok|Failed|Issues), Threw, Coverage (family -> status),
         # Status (HTTP status -> count), Sources (source -> count).
-        # -Ended:$false leaves the log as a killed run leaves it (no run.end).
+        # Functions: the functions the step ran (collector.start); default one.
+        # -Ended:$false leaves the log as a killed run leaves it (no run.end),
+        # last written a day ago unless -Recent; -LeaveOpen returns while the
+        # writer still holds it, as a running assessment does.
         function New-RunLog {
             param([string] $Dir, [object[]] $Collectors = @(), [bool] $Ended = $true, [string] $Outcome = 'Completed',
-                [string] $Version = '4.14.3', [System.Collections.IDictionary] $Settings = [ordered]@{ Authentication = 'Interactive' },
-                [System.Collections.IDictionary] $EvaluateSources = [ordered]@{})
+                [string] $Version = '4.14.3', [System.Collections.IDictionary] $Settings = [ordered]@{ Authentication = 'Interactive'; ControlSelection = $false },
+                [System.Collections.IDictionary] $EvaluateSources = [ordered]@{}, [switch] $Recent, [switch] $LeaveOpen)
             $info = Start-TPRunLog -OutputPath $Dir -Mode 'Assessment' -ToolVersion $Version -Settings $Settings
             Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'collect' })
             foreach ($c in $Collectors) {
@@ -58,6 +69,8 @@ Describe 'Run ledger' {
                         warnings = 0; graph = [ordered]@{ requests = 3; failed = $failed; failedByStatus = $statuses }
                     })
             }
+            $path = Join-Path $Dir $info.FileName
+            if ($LeaveOpen) { return $path }
             if ($Ended) {
                 Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect' })
                 Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'evaluate' })
@@ -65,8 +78,24 @@ Describe 'Run ledger' {
                 Stop-TPRunLog -ExitCode $(if ($Outcome -eq 'Failed') { 4 } else { 0 }) -Outcome $Outcome
             } else {
                 Close-TPRunLogFile
+                if (-not $Recent) { (Get-Item -LiteralPath $path).LastWriteTimeUtc = [datetime]::UtcNow.AddDays(-1) }
             }
-            return (Join-Path $Dir $info.FileName)
+            # Two runs never share a start time to the millisecond.
+            Start-Sleep -Milliseconds 3
+            return $path
+        }
+        # Every order of the items 0..N-1.
+        function Get-Orders([int] $N) {
+            if ($N -le 1) { return , @(0) }
+            $out = [System.Collections.Generic.List[object]]::new()
+            foreach ($rest in (Get-Orders ($N - 1))) {
+                for ($i = 0; $i -le $rest.Count; $i++) {
+                    $o = [System.Collections.Generic.List[int]]::new([int[]]$rest)
+                    $o.Insert($i, $N - 1)
+                    $out.Add($o.ToArray())
+                }
+            }
+            return $out.ToArray()
         }
         $script:CA = 'Conditional Access policies'
         $script:CaFailing = @{ Label = $script:CA; Outcome = 'Failed'; Coverage = [ordered]@{ 'AAD-CAPolicies' = 'Failed' }; Status = [ordered]@{ '403' = 1 }; Sources = [ordered]@{ 'AAD-CAPolicies' = 1 } }
@@ -396,6 +425,142 @@ Describe 'Run ledger' {
         }
     }
 
+    Context 'Order, logs still being written, pruning and partial runs' {
+        It 'the counts follow when the runs happened, not the order they are added in (every order of four runs)' {
+            $d = New-RunDir
+            # Failing, clean, failing, clean: in time order.
+            $logs = @(foreach ($c in @($script:CaFailing, $script:CaClean, $script:CaFailing, $script:CaClean)) { Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($c)) })
+            $t = @($logs | ForEach-Object { (Get-TPRunSummary -Log $_).StartedAt })
+            for ($i = 1; $i -lt $t.Count; $i++) { [string]::CompareOrdinal($t[$i], $t[$i - 1]) | Should -BeGreaterThan 0 }
+            $sec = Get-TPRunFingerprintId -Kind 'SectionFailed' -Subject 'AAD-CAPolicies'
+            $expected = "FirstSeen=$($t[0]) LastSeen=$($t[2]) RunCount=2 CleanRunsSince=1 LastCleanRun=$($t[3])"
+            $orders = @(Get-Orders 4)
+            $orders.Count | Should -Be 24
+            foreach ($order in $orders) {
+                $ledger = New-TPRunLedger
+                foreach ($i in $order) { $null = Add-TPRunLogToLedger -Ledger $ledger -Log $logs[$i] }
+                $f = $ledger.fingerprints[$sec]
+                "FirstSeen=$($f['FirstSeen']) LastSeen=$($f['LastSeen']) RunCount=$($f['RunCount']) CleanRunsSince=$($f['CleanRunsSince']) LastCleanRun=$($f['LastCleanRun'])" |
+                    Should -Be $expected -Because "logs added in the order $($order -join ',')"
+            }
+        }
+        It 'a newer failing run then an older clean one: no clean run, and LastSeen stays on the newer run' {
+            $d = New-RunDir
+            $clean = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaClean))
+            $fail = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing))
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log $fail
+            $r = Add-TPRunLogToLedger -Ledger $ledger -Log $clean
+            @($r.Clean).Count | Should -Be 0
+            foreach ($f in $ledger.fingerprints.Values) {
+                $f['CleanRunsSince'] | Should -Be 0
+                $f['LastSeen'] | Should -Be (Get-TPRunSummary -Log $fail).StartedAt
+                $f['LastCleanRun'] | Should -Be ''
+            }
+        }
+        It 'an older failing run added late moves FirstSeen back and leaves LastSeen and the clean count alone' {
+            $d = New-RunDir
+            $old = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing) -Version '4.14.1')
+            $fail = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing) -Version '4.14.2')
+            $clean = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaClean))
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log $fail
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log $clean
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log $old
+            foreach ($f in $ledger.fingerprints.Values) {
+                $f['FirstSeen'] | Should -Be (Get-TPRunSummary -Log $old).StartedAt
+                $f['LastSeen'] | Should -Be (Get-TPRunSummary -Log $fail).StartedAt
+                $f['FirstToolVersion'] | Should -Be '4.14.1'
+                $f['LastToolVersion'] | Should -Be '4.14.2'
+                $f['RunCount'] | Should -Be 2
+                $f['CleanRunsSince'] | Should -Be 1
+                [string]::CompareOrdinal([string]$f['FirstSeen'], [string]$f['LastSeen']) | Should -BeLessOrEqual 0
+            }
+        }
+        It 'a log its run is still writing is not added; once the run ends, it is added as Completed with no RunInterrupted' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean) -LeaveOpen
+            $ledger = New-TPRunLedger
+            $r1 = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $p)
+            $r1.Added | Should -BeFalse
+            $r1.Deferred | Should -BeTrue
+            $ledger.runs.Count | Should -Be 0
+            $ledger.fingerprints.Count | Should -Be 0
+            Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect' })
+            Stop-TPRunLog -ExitCode 0 -Outcome 'Completed'
+            $r2 = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $p)
+            $r2.Added | Should -BeTrue
+            $ledger.runs[0]['Outcome'] | Should -Be 'Completed'
+            @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'RunInterrupted' }).Count | Should -Be 0
+        }
+        It 'a log with no run.end is deferred while it was written within the window, and added as Interrupted once it is older' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:Users, @{ Label = $script:CA; Hang = $true }) -Ended $false -Recent
+            $ledger = New-TPRunLedger
+            (Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $p)).Deferred | Should -BeTrue
+            (Get-Item -LiteralPath $p).LastWriteTimeUtc = [datetime]::UtcNow.AddHours(-($script:TPRunLogInProgressHours + 1))
+            $r = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $p)
+            $r.Added | Should -BeTrue
+            $r.Summary['Outcome'] | Should -Be 'Interrupted'
+            @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'RunInterrupted' }).Count | Should -Be 1
+        }
+        It 'pruning the run summaries never lets a run be added twice, and Add returns the summary it built' {
+            $cap = $script:TPRunLedgerMaxRuns
+            $script:TPRunLedgerMaxRuns = 3
+            try {
+                $d = New-RunDir
+                $logs = @(1..5 | ForEach-Object { Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing)) })
+                $ledger = New-TPRunLedger
+                foreach ($log in $logs) {
+                    $r = Add-TPRunLogToLedger -Ledger $ledger -Log $log
+                    $r.Added | Should -BeTrue
+                    $r.Summary['RunId'] | Should -Be $log.RunId
+                    $r.Summary['Outcome'] | Should -Be 'Completed'
+                }
+                $ledger.runs.Count | Should -Be 3
+                @($ledger.ingestedRunIds).Count | Should -Be 5
+                foreach ($log in $logs) { (Add-TPRunLogToLedger -Ledger $ledger -Log $log).Added | Should -BeFalse }
+                foreach ($f in $ledger.fingerprints.Values) { $f['RunCount'] | Should -Be 5 }
+                # The record of runs added survives a save and read.
+                $path = Join-Path (New-RunDir) 'run-ledger.json'
+                Save-TPRunLedger -Ledger $ledger -Path $path
+                $back = Read-TPRunLedger -Path $path
+                @($back.ingestedRunIds).Count | Should -Be 5
+                foreach ($log in $logs) { (Add-TPRunLogToLedger -Ledger $back -Log $log).Added | Should -BeFalse }
+            } finally { $script:TPRunLedgerMaxRuns = $cap }
+        }
+        It 'a step that ran only some of the functions behind a fingerprint counts no clean run for it (<Label>)' -ForEach @(
+            @{ Label = 'PIM schedules and access reviews'; Functions = @('Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance'); Partial = @('Invoke-TPCollectAADIdentityGovernance'); Family = 'AAD-PIM' }
+            @{ Label = 'Organization and transport settings'; Functions = @('Invoke-TPCollectEXOMailboxConfig', 'Invoke-TPCollectEXOConnectionFilter'); Partial = @('Invoke-TPCollectEXOMailboxConfig'); Family = 'EXO-ConnectionFilter' }
+        ) {
+            $full = @{ Label = $Label; Functions = $Functions; Outcome = 'Issues'; Coverage = [ordered]@{ $Family = 'Failed' } }
+            $part = @{ Label = $Label; Functions = $Partial; Outcome = 'Ok' }
+            $fixed = @{ Label = $Label; Functions = $Functions; Outcome = 'Ok'; Coverage = [ordered]@{ $Family = 'Collected' } }
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($full)))
+            $id = Get-TPRunFingerprintId -Kind 'SectionFailed' -Subject $Family
+            $partial = [ordered]@{ Authentication = 'Interactive'; ControlSelection = $true }
+            $r = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($part) -Settings $partial))
+            @($r.Clean) | Should -Not -Contain $id
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 0
+            $r = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($fixed)))
+            @($r.Clean) | Should -Contain $id
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 1
+        }
+        It 'a partial run counts no clean run for a run-level fingerprint; a full run that ended does' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -EvaluateSources ([ordered]@{ 'Evaluator-AAD' = 1 })))
+            $id = Get-TPRunFingerprintId -Kind 'ExceptionSource' -Subject 'Evaluator-AAD'
+            $ledger.fingerprints.Contains($id) | Should -BeTrue
+            $partial = [ordered]@{ Authentication = 'Interactive'; ControlSelection = $true }
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Settings $partial))
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 0
+            # A run whose log does not say whether it was partial is not counted either.
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Settings ([ordered]@{ Authentication = 'Interactive' })))
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 0
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users)))
+            $ledger.fingerprints[$id]['CleanRunsSince'] | Should -Be 1
+        }
+    }
+
     Context 'No tenant data' {
         It 'a tenant-shaped string handed to the run log never reaches the ledger or the issue text' {
             $settings = [ordered]@{ Authentication = 'Interactive'; Note = 'admin@contoso.onmicrosoft.com' }
@@ -494,6 +659,39 @@ Describe 'Run ledger' {
             Get-Content -LiteralPath $issue -Raw | Should -Match 'AI hypothesis \(not verified\)'
             (Invoke-Entry @('-Action', 'List', '-All', '-LedgerPath', $ledgerPath)).Output | Should -Match 'no run of its collector since it was promoted'
         }
+        It 'two folders updated in turn give the counts of the order the runs happened (a batch client''s folder)' {
+            $x = New-RunDir; $y = New-RunDir
+            $null = New-RunLog -Dir $y -Collectors @($script:CaClean)
+            $failPath = New-RunLog -Dir $x -Collectors @($script:CaFailing)
+            $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
+            (Invoke-Entry @('-Path', $x, '-LedgerPath', $ledgerPath)).Code | Should -Be 0
+            (Invoke-Entry @('-Path', $y, '-LedgerPath', $ledgerPath)).Code | Should -Be 0
+            $ledger = Read-TPRunLedger -Path $ledgerPath
+            foreach ($f in $ledger.fingerprints.Values) {
+                $f['CleanRunsSince'] | Should -Be 0
+                $f['LastSeen'] | Should -Be (Get-TPRunSummary -Log (Read-TPRunLogFile -Path $failPath)).StartedAt
+            }
+        }
+        It 'Update adds a run whose summary was pruned only once, and leaves a log still being written for later' {
+            $cap = $script:TPRunLedgerMaxRuns
+            $script:TPRunLedgerMaxRuns = 3
+            try {
+                $logs = New-RunDir
+                $paths = @(1..5 | ForEach-Object { New-RunLog -Dir $logs -Collectors @($script:CaFailing) })
+                $ledger = New-TPRunLedger
+                foreach ($p in $paths) { $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $p) }
+                $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
+                Save-TPRunLedger -Ledger $ledger -Path $ledgerPath
+            } finally { $script:TPRunLedgerMaxRuns = $cap }
+            $null = New-RunLog -Dir $logs -Collectors @($script:CaFailing) -LeaveOpen
+            try {
+                $u = Invoke-Entry @('-Path', $logs, '-LedgerPath', $ledgerPath)
+            } finally { Close-TPRunLogFile }
+            $u.Code | Should -Be 0 -Because $u.Output
+            $u.Output | Should -Match '6 run log\(s\) read, 0 new run\(s\) added'
+            $u.Output | Should -Match '1 run log\(s\) still being written'
+            foreach ($f in (Read-TPRunLedger -Path $ledgerPath).fingerprints.Values) { $f['RunCount'] | Should -Be 5 }
+        }
         It 'exits 2 when the folder has no run log, and writes no ledger' {
             $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
             $r = Invoke-Entry @('-Path', (New-RunDir), '-LedgerPath', $ledgerPath)
@@ -522,6 +720,12 @@ Describe 'Run ledger' {
             $text | Should -Not -Match 'Invoke-MgGraphRequest|Invoke-TPGraphRequest|Connect-|Invoke-RestMethod|Invoke-WebRequest'
             $lib = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1') -Raw
             $lib | Should -Not -Match 'Invoke-MgGraphRequest|Invoke-TPGraphRequest|Invoke-RestMethod|Invoke-WebRequest'
+        }
+        It 'the entry script''s help and DEPLOYMENT.md state the in-progress window the ledger uses' {
+            foreach ($file in 'Invoke-TPRunLedger.ps1', 'DEPLOYMENT.md') {
+                $text = (Get-Content -LiteralPath (Join-Path $script:RepoRoot $file) -Raw) -replace '\s+', ' '
+                $text | Should -Match ([regex]::Escape("in the last $($script:TPRunLogInProgressHours) hours")) -Because $file
+            }
         }
     }
 }
