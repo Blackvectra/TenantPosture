@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 #
 # Invoke-TPCAWhatIf.ps1
-# Dependencies: Get-TPObjectField, Get-TPNestedProperty
+# Dependencies: Get-TPObjectField, Get-TPNestedProperty, Get-TPCAGrantMfaRequirement
 #
 # Purpose: Ask Microsoft's Conditional Access What If evaluation which policies
 #   would apply to one simulated sign-in, the way Maester's MT.1033 and MT.1034
@@ -78,18 +78,21 @@ function Invoke-TPCAWhatIfEvaluation {
         $strength = [string](Get-TPNestedProperty -Object $r -Path 'grantControls.authenticationStrength.requirementsSatisfied' -Default '')
         $op = [string](Get-TPNestedProperty -Object $r -Path 'grantControls.operator' -Default '')
         # Every way to satisfy the grant, as Get-TPCAGrantAlternatives counts
-        # them: built-in controls, an authentication strength, terms of use and
-        # custom controls. Under OR, MFA is required only when every
-        # alternative is MFA; a compliant device or a custom control beside it
-        # lets a sign-in through without one.
+        # them from the stored shape: built-in controls, an authentication
+        # strength, terms of use and custom controls, read here from Graph's
+        # own shape. Whether they require MFA is the one rule,
+        # Get-TPCAGrantMfaRequirement (Lib/Get-TPCAPolicyFacts.ps1): a strength
+        # counts only when its requirementsSatisfied is 'mfa', and under OR a
+        # compliant device or a custom control beside MFA lets a sign-in
+        # through without it. A requirement not read is not MFA here either.
         $alts = [System.Collections.Generic.List[string]]::new()
         foreach ($g in $grants) { $alts.Add($g) }
-        if ($strengthId -or $strength) { $alts.Add($(if ($strength -eq 'mfa') { 'mfa' } else { 'authStrength' })) }
+        if ($strengthId -or $strength) { $alts.Add('authStrength') }
         foreach ($t in @(Get-TPNestedProperty -Object $r -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ })) { $alts.Add('termsOfUse') }
         foreach ($c in @(Get-TPNestedProperty -Object $r -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ })) { $alts.Add('customControl') }
-        $isAnd = ($alts.Count -le 1 -or $op -eq 'AND')
-        $mfaAlts = @($alts | Where-Object { $_ -eq 'mfa' })
-        $requiresMfa = if ($alts.Count -eq 0) { $false } elseif ($isAnd) { $mfaAlts.Count -gt 0 } else { $mfaAlts.Count -eq $alts.Count }
+        # Several controls with no operator read as OR, the stricter reading.
+        $grant = [pscustomobject]@{ Operator = $(if ($alts.Count -le 1 -or $op -eq 'AND') { 'AND' } else { 'OR' }); Controls = @($alts) }
+        $requiresMfa = ((Get-TPCAGrantMfaRequirement -Grant $grant -StrengthRequirement $strength) -eq 'Required')
         $rows.Add([ordered]@{
             Id           = [string](Get-TPObjectField -Item $r -Key 'id' -Default '')
             DisplayName  = [string](Get-TPObjectField -Item $r -Key 'displayName' -Default '')

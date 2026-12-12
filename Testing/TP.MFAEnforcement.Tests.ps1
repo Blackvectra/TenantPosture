@@ -44,10 +44,12 @@ Describe 'AAD-1.2 MFA enforcement' {
             if ($null -ne $Enabled) { $d.SecurityDefaults = @{ IsEnabled = [bool]$Enabled } }
             Set-TPRawData -Key 'AAD-AuthPolicies' -Data (Bag $d)
         }
-        function script:New-Ca([string[]] $BuiltIn = @(), [string] $StrengthId = '', [string] $Operator = 'OR', [string] $State = 'enabled', [string[]] $Apps = @('All')) {
+        # The collector stores a strength's requirementsSatisfied beside its id
+        # (the built-in Multifactor authentication strength returns 'mfa').
+        function script:New-Ca([string[]] $BuiltIn = @(), [string] $StrengthId = '', [string] $Operator = 'OR', [string] $State = 'enabled', [string[]] $Apps = @('All'), [string] $StrengthRequirement = '') {
             @{ DisplayName = 'Require MFA'; State = $State
                Conditions = @{ Users = @{ IncludeUsers = @('All') }; Applications = @{ Include = $Apps } }
-               GrantControls = @{ Operator = $Operator; BuiltInControls = $BuiltIn; AuthStrengthId = $StrengthId } }
+               GrantControls = @{ Operator = $Operator; BuiltInControls = $BuiltIn; AuthStrengthId = $StrengthId; AuthStrengthRequirementsSatisfied = $StrengthRequirement } }
         }
         function script:Get-Verdict {
             Test-TPControlAADMFA | Out-Null
@@ -134,7 +136,7 @@ Describe 'AAD-1.2 MFA enforcement' {
     It 'an authentication-strength grant for All users / All apps counts as enforcing MFA' {
         Set-Users -Registered 2
         Set-SecDefaults $false
-        Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @(New-Ca -StrengthId '00000000-0000-0000-0000-000000000002') })
+        Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @(New-Ca -StrengthId '00000000-0000-0000-0000-000000000002' -StrengthRequirement 'mfa') })
         (Get-Verdict).State | Should -Be 'Satisfied'
     }
 

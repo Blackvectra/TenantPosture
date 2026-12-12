@@ -191,14 +191,25 @@ function Test-TPControlAADMFA {
     $caRaw  = Get-TPRawData -Key 'AAD-CAPolicies'
     $caRead = [bool]($caRaw -and $caRaw.Success)
     $enforcing = @()
+    $strengthUnread = @()
     if ($caRead) {
-        # Enabled, All users, All cloud apps, and MFA REQUIRED (the mfa control
-        # or an authentication strength; with OR, only when every alternative
-        # is MFA).
+        # Enabled, All users, All cloud apps, and MFA REQUIRED by the one rule
+        # (Get-TPCAGrantMfaRequirement): the mfa control, or an authentication
+        # strength whose requirementsSatisfied is 'mfa'; with OR, only when
+        # every alternative is MFA. A strength's id alone is not MFA: a custom
+        # strength can allow a password or SMS sign-in alone (issue #441).
         $enforcing = @(@($caRaw.Data['Policies']) | Where-Object {
             [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
             (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) -and
-            (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength'))
+            (Get-TPCAGrantMfaRequirement -Policy $_) -eq 'Required'
+        })
+        # The same policies whose answer hangs on a strength whose
+        # requirementsSatisfied was not returned: never counted as enforcing,
+        # never read as a Gap either.
+        $strengthUnread = @(@($caRaw.Data['Policies']) | Where-Object {
+            [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
+            (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) -and
+            (Get-TPCAGrantMfaRequirement -Policy $_) -eq 'NotRead'
         })
     }
     if (-not $caRead) {
@@ -220,14 +231,28 @@ function Test-TPControlAADMFA {
     # Part-way: MFA is asked for, but not of everyone on everything — report-
     # only (Audit mode), scoped to some users/apps, or offered as one
     # alternative beside a compliant device.
+    # A strength that does not grant the MFA claim does not ask for MFA, so a
+    # policy whose only MFA-like control is one is not part-way: it is the Gap.
     $partway = @()
+    $offerUnread = @()
     if ($enforcing.Count -eq 0) {
         $partway = @(@($caRaw.Data['Policies']) | Where-Object {
             $st = [string](Get-TPObjectField -Item $_ -Key 'State' -Default '')
-            $asks = @(Get-TPNestedProperty -Object $_ -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'mfa' -or
-                    [string](Get-TPNestedProperty -Object $_ -Path 'GrantControls.AuthStrengthId' -Default '')
-            $st -in @('enabled','enabledForReportingButNotEnforced') -and $asks
+            $st -in @('enabled','enabledForReportingButNotEnforced') -and (Get-TPCAGrantMfaRequirement -Policy $_ -Offered) -eq 'Required'
         })
+        $offerUnread = @(@($caRaw.Data['Policies']) | Where-Object {
+            $st = [string](Get-TPObjectField -Item $_ -Key 'State' -Default '')
+            $st -in @('enabled','enabledForReportingButNotEnforced') -and (Get-TPCAGrantMfaRequirement -Policy $_ -Offered) -eq 'NotRead'
+        })
+    }
+    # Not read decides the verdict: an all-users policy whose strength might
+    # require MFA (Satisfied, or Partial, either way), or, with nothing else
+    # asking for MFA, any policy whose strength might (Partial or Gap).
+    $undecided = @(if ($enforcing.Count -eq 0) { if ($strengthUnread.Count -gt 0) { $strengthUnread } elseif ($partway.Count -eq 0) { $offerUnread } })
+    if ($undecided.Count -gt 0) {
+        Add-TPFinding -ControlId 'AAD-1.2' -State 'NotApplicable' -Category 'Identity' -Title 'MFA Required for All Users' -FrameworkIds $cit `
+            -Detail "Whether MFA is required for all users was not assessed: $(($undecided | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '') }) -join ', ') require$(if ($undecided.Count -eq 1) { 's' }) an authentication strength whose requirementsSatisfied was not returned, so whether that strength requires MFA was not read. Re-run the assessment to read it. $secDefText"
+        return
     }
     if ($enforcing.Count -eq 0 -and $partway.Count -gt 0) {
         $how = @($partway | ForEach-Object {
@@ -265,7 +290,7 @@ function Test-TPControlAADMFA {
             $null -ne $_ -and
             [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
             -not (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) -and
-            (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength')) -and
+            (Get-TPCAGrantMfaRequirement -Policy $_) -eq 'Required' -and
             ($null -ne (Get-TPNestedProperty -Object $_ -Path 'Conditions.Users.IncludeGuestsOrExternalUsers' -Default $null) -or
              @(Get-TPNestedProperty -Object $_ -Path 'Conditions.Users.IncludeUsers' -Default @()) -contains 'GuestsOrExternalUsers')
         })
@@ -277,6 +302,9 @@ function Test-TPControlAADMFA {
         # Every enforcing policy is narrower than all users on all apps.
         $short += "MFA is required only under narrower scope: $(($cov.Narrowed | ForEach-Object { "$($_.Name) ($($_.Why))" }) -join '; ')."
     }
+    # An all-users policy whose strength requirement was not read could close a
+    # shortfall the counted policies leave; it is named, never assumed.
+    if ($strengthUnread.Count -gt 0 -and $cov.Kind -ne 'Full') { $unknown += "whether $(($strengthUnread | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '') }) -join ', ') require$(if ($strengthUnread.Count -eq 1) { 's' }) MFA; the requirementsSatisfied of its authentication strength was not returned." }
     if (-not $mfaRegCollected) { $unknown += 'whether every enabled member has registered an MFA method; the registration details were not collected.' }
     elseif ($unregisteredCnt -eq 0 -and $regUnread.Count -eq 0) { $verified += "All $totalEnabled enabled member account(s) have registered an MFA method.$syncNote" }
     elseif ($unregisteredCnt -gt 0) { $short += "$unregisteredCnt of $totalEnabled enabled member(s) have not registered a method. They will be asked to register at their next sign-in, so whoever holds their password can enroll the second factor - or they are excluded from the policy. Sample: $sample.$syncNote" }
