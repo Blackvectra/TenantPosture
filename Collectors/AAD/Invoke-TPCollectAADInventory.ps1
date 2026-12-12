@@ -5,7 +5,8 @@
 #   - Guest users with last sign-in date
 #   - Stale member accounts (no sign-in 90+ days)
 #   - Service principals with AllPrincipals OAuth grants
-#   - Microsoft Secure Score (/security/secureScores?$top=1) and, for AAD-13.1
+#   - Microsoft Secure Score (/security/secureScores?$top=1, every controlScore,
+#     SectionStatus.SecureScore and SecureScore.ControlScoresComplete) and, for AAD-13.1
 #     context, how many Secure Score control profiles the tenant itself set to
 #     ThirdParty or Ignored (/security/secureScoreControlProfiles, paged):
 #     counts and titles only (Data.SecureScoreStates)
@@ -45,6 +46,10 @@ function Invoke-TPCollectAADInventory {
                 SubscribedSkus   = 'NotRun'
                 # Secure Score control profile states (AAD-13.1 context only).
                 SecureScoreStates = 'NotRun'
+                # The Secure Score read itself (the AI readiness review prints
+                # Microsoft's figure and, only when this read completed and
+                # SecureScore.ControlScoresComplete is set, category totals).
+                SecureScore      = 'NotRun'
             }
             GuestUsers          = @()
             StaleMembers        = @()
@@ -305,7 +310,14 @@ function Invoke-TPCollectAADInventory {
                         }
                     })
                     ActiveProfiles = @($latest.activeUserCount ?? 0)
-                    ControlScores  = @($latest.controlScores ?? @() | Select-Object -First 20 | ForEach-Object {
+                    # Every controlScore Microsoft returned (earlier versions kept
+                    # the first 20). ControlScoresComplete records that the list
+                    # was present in the response and kept whole, so a reader can
+                    # total it by category; a file without the marker (written
+                    # before it, or from a response without the list) reads as
+                    # incomplete.
+                    ControlScoresComplete = ($null -ne (Get-TPObjectField -Item $latest -Key 'controlScores' -Default $null))
+                    ControlScores  = @(@(Get-TPObjectField -Item $latest -Key 'controlScores' -Default @()) | Where-Object { $null -ne $_ } | ForEach-Object {
                         @{
                             ControlName  = [string]$_.controlName
                             Score        = [double]($_.score ?? 0)
@@ -320,7 +332,9 @@ function Invoke-TPCollectAADInventory {
                     })
                 }
             }
+            $result.Data.SectionStatus.SecureScore = 'Collected'
         } catch {
+            $result.Data.SectionStatus.SecureScore = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-SecureScore' -Message $_.Exception.Message
             }
