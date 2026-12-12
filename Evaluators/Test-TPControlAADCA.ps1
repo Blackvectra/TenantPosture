@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlAADCA.ps1
 # Evaluates AAD-2.1 "Conditional Access Policies Deployed" (canonical control

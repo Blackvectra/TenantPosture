@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Grant-TPManagedIdentityAccess.ps1
 # TenantPosture

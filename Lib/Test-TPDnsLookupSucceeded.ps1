@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPDnsLookupSucceeded.ps1
 # Dependencies: Get-TPObjectField

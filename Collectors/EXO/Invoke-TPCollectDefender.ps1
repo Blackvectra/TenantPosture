@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectDefender.ps1  (v4.5.5)
 # Collects Defender for Office 365 policy configuration.

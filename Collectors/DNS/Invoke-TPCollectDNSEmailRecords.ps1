@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectDNSEmailRecords.ps1  (v4.5.6)
 # Dependencies: Resolve-TPDns, Get-TPRawData, Set-TPRawData, Get-TPObjectField,

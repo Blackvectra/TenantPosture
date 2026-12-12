@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.IntuneAvBaseline.Tests.ps1
 # INT-1.5 judges an assigned Intune Defender Antivirus policy against the approved

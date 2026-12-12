@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Test-TPNoClientData.ps1: fails when a tracked file looks like client data

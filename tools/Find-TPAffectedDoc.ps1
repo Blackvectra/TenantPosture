@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Find-TPAffectedDoc.ps1: lists the tracked Markdown files that name

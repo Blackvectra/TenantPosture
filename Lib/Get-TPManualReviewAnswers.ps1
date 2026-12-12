@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPManualReviewAnswers.ps1
 # Dependencies: Get-TPObjectField, ConvertTo-TPSSPClientSlug, Config/manual-review/*.psd1,

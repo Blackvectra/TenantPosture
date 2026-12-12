@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.TeamsPoliciesInForce.Tests.ps1
 # Pins the Teams per-user policy rule (Lib/Get-TPTeamsPoliciesInForce.ps1): a

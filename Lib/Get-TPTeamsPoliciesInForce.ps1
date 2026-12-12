@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPTeamsPoliciesInForce.ps1
 # Which Teams policies actually govern users, and one verdict over all of them.

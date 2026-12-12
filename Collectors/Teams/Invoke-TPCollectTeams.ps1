@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectTeams.ps1
 # Collects Microsoft Teams meeting, external access, and client configuration.

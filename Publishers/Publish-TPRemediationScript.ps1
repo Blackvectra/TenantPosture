@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPRemediationScript.ps1  (v4.5.5)
 # Generates a tenant-specific remediation PowerShell script from Gap findings.
@@ -110,7 +110,7 @@ function Publish-TPRemediationScript {
     # Header. NOTE: lines below are inside a PowerShell comment-help block in
     # the generated script. We use the *Comment-escaped* variants ($clientC etc.)
     # so a tenant value containing CR/LF cannot terminate the comment block.
-    $null = $sb.AppendLine("#Requires -Version 7.0")
+    $null = $sb.AppendLine("#Requires -Version 7.6")
     $null = $sb.AppendLine("<#")
     $null = $sb.AppendLine(".SYNOPSIS")
     $null = $sb.AppendLine("    TenantPosture Remediation Script — $clientC")
