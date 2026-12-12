@@ -13,11 +13,19 @@
     that was Failed or Partial, Graph requests that failed with a status, an
     exception source, a run that was interrupted or failed. Seen again, it
     counts up; when a later run ran the same collector without it, it counts
-    clean runs, so a fix shows up as a fingerprint that went quiet.
+    clean runs, so a fix shows up as a fingerprint that went quiet. A run
+    counts clean only when it ran every function of the collector step the
+    fingerprint recorded, and, for a fingerprint of the run as a whole, only
+    when it ended and was not a partial (-ControlId) run. The counts follow
+    when each run started, not the order logs are added in, so folders
+    updated in turn give the same ledger.
 
     Actions:
       Update   (default) add every run log in -Path not yet in the ledger,
-               oldest first, and print what is new, recurring and clean.
+               oldest first, and print what is new, recurring and clean. A
+               log with no run.end written to in the last 6 hours may be a
+               run still going: it is left for a later Update. A run is
+               never added twice, also after its summary was pruned.
       List     print the open fingerprints, most frequent first (-All adds
                promoted and dismissed ones).
       Promote  write issue text for -Fingerprint to -OutFile and mark it
@@ -34,7 +42,8 @@
     Update, List, Promote or Dismiss. Default: Update.
 .PARAMETER Path
     The folder holding run logs (Update). Default: <script folder>\output. Not
-    recursive: for a batch client, pass its output\<domain> folder too.
+    recursive: for a batch client, pass its output\<domain> folder too, in
+    any order.
 .PARAMETER LedgerPath
     The ledger file. Default: $env:TP_RUN_LEDGER, else
     <application data>\TenantPosture\run-ledger.json.
@@ -63,7 +72,8 @@
     none.
     Exit codes: 0 done; 2 Update found no run log to read; 4 refused or failed
     (a ledger path inside the repository, a ledger it cannot read, an unknown
-    fingerprint), with nothing written.
+    fingerprint), with nothing written, or a failure after the ledger was
+    saved, which says so.
 #>
 [CmdletBinding()]
 param(
@@ -103,13 +113,19 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# Set once the ledger file is written, so a later failure does not claim that
+# nothing was.
+$ledgerSaved = $false
 # One exit point: the result object (with -PassThru) and the exit code agree.
 $finish = {
     param([int] $Code, [string] $Message, [object] $Data = $null)
     if ($Code -ne 0) {
         Write-Host ''
         Write-Host "  [!] $Message" -ForegroundColor Yellow
-        if ($Code -eq 4) { Write-Host '      Nothing was written.' -ForegroundColor Yellow }
+        if ($Code -eq 4) {
+            if ($ledgerSaved) { Write-Host '      The ledger was saved before the failure.' -ForegroundColor Yellow }
+            else { Write-Host '      Nothing was written.' -ForegroundColor Yellow }
+        }
         Write-Host ''
     }
     if ($PassThru) { [pscustomobject]@{ Action = $Action; ExitCode = $Code; Message = $Message; Data = $Data } }
@@ -145,17 +161,26 @@ try {
                         try { Read-TPRunLogFile -Path $f.FullName } catch { Write-Warning "$($f.Name) could not be read: $($_.Exception.Message)" }
                     }) | Where-Object { $_ -and $_.RunId } | Sort-Object { $s = @($_.Events)[0]; if ($s) { [string]$s['time'] } else { '' } })
             $added = [System.Collections.Generic.List[object]]::new()
+            $deferred = [System.Collections.Generic.List[string]]::new()
             foreach ($log in $logs) {
                 $r = Add-TPRunLogToLedger -Ledger $ledger -Log $log
                 if ($r.Added) { $added.Add($r) }
+                if ($r.Deferred) { $deferred.Add([string]$log.FileName) }
             }
-            if ($added.Count -gt 0) { Save-TPRunLedger -Ledger $ledger -Path $LedgerPath }
+            if ($added.Count -gt 0) {
+                Save-TPRunLedger -Ledger $ledger -Path $LedgerPath
+                $ledgerSaved = $true
+            }
 
             Write-Host ''
             Write-Host "Run ledger: $LedgerPath" -ForegroundColor Cyan
             Write-Host ("  {0} run log(s) read, {1} new run(s) added, {2} run(s) in the ledger, {3} fingerprint(s)." -f $logs.Count, $added.Count, $ledger.runs.Count, $ledger.fingerprints.Count)
+            if ($deferred.Count -gt 0) {
+                Write-Host ("  {0} run log(s) still being written (no run.end, written to recently), left for a later Update: {1}" -f $deferred.Count, ($deferred -join ', ')) -ForegroundColor DarkGray
+            }
             foreach ($r in $added) {
-                $sum = @($ledger.runs | Where-Object { $_['RunId'] -eq $r.RunId })[0]
+                # The summary Add built: the ledger's own list may already have pruned it.
+                $sum = $r.Summary
                 Write-Host ("  Run {0} ({1}, {2}): {3} new, {4} recurring, {5} clean." -f $r.RunId.Substring(0, 8), $sum['StartedAt'], $sum['Outcome'], @($r.New).Count, @($r.Recurring).Count, @($r.Clean).Count)
                 foreach ($id in @($r.New)) {
                     $fp = $ledger.fingerprints[$id]

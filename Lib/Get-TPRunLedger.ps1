@@ -10,7 +10,9 @@
 #          collector that failed, a section that was not read, a Graph status,
 #          an exception source, a run that was interrupted). A fingerprint seen
 #          again counts up; one whose collector ran cleanly afterwards counts
-#          clean runs. Nothing here judges a tenant, files an issue or changes
+#          clean runs. The counts follow when each run started, not the order
+#          its log is added in, so folders updated in turn give the same
+#          ledger. Nothing here judges a tenant, files an issue or changes
 #          code: the owner promotes a fingerprint, which writes issue text to a
 #          file for the owner to review and post (ADR 0002, decision 6).
 #
@@ -26,8 +28,16 @@
 # rewritten in an older shape.
 $script:TPRunLedgerSchemaVersion = 1
 # How many run summaries and how many run IDs per fingerprint the ledger keeps.
+# The IDs of the runs added (ingestedRunIds) are kept apart and never pruned,
+# so a run whose summary was pruned is still never added twice.
 $script:TPRunLedgerMaxRuns = 500
 $script:TPRunLedgerMaxRunIds = 20
+# A run log with no run.end that was written to less than this many hours ago
+# may belong to a run still going: Update leaves it for a later Update rather
+# than record a run that is still writing as Interrupted. The one definition.
+$script:TPRunLogInProgressHours = 6
+# A collector function name as the run log records it at collector.start.
+$script:TPRunFunctionNamePattern = '\A[A-Za-z][A-Za-z0-9-]{0,99}\z'
 
 # The ledger path: $env:TP_RUN_LEDGER, else the user's application-data folder.
 function Get-TPRunLedgerDefaultPath {
@@ -68,7 +78,8 @@ function ConvertTo-TPRunTimeText {
 # Reads one run log. Tolerant of what a crash leaves: a line that is not JSON
 # (a half-written last line) or not a run event is counted and skipped, never
 # guessed at. Returns RunId (from the first event that carries one), FileName,
-# Events (in file order) and Skipped (lines not read).
+# Events (in file order), Skipped (lines not read) and LastWriteUtc (when the
+# file was last written, read before its lines; Test-TPRunLogInProgress).
 function Read-TPRunLogFile {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -76,6 +87,7 @@ function Read-TPRunLogFile {
 
     $events = [System.Collections.Generic.List[object]]::new()
     $skipped = 0
+    $lastWrite = [System.IO.File]::GetLastWriteTimeUtc($Path)
     # FileShare.ReadWrite: a run may still be writing it.
     $fs = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
     try {
@@ -95,6 +107,7 @@ function Read-TPRunLogFile {
         FileName = (Split-Path -Leaf $Path)
         Events   = $events.ToArray()
         Skipped  = $skipped
+        LastWriteUtc = $lastWrite
     }
 }
 
@@ -108,10 +121,39 @@ function Get-TPRunEventField {
     return $data[$Key]
 }
 
-# One run in a few fields: when, which versions, how it ended, how long it took
-# and each collector's duration and outcome. Outcome is run.end's, or
-# Interrupted when the log has no run.end; LastCollector then names the
-# collector that started and never ended.
+# True when a run log may still be being written: it has no run.end and the
+# file was written to within the last $script:TPRunLogInProgressHours hours. A
+# log not read from a file (no LastWriteUtc) is not in progress.
+function Test-TPRunLogInProgress {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Log)
+    foreach ($e in @($Log.Events)) { if ($e -is [System.Collections.IDictionary] -and [string]$e['event'] -eq 'run.end') { return $false } }
+    $written = $Log['LastWriteUtc']
+    if ($written -isnot [datetime]) { return $false }
+    return (([datetime]::UtcNow - $written).TotalHours -lt $script:TPRunLogInProgressHours)
+}
+
+# The functions each collector step ran, from its collector.start event: label
+# -> function names (the latest start of a label wins).
+function Get-TPRunCollectorFunctions {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Log)
+    $map = @{}
+    foreach ($e in @($Log.Events)) {
+        if ([string]$e['event'] -ne 'collector.start') { continue }
+        $label = [string](Get-TPRunEventField $e 'label' '')
+        $map[$label] = [string[]]@(@(Get-TPRunEventField $e 'functions' @()) | Where-Object { $_ -is [string] -and $_ -cmatch $script:TPRunFunctionNamePattern })
+    }
+    return $map
+}
+
+# One run in a few fields: when, which versions, how it ended, how long it took,
+# whether it was partial (ControlSelection: -ControlId or -ExcludeControlId;
+# $null when the log does not say) and each collector step's duration, outcome
+# and the functions it ran. Outcome is run.end's, or Interrupted when the log
+# has no run.end; LastCollector then names the collector that started and
+# never ended.
 function Get-TPRunSummary {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -123,6 +165,7 @@ function Get-TPRunSummary {
     $settings = Get-TPRunEventField $start 'settings' @{}
     if ($settings -isnot [System.Collections.IDictionary]) { $settings = @{} }
 
+    $functions = Get-TPRunCollectorFunctions -Log $Log
     $collectors = [ordered]@{}
     $open = [System.Collections.Generic.List[string]]::new()
     $lastPhase = ''
@@ -134,8 +177,9 @@ function Get-TPRunSummary {
                 $label = [string](Get-TPRunEventField $e 'label' '')
                 $null = $open.Remove($label)
                 $collectors[$label] = [ordered]@{
-                    Seconds = Get-TPRunEventField $e 'seconds' $null
-                    Outcome = [string](Get-TPRunEventField $e 'outcome' '')
+                    Seconds   = Get-TPRunEventField $e 'seconds' $null
+                    Outcome   = [string](Get-TPRunEventField $e 'outcome' '')
+                    Functions = [string[]]@(if ($functions.ContainsKey($label)) { $functions[$label] })
                 }
             }
         }
@@ -151,6 +195,7 @@ function Get-TPRunSummary {
         Platform      = [string](Get-TPRunEventField $start 'platform' '')
         Mode          = [string](Get-TPRunEventField $start 'mode' '')
         Authentication = $(if ($settings.Contains('Authentication')) { [string]$settings['Authentication'] } else { '' })
+        ControlSelection = $(if ($settings.Contains('ControlSelection') -and $settings['ControlSelection'] -is [bool]) { $settings['ControlSelection'] } else { $null })
         Ended         = ($null -ne $end)
         Outcome       = $(if ($end) { [string](Get-TPRunEventField $end 'outcome' '') } else { 'Interrupted' })
         ExitCode      = $(if ($end) { Get-TPRunEventField $end 'exitCode' $null } else { $null })
@@ -247,7 +292,25 @@ function New-TPRunLedger {
         updated      = $now
         runs         = [System.Collections.Generic.List[object]]::new()
         fingerprints = [ordered]@{}
+        ingestedRunIds = [System.Collections.Generic.List[string]]::new()
     }
+}
+
+# The IDs of every run added to a ledger, as one list: -Ids (the ledger's
+# ingestedRunIds as read) and then the RunId of each of -Runs, each once. A
+# ledger written before the list existed starts from its run summaries.
+function ConvertTo-TPRunLedgerRunIdList {
+    [CmdletBinding()]
+    param([AllowNull()] $Ids, [AllowNull()] $Runs)
+    $list = [System.Collections.Generic.List[string]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($id in @($Ids)) { if ($id -is [string] -and $id -and $seen.Add($id)) { $list.Add($id) } }
+    foreach ($r in @($Runs)) {
+        if ($r -isnot [System.Collections.IDictionary]) { continue }
+        $id = [string]$r['RunId']
+        if ($id -and $seen.Add($id)) { $list.Add($id) }
+    }
+    return , $list
 }
 
 # Reads the ledger, or returns a new one when the file does not exist. Throws
@@ -275,6 +338,7 @@ function Read-TPRunLedger {
     if ($raw['fingerprints'] -is [System.Collections.IDictionary]) {
         foreach ($k in @($raw['fingerprints'].Keys)) { $ledger.fingerprints[$k] = $raw['fingerprints'][$k] }
     }
+    $ledger.ingestedRunIds = ConvertTo-TPRunLedgerRunIdList -Ids $raw['ingestedRunIds'] -Runs $ledger.runs
     return $ledger
 }
 
@@ -302,11 +366,70 @@ function Save-TPRunLedger {
     }
 }
 
-# Adds one run log to the ledger, in place. A run already in the ledger (same
-# run ID) is not added twice. Returns Added, and the fingerprint IDs that are
-# New, Recurring (seen before) and Clean (seen before, and this run ran their
-# collector, or ended, without them).
-# Logs are meant to be added oldest first; Invoke-TPRunLedger.ps1 sorts them.
+# Whether a run did what would have shown a fingerprint, so that not showing it
+# counts as a clean run. A run-level fingerprint (no collector): the run ended
+# and was a full run (its log says ControlSelection false; a partial run never
+# evaluated what it did not select). A collector one: the run ran its collector
+# step, and every function the fingerprint recorded for that step; when the
+# fingerprint recorded none, only a full run counts. A grouped step that a
+# partial run cut to some of its functions says nothing about the others.
+function Test-TPRunCoversFingerprint {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Summary,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Fingerprint
+    )
+    $full = ($Summary['ControlSelection'] -is [bool]) -and (-not $Summary['ControlSelection'])
+    $col = [string]$Fingerprint['Collector']
+    if (-not $col) { return (($Summary['Ended'] -eq $true) -and $full) }
+    $steps = $Summary['Collectors']
+    if ($steps -isnot [System.Collections.IDictionary] -or -not $steps.Contains($col)) { return $false }
+    $need = @(@($Fingerprint['Functions']) | Where-Object { $_ })
+    if ($need.Count -eq 0) { return $full }
+    $step = $steps[$col]
+    $ran = @(if ($step -is [System.Collections.IDictionary]) { @($step['Functions']) | Where-Object { $_ } | ForEach-Object { [string]$_ } })
+    foreach ($n in $need) { if ($ran -notcontains [string]$n) { return $false } }
+    return $true
+}
+
+# Sets a fingerprint's clean-run count from -Runs, the run summaries that started
+# after the run that last showed it: those that did what would have shown it
+# (Test-TPRunCoversFingerprint). LastCleanRun and LastCleanToolVersion are the
+# latest of them, '' when there is none.
+function Set-TPFingerprintCleanRuns {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Fingerprint,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Runs
+    )
+    $count = 0
+    $latest = $null
+    foreach ($r in $Runs) {
+        if (-not (Test-TPRunCoversFingerprint -Summary $r -Fingerprint $Fingerprint)) { continue }
+        $count++
+        if ($null -eq $latest -or [string]::CompareOrdinal([string]$r['StartedAt'], [string]$latest['StartedAt']) -gt 0) { $latest = $r }
+    }
+    $Fingerprint['CleanRunsSince'] = $count
+    $Fingerprint['LastCleanRun'] = $(if ($latest) { [string]$latest['StartedAt'] } else { '' })
+    $Fingerprint['LastCleanToolVersion'] = $(if ($latest) { [string]$latest['ToolVersion'] } else { '' })
+}
+
+# Adds one run log to the ledger, in place. Returns Added, Deferred, RunId,
+# Summary (the run summary it built, $null when nothing was added), and the
+# fingerprint IDs that are New, Recurring (seen before) and Clean (seen
+# before, and this run did what would have shown them without them).
+#   - A run already added (its ID is in ingestedRunIds, which pruning never
+#     touches) is not added again.
+#   - A log still being written (Test-TPRunLogInProgress) is Deferred: nothing
+#     is recorded, and a later Update adds it once it ended or went quiet.
+#   - Counts follow when the runs started, whatever order their logs come in:
+#     FirstSeen and LastSeen are the earliest and latest runs that showed a
+#     fingerprint, and CleanRunsSince counts the runs after LastSeen that did
+#     what would have shown it. A run that started before LastSeen adds to
+#     RunCount and can move FirstSeen back, nothing else; when a newer run
+#     shows it, the clean runs are counted again from the run summaries kept
+#     that started after it.
 function Add-TPRunLogToLedger {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -315,12 +438,24 @@ function Add-TPRunLogToLedger {
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Log
     )
 
-    $result = [ordered]@{ Added = $false; RunId = [string]$Log.RunId; New = @(); Recurring = @(); Clean = @() }
+    $result = [ordered]@{ Added = $false; Deferred = $false; RunId = [string]$Log.RunId; Summary = $null; New = @(); Recurring = @(); Clean = @() }
     if (-not $Log.RunId) { return $result }
-    if (@($Ledger.runs | Where-Object { [string]$_['RunId'] -eq $Log.RunId }).Count -gt 0) { return $result }
+    if ($Ledger['ingestedRunIds'] -isnot [System.Collections.Generic.List[string]]) {
+        $Ledger['ingestedRunIds'] = ConvertTo-TPRunLedgerRunIdList -Ids $Ledger['ingestedRunIds'] -Runs $Ledger.runs
+    }
+    if ($Ledger['ingestedRunIds'].Contains([string]$Log.RunId)) { return $result }
+    if (Test-TPRunLogInProgress -Log $Log) { $result.Deferred = $true; return $result }
 
     $summary = Get-TPRunSummary -Log $Log
+    $t = [string]$summary.StartedAt
     $prints = @(Get-TPRunFingerprints -Log $Log)
+    $functions = Get-TPRunCollectorFunctions -Log $Log
+    # The runs already added that started after this one: when an older log
+    # comes in late, they say whether what it shows went quiet afterwards.
+    $later = [System.Collections.Generic.List[object]]::new()
+    foreach ($r in $Ledger.runs) {
+        if ($r -is [System.Collections.IDictionary] -and [string]::CompareOrdinal([string]$r['StartedAt'], $t) -gt 0) { $later.Add($r) }
+    }
     $seenNow = @{}
     $new = [System.Collections.Generic.List[string]]::new()
     $recurring = [System.Collections.Generic.List[string]]::new()
@@ -328,12 +463,21 @@ function Add-TPRunLogToLedger {
 
     foreach ($p in $prints) {
         $seenNow[$p.Id] = $true
+        # A string array whatever its length ($() around an if would unroll it).
+        [string[]] $stepFunctions = @(if ($p.Collector -and $functions.ContainsKey($p.Collector)) { $functions[$p.Collector] })
         if ($Ledger.fingerprints.Contains($p.Id)) {
             $f = $Ledger.fingerprints[$p.Id]
             $f['RunCount'] = [int]$f['RunCount'] + 1
-            $f['LastSeen'] = $summary.StartedAt
-            $f['LastToolVersion'] = $summary.ToolVersion
-            $f['CleanRunsSince'] = 0
+            if ([string]::CompareOrdinal($t, [string]$f['FirstSeen']) -lt 0) {
+                $f['FirstSeen'] = $t
+                $f['FirstToolVersion'] = $summary.ToolVersion
+            }
+            if ([string]::CompareOrdinal($t, [string]$f['LastSeen']) -gt 0) {
+                $f['LastSeen'] = $t
+                $f['LastToolVersion'] = $summary.ToolVersion
+                $f['Functions'] = $stepFunctions
+                Set-TPFingerprintCleanRuns -Fingerprint $f -Runs $later.ToArray()
+            }
             $versions = [System.Collections.Generic.List[string]]::new()
             foreach ($v in @($f['ToolVersions'])) { if ($v) { $versions.Add([string]$v) } }
             if ($summary.ToolVersion -and -not $versions.Contains($summary.ToolVersion)) { $versions.Add($summary.ToolVersion) }
@@ -345,15 +489,15 @@ function Add-TPRunLogToLedger {
             $f['RunIds'] = $ids.ToArray()
             $recurring.Add($p.Id)
         } else {
-            $Ledger.fingerprints[$p.Id] = [ordered]@{
+            $f = [ordered]@{
                 Id              = $p.Id
                 Kind            = $p.Kind
                 Subject         = $p.Subject
                 Collector       = $p.Collector
                 Status          = 'Open'
                 StatusNote      = ''
-                FirstSeen       = $summary.StartedAt
-                LastSeen        = $summary.StartedAt
+                FirstSeen       = $t
+                LastSeen        = $t
                 RunCount        = 1
                 CleanRunsSince  = 0
                 LastCleanRun    = ''
@@ -361,30 +505,36 @@ function Add-TPRunLogToLedger {
                 LastToolVersion = $summary.ToolVersion
                 ToolVersions    = @($(if ($summary.ToolVersion) { $summary.ToolVersion }))
                 RunIds          = @($summary.RunId)
+                Functions       = $stepFunctions
             }
+            Set-TPFingerprintCleanRuns -Fingerprint $f -Runs $later.ToArray()
+            $Ledger.fingerprints[$p.Id] = $f
             $new.Add($p.Id)
         }
     }
 
-    # A fingerprint this run did not show counts a clean run only when this run
-    # did what would have shown it: ran its collector, or (for a run-level one)
-    # ended. A run that skipped the collector says nothing about it.
+    # A fingerprint this run did not show counts a clean run only when the run
+    # started after the latest run that showed it, and did what would have
+    # shown it (Test-TPRunCoversFingerprint). A run that skipped the collector,
+    # or ran only part of it, says nothing about it.
     foreach ($id in @($Ledger.fingerprints.Keys)) {
         if ($seenNow.ContainsKey($id)) { continue }
         $f = $Ledger.fingerprints[$id]
-        $col = [string]$f['Collector']
-        $ran = if ($col) { $summary.Collectors.Contains($col) } else { $summary.Ended }
-        if ($ran) {
-            $f['CleanRunsSince'] = [int]$f['CleanRunsSince'] + 1
-            $f['LastCleanRun'] = $summary.StartedAt
+        if ([string]::CompareOrdinal($t, [string]$f['LastSeen']) -le 0) { continue }
+        if (-not (Test-TPRunCoversFingerprint -Summary $summary -Fingerprint $f)) { continue }
+        $f['CleanRunsSince'] = [int]$f['CleanRunsSince'] + 1
+        if ([string]::CompareOrdinal($t, [string]$f['LastCleanRun']) -gt 0) {
+            $f['LastCleanRun'] = $t
             $f['LastCleanToolVersion'] = $summary.ToolVersion
-            $clean.Add($id)
         }
+        $clean.Add($id)
     }
 
     $Ledger.runs.Add($summary)
     while ($Ledger.runs.Count -gt $script:TPRunLedgerMaxRuns) { $Ledger.runs.RemoveAt(0) }
+    $Ledger['ingestedRunIds'].Add([string]$summary.RunId)
     $result.Added = $true
+    $result.Summary = $summary
     $result.New = $new.ToArray()
     $result.Recurring = $recurring.ToArray()
     $result.Clean = $clean.ToArray()
