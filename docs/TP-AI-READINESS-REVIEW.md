@@ -1,144 +1,155 @@
-# AI use readiness review
+# AI readiness review
 
-`New-TPAiUseReview.ps1` writes a review a client can keep: how its Microsoft 365
-configuration stood in relation to AI use of its data on the date of a saved
-full assessment. It reads one `-results.json`, writes one HTML page (and a PDF
-with `-Pdf`), and connects to nothing: no sign-in, no Graph, no Exchange, no
-network. Nothing is collected or re-evaluated to write it, and the results file
-is not modified.
+`New-TPAiReadinessReview.ps1` writes a review a client can keep: how its
+Microsoft 365 configuration stood in relation to Microsoft Copilot and other AI
+use of its data on the date of a saved assessment. It reads one
+`-results.json`, writes one HTML page (and a PDF with `-Pdf`), and connects to
+nothing: no sign-in, no Graph, no Exchange, no network. Nothing is collected or
+re-evaluated to write it, and the results file is not modified. The review was
+called the AI use review before; `New-TPAiUseReview.ps1` forwards to the new
+script for one release.
 
 ```powershell
-.\New-TPAiUseReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
-.\New-TPAiUseReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA -Profile example
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA -Profile example
 ```
 
 | Parameter | Meaning |
 |---|---|
-| `-ResultsPath` | The saved results file of a **full** run. A partial (`-ControlId`) or quick (`-Quick`) run, or an incident-response output, is refused with exit 4 and nothing is written. |
+| `-ResultsPath` | The saved results file. Accepted: a full run, a full run with `-Skip` flags, and a partial (`-ControlId`) run that selected every review control and read every review key. Refused with exit 4, and nothing is written: a quick (`-Quick`) run, any other partial run (the console names the controls and reads it missed), an incident-response output, and an oversized or non-results file. |
 | `-ClientName` | The organization name printed on the page. A label only: nothing is copied from the file to name the client. |
 | `-PreparedBy` | Who prepared it; defaults to the loaded profile's company name. |
 | `-Profile` | Branding profile (`Config/profiles/<name>.psd1`). |
 | `-OutputPath` | Folder for the output; defaults to the results file's folder. The folder is proved able to hold an owner-only file first. |
 | `-HIPAA` | Uses the ePHI wording for the sensitive-information review area. **Wording only**: it does not assess, verify or determine HIPAA compliance, and the page says so. |
-| `-User` | Up to 25 user principal names. Adds what each named account needs before a Copilot license is assigned. Without it the page names no account. |
 | `-Pdf` | Also prints the HTML to PDF with the Edge, Chrome or Chromium already installed. Optional: when no browser can print, the HTML is still written and the console says `HTML generated; PDF unavailable`. |
 
-Output: `<client>-ai-use-review-<yyyyMMdd-HHmmss>.html` (and `.pdf`), written
-with the same owner-only permissions as every other output. Exit 0 on success
-(a PDF that could not be printed is reported, not an error), 4 when refused or
-on a fatal error.
+`-User` is no longer taken. The review names an account only in Appendix A
+(users by status), by user principal name and display name. The deprecated
+`New-TPAiUseReview.ps1` refuses `-User` with exit 4, names Appendix A, and
+writes nothing.
 
-## What is on the page
+Output: `<client>-ai-readiness-review-<yyyyMMdd-HHmmss>.html` (and `.pdf`),
+written with the same owner-only permissions as every other output. The
+console lists each section as assessed or not assessed. Exit 0 on success (a
+PDF that could not be printed is reported, not an error), 4 when refused or on
+a fatal error.
 
-**About this review.** What it is and, before any number, what it is not: not
-an AI risk assessment, not a determination of compliance with any law,
-regulation or standard, not a statement that AI use is safe, approved or
-governed, not a measure of whether anyone uses an AI tool. It has no score. The
-five counts are how many of the reviewed controls fall in each group.
+## The thirteen sections
 
-**Copilot deployment gate.** A technical gate over the controls the practice
-approved as blockers (`Config/tp-standards.json`, `CopilotReadinessBlockers`):
+The page always has these sections, in this order. A section the review cannot
+fill is marked **Not assessed** with one of three phrases, each with what would
+fill it:
 
-| Outcome | When |
+| Phrase | When |
 |---|---|
-| Not ready: blockers found | At least one blocker control was recorded Gap or Partial. Each is listed with why it blocks and what changing it does to users. |
-| Cannot be determined from this assessment | No blocker failed, but at least one produced no verdict (no finding, an errored check, a failed collector, a license not held). A missing verdict is never a pass. |
-| No blockers found in the controls checked | Every blocker that applies to the tenant was recorded in place. An agent control with no agents present does not apply. |
-| No deployment gate is approved | The approved list is empty; no verdict is printed. |
+| Not licensed: ... It needs ... | Only when the licensing was read and the license is absent. An unread license list is never "not licensed". |
+| Not read in this run: ... | The data was not read in this run: with the `-Skip` flag that skipped it ("A run without `-SkipX` reads it."), or with the read it needs. |
+| Not checked by this tool: ... What you can do instead: ... | The tool does not read this; the client can check it another way. |
 
-The gate makes no safety determination. Under every outcome the page lists what
-the assessment does not read and that bears directly on a deployment: internal
-oversharing of sites and files (the assessment reads tenant sharing settings,
-not who can open what), Restricted Content Discovery, Purview's posture tool
-for AI, the Copilot web search setting, and retention for Copilot
-interactions. The basis is Microsoft's guidance to verify each protection
-before assigning Copilot licenses; which controls block is the practice's
-standard, and the owner edits the list in `tp-standards.json`.
+Every section ends with one evidence line in four parts: **Based on** (the
+reads and their collection times), **Complete** (whether each read finished),
+**Not read** and **Declared** (anything a person declared rather than the tool
+read, with who and when). Appendix B is generated from these lines.
 
-**Named accounts (only with `-User`).** One table per account: a member account
-with sign-in enabled; the assigned base licenses by part number, for you to
-confirm against Microsoft's list of prerequisite licenses (eligibility is not
-judged); a Microsoft Copilot license; multifactor registration; and whether a
-non-compliant managed device is recorded for the account. Each row is Met, To
-add, Confirm, Not established or Not read. An account missing from a user list
-that was cut short is "not established", never "absent". The assessment keeps
-only non-compliant devices by account, so no row claims a compliant device.
-What the account can reach, its apps and network, and its OneDrive are listed
-as not checked.
+1. **Summary.** What the review is and, before any number, what it is not:
+   not an AI risk assessment, not a determination of compliance with any law,
+   regulation or standard, not a statement that AI use is safe, approved or
+   governed, not a measure of whether anyone uses an AI tool, and not a score.
+   Its scope, its three dates, and how many of the thirteen parts were not
+   assessed.
+2. **Fix before any rollout.** The controls in `Config/tp-standards.json`
+   (`CopilotReadinessBlockers`), each with the state the assessment recorded
+   and why it is listed, beside what the assessment does not read and that
+   bears directly on a deployment: internal oversharing of sites and files
+   (the assessment reads tenant sharing settings, not who can open what),
+   Restricted Content Discovery, Purview's posture tool for AI, the Copilot
+   web search setting, and retention for Copilot interactions. The title reads
+   "Fix before any rollout (proposed)" until `ApprovedBy` and `ApprovedDate`
+   are recorded, and the evidence line's Declared part names the approval once
+   it is. The page prints no verdict word, before or after approval: the list
+   is evidence, not a safety determination. The basis is Microsoft's guidance
+   to verify each protection before assigning Copilot licenses; which
+   controls are listed is the practice's standard, and the owner edits the
+   list in `tp-standards.json`. With an empty list the section is not
+   assessed.
+3. **Who meets the client's conditions.** Not checked by this tool in this
+   version.
+4. **Copilot licensing.** From the saved assessment:
+   - Entitlement: whether the recorded subscriptions carry Microsoft Copilot
+     (the paid add-on) and Copilot Studio, judged through the same license
+     profile the live run uses; "not read" when the file holds no
+     subscription list.
+   - Microsoft Copilot seats: the state `Get-TPCopilotLicensingState` gives,
+     and every count the collector recorded (seats purchased, seat
+     assignments the subscriptions report, distinct accounts holding a seat,
+     enabled member accounts holding a seat, enabled member accounts). Each
+     count is rendered with its status:
 
-**1. Observed AI-related configuration.** From the saved assessment:
+     | Status | Meaning |
+     |---|---|
+     | Complete | The whole population was read; the number is the total. |
+     | Lower bound ("at least N") | The read did not finish; N were found. Not a total. |
+     | Not established | The read did not finish and found none. **Not zero.** |
+     | Not read | The collector did not record this value. |
 
-- Entitlement: whether the recorded subscriptions carry Microsoft Copilot (the
-  paid add-on) and Copilot Studio, judged through the same license profile the
-  live run uses; "not read" when the file holds no subscription list.
-- Microsoft Copilot seats: the state the D1 reader
-  (`Get-TPCopilotLicensingState`) gives, and every count the collector
-  recorded (seats purchased, seat assignments the subscriptions report,
-  distinct accounts holding a seat, enabled member accounts holding a seat,
-  enabled member accounts). Each count is rendered with its status:
+     The older compatibility count fields are never read, so an older results
+     file reads as unknown completeness rather than as a number.
+   - PPL-3.3, the share of enabled members holding a seat, as an
+     **observation**: never counted as a safeguard, whatever its finding says.
+   - Fixed statements: configuration and licensing are not usage; a
+     recognized subscription with no seat assigned, or no paid add-on at all,
+     does not establish that AI is unavailable or unused (Microsoft Copilot
+     Chat is available to eligible accounts without a license).
+5. **Data exposure.** Not checked by this tool in this version; with
+   `-SkipSharePoint`, not read in this run.
+6. **Third-party AI apps.** Not checked by this tool in this version.
+7. **Agents built in the tenant.** The Copilot Studio inventory: how many
+   environments were listed, how many have Dataverse, how many were read in
+   full, in part or not at all (the per-run environment cap applies), and the
+   agent counts as complete or lower bounds. A failed environment list is "the
+   agent inventory is unknown", never zero agents; a results file without the
+   collector says no inventory is recorded.
+8. **Adoption.** Not checked by this tool in this version.
+9. **Tenant controls that bear on AI.** The controls of the review
+   definition, recorded gap first, then partly in place, in place and not
+   assessed (then by severity and control id), each labeled by its
+   relationship to AI use:
 
-  | Status | Meaning |
-  |---|---|
-  | Complete | The whole population was read; the number is the total. |
-  | Lower bound ("at least N") | The read did not finish; N were found. Not a total. |
-  | Not established | The read did not finish and found none. **Not zero.** |
-  | Not read | The collector did not record this value. |
+   | Relationship | Meaning |
+   |---|---|
+   | AI-specific | A Copilot or Copilot Studio setting. |
+   | Direct access | Decides what an account, and so Copilot acting as that account, can read. |
+   | Supporting governance | Supports that governance (guest lifecycle, external access review, DLP policies). |
+   | General | A general application or consent control that also bounds AI integrations. |
 
-  The subscription list and the user enumeration each carry the read status
-  the collector recorded (Collected, Failed, Truncated, NotRun). The older
-  compatibility count fields are never read, so an older results file reads as
-  unknown completeness rather than as a number.
-- PPL-3.3, the share of enabled members holding a seat, as an **observation**:
-  it is never counted as a safeguard, whatever its finding says.
-- Copilot Studio agents: how many environments were listed, how many have
-  Dataverse, how many were read in full, in part or not at all (the per-run
-  environment cap applies), and the agent counts as complete or lower bounds.
-  A failed environment list is "the agent inventory is unknown", never zero
-  agents; a results file without the collector says no inventory is recorded.
-- Three fixed statements: configuration and licensing are not usage; a
-  recognized subscription with no seat assigned, or no paid add-on at all, does
-  not establish that AI is unavailable or unused (Microsoft Copilot Chat is
-  available to eligible accounts without a license); agents, connectors and
-  third-party tools follow their own terms.
-
-**2. Safeguards in place.** Controls of the catalog recorded Satisfied, each
-labeled by its relationship to AI use:
-
-| Relationship | Meaning |
-|---|---|
-| AI-specific | A Copilot or Copilot Studio setting. |
-| Direct access | Decides what an account, and so Copilot acting as that account, can read. |
-| Supporting governance | Supports that governance (guest lifecycle, external access review, DLP policies). |
-| General | A general application or consent control that also bounds AI integrations. |
-
-A Satisfied finding whose collector did not complete (coverage Failed or
-Skipped) is not a safeguard: it is listed under "Not verified" as a conflict
-between two records.
-
-**3. Items needing attention.** Controls recorded Gap or Partial, AI-specific
-first, each with what changing the setting does to users (from
-`Config/operational-impact.json`; a control with no entry says "Operational
-impact not documented", never "no impact").
-
-**4. Organizational decisions and evidence gaps.** Five areas only the
-organization can decide and record: approved tools, sensitive information
-(ePHI wording with `-HIPAA`), human review of AI output, guidance and
-accountability, vendor terms. Each is "Not recorded in this assessment", with
-the type of evidence that would answer it and suggested roles (suggestions:
-nobody is appointed by the review). Then the controls the assessor declared
-covered by a third-party product (declared, not verified by the assessment),
-and every reviewed control that produced no verdict with the reason the
-assessment's own scope classifier gives: no finding recorded, the check
-errored, the data was not collected, the license is not held, manual review
-only, skipped by the operator, standard not approved, or a satisfied finding
-beside a failed collector.
-
-**5. Prioritized next steps.** Grouped by what each step needs: improvements
-with current capabilities, decisions or documentation requiring the client,
-additional collection or review, licensing or separately scoped projects. Each
-names its evidence basis, a suggested role, the dependency, the operational
-impact, an effort class (never an hour figure) and how it is verified (a later
-full assessment records the control as Satisfied).
+   A shortfall says what changing the setting does to users (from
+   `Config/operational-impact.json`; a control with no entry says
+   "Operational impact not documented", never "no impact"). A Satisfied
+   finding whose collector did not complete is not assessed: the two records
+   disagree, so nothing is claimed either way. A control with no verdict
+   carries one of the three phrases above. Above the table, Microsoft Secure
+   Score as Microsoft reported it ("as reported by Microsoft: N of M", with
+   its date); points by category are shown only when the results file records
+   that every control score was kept and the Secure Score read completed.
+10. **Organizational decisions.** Five areas only the organization can decide
+    and record: approved tools, sensitive information (ePHI wording with
+    `-HIPAA`), human review of AI output, guidance and accountability, vendor
+    terms. Each reads "Not recorded", with the type of evidence that would
+    answer it and suggested roles (suggestions: nobody is appointed by the
+    review).
+11. **Next steps.** A pointer to section 2 first, then steps grouped by what
+    each needs: improvements with current capabilities, decisions or
+    documentation requiring the client, additional collection or review,
+    licensing or separately scoped projects. Each names its evidence basis, a
+    suggested role, the dependency, the operational impact, an effort class
+    (never an hour figure) and how it is verified.
+12. **Appendix A: users by status.** The only place the review names an
+    account, by user principal name and display name. Not checked by this tool
+    in this version, so the page names no account.
+13. **Appendix B: what this review did not read.** One row per section with
+    what it did not assess, what it does not read, and every read that did not
+    complete, generated from the evidence lines.
 
 **Sources and dates.** The vendor statements with their Microsoft Learn sources
 and the date they were read (the date they were checked, not a publication or
@@ -147,45 +158,60 @@ version applied. The three dates are kept apart on the page.
 
 ## What it reads, and what it never carries
 
-The file is read three ways, each bounded by `Get-TPRunRecordMaxBytes`:
+The review definition lists the raw-data keys it may read (`RawDataKeys`); a
+read outside them throws. The file is read three ways, each bounded by
+`Get-TPRunRecordMaxBytes`:
 
 - `Read-TPRunRecord` for the metadata and the trimmed findings (control id,
   state, severity, title; no Detail).
 - `Get-TPAiUseReviewScope` for the kind of run and the scope classification
   exactly as `-FromResults` would compute it (`Select-TPReplayedFinding`, then
-  `Get-TPAssessmentScope` over the saved findings, coverage and raw inventory).
-  It returns bucket names per control id and nothing else.
+  `Get-TPAssessmentScope` over the saved findings, coverage and the raw data
+  of the listed keys). It returns bucket names per control id and nothing
+  else.
 - `Read-TPAiUseFacts` for the allowlisted aggregates: the Copilot collector's
   section statuses and measurements, SKU part numbers and service plan names
-  (a SKU id is reduced to present or absent), per-environment Copilot Studio
-  statuses and counts, each collector's coverage status and success flag.
+  (a SKU id is reduced to present or absent), the Secure Score totals and
+  per-category points, per-environment Copilot Studio statuses and counts,
+  and each listed key's coverage status, success flag and collection time.
 
-The model and the page therefore carry no finding detail, no account name or
-UPN (unless you name accounts with `-User`), no object id, no agent or environment name, no error text, no operator and
-no tenant identifier. Every displayed value is escaped; the page loads nothing
-and runs nothing (`default-src 'none'`); every link is an https Microsoft URL.
-`TP.AiUseReview.Tests.ps1` plants sentinels for each of these in a synthetic
-results file and asserts none reaches the facts, the model or the page.
+The model and the page therefore carry no finding detail, no object id, no
+agent or environment name, no error text, no operator and no tenant
+identifier, and outside Appendix A no account name or UPN. Every displayed
+value is escaped; the page loads nothing and runs nothing (`default-src
+'none'`); every link is an https Microsoft URL. `TP.AiReadinessReview.Tests.ps1`
+plants sentinels for each of these in a synthetic results file and asserts
+none reaches the facts, the model or the page; its slice-1 blocks run against
+the shared contoso.com fixture builder `Testing/TP.AiReadinessFixtures.ps1`.
 
-## The catalog
+## The review definition
 
-`Config/ai-use-review.json` (`version`, `vendorFactsRetrieved`) maps 43 of the
-assessment's controls to a relationship, a scope sentence, an explanation and,
-where one exists, a Microsoft reference with its retrieval date; lists PPL-3.3
-as an observation; defines the five organizational areas; and records the
-vendor facts with their sources. It is validated when loaded: a control listed
-twice, an id not in `controls.json`, an id that is not a control id, an unknown
-relationship, a reference that is not an https Microsoft URL or has no
-retrieval date, or a suggested role outside the fixed set (Business owner,
-Security/IT administrator, Data owner, Privacy/legal adviser) is an error, and
-nothing is written. Catalog membership is separate from `controls.json`: the
-controls not in the catalog are not reviewed here, and the page states how many
-of the assessment's controls it reviews.
+`Config/ai-readiness-review.json` (`version`, `vendorFactsRetrieved`) holds:
+
+- `Controls`: the 48 controls the review reads, every placed control plus the
+  observation;
+- `RawDataKeys`: the raw-data keys it may read, each one a key a collector
+  sets, covering every collector those controls depend on;
+- `placements`: each placed control with a relationship, a scope sentence, an
+  explanation and, where one exists, a Microsoft reference with its retrieval
+  date;
+- `observations` (PPL-3.3), the five `organizational` areas, the vendor facts
+  with their sources, and the `readiness` items that are not checked.
+
+It is validated when loaded: a control listed twice, an id not in
+`controls.json`, an id that is not a control id, a `Controls` list that differs
+from the placements plus the observations, a raw-data key no collector sets, a
+dependency left out of `RawDataKeys`, an unknown relationship, a reference that
+is not an https Microsoft URL or has no retrieval date, or a suggested role
+outside the fixed set (Business owner, Security/IT administrator, Data owner,
+Privacy/legal adviser) is an error, and nothing is written. The definition is
+separate from `controls.json`: the controls not in it are not reviewed here,
+and the page states how many of the assessment's controls it reviews.
 
 ## Limits
 
 - It describes the configuration the assessment read on one date. Settings
-  change; a later full assessment is the way to confirm anything.
+  change; a later assessment is the way to confirm anything.
 - It covers the Microsoft 365 settings the assessment reads. AI tools outside
   Microsoft 365, Copilot usage and prompt activity, Copilot connectors and the
   Copilot Chat administrative settings are not covered, and the page says so.
@@ -194,7 +220,5 @@ of the assessment's controls it reviews.
 - The PDF is printed by the headless browser on the workstation (Edge on
   Windows is the intended printer); printing has been exercised by the tests
   with Playwright's headless shell only.
-- The gate cannot see internal oversharing, Microsoft's first concern for a
+- Section 2 cannot see internal oversharing, Microsoft's first concern for a
   Copilot deployment. Closing that needs new collection.
-- Not built: an `-AiUseReview` switch on
-  `Invoke-TPAssessment.ps1`; any new collection; adoption scoring.

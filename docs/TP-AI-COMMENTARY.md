@@ -2,7 +2,7 @@
 
 `Invoke-TPAIAnalysis.ps1` asks Claude for commentary on a **saved** results file, with the operator's own Anthropic API key. It is the first slice of [ADR 0002](adr/0002-ai-commentary.md). The commentary is advisory: it creates no finding, changes none, moves no score or maturity label and judges no baseline. The tool does not verify it. It connects to no tenant, needs no Microsoft Graph permission, runs nothing the model suggests and is off unless you turn it on.
 
-It writes up to three reports: developer and performance diagnostics, tenant and framework advice, and an explanation of the tool's own AI deployment readiness review. The readiness decision is never the model's. `Get-TPAiUseReview` (the code behind `New-TPAiUseReview.ps1`) computes the Copilot deployment gate from the approved blocker list, and the model restates that outcome and suggests next steps around it.
+It writes up to three reports: developer and performance diagnostics, tenant and framework advice, and an explanation of the tool's own AI deployment readiness review. The readiness decision is never the model's. `Get-TPAiReadinessReview` (the code behind `New-TPAiReadinessReview.ps1`) computes the Copilot deployment gate from the approved blocker list, and the model restates that outcome and suggests next steps around it.
 
 The same configuration and key also serve a separate development tool, the code review of this tool's own source (`tools/Invoke-TPCodeReview.ps1`, [`docs/TP-AI-CODE-REVIEW.md`](TP-AI-CODE-REVIEW.md)). It sends repository source only, never a results file, and is outside this commentary and ADR 0002's tiers.
 
@@ -75,7 +75,7 @@ Tenant and framework commentary sends control states. It needs `-IncludeTenantDa
 ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json -Category developer,performance,tenant,framework -IncludeTenantData -Send
 ```
 
-AI readiness, governance and licensing commentary explains the AI use review. It also sends Tier T data, and it needs a full assessment: the review refuses a partial run (`-ControlId`), a quick scan and an incident-response output, and the script then stops with exit code 4 before anything is written or sent.
+AI readiness, governance and licensing commentary explains the AI readiness review. It also sends Tier T data, and it needs a results file the review accepts: a full run, a full run with `-Skip` flags, or a partial run (`-ControlId`) that covers the review. The review refuses a quick scan, any other partial run and an incident-response output, and the script then stops with exit code 4 before anything is written or sent.
 
 ```powershell
 ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json -Category ai_readiness,governance,licensing -IncludeTenantData -Sector healthcare -PriorityFramework HIPAA -Send
@@ -90,7 +90,7 @@ The categories map to requests: developer and performance share one, tenant and 
 | 0 | Done, a dry run, or AI is off |
 | 1 | No key in the configured source, or the API refused the key |
 | 3 | A request failed, was refused, was cut off at `max_tokens`, or returned no usable commentary |
-| 4 | Bad input or configuration, or the AI use review refused the results file (nothing was sent) |
+| 4 | Bad input or configuration, or the AI readiness review refused the results file (nothing was sent) |
 
 ## What is sent
 
@@ -116,7 +116,7 @@ The extract is built by `ConvertTo-TPAIPayload` (`AI/`). It is an allowlist: a f
 
 Tier T also sends the IDs of the `Satisfied` controls and the coverage statuses. With `-PriorityFramework`, only that framework's citations are sent. With `-Sector` or `-PriorityFramework`, the request carries the chosen values and a fixed sentence that they establish nothing about the client.
 
-**Tier T: AI readiness, governance and licensing.** Built by `ConvertTo-TPAIReadinessPayload` (`AI/`) from the AI use review model, not from the results file directly:
+**Tier T: AI readiness, governance and licensing.** Built by `ConvertTo-TPAIReadinessPayload` (`AI/`) from the AI readiness review model, not from the results file directly:
 - the Copilot deployment gate as the tool computed it: the outcome (`BlockersFound`, `NoBlockersInCheckedControls`, `NotDetermined` or `NotConfigured`), the state of the blocker list (`Approved`, `Proposed`, `Unreadable` or `NotConfigured`), and each blocker control's ID, severity, state and reason, grouped as blockers, passed, no verdict and not applicable;
 - each catalog control in the review, with its group (Verified, Attention, Attested, NotVerified or Observed), its relationship to AI use, its state and reason, and its severity, title, license requirement and effort from the catalog;
 - Copilot and Copilot Studio entitlement as detected, not detected or not read, the basis for seat assignment, and the seat counts with how complete each is;
@@ -164,8 +164,8 @@ A response that is not JSON, or has no item list, is rejected whole. The report 
 ## Limitations
 
 - The readiness commentary explains configuration and licensing, not use. The tool collects no Copilot usage reports, no Copilot interaction audit records and no sign-in activity to AI applications, and it does not detect AI tools outside Microsoft 365. A seat count says who holds a license, not who uses Copilot.
-- As shipped, the blocker list in `Config/tp-standards.json` is proposed, not approved, so the gate is `NotConfigured` and the readiness report has no deployment verdict to explain. The gate becomes a verdict only when someone records an approval of the list (or passes `-BlockerControlIds` to `New-TPAiUseReview.ps1`, which this script does not).
-- For the readiness categories the script imports the module to compute the review offline, the same calls `New-TPAiUseReview.ps1` makes. It imports through `Import-TPEntryModule -Loader` (`Lib/Initialize-TPEntryScript.ps1`), which loads the loader (`TenantPosture.psm1`), not the manifest: the manifest requires the Microsoft Graph module, which a run on a saved file must not need. A `TP_PROFILE` that names no profile stops the run (exit 4) before anything is written. It calls no connect function; `TP.AIAnalysis.Tests.ps1` pins the one import and the module functions the script may call.
+- As shipped, the blocker list in `Config/tp-standards.json` is proposed, not approved, so the gate is `NotConfigured` and the readiness report has no deployment verdict to explain. The gate becomes a verdict only when someone records an approval of the list (or passes `-BlockerControlIds` to `Get-TPAiReadinessReview`, which this script does not). The review page itself prints no verdict word; the outcome code is data for this commentary only.
+- For the readiness categories the script imports the module to compute the review offline, the same call `New-TPAiReadinessReview.ps1` makes (`Get-TPAiReadinessReview -ResultsPath`). It imports through `Import-TPEntryModule -Loader` (`Lib/Initialize-TPEntryScript.ps1`), which loads the loader (`TenantPosture.psm1`), not the manifest: the manifest requires the Microsoft Graph module, which a run on a saved file must not need. A `TP_PROFILE` that names no profile stops the run (exit 4) before anything is written. It calls no connect function; `TP.AIAnalysis.Tests.ps1` pins the one import and the module functions the script may call.
 
 - The developer and performance commentary can only be as good as the evidence. The results file records when each collector started, not how long it ran, how many Graph requests it made or how many 429s it met. Those metrics are named as not collected, and the run diagnostics log (Blackvectra/TenantPosture#354) is what will record them.
 - Exception classes come from keyword matches on the message. A message with no known keyword is `other`.

@@ -189,9 +189,9 @@ documentation to make verification pass.**
   - `TP.DocAccuracy`: in `README.md`, `CLAUDE.md`, `docs/agent/*.md`,
     `docs/WHAT-CAN-I-RUN.md` and `docs/TP-BENCHMARK-MAP.md` (undated
     sentences only), every `\d+ controls` (the total, a per-file or
-    per-workload count, or a CIS, AI use or device-guide subset; any other
+    per-workload count, or a CIS, AI readiness or device-guide subset; any other
     fails), the workload, severity and scope counts, and the anchored
-    baseline, CIS, AI use, device-guide and workflow counts; in `README.md`,
+    baseline, CIS, AI readiness, device-guide and workflow counts; in `README.md`,
     the export and suite counts, the architecture block (evaluator files and
     their counts, collector file counts, the workflow list) and the CI/CD
     table; the scope list in `docs/agent/collection-and-evaluation.md`; and

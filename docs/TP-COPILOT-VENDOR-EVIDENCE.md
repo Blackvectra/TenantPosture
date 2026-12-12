@@ -6,7 +6,7 @@ public record establishes about each, and what none of them establishes for a
 specific tenant.
 
 The short version: these documents are about **Microsoft's service**. The
-assessment and the [AI use readiness review](TP-AI-USE-REVIEW.md) are about
+assessment and the [AI readiness review](TP-AI-READINESS-REVIEW.md) are about
 **the client's tenant**. A client needs both, and neither substitutes for the
 other.
 
@@ -135,7 +135,7 @@ repository and must not be added to it.
 2. Have the client obtain current copies of the vendor documents from the
    vendor and record each title, date and source. Do not store them in this
    repository or attach them to an issue or pull request.
-3. Run a full assessment and the AI use readiness review for the tenant.
+3. Run a full assessment and the AI readiness review for the tenant.
 4. Keep the two apart when reporting: vendor documents speak to the service,
    the review speaks to the tenant.
 5. Have the client record its own organizational decisions.

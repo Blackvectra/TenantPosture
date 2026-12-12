@@ -28,7 +28,7 @@ The control was checked and the tenant has nothing it governs (no agents, no suc
 _Avoid_: not assessed, N/A
 
 **Not assessed**:
-The client-facing phrase for any no-verdict finding whose reason is not "does not apply". It never reassures.
+The client-facing phrase for any no-verdict finding whose reason is not "does not apply". It never reassures. In the **AI readiness review** it is also a per-account status: a condition that could not be judged for that account, always with its reason.
 _Avoid_: not applicable, skipped, unknown
 
 **Not verified**:
@@ -94,6 +94,42 @@ _Avoid_: theme, NRG profile
 **Evidence complete**:
 Every collector the run attempted finished its reads. A collector skipped on purpose does not count against it, nor does one that feeds only a view or a context sentence on a finding and decides no verdict; a failed or partial one does, and the maturity label is provisional until it holds.
 _Avoid_: collection succeeded, full coverage
+
+## AI readiness
+
+None of these terms is a synonym for compliant or safe.
+
+**AI readiness review**:
+The client deliverable that shows how the tenant's Microsoft 365 configuration stood in relation to Microsoft Copilot and other AI use on the assessment date. It is a view over one results file: it creates no finding and moves no score.
+_Avoid_: AI use review (its former name), AI risk assessment
+
+**Copilot readiness**:
+Whether an account meets the conditions the client set for receiving a Copilot license. It is a statement about those conditions, never that the account or the tenant is safe or ready.
+_Avoid_: Copilot-ready, ready to deploy
+
+**Eligible license**:
+A base license Microsoft lists as one Copilot can be added to.
+_Avoid_: qualifying license, prerequisite SKU
+
+**Readiness rule**:
+A condition the client declared for Copilot readiness, shown as "declared by the client, on a date", never as verified.
+_Avoid_: requirement, policy (for this meaning)
+
+**AI readiness run**:
+A narrowed assessment of only what the **AI readiness review** needs. It is never a posture assessment.
+_Avoid_: quick scan, AI scan
+
+**Declared exclusion**:
+A shared or service account the client declared outside the per-user table of the **AI readiness review**.
+_Avoid_: approved exclusion (that term means an emergency-access account)
+
+**Rollout group**:
+A client-declared, priority-ordered set of users who would receive Copilot together.
+_Avoid_: pilot group, wave (for this meaning)
+
+**One condition away**:
+An account whose only unmet Copilot readiness condition is a single condition, with no other condition **not assessed**. It describes the account, never instructs, and never says "ready".
+_Avoid_: almost ready, nearly ready
 
 ## Runs and commentary
 
