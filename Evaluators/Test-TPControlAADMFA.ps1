@@ -155,14 +155,14 @@ function Test-TPControlAADMFA {
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA, and all $totalEnabled enabled member account(s) have registered.$sdSync $sdFrequency Legacy authentication, which cannot perform MFA, is blocked. MFA at every sign-in for all users requires a Conditional Access policy." `
                 -CurrentValue "Security Defaults enabled; 100% registered ($totalEnabled/$totalEnabled enabled members); MFA at every sign-in for the 16 named administrator roles only" -RequiredValue $req `
-                -Remediation 'Require MFA (or an authentication strength) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
+                -Remediation 'Require MFA (or an authentication strength that requires MFA) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
         } elseif ($unregisteredCnt -eq 0) {
             # No unregistered user among those read; registration is not known
             # for the rest, so "all registered" is not claimed.
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA. $registeredCnt of $totalEnabled enabled member account(s) have registered, and none was read as unregistered.$regUnreadNote$sdSync $sdFrequency Legacy authentication, which cannot perform MFA, is blocked. MFA at every sign-in for all users requires a Conditional Access policy." `
                 -CurrentValue "Security Defaults enabled; $registeredCnt/$totalEnabled enabled members registered, $($regUnread.Count) not read; MFA at every sign-in for the 16 named administrator roles only" -RequiredValue $req `
-                -Remediation 'Confirm the registered methods of the accounts not read on their Authentication methods page in the Microsoft Entra admin center, and require MFA (or an authentication strength) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
+                -Remediation 'Confirm the registered methods of the accounts not read on their Authentication methods page in the Microsoft Entra admin center, and require MFA (or an authentication strength that requires MFA) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
         } else {
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA, but $unregisteredCnt of $totalEnabled enabled member account(s) $($script:TPSecurityDefaultsShortfallMarker). Security Defaults has had no registration grace period since July 29, 2024, so they are asked to register at their next sign-in, and whoever holds their password can enroll the second factor.$regUnreadNote$sdSync $sdFrequency" `
@@ -262,14 +262,14 @@ function Test-TPControlAADMFA {
             "$($_.DisplayName) [$why]" })
         Add-TPFinding -ControlId 'AAD-1.2' -State 'Partial' -Category 'Identity' -Title 'MFA Required for All Users' -Severity 'Critical' -FrameworkIds $cit `
             -Detail "MFA is requested but not required of all users on all apps: $($how -join '; '). $secDefText" `
-            -CurrentValue "MFA partly enforced; $regText" -RequiredValue $req -Remediation 'Enforce MFA (or an authentication strength) for All users on All cloud apps, with MFA required rather than one alternative.'
+            -CurrentValue "MFA partly enforced; $regText" -RequiredValue $req -Remediation 'Enforce MFA (or an authentication strength that requires MFA) for All users on All cloud apps, with MFA required rather than one alternative.'
         return
     }
     if ($enforcing.Count -eq 0) {
         Add-TPFinding -ControlId 'AAD-1.2' -State 'Gap' -Category 'Identity' -Title 'MFA Required for All Users' -Severity 'Critical' -FrameworkIds $cit `
             -Detail "No Conditional Access policy requires MFA for all users on all cloud apps. $secDefText $(if ($mfaRegCollected) { "$registeredPct% of users have registered MFA, but registration alone does not require it at sign-in." } else { 'MFA registration details were not collected, so registration was not assessed; registration alone would not require MFA at sign-in.' })" `
             -CurrentValue "No enforcing policy; $regText" -RequiredValue $req `
-            -Remediation 'Create a Conditional Access policy requiring MFA (or an authentication strength) for All users on All cloud apps, excluding only break-glass accounts. Stage it in report-only first.'
+            -Remediation 'Create a Conditional Access policy requiring MFA (or an authentication strength that requires MFA) for All users on All cloud apps, excluding only break-glass accounts. Stage it in report-only first.'
         return
     }
     # Three separate questions, kept apart: is MFA REQUIRED (enforcement, judged across
@@ -310,7 +310,7 @@ function Test-TPControlAADMFA {
     elseif ($unregisteredCnt -gt 0) { $short += "$unregisteredCnt of $totalEnabled enabled member(s) have not registered a method. They will be asked to register at their next sign-in, so whoever holds their password can enroll the second factor - or they are excluded from the policy. Sample: $sample.$syncNote" }
     # A registration flag not read is neither a pass nor a shortfall: named.
     if ($mfaRegCollected -and $regUnread.Count -gt 0) { $unknown += "whether $($regUnread.Count) of $totalEnabled enabled member(s) have registered an MFA method; the registration report did not return isMfaRegistered for them. Sample: $unreadSample." }
-    Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control ([pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'; Remediation = 'Require MFA (or an authentication strength) for All users on All cloud apps, excluding only emergency access accounts, and run an MFA registration campaign so every enabled user registers.' }) `
+    Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control ([pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'; Remediation = 'Require MFA (or an authentication strength that requires MFA) for All users on All cloud apps, excluding only emergency access accounts, and run an MFA registration campaign so every enabled user registers.' }) `
         -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown -AffectedObjects $cv.AffectedObjects `
         -CurrentValue "MFA enforcement: $($cov.Kind); $(if ($mfaRegCollected) { "$registeredPct% registered ($registeredCnt/$totalEnabled)$(if ($regUnread.Count) { ", $($regUnread.Count) not read" })" } else { $regText })" -RequiredValue $req
 }
