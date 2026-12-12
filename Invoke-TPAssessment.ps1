@@ -107,7 +107,10 @@ param(
     # MonitoringAddresses in the active profile.
     [string[]] $MonitoringAddress,
 
-    # Cloud environment
+    # The Microsoft cloud the tenant lives in. Every sign-in (Graph, Exchange
+    # Online, Security & Compliance, Teams, the SharePoint shell) and every
+    # Graph request uses that cloud's endpoints (Lib/Get-TPCloudEnvironment.ps1);
+    # commercial and GCC use the worldwide ones. The results file records it.
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial',
 
@@ -963,6 +966,7 @@ function Invoke-TPConnectPhase {
         [string] $CertificateThumbprint,
         [string] $OrganizationDomain,
         [switch] $ManagedIdentity,
+        [string] $Environment,
         [string] $BaselineTier,
         [string] $BaselineResults,
         [string] $ThirdPartyEDR,
@@ -1026,6 +1030,7 @@ function Invoke-TPConnectPhase {
         if ($targetTenantId)     { $connectParams['ExpectedTenantId']      = $targetTenantId }
         if ($targetDelegatedOrg) { $connectParams['DelegatedOrganization'] = $targetDelegatedOrg }
     }
+    if ($Environment) { $connectParams['Environment'] = $Environment }
     if ($SkipPurview) { $connectParams['SkipPurview'] = $true }
     if ($SkipTeams)   { $connectParams['SkipTeams']   = $true }
     # SharePoint tenant settings come from Graph; the Management Shell (a
@@ -1453,6 +1458,9 @@ function Invoke-TPEvaluatePhase {
         ThirdPartyEDR  = [string]$ThirdPartyEDR
         ThirdPartyAwareness = [string]$ThirdPartyAwareness
     }
+    # The Microsoft cloud the run signed in to. A results file without it is
+    # from before the field existed: its cloud is unknown, never commercial.
+    if ($conn['Environment']) { $reportMetadata['Environment'] = [string]$conn['Environment'] }
     # The selection is part of the record: a partial run's results file says it
     # is partial, and a republish of it stays partial.
     if ($null -ne $controlSelection) {
@@ -2391,7 +2399,7 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
 if (-not $skipCollection) {
     $connectPhase = Invoke-TPConnectPhase -ControlSelection $controlSelection -TargetTenantId $targetTenantId -TargetDelegatedOrg $targetDelegatedOrg `
         -TenantDomain $TenantDomain -UserPrincipalName $UserPrincipalName -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
-        -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
+        -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -Environment $Environment -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
         -ThirdPartyEDR $ThirdPartyEDR -IncludeSharePointShell:$IncludeSharePointShell -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
         -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
     $conn = $connectPhase.Connection

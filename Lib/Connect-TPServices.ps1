@@ -49,6 +49,17 @@
 #   Set at function entry, before any connection. WAM crashes with NullReferenceException
 #   when pwsh is elevated. Disabling forces MSAL to use interactive browser modern-auth.
 #
+# MICROSOFT CLOUD (-Environment commercial | gcc | gcchigh | dod):
+#   Every sign-in below takes its cloud's values from Get-TPCloudEnvironment
+#   (Lib/Get-TPCloudEnvironment.ps1, the one definition, with its Microsoft
+#   Learn sources): Connect-MgGraph -Environment, Connect-ExchangeOnline
+#   -ExchangeEnvironmentName, Connect-IPPSSession -ConnectionUri and
+#   -AzureADAuthorizationEndpointUri, Connect-MicrosoftTeams
+#   -TeamsEnvironmentName and Connect-SPOService -Region. Commercial and GCC
+#   pass none of them (the worldwide defaults). A reused Graph session is
+#   reused only when it is in the requested cloud. Teams app-only sign-in has
+#   no cloud parameter, so it is skipped in GCC High and DoD.
+#
 # CVE-2025-54100 (Dec 2025, CVSS 7.8): MSHTML-based Invoke-WebRequest parser injection
 # affects Windows PowerShell 5.1 only. This module requires PowerShell 7.4+ which is
 # not vulnerable.
@@ -225,6 +236,11 @@ function Connect-TPServices {
         [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')]
         [string] $ExpectedTenantId,
 
+        # The Microsoft cloud the tenant lives in. Commercial and GCC sign in to
+        # the worldwide cloud; GCC High and DoD to the US Government cloud.
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial',
+
         [switch] $SkipPurview,
         [switch] $SkipTeams,
         [switch] $SkipSharePoint,
@@ -252,7 +268,13 @@ function Connect-TPServices {
         TenantDomain = $null
         TenantId     = $null
         AuthMode     = $PSCmdlet.ParameterSetName
+        Environment  = $null
     }
+
+    # The connection values of the requested cloud, from the one definition.
+    $cloud = Get-TPCloudEnvironment -Name $Environment
+    $result['Environment'] = [string]$cloud.Name
+    Write-Host "  [i] Microsoft cloud: $($cloud.Label) ($($cloud.Name))" -ForegroundColor DarkGray
 
     # Disable the WAM broker + token broker BEFORE any connection so every service
     # authenticates with interactive BROWSER MFA (matching ScubaGear) rather than
@@ -355,7 +377,12 @@ function Connect-TPServices {
                     # through to a fresh Connect-MgGraph below rather than
                     # silently assessing whatever tenant was last connected.
                     $tenantMatches = (-not $ExpectedTenantId) -or ("$($existingCtx.TenantId)" -eq $ExpectedTenantId)
-                    if ($haveCore -and $tenantMatches) { $reuseGraphContext = $true }
+                    # A session in another cloud is not this run's: a US
+                    # Government run reuses only a session that says it is in
+                    # that cloud, and a worldwide run none that says otherwise.
+                    $ctxCloud = [string](Get-TPObjectField -Item $existingCtx -Key 'Environment' -Default '')
+                    $cloudMatches = if ($cloud.GraphEnvironment -eq 'Global') { (-not $ctxCloud) -or ($ctxCloud -eq 'Global') } else { $ctxCloud -eq $cloud.GraphEnvironment }
+                    if ($haveCore -and $tenantMatches -and $cloudMatches) { $reuseGraphContext = $true }
                 }
             } catch { $reuseGraphContext = $false }
         }
@@ -384,12 +411,15 @@ function Connect-TPServices {
                 }
             }
 
+            # The worldwide cloud is Connect-MgGraph's default; any other is named.
+            $mgCloudParams = @{}
+            if ($cloud.GraphEnvironment -ne 'Global') { $mgCloudParams['Environment'] = $cloud.GraphEnvironment }
             if ($isManagedIdentity) {
-                Connect-MgGraph -Identity -ContextScope Process -NoWelcome -ErrorAction Stop
+                Connect-MgGraph -Identity -ContextScope Process -NoWelcome -ErrorAction Stop @mgCloudParams
             } elseif ($isAppOnly) {
                 Connect-MgGraph -TenantId $TenantId -ClientId $AppId `
                                 -CertificateThumbprint $CertificateThumbprint `
-                                -ContextScope Process -NoWelcome -ErrorAction Stop
+                                -ContextScope Process -NoWelcome -ErrorAction Stop @mgCloudParams
             } else {
                 # -ContextScope Process scopes MSAL token cache to this PS process —
                 # token does NOT persist to msal_token_cache.bin on disk.
@@ -398,6 +428,7 @@ function Connect-TPServices {
                 Write-Host "      Sign-in window may open behind this one." -ForegroundColor DarkGray
                 $mgConnectParams = @{ Scopes = $scopes; ContextScope = 'Process'; NoWelcome = $true; ErrorAction = 'Stop'; WarningAction = 'SilentlyContinue' }
                 if ($ExpectedTenantId) { $mgConnectParams['TenantId'] = $ExpectedTenantId }
+                foreach ($k in $mgCloudParams.Keys) { $mgConnectParams[$k] = $mgCloudParams[$k] }
                 Connect-MgGraph @mgConnectParams
             }
         }
@@ -409,6 +440,12 @@ function Connect-TPServices {
         # session for the WRONG tenant, and every collector would assess it.
         if ($ctx -and $ExpectedTenantId -and "$($ctx.TenantId)" -ne $ExpectedTenantId) {
             throw "Graph session is for tenant $($ctx.TenantId), not the requested tenant $ExpectedTenantId."
+        }
+        # Likewise the cloud: a session that says it is in another cloud than
+        # the one requested would read the wrong tenant, or none.
+        $ctxCloudNow = if ($ctx) { [string](Get-TPObjectField -Item $ctx -Key 'Environment' -Default '') } else { '' }
+        if ($ctxCloudNow -and $ctxCloudNow -ne $cloud.GraphEnvironment) {
+            throw "Graph session is in the $ctxCloudNow cloud, not $($cloud.GraphEnvironment) ($($cloud.Name)). Run Disconnect-MgGraph, then run again."
         }
         # The operator named the account. Connect-MgGraph takes no login hint,
         # so the broker can hand back a different cached account (another
@@ -582,6 +619,7 @@ function Connect-TPServices {
                     @{ AppId = $AppId; CertificateThumbprint = $CertificateThumbprint; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
                 }
                 if ($exoDisableWam) { $exoAppParams['DisableWAM'] = $true }
+                if ($cloud.ExchangeEnvironmentName -ne 'O365Default') { $exoAppParams['ExchangeEnvironmentName'] = $cloud.ExchangeEnvironmentName }
                 # Only the read cmdlets the collectors use (Get-TPExoSessionCommand).
                 $exoAppParams['CommandName'] = Get-TPExoSessionCommand -Session ExchangeOnline
                 Connect-ExchangeOnline @exoAppParams | Out-Null
@@ -601,6 +639,7 @@ function Connect-TPServices {
                 # GDAP: without -DelegatedOrganization Exchange connects to the
                 # signed-in operator's OWN organization, not the client's.
                 if ($DelegatedOrganization) { $exoParams['DelegatedOrganization'] = $DelegatedOrganization }
+                if ($cloud.ExchangeEnvironmentName -ne 'O365Default') { $exoParams['ExchangeEnvironmentName'] = $cloud.ExchangeEnvironmentName }
                 # Only the read cmdlets the collectors use (Get-TPExoSessionCommand).
                 $exoParams['CommandName'] = Get-TPExoSessionCommand -Session ExchangeOnline
                 Connect-ExchangeOnline @exoParams | Out-Null
@@ -665,6 +704,12 @@ function Connect-TPServices {
                 # Purview/DLP control would then score the MSP's own
                 # configuration as the client's.
                 if ($DelegatedOrganization) { $ippsParams['DelegatedOrganization'] = $DelegatedOrganization }
+                # GCC High and DoD name their endpoint and sign-in authority;
+                # Microsoft 365 and GCC use the defaults.
+                if ($cloud.ComplianceConnectionUri) {
+                    $ippsParams['ConnectionUri']                   = $cloud.ComplianceConnectionUri
+                    $ippsParams['AzureADAuthorizationEndpointUri'] = $cloud.ComplianceAuthorizationEndpointUri
+                }
                 # The Security & Compliance list, separate from Exchange Online's: this
                 # session loads only the Purview read cmdlets the collectors use.
                 $ippsParams['CommandName'] = Get-TPExoSessionCommand -Session SecurityCompliance
@@ -714,6 +759,12 @@ function Connect-TPServices {
         # assessed (Teams = $false), never a pass.
         Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
         Write-Host "      Note: Teams sign-in with a managed identity is not supported by this tool yet. Skipping." -ForegroundColor DarkYellow
+    } elseif ($isAppOnly -and $cloud.TeamsEnvironmentName -and -not $SkipTeams) {
+        # Connect-MicrosoftTeams takes -TeamsEnvironmentName in its user sign-in
+        # only; its certificate sign-in has no cloud parameter, so it would
+        # sign in to the worldwide cloud. The Teams controls stay not assessed.
+        Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
+        Write-Host "      Note: Teams app-only sign-in to $($cloud.Label) is not supported by the MicrosoftTeams module's certificate sign-in. Skipping." -ForegroundColor DarkYellow
     } elseif (-not $SkipTeams) {
         Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
         try {
@@ -743,6 +794,7 @@ function Connect-TPServices {
                 # organization, not the client's.
                 $teamsParams = @{ ErrorAction = 'Stop' }
                 if ($pinTenantId) { $teamsParams['TenantId'] = $pinTenantId }
+                if ($cloud.TeamsEnvironmentName) { $teamsParams['TeamsEnvironmentName'] = $cloud.TeamsEnvironmentName }
                 Connect-MicrosoftTeams @teamsParams | Out-Null
             }
             # Prove the session works before reporting it: Connect can return
@@ -812,12 +864,13 @@ function Connect-TPServices {
                     }
                     # Derive the admin URL from the Graph root site host:
                     # https://contoso.sharepoint.com → https://contoso-admin.sharepoint.com
-                    # (also correct for gov: contoso.sharepoint.us → contoso-admin.sharepoint.us).
+                    # (also correct for gov: contoso.sharepoint.us → contoso-admin.sharepoint.us,
+                    # and the DoD hosts Microsoft lists, sharepoint-mil.us and dps.mil).
                     $adminUrl = $null
                     try {
                         $root = Invoke-TPGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/sites/root' -ErrorAction Stop
                         $webUrl = [string]($root.webUrl ?? '')
-                        if ($webUrl -match '^https://([^./]+)\.(sharepoint\.[a-z]+)') {
+                        if ($webUrl -match '^https://([^./]+)\.(sharepoint(?:-mil)?\.[a-z]+|dps\.mil)') {
                             $adminUrl = "https://$($Matches[1])-admin.$($Matches[2])"
                         }
                     } catch {
@@ -827,7 +880,10 @@ function Connect-TPServices {
                         Write-Host "      Note: could not derive SPO admin URL from Graph root site. Skipping." -ForegroundColor DarkYellow
                     } else {
                         # Interactive browser MFA (matches ScubaGear). No device-code flow.
-                        Connect-SPOService -Url $adminUrl -ErrorAction Stop
+                        # GCC High and DoD sign in through the ITAR region.
+                        $spoParams = @{ Url = $adminUrl; ErrorAction = 'Stop' }
+                        if ($cloud.SharePointRegion -ne 'Default') { $spoParams['Region'] = $cloud.SharePointRegion }
+                        Connect-SPOService @spoParams
                         $result['SharePoint']   = $true
                         $result['SPOAdminUrl']  = $adminUrl
                         Write-Host "  [+] SharePoint Online connected ($adminUrl)" -ForegroundColor Green

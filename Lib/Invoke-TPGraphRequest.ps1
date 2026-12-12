@@ -3,6 +3,7 @@
 # Invoke-TPGraphRequest.ps1  (v4.12.2)
 #
 # Dependencies: Microsoft.Graph.Authentication (Invoke-MgGraphRequest),
+#               Resolve-TPGraphUri (Lib/Get-TPCloudEnvironment.ps1),
 #               Get-TPRuleList (Lib/Get-TPObjectField.ps1)
 #
 # TenantPosture
@@ -32,7 +33,9 @@
 #          Retry-After header before the error reaches the caller, so a second
 #          retry layer would only multiply the requests.
 #
-# Consumes: nothing (stateless).
+# Consumes: the signed-in Graph session's Environment (Resolve-TPGraphUri,
+#           Lib/Get-TPCloudEnvironment.ps1), to send a request written for
+#           https://graph.microsoft.com to the Graph host of that cloud.
 # Sets:     nothing.
 # Graph:    proxies GET requests only (all current call sites are GET).
 # Cmdlets:  Invoke-MgGraphRequest (Microsoft.Graph.Authentication).
@@ -64,8 +67,10 @@ function Invoke-TPGraphRequest {
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
+    # A URI written for the worldwide Graph host goes to the host of the
+    # cloud the session signed in to (-Environment gcchigh or dod).
     $splat = @{
-        Uri        = $Uri
+        Uri        = (Resolve-TPGraphUri -Uri $Uri)
         Method     = $Method
         OutputType = $OutputType
     }

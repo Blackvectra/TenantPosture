@@ -54,7 +54,9 @@ function Invoke-TPCAWhatIfEvaluation {
         appliedPoliciesOnly = $true
     }
     $json = $body | ConvertTo-Json -Depth 5 -Compress
-    $resp = Invoke-MgGraphRequest -Method POST -Uri 'https://graph.microsoft.com/v1.0/identity/conditionalAccess/evaluate' `
+    # The constant URI, on the Graph host of the cloud the session signed in
+    # to (Resolve-TPGraphUri, Lib/Get-TPCloudEnvironment.ps1).
+    $resp = Invoke-MgGraphRequest -Method POST -Uri (Resolve-TPGraphUri -Uri 'https://graph.microsoft.com/v1.0/identity/conditionalAccess/evaluate') `
         -Body $json -ContentType 'application/json' -OutputType HashTable -ErrorAction Stop
 
     # A response this function cannot read is a failed evaluation, never "no

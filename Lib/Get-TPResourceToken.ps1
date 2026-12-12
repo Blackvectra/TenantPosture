@@ -16,7 +16,9 @@
 #   Azure Resource Manager: the Azure RBAC role in
 #   Onboard/TenantPosture-AzureMonitoringReader.json).
 # Cmdlets: Get-MgContext (sign-in mode, tenant, application ID and certificate
-#   thumbprint of the run's Graph sign-in), Invoke-RestMethod (managed
+#   thumbprint of the run's Graph sign-in, and its cloud: a run signed in to
+#   GCC High or DoD is refused every token here, because each resource below
+#   is requested from the worldwide sign-in), Invoke-RestMethod (managed
 #   identity only).
 #
 # THE CLOSED SET (Get-TPTokenResource)
@@ -319,6 +321,14 @@ function Get-TPResourceToken {
     if ($null -eq $res) {
         if ($Resource -ceq 'PowerPlatform') { throw (New-TPResourceTokenError "refused: '$Audience' is not the Power Platform admin API or a Dataverse environment URL") }
         throw (New-TPResourceTokenError "refused: '$Resource' is not a resource this tool requests tokens for")
+    }
+    # These resources are signed in to at login.microsoftonline.com and read
+    # from worldwide hosts. A run signed in to a US Government cloud
+    # (-Environment gcchigh or dod) is refused here with the cloud named,
+    # never sent to the worldwide sign-in (Lib/Get-TPCloudEnvironment.ps1).
+    $cloud = Find-TPCloudEnvironmentByGraph -GraphEnvironment (Get-TPConnectedGraphEnvironment)
+    if ($null -ne $cloud -and -not $cloud.WorldwideResourceReads) {
+        throw (New-TPResourceTokenError "refused: this tool reads $($res.Label) only from the worldwide endpoints, and this run signed in to $($cloud.Label) ($($cloud.Name)), so it is not read in this cloud")
     }
     if ($null -eq $SignIn) { $SignIn = Get-TPSignInContext }
     $mode = [string](Get-TPObjectField -Item $SignIn -Key 'Mode' -Default '')
