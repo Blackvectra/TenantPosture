@@ -173,7 +173,11 @@ read outside them throws. The file is read three ways, each bounded by
   section statuses and measurements, SKU part numbers and service plan names
   (a SKU id is reduced to present or absent), the Secure Score totals and
   per-category points, per-environment Copilot Studio statuses and counts,
-  and each listed key's coverage status, success flag and collection time.
+  and each listed key's coverage status, success flag, collection time and
+  section statuses (section names and their closed-set states only), and
+  whether the SharePoint shell's settings were read (from the settings block
+  and the run's SharePoint connection flag; nothing else under `Connections`
+  is read).
 
 The model and the page therefore carry no finding detail, no object id, no
 agent or environment name, no error text, no operator and no tenant
