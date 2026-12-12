@@ -108,8 +108,10 @@ function ConvertTo-TPAIProposalPayload {
         order of the most frequent fingerprint, at most -MaxRequests steps and
         ten fingerprints per step. Returns Requests (each: Collector, Payload,
         Evidence (ref -> local description), FingerprintRefs (ref ->
-        fingerprint ID), Sources (Function, Path, Blob, Ref), Dropped) and
-        LeftOver (candidates not sent, for a later pass).
+        fingerprint ID), RunRefs (ref -> RunId and StartedAt), Sources
+        (Function, Path, Blob, Ref), Dropped) and LeftOver (candidates not
+        sent, for a later pass). The refs are numbered per request; the
+        RunRefs and Sources stay local and are never sent.
     #>
     [CmdletBinding()]
     param(
@@ -157,6 +159,7 @@ function ConvertTo-TPAIProposalPayload {
         $evidence = [ordered]@{}
         $fpRefs = [ordered]@{}
         $runRefs = [ordered]@{}
+        $runByRef = [ordered]@{}
         $runs = [System.Collections.Generic.List[object]]::new()
         $prints = [System.Collections.Generic.List[object]]::new()
         $i = 0
@@ -173,6 +176,7 @@ function ConvertTo-TPAIProposalPayload {
                     if (-not $sum) { continue }
                     $rref = "R$($runRefs.Count + 1)"
                     $runRefs[$rid] = $rref
+                    $runByRef[$rref] = [ordered]@{ RunId = $rid; StartedAt = [string]$sum['StartedAt'] }
                     $evidence[$rref] = "run $($rid.Substring(0, [math]::Min(8, $rid.Length))) started $($sum['StartedAt'])"
                     $col = if ($k -and $sum['Collectors'] -is [System.Collections.IDictionary] -and $sum['Collectors'].Contains($k)) { $sum['Collectors'][$k] } else { $null }
                     $runs.Add([ordered]@{
@@ -261,11 +265,41 @@ function ConvertTo-TPAIProposalPayload {
             Payload         = $payload
             Evidence        = $evidence
             FingerprintRefs = $fpRefs
+            RunRefs         = $runByRef
             Sources         = $sources.ToArray()
             Dropped         = $drop.Count
         })
     }
     return [ordered]@{ Requests = $requests.ToArray(); LeftOver = ($cands.Count - $sentCount); SourceNote = $sourceNote }
+}
+
+function Get-TPAIProposalEvidenceMap {
+    <#
+    .SYNOPSIS
+        What each evidence ref of a proposal meant in the request that numbered
+        it (-Build, from ConvertTo-TPAIProposalPayload): F -> FingerprintId, R
+        -> RunId and StartedAt, S -> Function, Path and Blob. The refs restart
+        in every request and every pass, so a proposal keeps this with it
+        (Add-TPLedgerProposal) and the promoted issue text prints it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Build,
+        [AllowEmptyCollection()] [string[]] $Refs = @()
+    )
+    $out = [System.Collections.Generic.List[object]]::new()
+    $runs = $Build['RunRefs']
+    foreach ($ref in $Refs) {
+        if ($Build.FingerprintRefs.Contains($ref)) {
+            $out.Add([ordered]@{ Ref = $ref; Kind = 'Fingerprint'; FingerprintId = [string]$Build.FingerprintRefs[$ref] })
+        } elseif ($runs -is [System.Collections.IDictionary] -and $runs.Contains($ref)) {
+            $out.Add([ordered]@{ Ref = $ref; Kind = 'Run'; RunId = [string]$runs[$ref]['RunId']; StartedAt = [string]$runs[$ref]['StartedAt'] })
+        } else {
+            $s = @(@($Build.Sources) | Where-Object { $_ -is [System.Collections.IDictionary] -and [string]$_['Ref'] -ceq $ref }) | Select-Object -First 1
+            if ($s) { $out.Add([ordered]@{ Ref = $ref; Kind = 'Source'; Function = [string]$s['Function']; Path = [string]$s['Path']; Blob = [string]$s['Blob'] }) }
+        }
+    }
+    return , $out.ToArray()
 }
 
 function Test-TPAIProposalResponse {
@@ -280,7 +314,9 @@ function Test-TPAIProposalResponse {
         no proposals at all.
     .OUTPUTS
         Ordered: Valid, Error, Items (FingerprintId, CauseClass, Hypothesis,
-        NextCheck, Evidence, Confidence), Rejected (index, reason).
+        NextCheck, Evidence, EvidenceMap, Confidence), Rejected (index,
+        reason). EvidenceMap is what each cited ref meant in this request
+        (Get-TPAIProposalEvidenceMap).
     #>
     [CmdletBinding()]
     param(
@@ -324,13 +360,15 @@ function Test-TPAIProposalResponse {
         if (-not $reason -and [string]$p['confidence'] -cnotin $script:TPAIProposalConfidence) { $reason = 'confidence is not low, medium or high' }
         if ($reason) { $rejected.Add([ordered]@{ index = $i; reason = $reason }); continue }
         $seen[$ref] = $true
+        [string[]] $cited = @($erefs | Sort-Object -Unique)
         $accepted.Add([ordered]@{
             Ref           = $ref
             FingerprintId = $Build.FingerprintRefs[$ref]
             CauseClass    = [string]$p['cause_class']
             Hypothesis    = [string]$p['hypothesis']
             NextCheck     = [string]$p['next_check']
-            Evidence      = [string[]]@($erefs | Sort-Object -Unique)
+            Evidence      = $cited
+            EvidenceMap   = (Get-TPAIProposalEvidenceMap -Build $Build -Refs $cited)
             Confidence    = [string]$p['confidence']
         })
     }

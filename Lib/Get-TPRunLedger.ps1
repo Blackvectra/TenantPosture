@@ -571,9 +571,10 @@ function Set-TPLedgerFingerprintStatus {
     $f['Status'] = $Status
     $f['StatusNote'] = ConvertTo-TPLedgerLine -Text $Note
     $f['StatusChanged'] = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
-    # The counts when the status changed, so what runs show afterwards is told by
-    # counting runs added since, not by comparing a run's start time with now.
-    $f['RunCountAtStatus'] = [int]$f['RunCount']
+    # The fingerprint's own history when the status changed, so what runs show
+    # afterwards is judged against it (Get-TPLedgerPromotionOutcome), never by
+    # comparing a run's start time with this machine's clock.
+    $f['LastSeenAtStatus'] = [string]$f['LastSeen']
     $f['CleanRunsAtStatus'] = [int]$f['CleanRunsSince']
 }
 
@@ -615,6 +616,46 @@ function Get-TPLedgerCauseClasses {
     return [string[]]@('ToolDefect', 'MissingPermission', 'MissingLicense', 'ServiceSide', 'Expected', 'Unknown')
 }
 
+# What a proposal's evidence labels meant, as it keeps them: for each label it
+# cites (F, R or S and a number, as its AI request numbered them; the numbers
+# restart in every request and every pass), the fingerprint ID; the full run
+# ID and its start time; or the collector function, its tracked path and git
+# blob. An entry is kept only when the proposal cites its label and its values
+# have the shape of what they name, so the ledger takes no other text from it.
+function ConvertTo-TPLedgerEvidenceMap {
+    [CmdletBinding()]
+    param([AllowNull()] $Map, [AllowEmptyCollection()] [string[]] $Cited = @())
+    $out = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($e in @($Map)) {
+        if ($e -isnot [System.Collections.IDictionary]) { continue }
+        $ref = [string]$e['Ref']
+        if ($ref -cnotmatch '\A[FRS][1-9][0-9]{0,2}\z' -or $Cited -cnotcontains $ref -or $seen.ContainsKey($ref)) { continue }
+        $entry = $null
+        switch -CaseSensitive ($ref.Substring(0, 1)) {
+            'F' {
+                if ([string]$e['FingerprintId'] -cmatch '\AFP-[0-9a-f]{10}\z') { $entry = [ordered]@{ Ref = $ref; Kind = 'Fingerprint'; FingerprintId = [string]$e['FingerprintId'] } }
+            }
+            'R' {
+                if ([string]$e['RunId'] -cmatch '\A[0-9a-f]{32}\z') {
+                    $at = [string]$e['StartedAt']
+                    if ($at -cnotmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\z') { $at = '' }
+                    $entry = [ordered]@{ Ref = $ref; Kind = 'Run'; RunId = [string]$e['RunId']; StartedAt = $at }
+                }
+            }
+            'S' {
+                if ([string]$e['Function'] -cmatch $script:TPRunFunctionNamePattern -and
+                    [string]$e['Path'] -cmatch '\ACollectors(/[A-Za-z0-9_-]+)+\.ps1\z' -and
+                    [string]$e['Blob'] -cmatch '\A[0-9a-f]{40}([0-9a-f]{24})?\z') {
+                    $entry = [ordered]@{ Ref = $ref; Kind = 'Source'; Function = [string]$e['Function']; Path = [string]$e['Path']; Blob = [string]$e['Blob'] }
+                }
+            }
+        }
+        if ($entry) { $seen[$ref] = $true; $out.Add($entry) }
+    }
+    return , $out.ToArray()
+}
+
 # A fingerprint's current proposal: the newest one not superseded, or $null.
 function Get-TPLedgerCurrentProposal {
     [CmdletBinding()]
@@ -629,7 +670,10 @@ function Get-TPLedgerCurrentProposal {
 # fingerprint's current one, state Proposed. The one it replaces becomes
 # Superseded; the oldest are dropped past the history limit. The proposal is
 # commentary: nothing here changes the fingerprint's own status or counts.
-# -Proposal: CauseClass, Hypothesis, NextCheck, Evidence (refs), Confidence.
+# -Proposal: CauseClass, Hypothesis, NextCheck, Evidence (refs), Confidence,
+# and EvidenceMap (what each ref meant, ConvertTo-TPLedgerEvidenceMap). The
+# proposal also keeps CollectorStep, the fingerprint's step: the AI request
+# that numbered its refs was that step's.
 function Add-TPLedgerProposal {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -651,12 +695,15 @@ function Add-TPLedgerProposal {
         $old['State'] = 'Superseded'
         $list.Add($old)
     }
+    [string[]] $evidence = @(@($Proposal['Evidence']) | Where-Object { $_ } | ForEach-Object { [string]$_ })
     $new = [ordered]@{
         State        = 'Proposed'
         CauseClass   = $cause
         Hypothesis   = (ConvertTo-TPLedgerLine -Text $Proposal['Hypothesis'] -Max $script:TPRunLedgerMaxProposalText)
         NextCheck    = (ConvertTo-TPLedgerLine -Text $Proposal['NextCheck'] -Max $script:TPRunLedgerMaxProposalText)
-        Evidence     = [string[]]@(@($Proposal['Evidence']) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        Evidence     = $evidence
+        EvidenceMap  = (ConvertTo-TPLedgerEvidenceMap -Map $Proposal['EvidenceMap'] -Cited $evidence)
+        CollectorStep = [string]$f['Collector']
         Confidence   = [string]$Proposal['Confidence']
         Model        = $Model
         Created      = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
@@ -723,15 +770,22 @@ function Get-TPLedgerProposalCandidates {
 # clean runs of its collector, or no run that would show it. It never says the
 # problem is fixed or credits a proposal: a quiet fingerprint can also mean the
 # read stopped running. $null for a fingerprint that is not Promoted.
+# Judged against the fingerprint's history at the promotion
+# (Set-TPLedgerFingerprintStatus keeps LastSeen and the clean count then):
+# seen again means a run that started after the latest one that had shown it,
+# whenever its log was added, so a run log added late still counts and an
+# older run added late does not. The clean runs since are those counted after
+# that latest run, which is where the clean count stands while LastSeen holds.
 function Get-TPLedgerPromotionOutcome {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $Fingerprint)
     if ([string]$Fingerprint['Status'] -ne 'Promoted') { return $null }
-    # Counted from the runs added since the promotion (Set-TPLedgerFingerprintStatus
-    # records the counts then). A fingerprint promoted without them is not judged.
-    if (-not (Test-TPFieldPresent -Item $Fingerprint -Key 'RunCountAtStatus')) { return 'not known: it was promoted before the ledger recorded run counts at promotion' }
-    if ([int]$Fingerprint['RunCount'] -gt [int]$Fingerprint['RunCountAtStatus']) {
+    # A fingerprint promoted before the ledger kept its history then is not judged.
+    if (-not (Test-TPFieldPresent -Item $Fingerprint -Key 'LastSeenAtStatus') -or -not (Test-TPFieldPresent -Item $Fingerprint -Key 'CleanRunsAtStatus')) {
+        return 'not known: it was promoted before the ledger recorded its last sighting at promotion'
+    }
+    if ([string]::CompareOrdinal([string]$Fingerprint['LastSeen'], [string]$Fingerprint['LastSeenAtStatus']) -gt 0) {
         return "seen again since it was promoted, on tool version $([string]$Fingerprint['LastToolVersion'])"
     }
     $cleanSince = [int]$Fingerprint['CleanRunsSince'] - [int]$Fingerprint['CleanRunsAtStatus']
@@ -802,6 +856,26 @@ function ConvertTo-TPLedgerIssueText {
         $null = $sb.AppendLine("- Likely cause: $(& $md ([string]$cur['CauseClass'])) (confidence $(& $md ([string]$cur['Confidence'])))")
         $null = $sb.AppendLine("- Hypothesis: $(& $md ([string]$cur['Hypothesis']))")
         $null = $sb.AppendLine("- Next check: $(& $md ([string]$cur['NextCheck']))")
+        # The labels the model cited (F1, R1, S1) were numbered per AI request and
+        # are reused by every later pass: what each meant is printed from the
+        # proposal itself, so the text needs no other file to be read.
+        $map = @(@(Get-TPObjectField -Item $cur -Key 'EvidenceMap' -Default @()) | Where-Object { $_ -is [System.Collections.IDictionary] })
+        if ($map.Count -gt 0) {
+            $step = if ([string](Get-TPObjectField -Item $cur -Key 'CollectorStep' -Default '')) { [string]$cur['CollectorStep'] } else { '(the run as a whole)' }
+            $null = $sb.AppendLine("- Evidence it cites, labeled as in the AI request for the step $(& $md $step):")
+            foreach ($e in $map) {
+                $line = switch ([string]$e['Kind']) {
+                    'Fingerprint' { "fingerprint $([string]$e['FingerprintId'])" }
+                    'Run'         { "run $([string]$e['RunId']), started $(if ([string]$e['StartedAt']) { [string]$e['StartedAt'] } else { '(not recorded)' })" }
+                    'Source'      { "$([string]$e['Function']) in $([string]$e['Path']), git blob $([string]$e['Blob'])" }
+                    default       { 'not recorded' }
+                }
+                $null = $sb.AppendLine("  - $(& $md ([string]$e['Ref'])): $(& $md $line)")
+            }
+        } else {
+            $refs = (@(Get-TPObjectField -Item $cur -Key 'Evidence' -Default @()) | Where-Object { $_ }) -join ', '
+            $null = $sb.AppendLine("- Evidence it cites: $(& $md $(if ($refs) { $refs } else { 'none' })) (what these labels meant was not recorded with this proposal)")
+        }
         $null = $sb.AppendLine()
     }
     $null = $sb.AppendLine('## To investigate')

@@ -269,7 +269,8 @@ if ($isLedger) {
         # two is still possible; the window is the one save.
         foreach ($k in $kept) {
             $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $k.Item.FingerprintId -Model $k.Model -Proposal ([ordered]@{
-                    CauseClass = $k.Item.CauseClass; Hypothesis = $k.Item.Hypothesis; NextCheck = $k.Item.NextCheck; Evidence = $k.Item.Evidence; Confidence = $k.Item.Confidence })
+                    CauseClass = $k.Item.CauseClass; Hypothesis = $k.Item.Hypothesis; NextCheck = $k.Item.NextCheck; Evidence = $k.Item.Evidence
+                    EvidenceMap = $k.Item.EvidenceMap; Confidence = $k.Item.Confidence })
         }
         if ((& $hashFile $lp) -ne $ledgerHash) {
             $ledgerNote = 'The ledger changed while the model answered, so no proposal was written to it. Run the pass again.'

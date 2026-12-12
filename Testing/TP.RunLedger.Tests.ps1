@@ -398,8 +398,25 @@ Describe 'Run ledger' {
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path $early)
             Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'seen again since it was promoted, on tool version 4.14.2'
             # Promoted before the counts were recorded: not judged, never "not seen".
-            $ledger.fingerprints[$id].Remove('RunCountAtStatus')
+            $ledger.fingerprints[$id].Remove('LastSeenAtStatus')
             Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Match '^not known'
+        }
+        It 'a run older than the latest one that showed it, added after the promotion, is not "seen again since it was promoted"' {
+            $d = New-RunDir
+            $older = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing) -Version '4.14.1')
+            $latest = Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing) -Version '4.14.2')
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log $latest
+            $id = @($ledger.fingerprints.Values | Where-Object { $_['Kind'] -eq 'SectionFailed' })[0]['Id']
+            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $id -Status 'Promoted'
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log $older
+            $ledger.fingerprints[$id]['RunCount'] | Should -Be 2
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'no run of its collector since it was promoted'
+            # A clean run after it is.
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaClean)))
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Match '^not seen since it was promoted: 1 clean run'
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing) -Version '4.14.4'))
+            Get-TPLedgerPromotionOutcome -Fingerprint $ledger.fingerprints[$id] | Should -Be 'seen again since it was promoted, on tool version 4.14.4'
         }
         It 'the ledger path is refused with a traversal segment or inside the repository, by one rule' {
             { Resolve-TPRunLedgerPath -Path (Join-Path $script:Tmp '..' 'x.json') -RepoRoot $script:RepoRoot } | Should -Throw '*traversal*'

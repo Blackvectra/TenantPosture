@@ -238,6 +238,69 @@ Describe 'AI proposals over the run ledger' {
         }
     }
 
+    Context 'What an evidence label meant' {
+        BeforeAll {
+            function script:Get-Entry([object[]] $Map, [string] $Ref) { @($Map | Where-Object { $_['Ref'] -eq $Ref })[0] }
+        }
+        It 'a kept proposal carries what each label it cites meant in its own request (fingerprint, full run ID, source and blob)' {
+            $l = New-Ledger
+            $b = (ConvertTo-TPAIProposalPayload -Ledger $l -RepoRoot $script:Root -MaxRequests 1).Requests[0]
+            $r = Test-TPAIProposalResponse -Text (ConvertTo-Json -InputObject ([ordered]@{ proposals = @(New-Proposal) }) -Depth 10 -Compress) -Build $b
+            $it = $r.Items[0]
+            $map = @($it.EvidenceMap)
+            @($map | ForEach-Object { $_['Ref'] }) | Should -Be @('F1', 'R1', 'S1')
+            $fid = $b.FingerprintRefs['F1']
+            (Get-Entry $map 'F1')['FingerprintId'] | Should -Be $fid
+            # R1 is the first run the request numbered: the oldest kept run of F1's fingerprint.
+            $rid = [string]@($l.fingerprints[$fid]['RunIds'])[0]
+            (Get-Entry $map 'R1')['RunId'] | Should -Be $rid
+            (Get-Entry $map 'R1')['StartedAt'] | Should -Be (@($l.runs | Where-Object { $_['RunId'] -eq $rid })[0]['StartedAt'])
+            (Get-Entry $map 'S1')['Function'] | Should -Be 'Invoke-TPCollectAADCAPolicies'
+            (Get-Entry $map 'S1')['Path'] | Should -Be 'Collectors/AAD/Invoke-TPCollectAADCAPolicies.ps1'
+            (Get-Entry $map 'S1')['Blob'] | Should -Be @($b.Sources)[0].Blob
+        }
+        It 'the ledger keeps that mapping when a later pass reuses the labels, and Promote prints it' {
+            $l = New-Ledger
+            $b = (ConvertTo-TPAIProposalPayload -Ledger $l -RepoRoot $script:Root -MaxRequests 1).Requests[0]
+            $it = (Test-TPAIProposalResponse -Text (ConvertTo-Json -InputObject ([ordered]@{ proposals = @(New-Proposal) }) -Depth 10 -Compress) -Build $b).Items[0]
+            $fid = $it.FingerprintId
+            $null = Add-TPLedgerProposal -Ledger $l -FingerprintId $fid -Model 'claude-opus-5-5' -Proposal ([ordered]@{
+                    CauseClass = $it.CauseClass; Hypothesis = $it.Hypothesis; NextCheck = $it.NextCheck; Evidence = $it.Evidence; Confidence = $it.Confidence
+                    EvidenceMap = $it.EvidenceMap })
+            $r1 = (Get-Entry @($it.EvidenceMap) 'R1')['RunId']
+            $blob = (Get-Entry @($it.EvidenceMap) 'S1')['Blob']
+            # A new problem in another step: the next pass numbers its own F1 and R1.
+            $users = @{ Label = 'Users and MFA registration'; Functions = @('Invoke-TPCollectAADUsers'); Outcome = 'Failed'; Coverage = [ordered]@{ 'AAD-Users' = 'Failed' } }
+            $null = Add-TPRunLogToLedger -Ledger $l -Log (New-Log -Steps @($users))
+            $b2 = @((ConvertTo-TPAIProposalPayload -Ledger $l -RepoRoot $script:Root -MaxRequests 3).Requests | Where-Object { $_.Collector -eq $users.Label })[0]
+            $r1Now = $b2.RunRefs['R1']['RunId']
+            $r1Now | Should -Not -Be $r1
+            Set-TPLedgerProposalState -Ledger $l -FingerprintId $fid -State 'Accepted'
+            $cur = Get-TPLedgerCurrentProposal -Fingerprint $l.fingerprints[$fid]
+            (Get-Entry @($cur['EvidenceMap']) 'R1')['RunId'] | Should -Be $r1
+            $cur['CollectorStep'] | Should -Be 'Conditional Access policies'
+            $md = ConvertTo-TPLedgerIssueText -Ledger $l -FingerprintId $fid
+            $md | Should -Match ([regex]::Escape("- F1: fingerprint $fid"))
+            $md | Should -Match ([regex]::Escape("- R1: run $r1, started "))
+            $md | Should -Match ([regex]::Escape("- S1: $(ConvertTo-TPMarkdownSafe -Value 'Invoke-TPCollectAADCAPolicies in Collectors/AAD/Invoke-TPCollectAADCAPolicies.ps1'), git blob $blob"))
+            $md | Should -Not -Match ([regex]::Escape($r1Now))
+        }
+        It 'a mapping value that is not an ID, a time, a function, a tracked path or a blob is not stored' {
+            $l = New-Ledger
+            $fid = @($l.fingerprints.Keys)[0]
+            $map = @(
+                [ordered]@{ Ref = 'F1'; Kind = 'Fingerprint'; FingerprintId = $fid }
+                [ordered]@{ Ref = 'R1'; Kind = 'Run'; RunId = 'admin@contoso.example'; StartedAt = 'contoso.example' }
+                [ordered]@{ Ref = 'S1'; Kind = 'Source'; Function = 'evil.contoso.example'; Path = '../secret.txt'; Blob = 'zz' }
+                [ordered]@{ Ref = 'X9'; Kind = 'Other'; Note = 'x' }
+            )
+            $p = Add-TPLedgerProposal -Ledger $l -FingerprintId $fid -Model 'm' -Proposal ([ordered]@{
+                    CauseClass = 'Unknown'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1', 'R1', 'S1'); Confidence = 'low'; EvidenceMap = $map })
+            @($p['EvidenceMap'] | ForEach-Object { $_['Ref'] }) | Should -Be @('F1')
+            (ConvertTo-Json -InputObject $p -Depth 10) | Should -Not -Match 'contoso|secret'
+        }
+    }
+
     Context 'Invoke-TPAIAnalysis.ps1 -Category ledger' {
         BeforeAll {
             $script:Cfg = Join-Path $script:Tmp 'ai.json'
@@ -294,6 +357,30 @@ Describe 'AI proposals over the run ledger' {
             $report | Should -Match 'MissingPermission'
             $report | Should -Match 'makes a fixed, compliance or clean-result claim'
             Test-Path (Join-Path (Split-Path $lp) 'run-ledger-ai-run.json') | Should -BeTrue
+            $env:TP_AI_TEST_KEY = $null
+        }
+        It 'with -Send each recorded proposal keeps what its evidence labels meant' {
+            $lp = New-LedgerFile
+            $env:TP_AI_TEST_KEY = 'k-test'
+            New-MessageJson -Text (ConvertTo-Json -InputObject ([ordered]@{ proposals = @(New-Proposal) }) -Depth 10 -Compress) | Set-Content -LiteralPath (Join-Path $TestDrive 'reply.json') -NoNewline
+            Mock Invoke-WebRequest { New-ApiResponse -Content (Get-Content -LiteralPath (Join-Path $TestDrive 'reply.json') -Raw) }
+            $global:LASTEXITCODE = 0
+            & $script:Entry -Category ledger -LedgerPath $lp -ConfigPath $script:Cfg -Send *>$null
+            $global:LASTEXITCODE | Should -Be 0
+            $after = Read-TPRunLedger -Path $lp
+            $withProposal = @($after.fingerprints.Values | Where-Object { $_.Contains('Proposals') })
+            $withProposal.Count | Should -Be 2
+            foreach ($f in $withProposal) {
+                $cur = Get-TPLedgerCurrentProposal -Fingerprint $f
+                $cur['CollectorStep'] | Should -Be $f['Collector']
+                $map = @($cur['EvidenceMap'])
+                @($map | ForEach-Object { $_['Ref'] }) | Should -Be @('F1', 'R1', 'S1')
+                @($map | Where-Object { $_['Ref'] -eq 'F1' })[0]['FingerprintId'] | Should -Be $f['Id']
+                $rid = @($map | Where-Object { $_['Ref'] -eq 'R1' })[0]['RunId']
+                $rid | Should -Match '^[0-9a-f]{32}$'
+                @($f['RunIds']) | Should -Contain $rid
+                @($map | Where-Object { $_['Ref'] -eq 'S1' })[0]['Blob'] | Should -Match '^[0-9a-f]{40,64}$'
+            }
             $env:TP_AI_TEST_KEY = $null
         }
         It 'refuses to write a ledger that changed during the pass (exit 3) and keeps the report' {
