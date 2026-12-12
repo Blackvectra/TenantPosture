@@ -524,16 +524,23 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-CleanupRules' -Message $_.Exception.Message }
         }
         try {
-            # The organization read with no $select: Graph refused
-            # $select=id,mobileDeviceManagementAuthority on the collection with
-            # HTTP 400 (2026-10-30 live run). v1.0 first, beta when v1.0 does
-            # not return the property; an empty answer stays Failed, never a value.
+            # Graph returns mobileDeviceManagementAuthority only from the one
+            # organization read with $select: the list and the single read
+            # without $select answer without it in v1.0 and beta (live probe,
+            # 2026-12-12), and $select on the list is refused with HTTP 400
+            # (2026-10-30 live run). So: the list (no $select) for the id, then
+            # organization/{id} with $select, v1.0 first, then beta. An answer
+            # without the property stays Failed, never a value.
             $authority = ''
-            foreach ($ver in 'v1.0', 'beta') {
-                $org = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/$ver/organization" -ErrorAction Stop
-                $first = @(Get-TPObjectField -Item $org -Key 'value' -Default @() | Where-Object { $null -ne $_ } | Select-Object -First 1)
-                if ($first.Count) { $authority = [string](Get-TPObjectField -Item $first[0] -Key 'mobileDeviceManagementAuthority' -Default '') }
-                if ($authority) { break }
+            $org = Invoke-TPGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization' -ErrorAction Stop
+            $first = @(Get-TPObjectField -Item $org -Key 'value' -Default @() | Where-Object { $null -ne $_ } | Select-Object -First 1)
+            $orgId = if ($first.Count) { [string](Get-TPObjectField -Item $first[0] -Key 'id' -Default '') } else { '' }
+            if ($orgId) {
+                foreach ($ver in 'v1.0', 'beta') {
+                    $one = Invoke-TPGraphRequest -Method GET -Uri ("https://graph.microsoft.com/$ver/organization/{0}?`$select=id,mobileDeviceManagementAuthority" -f [uri]::EscapeDataString($orgId)) -ErrorAction Stop
+                    $authority = [string](Get-TPObjectField -Item $one -Key 'mobileDeviceManagementAuthority' -Default '')
+                    if ($authority) { break }
+                }
             }
             $result.Data.MdmAuthority = $authority
             $result.Data.SectionStatus['MdmAuthority'] = if ($authority) { 'Collected' } else { 'Failed' }
