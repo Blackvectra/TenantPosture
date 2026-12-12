@@ -149,7 +149,11 @@ come from `Config/clients.json` the way the web GUI names a command-line run.
 
 JSON-RPC 2.0 over standard input and output, one message per line; standard output
 carries protocol messages only and diagnostics go to standard error. Implemented:
-`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Unknown
+`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. The tools
+are answered only after `initialize`: before it, `tools/list` and `tools/call` return
+`-32002` ("Server not initialized") while `ping` still answers, and
+`notifications/initialized` on its own opens nothing. A second `initialize` returns
+`-32600` ("Already initialized") and leaves the agreed revision as it was. Unknown
 methods return `-32601`, malformed JSON `-32700`, an invalid request `-32600`, bad
 parameters or an unknown tool `-32602`. A tool failure (unknown run, invalid argument) is
 an `isError` result with a fixed sentence, never a protocol error, and never echoes the

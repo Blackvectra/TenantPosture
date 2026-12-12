@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Encodes a value for safe inclusion in HTML output.

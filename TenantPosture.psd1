@@ -8,7 +8,7 @@
     Description       = 'Read-only Microsoft 365 security assessment framework for MSPs. Multi-framework, multi-tenant, client-ready reporting.'
 
     # Runtime requirements
-    PowerShellVersion = '7.6'
+    PowerShellVersion = '7.4'
     CompatiblePSEditions = @('Core')
 
     # Root module
@@ -121,19 +121,7 @@
         'Invoke-TPEvaluatorSafe',
         'Resolve-TPDns',
         'Resolve-TPTenantId',
-        'Initialize-TPEntryProcess',
-        'Resolve-TPEntryOutputPath',
-        'Test-TPEntryProfile',
-        'Import-TPEntryModule',
-        'Resolve-TPClientSignIn',
-        'Get-TPPhaseArgument',
-        'Test-TPAssessmentPrerequisite',
-        'Import-TPReplayedRun',
-        'Invoke-TPConnectPhase',
-        'Invoke-TPCollectPhase',
-        'Invoke-TPEvaluatePhase',
-        'Invoke-TPPublishPhase',
-        'Get-TPExchangeReadCommand',
+        'Resolve-TPClientTarget',
         'Set-TPThirdPartyEdr',
         'Set-TPThirdPartyAwareness',
         'Set-TPEmergencyAccessApproval',
@@ -193,6 +181,9 @@
         'Get-TPOptionalCollectorCatalog',
         'Get-TPClientCollectorFlags',
         'Resolve-TPControlSelection',
+        'Get-TPRunConflict',
+        'Get-TPReportViewName',
+        'Resolve-TPReportView',
         'Set-TPControlSelection',
         'Get-TPControlSelection',
         'Get-TPSelectedControlIds',
@@ -298,6 +289,8 @@
         'Invoke-TPCollectIntuneEndpointSecurity',
         'Invoke-TPCollectIntuneDeviceCompliance',
         'Invoke-TPCollectIntuneAppProtection',
+        'Invoke-TPCollectDefenderEndpointDevices',
+        'Invoke-TPCollectAzureMonitoring',
         'Invoke-TPCollectPowerPlatform',
         'Invoke-TPCollectCopilotStudio',
         'Invoke-TPCollectM365Copilot',
@@ -451,6 +444,8 @@
         'Test-TPControlTeams3PStorage',
         'Test-TPControlTeamsEmailIntegration',
         'Test-TPControlTeamsRecordingExternal',
+        'Test-TPControlTeamsExternalContentSharing',
+        'Test-TPControlTeamsAnonymousAppInteraction',
         'Test-TPControlTeamsBroadChannel',
         'Test-TPControlTeamsExternalChat',
         'Test-TPControlTeamsPSTN',

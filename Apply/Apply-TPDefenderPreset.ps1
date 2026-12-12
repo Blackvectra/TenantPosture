@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Apply-TPDefenderPreset.ps1  (v4.6.3)
 # Remediates DEF-1.1: Enable Defender for Office 365 Standard preset policy.

@@ -35,7 +35,7 @@ Required for every PR. Tick what applies, explain anything skipped.
 - [ ] **`-LiteralPath` on file ops.** No `-Path` wildcards on user-supplied input.
 - [ ] **`-Encoding utf8`** on every `Out-File` / `Set-Content` that touches disk.
 - [ ] **Errors surface, not swallowed.** New `try/catch` blocks either re-throw, register via `Register-TPException`, or write a `Write-Warning` declaring the consequence (don't silent-no-op a CI gate).
-- [ ] **StrictMode-safe field access.** New code that reads from findings / metadata uses hashtable `.Contains(key)` or PSObject `.PSObject.Properties[key]` rather than bare `.Property` access that throws under StrictMode.
+- [ ] **StrictMode-safe field access.** New code that reads from findings / metadata uses `Get-TPObjectField` (a value) or `Test-TPFieldPresent` (whether the field is there at all), both in `Lib/Get-TPObjectField.ps1`, rather than bare `.Property` access that throws under StrictMode or an inline `.Contains(key)` / `.PSObject.Properties[key]` copy.
 - [ ] **No hardcoded GUIDs / domains / secrets.** Permissions and tenant IDs resolved at runtime; secrets read from Cert: store or env vars.
 
 ## Tests
@@ -52,7 +52,7 @@ Required for every PR. Tick what applies, explain anything skipped.
 - [ ] `README.md` reflects new flags / behavior if user-facing
 - [ ] `CLAUDE.md` reflects new modules / functions if structural
 - [ ] If this affects the security posture, `SECURITY.md` or `docs/SECURE-DEVELOPMENT.md` updated
-- [ ] Affected docs identified (grep the tracked Markdown for each changed script, parameter, config file, function and control ID) and updated in this PR, with examples checked against the implementation; or: no documentation update needed because <!-- reason -->
+- [ ] Affected docs identified with `./tools/Find-TPAffectedDoc.ps1 -Base <base branch>` (it always lists `README.md`; add `-IncludeFileOnly` when a script's behavior changed without a new name) and updated in this PR, with examples checked against the implementation; or: no documentation update needed because <!-- reason -->
 - [ ] Documentation checks run and listed under Test plan (`python3 tools/Test-MarkdownDocs.py`, the doc-accuracy suites in the gate), plus anything left unverified
 
 ## Reviewer notes

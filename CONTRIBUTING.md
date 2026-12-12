@@ -48,7 +48,7 @@ was learned from a real defect.
 
 ## Setting up
 
-You need PowerShell 7.6 or later. You do not need a Microsoft 365 tenant to run
+You need PowerShell 7.4 or later. You do not need a Microsoft 365 tenant to run
 the tests: they use stubs and synthetic results files.
 
 ```powershell
@@ -71,11 +71,22 @@ assessment needs. You only need those to run against a tenant.
 ./tools/Sync-ExportedFunctions.ps1 -Validate   # the one export list is valid
 python3 tools/Test-MarkdownDocs.py             # code fences and relative links
 ./tools/Test-TPNoClientData.ps1                # no client output, certificates or unreviewed mail domains
+./tools/Find-TPAffectedDoc.ps1 -Base origin/main   # README.md and every doc naming what changed
 ```
+
+Every pull request updates `README.md` and each other document that
+describes what it changed. `Find-TPAffectedDoc.ps1` lists the candidates; it
+only searches, so read each one against the code.
 
 Use the gate, not a bare `Invoke-Pester`: a test file that fails to parse runs
 no tests and reports no failures. To iterate on one suite, run
 `Invoke-Pester Testing/TP.<Name>.Tests.ps1` and then the gate before pushing.
+
+Optional, for a change to an evaluator: `./tools/Invoke-TPCodeReview.ps1
+-ChangedSince main` plans a Claude review of the evaluators the change touches.
+Planning sends nothing; submitting needs your own Anthropic key, a spend cap and
+a configuration outside the repository, and a finding counts only once a failing
+test reproduces it ([docs/TP-AI-CODE-REVIEW.md](docs/TP-AI-CODE-REVIEW.md)).
 
 ---
 
@@ -145,7 +156,7 @@ cited item audits and why every passing state of the control satisfies it.
 
 ## Code style
 
-- `#Requires -Version 7.6` (the manifest's floor) and the project header on every script: file name,
+- `#Requires -Version 7.0` and the project header on every script: file name,
   purpose, the data keys set or consumed, and the scopes or cmdlets required.
 - `[CmdletBinding()]` on every function; `[ordered]` hashtables for anything
   serialized.

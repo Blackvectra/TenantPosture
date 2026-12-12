@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Connect-TPServices.ps1  (v4.5.5)
 # Authentication to Microsoft 365 services for read-only assessment.
@@ -11,7 +11,8 @@
 #      Organization.Read.All, Sites.Read.All, DeviceManagementConfiguration.Read.All,
 #      DeviceManagementApps.Read.All, UserAuthenticationMethod.Read.All,
 #      IdentityRiskyServicePrincipal.Read.All, AttackSimulation.Read.All,
-#      AccessReview.Read.All.
+#      AccessReview.Read.All, RoleManagementAlert.Read.Directory,
+#      CustomDetection.Read.All.
 #      EXO: Exchange.ManageAsApp + Global Reader role. See README, "Unattended runs
 #      need app-only sign-in" (Onboard/Register-TPTenantApp.ps1 requests
 #      Exchange.ManageAsApp; the Global Reader role is assigned by hand).
@@ -49,11 +50,11 @@
 #   when pwsh is elevated. Disabling forces MSAL to use interactive browser modern-auth.
 #
 # CVE-2025-54100 (Dec 2025, CVSS 7.8): MSHTML-based Invoke-WebRequest parser injection
-# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.6 or later, which is
+# affects Windows PowerShell 5.1 only. This module requires PowerShell 7.4+ which is
 # not vulnerable.
 #
 
-# The delegated Microsoft Graph scopes the assessment requests (24). One list,
+# The delegated Microsoft Graph scopes the assessment requests (26). One list,
 # used by Connect-TPServices and Grant-TPGraphConsent.ps1; the batch runner
 # carries a copy (it signs in before the module loads) that
 # TP.TenantPinning.Tests.ps1 pins to this one.
@@ -83,9 +84,18 @@ function Get-TPGraphScopeList {
         #   AccessReview.Read.All → AAD-8.2 (access reviews for privileged
         #     roles; needs Entra ID P2). Until re-consented the collector
         #     gets 403 and AAD-8.2 reports NotApplicable.
+        #   RoleManagementAlert.Read.Directory → AAD-8.1 (PIM security
+        #     alert configurations and alert states; needs Entra ID P2)
+        #   CustomDetection.Read.All → AAD-10.3 (Defender XDR custom
+        #     detection rules matched against the emergency access accounts)
+        #   Until re-consented each read gets 403, its section is Failed
+        #   naming the permission, and the control reports NotApplicable.
+        #   Read variants only: never the ReadWrite permissions.
         'IdentityRiskyServicePrincipal.Read.All',
         'AttackSimulation.Read.All',
-        'AccessReview.Read.All'
+        'AccessReview.Read.All',
+        'RoleManagementAlert.Read.Directory',
+        'CustomDetection.Read.All'
     )
     return $scopes
 }
@@ -220,12 +230,7 @@ function Connect-TPServices {
         [switch] $SkipSharePoint,
         # A partial run (-ControlId) whose selected controls read nothing from
         # Exchange Online does not sign in to it. EXO stays $false in the result.
-        [switch] $SkipExchange,
-        # The assessment's sign-in: the Exchange Online session imports only the
-        # Get-* cmdlets in Get-TPExchangeReadCommand. Off by default, because
-        # Apply-TPBaseline.ps1 and the generated remediation scripts sign in
-        # through this function too and need the write cmdlets.
-        [switch] $ReadOnlyExchange
+        [switch] $SkipExchange
     )
 
     # Defense in depth — Microsoft endpoints already require TLS 1.2+
@@ -272,10 +277,6 @@ function Connect-TPServices {
     $exoParamsMap  = if ($exoCmd)  { Get-TPObjectField -Item $exoCmd  -Key 'Parameters' -Default $null } else { $null }
     $ippsParamsMap = if ($ippsCmd) { Get-TPObjectField -Item $ippsCmd -Key 'Parameters' -Default $null } else { $null }
     if ($null -ne $exoParamsMap)  { $exoDisableWam  = [bool]$exoParamsMap.ContainsKey('DisableWAM') }
-    # -CommandName limits the cmdlets Connect-ExchangeOnline imports. Every
-    # supported module version has it; the check keeps a command without it (a
-    # test stub) connecting as before, with the full session.
-    $exoReadOnly = [bool]($ReadOnlyExchange -and $null -ne $exoParamsMap -and $exoParamsMap.ContainsKey('CommandName'))
     if ($null -ne $ippsParamsMap) { $ippsDisableWam = [bool]$ippsParamsMap.ContainsKey('DisableWAM') }
 
     # ── MSAL assembly-conflict preflight ──────────────────────────────────────
@@ -338,9 +339,10 @@ function Connect-TPServices {
         # silently switch context to the operator's home tenant. A force-reload of
         # Microsoft.Graph.Authentication would also drop the active session. So when
         # a context already exists that holds the core read scopes, reuse it and skip
-        # the reconnect. The two re-consent-only scopes (IdentityRiskyServicePrincipal
-        # / AttackSimulation) simply stay absent → AAD-11.3 / DEF-4.6 report
-        # NotApplicable in batch, which is the already-documented behavior.
+        # the reconnect. The re-consent-only scopes (IdentityRiskyServicePrincipal,
+        # AttackSimulation, AccessReview, RoleManagementAlert, CustomDetection)
+        # simply stay absent → AAD-11.3 / DEF-4.6 / AAD-8.2 / AAD-8.1 / AAD-10.3
+        # report NotApplicable in batch, which is the already-documented behavior.
         $reuseGraphContext = $false
         if (-not $isAppOnly) {
             try {
@@ -462,7 +464,7 @@ function Connect-TPServices {
                     # Printed after the '[+] Graph' line below, so the notice
                     # reads as a note on the connection rather than before it.
                     $consentNotice.Add(@("  [!] Graph permissions not granted in this tenant: $($missingScopes -join ', ')", 'Yellow'))
-                    $consentScopes = @(Get-TPConsentScopeMap)
+                    $consentScopes = @(Get-TPConsentScopeMap -Mode $consentMode)
                     $blocked = @($consentScopes | Where-Object { $_.Scope -in $missingScopes } | ForEach-Object { $_.ControlId })
                     if ($blocked.Count -gt 0) {
                         $consentNotice.Add(@("      Not assessed until consented: $($blocked -join ', ')", 'Yellow'))
@@ -559,6 +561,12 @@ function Connect-TPServices {
             if ($reuseExoSession) {
                 $result['EXO'] = $true
                 Write-Host "  [+] Exchange Online (reusing the caller's existing session)" -ForegroundColor Green
+                # A session this run did not open may have been opened with a narrower
+                # -CommandName (or by an older TenantPosture). Name what it lacks, so the
+                # sections that need those cmdlets fail with a reason instead of one
+                # "not recognized" each.
+                $exoGap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Reused
+                if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             }
             elseif ($isAppOnly) {
                 $orgDomain = if ($OrganizationDomain) {
@@ -574,11 +582,14 @@ function Connect-TPServices {
                     @{ AppId = $AppId; CertificateThumbprint = $CertificateThumbprint; Organization = $orgDomain; ShowBanner = $false; ErrorAction = 'Stop' }
                 }
                 if ($exoDisableWam) { $exoAppParams['DisableWAM'] = $true }
-                if ($exoReadOnly)   { $exoAppParams['CommandName'] = Get-TPExchangeReadCommand }
+                # Only the read cmdlets the collectors use (Get-TPExoSessionCommand).
+                $exoAppParams['CommandName'] = Get-TPExoSessionCommand -Session ExchangeOnline
                 Connect-ExchangeOnline @exoAppParams | Out-Null
                 $result['EXO'] = $true
-                Write-Host "  [+] Exchange Online connected$(if ($exoReadOnly) { ' (read cmdlets only)' })" -ForegroundColor Green
-                if ($exoReadOnly) { Write-TPExchangeReadGap }
+                Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
+                # The app's Exchange roles decide which listed cmdlets the session has.
+                $exoGap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened
+                if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             } else {
                 # Interactive browser MFA (matches ScubaGear). The WAM broker is disabled
                 # at the top of this function, so modern-auth sign-in uses the system
@@ -590,7 +601,8 @@ function Connect-TPServices {
                 # GDAP: without -DelegatedOrganization Exchange connects to the
                 # signed-in operator's OWN organization, not the client's.
                 if ($DelegatedOrganization) { $exoParams['DelegatedOrganization'] = $DelegatedOrganization }
-                if ($exoReadOnly) { $exoParams['CommandName'] = Get-TPExchangeReadCommand }
+                # Only the read cmdlets the collectors use (Get-TPExoSessionCommand).
+                $exoParams['CommandName'] = Get-TPExoSessionCommand -Session ExchangeOnline
                 Connect-ExchangeOnline @exoParams | Out-Null
                 if ($exoExpectedTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                     $exoNow = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
@@ -603,8 +615,10 @@ function Connect-TPServices {
                     }
                 }
                 $result['EXO'] = $true
-                Write-Host "  [+] Exchange Online connected$(if ($exoReadOnly) { ' (read cmdlets only)' })" -ForegroundColor Green
-                if ($exoReadOnly) { Write-TPExchangeReadGap }
+                Write-Host "  [+] Exchange Online connected" -ForegroundColor Green
+                # The signed-in account's Exchange roles decide which listed cmdlets the session has.
+                $exoGap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened
+                if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             }
         } catch {
             Write-Host "  [!] EXO: $($_.Exception.Message)" -ForegroundColor Yellow
@@ -617,6 +631,15 @@ function Connect-TPServices {
             }
         }
     }
+
+    # The tenant the Security & Compliance and Teams sessions must belong to:
+    # the one the caller named, or else the one Graph connected to (the rule
+    # Exchange follows above). Comparing with Graph's tenant alone left these
+    # two sessions unchecked whenever Graph did not connect, for instance when
+    # Graph signed in as an account other than -UserPrincipalName, although the
+    # caller had named the tenant.
+    $pinTenantId = if ($ExpectedTenantId) { [string]$ExpectedTenantId } elseif ($result['TenantId']) { [string]$result['TenantId'] } else { '' }
+    $pinWhich    = if ($ExpectedTenantId) { 'the requested tenant' } else { 'the Graph tenant' }
 
     # ── 3. Purview / Security & Compliance ───────────────────────────────────
     if (-not $SkipPurview) {
@@ -642,18 +665,22 @@ function Connect-TPServices {
                 # Purview/DLP control would then score the MSP's own
                 # configuration as the client's.
                 if ($DelegatedOrganization) { $ippsParams['DelegatedOrganization'] = $DelegatedOrganization }
+                # The Security & Compliance list, separate from Exchange Online's: this
+                # session loads only the Purview read cmdlets the collectors use.
+                $ippsParams['CommandName'] = Get-TPExoSessionCommand -Session SecurityCompliance
 
                 Connect-IPPSSession @ippsParams | Out-Null
 
-                # Verify the IPPS session landed on the tenant Graph connected
-                # to. A missing/mismatched -DelegatedOrganization can still
-                # silently open the session against the operator's own org.
-                if ($result['TenantId'] -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
+                # Verify the IPPS session landed on the requested tenant, or on
+                # the tenant Graph connected to when none was named. A
+                # missing/mismatched -DelegatedOrganization can still silently
+                # open the session against the operator's own org.
+                if ($pinTenantId -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                     $ippsConn = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
                         Where-Object { $_.ConnectionUri -match 'ps\.compliance' -and $_.State -eq 'Connected' })
                     $ippsTenantId = if ($ippsConn.Count -gt 0) { "$($ippsConn[0].TenantId)" } else { $null }
-                    if ($ippsTenantId -and $ippsTenantId -ne $result['TenantId']) {
-                        throw "IPPS session tenant ($ippsTenantId) does not match Graph tenant ($($result['TenantId']))."
+                    if ($ippsTenantId -and $ippsTenantId -ne $pinTenantId) {
+                        throw "IPPS session tenant ($ippsTenantId) does not match $pinWhich ($pinTenantId)."
                     }
                 }
 
@@ -710,11 +737,12 @@ function Connect-TPServices {
                     Import-Module MicrosoftTeams -Force -ErrorAction SilentlyContinue
                 }
                 # Interactive browser MFA (matches ScubaGear); no device-code flow.
-                # Pass the already-verified Graph context tenant — under GDAP
-                # Connect-MicrosoftTeams with no -TenantId authenticates to
-                # the signed-in operator's own organization, not the client's.
+                # Pass the requested tenant, or the already-verified Graph
+                # context tenant — under GDAP Connect-MicrosoftTeams with no
+                # -TenantId authenticates to the signed-in operator's own
+                # organization, not the client's.
                 $teamsParams = @{ ErrorAction = 'Stop' }
-                if ($result['TenantId']) { $teamsParams['TenantId'] = $result['TenantId'] }
+                if ($pinTenantId) { $teamsParams['TenantId'] = $pinTenantId }
                 Connect-MicrosoftTeams @teamsParams | Out-Null
             }
             # Prove the session works before reporting it: Connect can return
@@ -728,8 +756,8 @@ function Connect-TPServices {
             # operator's own organization, and every TMS-* control would
             # then score that organization's policies as the client's.
             $csTenantId = "$((Get-CsTenant -ErrorAction Stop).TenantId)"
-            if ($result['TenantId'] -and $csTenantId -ne $result['TenantId']) {
-                throw "Teams session tenant ($csTenantId) does not match Graph tenant ($($result['TenantId']))."
+            if ($pinTenantId -and $csTenantId -ne $pinTenantId) {
+                throw "Teams session tenant ($csTenantId) does not match $pinWhich ($pinTenantId)."
             }
             $result['Teams'] = $true
             Write-Host "  [+] Teams connected" -ForegroundColor Green

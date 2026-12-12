@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.ManagedIdentity.Tests.ps1
 # TenantPosture
@@ -33,7 +33,7 @@ Describe 'Managed-identity runs' {
             [pscustomobject]@{ Account = $null; TenantId = $script:Tenant; Scopes = @('Directory.Read.All', 'Organization.Read.All'); AuthType = 'ManagedIdentity' }
         }
         function global:Connect-ExchangeOnline {
-            [CmdletBinding()] param([switch]$ManagedIdentity, [string]$Organization, [bool]$ShowBanner, [string]$AppId, [string]$CertificateThumbprint, [switch]$DisableWAM)
+            [CmdletBinding()] param([switch]$ManagedIdentity, [string]$Organization, [bool]$ShowBanner, [string]$AppId, [string]$CertificateThumbprint, [switch]$DisableWAM, [string[]]$CommandName)
             $global:TPStubExoCalls.Add($PSBoundParameters)
         }
         function global:Get-ConnectionInformation { @() }
@@ -70,6 +70,9 @@ Describe 'Managed-identity runs' {
             $call['ManagedIdentity'] | Should -BeTrue
             $call['Organization'] | Should -Be 'contoso.onmicrosoft.com'
             foreach ($k in 'AppId', 'CertificateThumbprint') { $call.ContainsKey($k) | Should -BeFalse }
+            # Read-only session: the managed-identity connection loads the same cmdlet list as every other.
+            @($call['CommandName']) | Should -Contain 'Get-OrganizationConfig'
+            @($call['CommandName']) | Where-Object { $_ -notlike 'Get-*' } | Should -BeNullOrEmpty
         }
         It 'leaves Teams not connected (not assessed), never a pass' {
             $r = Connect-TPServices -ManagedIdentity -OrganizationDomain 'contoso.onmicrosoft.com' -SkipPurview -SkipSharePoint 6>$null 3>$null
@@ -89,23 +92,14 @@ Describe 'Managed-identity runs' {
         }
         It 'refuses <Name> alongside -ManagedIdentity' -TestCases @(
             @{ Name = 'AppId' }, @{ Name = 'TenantId' }, @{ Name = 'CertificateThumbprint' },
-            @{ Name = 'UserPrincipalName' }, @{ Name = 'TenantDomain' }, @{ Name = 'FromResults' }
+            @{ Name = 'UserPrincipalName' }, @{ Name = 'TenantDomain' }, @{ Name = 'RegisterApp' },
+            @{ Name = 'Web' }, @{ Name = 'FromResults' }, @{ Name = 'DistributionListsOnly' }
         ) {
-            # The conflict block names each parameter it refuses.
-            $block = [regex]::Match($script:Entry, '(?s)\$miConflicts = @\(.*?exit 4').Value
-            $block | Should -Not -BeNullOrEmpty
-            $block | Should -Match ([regex]::Escape("`$$Name"))
+            # The one conflict table (Lib/Get-TPRunConflict.ps1) refuses the pair.
+            $value = if ((Get-Command -Name (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1')).Parameters[$Name].ParameterType -eq [switch]) { [switch]::new($true) } else { 'value' }
+            $out = @(Get-TPRunConflict -Bound @{ ManagedIdentity = [switch]::new($true); $Name = $value })
+            @($out | Where-Object { $_ -like '-ManagedIdentity: *' }).Count | Should -Be 1 -Because ($out -join '; ')
         }
-        It 'refuses -<Name> alongside -ManagedIdentity where it forwards, before anything loads' -TestCases @(
-            @{ Name = 'Web' }, @{ Name = 'RegisterApp' }, @{ Name = 'DistributionListsOnly' }
-        ) {
-            $block = [regex]::Match($script:Entry, '(?s)\$forwardTo = \$null.*?exit \$LASTEXITCODE').Value
-            $block | Should -Not -BeNullOrEmpty
-            $block | Should -Match ([regex]::Escape("`$$Name"))
-            $block | Should -Match ([regex]::Escape('if ($ManagedIdentity) { "-ManagedIdentity: $($forwardTo.MI)" }'))
-            $block | Should -Match 'exit 4'
-        }
-        # Running each forwarded switch with -ManagedIdentity (exit 4, nothing loaded): TP.EntryPointForwarding.Tests.ps1.
         It 'accepts only a .onmicrosoft.com routing domain' {
             $script:Entry | Should -Match ([regex]::Escape("'^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$'"))
         }

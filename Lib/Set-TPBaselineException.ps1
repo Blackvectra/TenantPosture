@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Set-TPBaselineException.ps1 — TenantPosture

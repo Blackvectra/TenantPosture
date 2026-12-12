@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -207,12 +207,12 @@ Describe 'Control selection (-ControlId / -ExcludeControlId)' {
             @($fromCatalog.Keys | Where-Object { -not $fromCode.ContainsKey($_) }) | Should -BeNullOrEmpty -Because 'a catalog entry no code sets is stale'
         }
         It 'every catalog collector is one the entry point runs' {
-            $entry = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
+            $entry = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
             foreach ($c in (& $script:Mod { Get-TPCollectorCatalog })) { $entry | Should -Match ([regex]::Escape("'$($c.Function)'")) }
         }
         It 'Connect-TPServices can leave Exchange out, and the entry point asks it to when nothing selected reads Exchange' {
             (Get-Command Connect-TPServices).Parameters.ContainsKey('SkipExchange') | Should -BeTrue
-            $entry = (& (Join-Path $script:Root 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:Root)
+            $entry = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-TPAssessment.ps1') -Raw
             $entry | Should -Match "if \(-not \`$controlSelection\.Services\.Exchange\) \{ \`$connectParams\['SkipExchange'\] = \`$true \}"
         }
     }
@@ -412,7 +412,7 @@ function Invoke-MgGraphRequest { [CmdletBinding()] param($Uri, $Method, $OutputT
             # Any Exchange, Security & Compliance or Teams sign-in leaves a mark the test
             # reads; the stubs take the path from the environment the child inherits.
             & $stub 'ExchangeOnlineManagement' $exoVersion 'c0c0c0c0-1111-4222-8333-555555555555' (@'
-function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, $DelegatedOrganization, [switch] $SkipLoadingFormatData) Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-ExchangeOnline' }
+function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, [switch] $DisableWAM, $Organization, $UserPrincipalName, $DelegatedOrganization, [switch] $SkipLoadingFormatData, [string[]] $CommandName) Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-ExchangeOnline' }
 function Connect-IPPSSession { Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-IPPSSession' }
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }

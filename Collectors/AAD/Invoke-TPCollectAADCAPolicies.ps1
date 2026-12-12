@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Invoke-TPCollectAADCAPolicies.ps1  (v4.5.5)
 # Collects Conditional Access policies and named locations.
@@ -16,6 +16,8 @@ function Invoke-TPCollectAADCAPolicies {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-CAPolicies'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             Policies       = @()
@@ -175,6 +177,9 @@ function Invoke-TPCollectAADCAPolicies {
                                 AuthenticationType = [string](& $g 'sessionControls.signInFrequency.authenticationType' '')
                             }
                         } else { $null }
+                        # Beta only: v1.0 conditionalAccessSessionControls has no
+                        # continuousAccessEvaluation, so the v1.0 row is always empty here.
+                        # The beta read below fills it (section ContinuousAccessEvaluation).
                         ContinuousAccessEvaluation = [string](& $g 'sessionControls.continuousAccessEvaluation.mode' '')
                         # $null when the policy sets no app-enforced restriction.
                         ApplicationEnforcedRestrictions = (& $g 'sessionControls.applicationEnforcedRestrictions.isEnabled' $null)
@@ -197,6 +202,7 @@ function Invoke-TPCollectAADCAPolicies {
             # control reports not assessed instead of a gap.
             $result.Data.SectionStatus['TokenProtection'] = 'NotRun'
             $result.Data.SectionStatus['PolicyCompleteness'] = 'NotRun'
+            $result.Data.SectionStatus['ContinuousAccessEvaluation'] = 'NotRun'
             try {
                 # The v1.0 list withholds some policies. On the first full run it returned 15 policies where
                 # ScubaGear's beta read returned 17: the two missing were user-risk (risk remediation) policies,
@@ -207,6 +213,7 @@ function Invoke-TPCollectAADCAPolicies {
                     -Headers @{ Prefer = 'include-unknown-enum-members' })
                 $byId = @{}
                 $agentRisk = @{}
+                $caeMode = @{}
                 $agentInc = @{}; $agentExc = @{}
                 $knownIds = @{}
                 foreach ($pol in $result.Data.Policies) { $knownIds[[string]$pol['Id']] = $true }
@@ -215,6 +222,7 @@ function Invoke-TPCollectAADCAPolicies {
                     $id  = [string](Get-TPObjectField -Item $bp -Key 'id' -Default '')
                     $ssi = Get-TPNestedProperty -Object $bp -Path 'sessionControls.secureSignInSession.isEnabled' -Default $null
                     if ($id) { $byId[$id] = $ssi }
+                    if ($id) { $caeMode[$id] = [string](Get-TPNestedProperty -Object $bp -Path 'sessionControls.continuousAccessEvaluation.mode' -Default '') }
                     if ($id) { $agentRisk[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.agentIdRiskLevels' -Default @() | Where-Object { $_ }) }
                     if ($id) {
                         $agentInc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.includeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
@@ -233,6 +241,7 @@ function Invoke-TPCollectAADCAPolicies {
                 foreach ($pol in $result.Data.Policies) {
                     $polId = [string]$pol['Id']
                     if ($byId.ContainsKey($polId) -and $null -ne $byId[$polId]) { $pol['SessionControls']['SecureSignInSession'] = [bool]$byId[$polId] }
+                    if ($caeMode.ContainsKey($polId)) { $pol['SessionControls']['ContinuousAccessEvaluation'] = $caeMode[$polId] }
                     if ($agentRisk.ContainsKey($polId)) { $pol['Conditions']['AgentIdRiskLevels'] = @($agentRisk[$polId]) }
                     if ($agentInc.ContainsKey($polId)) {
                         $pol['Conditions']['ClientApplications']['IncludeAgentIdServicePrincipals'] = @($agentInc[$polId])
@@ -240,8 +249,10 @@ function Invoke-TPCollectAADCAPolicies {
                     }
                 }
                 $result.Data.SectionStatus['TokenProtection'] = 'Collected'
+                $result.Data.SectionStatus['ContinuousAccessEvaluation'] = 'Collected'
             } catch {
                 $result.Data.SectionStatus['TokenProtection'] = 'Failed'
+                $result.Data.SectionStatus['ContinuousAccessEvaluation'] = 'Failed'
                 $result.Data.SectionStatus['PolicyCompleteness'] = 'Failed'
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'AAD-CAPolicies-TokenProtection' -Message $_.Exception.Message
@@ -348,6 +359,12 @@ function Invoke-TPCollectAADCAPolicies {
                     Register-TPException -Source 'AAD-CAPolicies-ReferencedObjects' -Message $_.Exception.Message
                 }
             }
+        } else {
+            # The referenced objects come from the policy list, which did not
+            # succeed: a reason code (Get-TPSectionNotRunReasonCode), not a guess,
+            # and the read it waited on, this collector's own policy read.
+            $result.Data['SectionNotRunReason'] = [ordered]@{ ReferencedObjects = 'PrerequisiteFailed' }
+            $result.Data['SectionPrerequisite'] = [ordered]@{ ReferencedObjects = 'AAD-CAPolicies' }
         }
 
         # Honest success: only if the CA-policies fetch itself succeeded. A
@@ -362,11 +379,17 @@ function Invoke-TPCollectAADCAPolicies {
         $sd = if (Get-Command Get-TPSecurityDefaultsState -ErrorAction SilentlyContinue) { Get-TPSecurityDefaultsState } else { $null }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
             if ($policiesCollected) {
-                if ($sd -eq $true) {
-                    Register-TPCoverage -Family 'AAD-CAPolicies' -Status 'Collected' -Note "Security Defaults on: CA policies cannot be turned on ($(@($result.Data.Policies).Count) found)"
-                } else {
-                    Register-TPCoverage -Family 'AAD-CAPolicies' -Status 'Collected'
-                }
+                # The policies were read; the named location, authentication
+                # strength and beta reads have their own try/catch, so coverage
+                # comes from their sections, never a literal Collected.
+                # The policy read itself has no section status (Success carries
+                # it), so it is counted here: policies read with every other
+                # section failed is Partial, never Failed.
+                $sdNote = if ($sd -eq $true) { "Security Defaults on: CA policies cannot be turned on ($(@($result.Data.Policies).Count) found)" } else { '' }
+                $reads = [ordered]@{ Policies = 'Collected' }
+                foreach ($k in @($result.Data.SectionStatus.Keys)) { $reads[[string]$k] = $result.Data.SectionStatus[$k] }
+                $cov = Get-TPSectionCoverageStatus -SectionStatus $reads -Note $sdNote
+                Register-TPCoverage -Family 'AAD-CAPolicies' -Status $cov.Status -Note $cov.Note
             } elseif ($sd -eq $true) {
                 Register-TPCoverage -Family 'AAD-CAPolicies' -Status 'Failed' -Note 'CA read failed; Security Defaults is on (see Exceptions)'
             } else {
@@ -437,7 +460,7 @@ function Get-TPCAReferencedObjects {
                 # therefore false; a property NOT returned stays unknown ($null),
                 # never false (2026-10-30 live run: null-as-unknown left a plain
                 # group "not assessed" on MT.1035).
-                $returned = { param([string] $k) if ($o -is [System.Collections.IDictionary]) { [bool]$o.Contains($k) } else { $null -ne $o.PSObject.Properties[$k] } }
+                $returned = { param([string] $k) Test-TPFieldPresent -Item $o -Key $k }
                 $a = Get-TPObjectField -Item $o -Key 'isAssignableToRole' -Default $null
                 $m = Get-TPObjectField -Item $o -Key 'isManagementRestricted' -Default $null
                 $row.IsAssignableToRole = if ($a -is [bool]) { $a } elseif ($null -eq $a -and (& $returned 'isAssignableToRole')) { $false } else { $null }

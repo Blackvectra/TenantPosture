@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Invoke-TPCollectIntuneDeviceCompliance.ps1
 # Collects Intune device compliance, configuration, update rings, WHfB, enrollment
@@ -30,10 +30,7 @@ function Get-TPComplianceActionList {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowNull()] $Policy)
-    $present = $false
-    if ($Policy -is [System.Collections.IDictionary]) { $present = $Policy.Contains('scheduledActionsForRule') }
-    elseif ($null -ne $Policy) { $present = $null -ne $Policy.PSObject.Properties['scheduledActionsForRule'] }
-    if (-not $present) { return @{ Read = $false; Actions = @() } }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'scheduledActionsForRule')) { return @{ Read = $false; Actions = @() } }
     $list = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($rule in @(Get-TPObjectField -Item $Policy -Key 'scheduledActionsForRule' -Default @())) {
         if ($null -eq $rule) { continue }
@@ -59,16 +56,52 @@ function Get-TPExpandedAssignmentState {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [Alias('Item')] [AllowNull()] $Policy)
     if ($null -eq $Policy) { return $null }
-    if ($Policy -is [System.Collections.IDictionary]) {
-        if (-not $Policy.Contains('assignments')) { return $null }
-        $list = $Policy['assignments']
-    } else {
-        $prop = $Policy.PSObject.Properties['assignments']
-        if ($null -eq $prop) { return $null }
-        $list = $prop.Value
-    }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     if ($null -eq $list) { return $null }
     return (@($list | Where-Object { $_ }).Count -gt 0)
+}
+
+# Whom a policy read with $expand=assignments reaches, from each assignment's target as
+# Graph returns it (the target's '@odata.type', and the assignment filter fields
+# deviceAndAppManagementAssignmentFilterId / deviceAndAppManagementAssignmentFilterType).
+# Counts and flags only, never a group id. AllUsers (allLicensedUsersAssignmentTarget) and
+# AllDevices (allDevicesAssignmentTarget) are 'None' when no such target exists, else
+# 'Unfiltered', 'Filtered' (an include or exclude filter narrows it) or 'FilterUnread' (the
+# filter type was not returned: unknown, never "no filter"). ExclusionGroups counts
+# exclusionGroupAssignmentTarget, IncludedGroups groupAssignmentTarget, and OtherTargets any
+# target type not recognized here. $null when the assignments were not returned, the same
+# rule as Get-TPExpandedAssignmentState (an absent list is not an empty one).
+function Get-TPAssignmentTargetScope {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory, Position = 0)] [AllowNull()] $Policy)
+    if ($null -eq $Policy) { return $null }
+    # $null when 'assignments' is missing or null; an empty list stays an empty list.
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
+    if ($null -eq $list) { return $null }
+    # The state that reaches the most of one all-* target kind wins when it appears twice.
+    $rank = @{ None = 0; Filtered = 1; FilterUnread = 2; Unfiltered = 3 }
+    $out = [ordered]@{ AllUsers = 'None'; AllDevices = 'None'; IncludedGroups = 0; ExclusionGroups = 0; OtherTargets = 0 }
+    foreach ($a in @($list)) {
+        if ($null -eq $a) { continue }
+        $t = Get-TPObjectField -Item $a -Key 'target' -Default $null
+        # '@odata.type' is read by name: Get-TPNestedProperty splits on dots.
+        $type = [string](Get-TPObjectField -Item $t -Key '@odata.type' -Default '')
+        if ($type -match '(^|\.)exclusionGroupAssignmentTarget$') { $out.ExclusionGroups++; continue }
+        if ($type -match '(^|\.)groupAssignmentTarget$') { $out.IncludedGroups++; continue }
+        $kind = if ($type -match '(^|\.)allLicensedUsersAssignmentTarget$') { 'AllUsers' }
+                elseif ($type -match '(^|\.)allDevicesAssignmentTarget$') { 'AllDevices' }
+                else { '' }
+        if (-not $kind) { $out.OtherTargets++; continue }
+        $filterId   = [string](Get-TPObjectField -Item $t -Key 'deviceAndAppManagementAssignmentFilterId' -Default '')
+        $filterType = [string](Get-TPObjectField -Item $t -Key 'deviceAndAppManagementAssignmentFilterType' -Default '')
+        $state = if ($filterId -or ($filterType -and $filterType -ne 'none')) { 'Filtered' }
+                 elseif (-not (Test-TPFieldPresent -Item $t -Key 'deviceAndAppManagementAssignmentFilterType')) { 'FilterUnread' }
+                 else { 'Unfiltered' }
+        if ($rank[$state] -gt $rank[$out[$kind]]) { $out[$kind] = $state }
+    }
+    return $out
 }
 
 # The five Windows Update for Business values INT-2.5 judges, read off one update ring
@@ -86,21 +119,17 @@ function Get-TPWufbRingSettings {
     param([Parameter(Mandatory)] [AllowNull()] $Ring)
     $out = [ordered]@{}
     if ($null -eq $Ring) { return $out }
-    $has = {
-        param($o, [string] $k)
-        if ($o -is [System.Collections.IDictionary]) { return $o.Contains($k) }
-        return ($null -ne $o -and $null -ne $o.PSObject.Properties[$k])
-    }
+    # A setting is copied only when Graph returned it (Test-TPFieldPresent).
     foreach ($pair in @(@('automaticUpdateMode', 'AutomaticUpdateMode'), @('featureUpdatesDeferralPeriodInDays', 'FeatureUpdatesDeferralPeriodInDays'),
                          @('businessReadyUpdatesOnly', 'BusinessReadyUpdatesOnly'), @('userPauseAccess', 'UserPauseAccess'))) {
-        if (& $has $Ring $pair[0]) { $out[$pair[1]] = Get-TPObjectField -Item $Ring -Key $pair[0] -Default $null }
+        if (Test-TPFieldPresent -Item $Ring -Key $pair[0]) { $out[$pair[1]] = Get-TPObjectField -Item $Ring -Key $pair[0] -Default $null }
     }
-    if (& $has $Ring 'installationSchedule') {
+    if (Test-TPFieldPresent -Item $Ring -Key 'installationSchedule') {
         $sch = Get-TPObjectField -Item $Ring -Key 'installationSchedule' -Default $null
         $out['InstallationSchedule'] = if ($null -eq $sch) { $null } else {
             [ordered]@{
                 Type                = [string](Get-TPObjectField -Item $sch -Key '@odata.type' -Default '')
-                ScheduledInstallDay = $(if (& $has $sch 'scheduledInstallDay') { Get-TPObjectField -Item $sch -Key 'scheduledInstallDay' -Default $null } else { $null })
+                ScheduledInstallDay = $(if (Test-TPFieldPresent -Item $sch -Key 'scheduledInstallDay') { Get-TPObjectField -Item $sch -Key 'scheduledInstallDay' -Default $null } else { $null })
             }
         }
     }
@@ -141,6 +170,8 @@ function Get-TPDefaultPlatformRestriction {
 function Invoke-TPCollectIntuneDeviceCompliance {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'Intune-DeviceCompliance'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             CompliancePolicies     = @()
@@ -232,7 +263,9 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                         # iOS names the lock requirement passcodeRequired, not passwordRequired.
                         PasscodeRequired        = Get-TPObjectField -Item $p -Key 'passcodeRequired' -Default $null
                         OsMinimumVersion        = [string](Get-TPObjectField -Item $p -Key 'osMinimumVersion' -Default '')
-                        IsAssigned              = $(if ($null -ne (Get-TPObjectField -Item $p -Key 'assignments' -Default $null)) { @(Get-TPObjectField -Item $p -Key 'assignments' -Default @() | Where-Object { $_ }).Count -gt 0 } else { $null })
+                        # Read off the object: Get-TPObjectField returns an empty array as
+                        # $null, which made an unassigned policy "not read" and so assigned.
+                        IsAssigned              = (Get-TPExpandedAssignmentState -Policy $p)
                         # Inclusion targets only (an exclusion assignment reaches nobody), the
                         # count Maester's compliance checks use; $null when not read.
                         InclusionAssignmentCount = (Get-TPComplianceInclusionCount -Policy $p)
@@ -547,8 +580,7 @@ function Get-TPComplianceSettingSnapshot {
     $out = [ordered]@{}
     if ($null -eq $Policy) { return $out }
     foreach ($n in $names) {
-        $present = if ($Policy -is [System.Collections.IDictionary]) { $Policy.Contains($n) } else { $null -ne $Policy.PSObject.Properties[$n] }
-        if ($present) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
+        if (Test-TPFieldPresent -Item $Policy -Key $n) { $out[$n] = Get-TPObjectField -Item $Policy -Key $n -Default $null }
     }
     return $out
 }
@@ -559,14 +591,8 @@ function Get-TPComplianceInclusionCount {
     [CmdletBinding()]
     param([AllowNull()] $Policy)
     if ($null -eq $Policy) { return $null }
-    if ($Policy -is [System.Collections.IDictionary]) {
-        if (-not $Policy.Contains('assignments')) { return $null }
-        $list = $Policy['assignments']
-    } else {
-        $prop = $Policy.PSObject.Properties['assignments']
-        if ($null -eq $prop) { return $null }
-        $list = $prop.Value
-    }
+    if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
+    $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     return @(@($list) | Where-Object { $null -ne $_ } | Where-Object {
             # '@odata.type' is read by name: Get-TPNestedProperty splits on dots.
             $t = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $_ -Key 'target' -Default $null) -Key '@odata.type' -Default '')

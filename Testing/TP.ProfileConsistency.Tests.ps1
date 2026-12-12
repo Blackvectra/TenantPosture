@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.ProfileConsistency.Tests.ps1
 # TenantPosture
@@ -68,8 +68,15 @@ Describe 'Profile consistency' {
             $hits = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include *.ps1, *.psm1 |
                 Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|output)[\\/]' } |
                 Select-String -Pattern '\[a-z0-9\]\[a-z0-9-\]\{0,31\}' -SimpleMatch:$false)
-            @($hits | ForEach-Object { $_.Path } | Sort-Object -Unique | ForEach-Object { Split-Path -Leaf $_ }) |
-                Should -Be @('Invoke-TPAssessment.ps1', 'New-TPProfile.ps1', 'Resolve-TPProfilePath.ps1') -Because 'the two parameter ValidatePattern attributes (-Profile, New-TPProfile -Name) cannot call a function; everything else asks the resolver'
+            @($hits | ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique) |
+                Should -Be @('Invoke-TPAssessment.ps1', 'Invoke-TPDistributionListAssessment.ps1', 'New-TPProfile.ps1', 'Register-TPTenant.ps1', 'Resolve-TPProfilePath.ps1', 'Start-TPViewer.ps1') -Because 'the parameter ValidatePattern attributes (each entry script''s -Profile, New-TPProfile -Name) cannot call a function; everything else asks the resolver'
+        }
+
+        It 'every entry script that takes -Profile validates it with the same attribute' {
+            $attr = '[ValidatePattern(''\A(?:|[a-z0-9][a-z0-9-]{0,31})\z'', Options = ''None'')]'
+            foreach ($f in 'Invoke-TPAssessment.ps1', 'Start-TPViewer.ps1', 'Register-TPTenant.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
+                Get-Content -LiteralPath (Join-Path $script:Root $f) -Raw | Should -Match ([regex]::Escape($attr)) -Because $f
+            }
         }
     }
 
@@ -116,46 +123,101 @@ Describe 'Profile consistency' {
         }
 
         It 'puts TP_PROFILE back after the import, so a later run in the same console does not keep this run''s practice' {
-            # The import lives in Import-TPEntryModule (Lib/Initialize-TPEntryPoint.ps1), which every entry script calls.
-            $helper = Get-Content -LiteralPath (Join-Path $script:Root 'Lib' 'Initialize-TPEntryPoint.ps1') -Raw
-            $helper | Should -Match '\$profileEnvBefore = \$env:TP_PROFILE'
-            $helper | Should -Match 'Remove-Item -LiteralPath Env:TP_PROFILE'
-            $helper | Should -Match '\$env:TP_PROFILE = \$profileEnvBefore'
-            foreach ($name in 'Invoke-TPAssessment.ps1', 'Start-TPWebViewer.ps1', 'Register-TPAssessmentApp.ps1', 'Start-TPDistributionListScan.ps1') {
-                $src = Get-Content -LiteralPath (Join-Path $script:Root $name) -Raw
-                $src | Should -Match 'Import-TPEntryModule -ScriptDir \$scriptDir -Profile \$Profile' -Because "$name must import through the shared helper"
-                $src | Should -Not -Match 'Import-Module \$manifestPath' -Because "$name must not keep a second copy of the import"
+            # The import is Import-TPEntryModule (Lib/Initialize-TPEntryScript.ps1), which every
+            # entry script uses; it restores TP_PROFILE whether the import succeeds or not.
+            $script:EntrySrc | Should -Match ([regex]::Escape('Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile'))
+            $lib = (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1').Replace("'", "''")
+            $res = (Join-Path $script:Root 'Lib' 'Resolve-TPProfilePath.ps1').Replace("'", "''")
+            $root = $script:Root.Replace("'", "''")
+            $out = & $script:Pwsh -NoProfile -Command "`$env:TP_PROFILE = 'before'; . '$res'; . '$lib'; `$null = Import-TPEntryModule -ScriptDir '$root' -ProfileName example; 'AFTER=' + `$env:TP_PROFILE; Remove-Item Env:TP_PROFILE; `$null = Import-TPEntryModule -ScriptDir '$root' -ProfileName example; 'UNSET=' + [string]::IsNullOrEmpty(`$env:TP_PROFILE)" 2>&1 | Out-String
+            $out | Should -Match 'AFTER=before'
+            $out | Should -Match 'UNSET=True'
+        }
+
+        It 'Import-TPEntryModule -Loader imports the loader (.psm1) under the same profile rules' {
+            # The offline AI commentary needs this: the manifest's RequiredModules (the Graph
+            # module) must not be needed to read a saved file. A good name imports the loader;
+            # a bad one is refused with exit code 4 before anything loads; TP_PROFILE is put back.
+            $lib = (Join-Path $script:Root 'Lib' 'Initialize-TPEntryScript.ps1').Replace("'", "''")
+            $res = (Join-Path $script:Root 'Lib' 'Resolve-TPProfilePath.ps1').Replace("'", "''")
+            $root = $script:Root.Replace("'", "''")
+            $cmd = "`$env:TP_PROFILE = 'before'; . '$res'; . '$lib'; " +
+                "`$r = Import-TPEntryModule -ScriptDir '$root' -ProfileName example -Loader; 'OK=' + `$r.ExitCode; " +
+                "'PATH=' + (Get-Module TenantPosture).Path; 'AFTER=' + `$env:TP_PROFILE; " +
+                "Remove-Module TenantPosture -Force; `$b = Import-TPEntryModule -ScriptDir '$root' -ProfileName nosuchprofile -Loader; " +
+                "'BAD=' + `$b.ExitCode; 'BADMSG=' + `$b.Message; 'LOADED=' + [bool](Get-Module TenantPosture)"
+            $out = & $script:Pwsh -NoProfile -Command $cmd 2>&1 | Out-String
+            $out | Should -Match 'OK=0'
+            $out | Should -Match 'PATH=.*TenantPosture\.psm1'
+            $out | Should -Match 'AFTER=before'
+            $out | Should -Match 'BAD=4'
+            $out | Should -Match "BADMSG=Profile 'nosuchprofile'"
+            $out | Should -Match 'LOADED=False'
+        }
+
+        It 'the offline scripts import through Import-TPEntryModule -Loader, never Import-Module, and stop on a profile that does not exist' {
+            # The loader, not the manifest: none of them needs the Graph module. The helper's
+            # message ("Profile '<name>': ...") replaces the loader's own throw ("TP_PROFILE '<name>'"),
+            # so -cmatch on it tells the two apart; nothing is read before the import.
+            # Files that exist (some parameters check that); they are never read, because the
+            # import comes first and stops the run.
+            $fake = Join-Path $TestDrive 'x-20260101-000000-results.json'
+            Set-Content -LiteralPath $fake -Value '{}'
+            $pdf = Join-Path $TestDrive 'x.pdf'
+            Set-Content -LiteralPath $pdf -Value ''
+            $out = Join-Path $TestDrive 'offline-out'
+            # Each script's arguments and the exit code it gives when the import fails: 4 where
+            # the import sits in a try whose catch exits 4, 1 (an uncaught error, as before) for
+            # the three that import at top level.
+            $scripts = [ordered]@{
+                'New-TPAiUseReview.ps1'                    = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPFleetDashboard.ps1'                 = @{ Code = 4; Args = @() }
+                'New-TPDriftReport.ps1'                    = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
+                'New-TPRemediationProof.ps1'               = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
+                'Compare-TPTenantBaseline.ps1'             = @{ Code = 4; Args = @('-ResultsA', $fake, '-ResultsB', $fake, '-OutputPath', $out) }
+                'New-TPHipaaReport.ps1'                    = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPScapView.ps1'                       = @{ Code = 4; Args = @('-Path', $fake) }
+                'New-TPSecurityReview.ps1'                 = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPProspectSnapshot.ps1'               = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                # Exits 1, not the 4 its header documents: its catch calls Write-Error without
+                # -ErrorAction Continue, which throws under $ErrorActionPreference = 'Stop' before
+                # 'exit 4' runs. That predates the -Loader move and is reported, not fixed, here.
+                'New-TPDeviceGuide.ps1'                    = @{ Code = 1; Args = @() }
+                'New-TPPhysicalReviewQuestionnaire.ps1'    = @{ Code = 4; Args = @('-ClientName', 'Example', '-OutputPath', $out) }
+                'Import-TPManualReviewQuestionnaire.ps1'   = @{ Code = 4; Args = @('-PdfPath', $pdf, '-ClientName', 'Example') }
+                'Import-TPPhysicalReviewQuestionnaire.ps1' = @{ Code = 4; Args = @('-PdfPath', $pdf, '-ClientName', 'Example') }
+                'Import-TPSSPQuestionnaire.ps1'            = @{ Code = 4; Args = @('-PdfPath', $pdf, '-ClientName', 'Example') }
+                'New-TPReportSite.ps1'                     = @{ Code = 1; Args = @('-ResultsPath', $fake, '-OutputPath', $out) }
+                'Get-TPBaselinePlan.ps1'                   = @{ Code = 1; Args = @() }
+                'Get-TPControlStatus.ps1'                  = @{ Code = 1; Args = @('-ResultsPath', $fake, '-ControlId', 'AAD-1.1') }
+            }
+            foreach ($f in $scripts.Keys) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root $f), [ref]$null, [ref]$null)
+                $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+                @($calls | Where-Object { $_.GetCommandName() -eq 'Import-Module' }) | Should -BeNullOrEmpty -Because $f
+                $imp = @($calls | Where-Object { $_.GetCommandName() -eq 'Import-TPEntryModule' })
+                $imp.Count | Should -Be 1 -Because $f
+                $imp[0].Extent.Text | Should -Match '-Loader\b' -Because $f
+                $before = $env:TP_PROFILE
+                try {
+                    $env:TP_PROFILE = 'nosuchprofile'
+                    $argv = $scripts[$f].Args
+                    $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) @argv 2>&1 | Out-String
+                    $code = $LASTEXITCODE
+                } finally {
+                    if ($null -eq $before) { Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue } else { $env:TP_PROFILE = $before }
+                }
+                $code | Should -Be $scripts[$f].Code -Because $f
+                $out | Should -CMatch "Profile 'nosuchprofile'" -Because $f
             }
         }
 
-        It 'Import-TPEntryModule gives the import the profile and restores TP_PROFILE, set or not, even when the import fails' {
-            # A stand-in module in a temp folder, so the test needs neither the Graph nor the Exchange module:
-            # it records the TP_PROFILE it saw at import, or throws when asked to.
-            $fake = Join-Path $script:Tmp 'fake-install'
-            $null = New-Item -ItemType Directory -Path $fake -Force
-            Set-Content -LiteralPath (Join-Path $fake 'TenantPosture.psd1') -Encoding utf8 -Value "@{ RootModule = 'TenantPosture.psm1'; ModuleVersion = '1.0.0'; FunctionsToExport = @(); VariablesToExport = @('SeenProfile') }"
-            Set-Content -LiteralPath (Join-Path $fake 'TenantPosture.psm1') -Encoding utf8 -Value "if (`$env:TP_FAKE_THROW) { throw 'fake import failure' }; `$SeenProfile = [string]`$env:TP_PROFILE; Export-ModuleMember -Variable SeenProfile"
-            $helper = Join-Path $script:Root 'Lib' 'Initialize-TPEntryPoint.ps1'
-            $cmd = @"
-. '$helper'
-`$env:TP_PROFILE = 'keep-me'
-Import-TPEntryModule -ScriptDir '$fake' -Profile 'acme'
-'SEEN=' + `$SeenProfile
-'SET=' + `$env:TP_PROFILE
-Remove-Item Env:TP_PROFILE -ErrorAction SilentlyContinue
-Import-TPEntryModule -ScriptDir '$fake' -Profile 'acme'
-'UNSET=' + [string](Test-Path Env:TP_PROFILE)
-`$env:TP_PROFILE = 'keep-me'
-`$env:TP_FAKE_THROW = '1'
-try { Import-TPEntryModule -ScriptDir '$fake' -Profile 'acme'; 'NO-THROW' } catch { 'THREW' }
-'AFTER-FAIL=' + `$env:TP_PROFILE
-"@
-            $out = & $script:Pwsh -NoProfile -NonInteractive -Command $cmd 2>&1 | Out-String
-            $out | Should -Match 'SEEN=acme' -Because 'the module reads the profile at import'
-            $out | Should -Match 'SET=keep-me'
-            $out | Should -Match 'UNSET=False'
-            $out | Should -Match 'THREW' -Because 'a failed import is reported to the caller, which owns the exit code'
-            $out | Should -Match 'AFTER-FAIL=keep-me'
+        It 'the entry scripts that replaced its modes stop with exit code 4 on a profile that does not exist' {
+            foreach ($f in 'Start-TPViewer.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
+                $out = & $script:Pwsh -NoProfile -File (Join-Path $script:Root $f) -Profile nosuchprofile -OutputPath (Join-Path $TestDrive 'out') 2>&1 | Out-String
+                $LASTEXITCODE | Should -Be 4 -Because $f
+                $out | Should -Match "Profile 'nosuchprofile'"
+            }
         }
     }
 

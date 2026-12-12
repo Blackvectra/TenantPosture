@@ -11,13 +11,6 @@
       "Reason": "Instance property read on the Exchange connection object; $p iterates the literal list 'TenantId','TenantID','TenantGuid' and is checked with PSObject.Properties.Match first. No input chooses the name."
     },
     {
-      "Path": "Collectors/PowerPlatform/Invoke-TPCollectPowerPlatform.ps1",
-      "Rule": "InjectionRisk.AddType",
-      "Text": "Add-Type -LiteralPath $dll -ErrorAction Stop",
-      "Count": 1,
-      "Reason": "Loads the two MSAL assemblies shipped in the installed Microsoft.Graph.Authentication module's Dependencies folder (fixed file names joined to the module's own ModuleBase). No source code is compiled; whoever can write that module folder already runs code as the operator."
-    },
-    {
       "Path": "Device/Invoke-TPDeviceCompliance.ps1",
       "Rule": "InjectionRisk.StaticPropertyInjection",
       "Text": "$item.$Name",
@@ -100,6 +93,13 @@
       "Text": "$ctrl.$field",
       "Count": 1,
       "Reason": "Validates controls.json rows; $field iterates the literal list of required field names and is checked with PSObject.Properties first."
+    },
+    {
+      "Path": "Lib/Get-TPResourceToken.ps1",
+      "Rule": "InjectionRisk.AddType",
+      "Text": "Add-Type -LiteralPath $dll -ErrorAction Stop",
+      "Count": 1,
+      "Reason": "Import-TPMsalLibrary (moved here from Get-TPPowerPlatformToken) loads the two MSAL assemblies shipped in the installed Microsoft.Graph.Authentication module's Dependencies folder (fixed file names joined to the module's own ModuleBase). No source code is compiled; whoever can write that module folder already runs code as the operator."
     },
     {
       "Path": "Lib/New-TPDistributionListRemediation.ps1",

@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.GroupHygiene.Tests.ps1
 #
@@ -452,7 +452,7 @@ Describe 'Group hygiene: a view, not a verdict' {
         @($with.IncompleteCollectors).Count | Should -Be 0
         $other = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Users = 'Truncated' } } } }
         (Get-TPMaturityTier -Findings $findings -Coverage @{} -RawData $other).Label | Should -Match 'provisional'
-        & $script:Mod { Get-TPViewOnlyRawDataKeys } | Should -Be @('AAD-Groups')
+        & $script:Mod { Get-TPViewOnlyRawDataKeys } | Should -Be @('AAD-Groups', 'DefenderEndpoint-Devices')
     }
     It 'adds no control: no control and no evaluator reads the view or its raw data' {
         $controls = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw
@@ -524,7 +524,7 @@ Describe 'Group hygiene: wiring and replay' {
         }
     }
     It 'the entry point has the switch, implies it with -AllFiles, reads members only for it, and writes the JSON section' {
-        $src = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         $src | Should -Match '\[switch\] \$GroupHygiene'
         $src | Should -Match '\(\$GroupHygiene -or \$AllFiles\) -and \$null -ne \$groupHygieneView'
         $src | Should -Match "'Invoke-TPCollectAADGroups' -Params @\{ ReadMembers = \[bool\]\(\`$GroupHygiene -or \`$AllFiles\) \}"

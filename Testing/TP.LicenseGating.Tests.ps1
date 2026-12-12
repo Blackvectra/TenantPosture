@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.LicenseGating.Tests.ps1
 # TenantPosture
@@ -191,7 +191,7 @@ Describe 'License gating and the not-configured rule' {
         }
 
         It 'both entry-point paths call it, and neither calls a pass directly' {
-            $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+            $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
             $entry | Should -Match ([regex]::Escape('Invoke-TPPostEvaluation -Findings $findings'))
             $entry | Should -Match ([regex]::Escape('Invoke-TPPostEvaluation @postParams'))
             foreach ($fn in 'Set-TPThirdPartyEdr -Product', 'Set-TPThirdPartyAwareness -Product', 'Set-TPEmergencyAccessApproval -TenantDomain', 'Set-TPLicenseGating', 'Select-TPSelectedFindings -SelectedControlIds') {

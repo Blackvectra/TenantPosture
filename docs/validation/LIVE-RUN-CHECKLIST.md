@@ -55,17 +55,27 @@ Read each step's line:
 The run is read-only. Graph is called with GET only, except the Conditional Access What If
 evaluation, which changes nothing. Exchange, Purview and Teams are called with `Get-*` cmdlets only.
 
-**Graph (delegated).** The run requests 24 read scopes (`Get-TPGraphScopeList` in
+**Graph (delegated).** The run requests 26 read scopes (`Get-TPGraphScopeList` in
 `Lib/Connect-TPServices.ps1`, listed in `docs/agent/collection-and-evaluation.md#graph-scopes`).
 A delegated read is limited twice: by the scopes the tenant consented to, and by the signed-in
 account's directory role.
 
 - [ ] Consent once, as a Global Administrator or Privileged Role Administrator:
       `.\Grant-TPGraphConsent.ps1 -TenantDomain <tenant>.onmicrosoft.com`. Exit code 0 means every
-      scope is granted. Exit code 3 means some are still missing, and the script names them. Three
+      scope is granted. Exit code 3 means some are still missing, and the script names them. Five
       scopes are newer than older consents and need this re-consent: `AccessReview.Read.All`
-      (AAD-8.2), `IdentityRiskyServicePrincipal.Read.All` (AAD-11.3) and
-      `AttackSimulation.Read.All` (DEF-4.6).
+      (AAD-8.2), `IdentityRiskyServicePrincipal.Read.All` (AAD-11.3),
+      `AttackSimulation.Read.All` (DEF-4.6), `RoleManagementAlert.Read.Directory` (AAD-8.1) and
+      `CustomDetection.Read.All` (AAD-10.3). The signed-in account also needs a role that can read
+      the PIM alerts and the Defender XDR custom detection rules: Security Reader or Global Reader.
+- [ ] Optional, for the Microsoft Sentinel and Azure Monitor alert rules (AAD-10.3) and the
+      Sentinel Microsoft 365 data connector (PVW-3.1): an Owner or User Access Administrator
+      creates the custom Azure role in `Onboard/TenantPosture-AzureMonitoringReader.json` and
+      assigns it to the signed-in account on the subscriptions to read
+      (`docs/prerequisites/permissions.md`). This is an Azure role, not a Graph scope; the tool
+      never creates or assigns it. Without it PVW-3.1, and AAD-10.3 unless a Defender XDR rule
+      already names every account, report Azure as not visible and name the role; `-SkipAzure` skips the read. The points to confirm on the first run are in
+      `docs/TP-LIVE-VALIDATION.md`.
 - [ ] During the run, the Graph line prints "Graph permissions not granted in this tenant: ..."
       and "Not assessed until consented: <controls>" for anything still missing. Those controls
       are not assessed. They are neither passes nor failures.
@@ -181,7 +191,9 @@ What to look for:
 - [ ] **Exceptions.** Each entry is a read that failed. Match each one to a coverage line or a
       section. An exception with no matching "not assessed" finding is worth an issue.
 - [ ] **Coverage.** `Failed` or `Partial` on a collector that was attempted makes the evidence
-      incomplete. `Skipped` is a `-Skip` flag and counts toward neither.
+      incomplete. `Skipped` is a `-Skip` flag and counts toward neither. On an interactive run,
+      `DefenderEndpoint-Devices` reads `NotCollected` with section `Machines` `NotRun` (reason
+      `SignInMode`): expected, and context on INT-2.1 only.
 - [ ] **SectionStatus.** Any `Failed`, `NotRun` or `Truncated` section means an empty list from that
       section is not "found nothing" (principle 1). The controls that read it must be not assessed,
       never Satisfied.

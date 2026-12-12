@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.PowerShellLifecycle.Tests.ps1
 #
@@ -75,13 +75,13 @@ Describe 'Get-TPPowerShellSupportStatus' {
 
 Describe 'PowerShell lifecycle warning is wired in, as a warning' {
     It 'is called by the entry point (full run and distribution-list scan), the installer and the health check' {
-        $ep = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+        $ep = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         ([regex]::Matches($ep, 'Get-TPPowerShellSupportStatus')).Count | Should -BeGreaterOrEqual 2
         Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Install-TPPrerequisites.ps1') -Raw | Should -Match 'Get-TPPowerShellSupportStatus'
         Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPModuleHealth.ps1') -Raw | Should -Match 'PowerShellSupport\s*=\s*\$psSupport'
     }
     It 'never exits the run on the lifecycle status' {
-        $ep = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+        $ep = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         $ep | Should -Not -Match 'psSupport[^\r\n]*exit'
     }
 }

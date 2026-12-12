@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Test-TPSignatureStatus.ps1
 # Returns Authenticode signature status for a path. Wraps Get-AuthenticodeSignature

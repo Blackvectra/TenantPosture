@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -295,7 +295,7 @@ Describe 'NRG baseline plan — catalog and entry point integrity' {
         # Microsoft 365 v7.0.0 collaboration evaluator (SPO-5.x); both are scanned.
         $script:SpoSrc = (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Evaluators/Test-TPControlSharePoint.ps1') -Raw) + "`n" +
                          (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Evaluators/Test-TPControlCollabCis.ps1') -Raw)
-        $script:Entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+        $script:Entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         $script:Wrapper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1') -Raw
         $script:Lib = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Get-TPBaselinePlan.ps1') -Raw
     }
@@ -334,6 +334,27 @@ Describe 'NRG baseline plan — catalog and entry point integrity' {
         @(Get-TPWorkloadSkipMap).Count | Should -Be ([regex]::Matches($script:Entry, '@\{ On = \$Skip\w+;\s+Flag = ')).Count
     }
 
+    # The standalone plan reads each skip flag by name (Get-Variable -Name $sf.Flag)
+    # under ErrorActionPreference Stop, so a map flag that is not one of its
+    # parameters stops the script before it prints anything (it did for
+    # -SkipSignInEvidence). Get-Command parses the script without running it.
+    It 'every Get-TPWorkloadSkipMap flag is a switch of the standalone Get-TPBaselinePlan.ps1' {
+        $params = (Get-Command -Name (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1')).Parameters
+        foreach ($sf in Get-TPWorkloadSkipMap) {
+            $params.ContainsKey($sf.Flag) | Should -BeTrue -Because "Get-TPBaselinePlan.ps1 reads `$$($sf.Flag) by name"
+            $params[$sf.Flag].ParameterType | Should -Be ([switch])
+        }
+    }
+
+    It 'the standalone Get-TPBaselinePlan.ps1 runs to the end and writes the plan (was: stopped on the missing SkipSignInEvidence variable)' {
+        $out = Join-Path $TestDrive 'plan.json'
+        $log = & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1') -BaselineTier Standard -OutputPath $out 2>&1 | Out-String
+        $LASTEXITCODE | Should -Be 0 -Because $log
+        Test-Path -LiteralPath $out | Should -BeTrue -Because $log
+        $plan = Get-Content -LiteralPath $out -Raw | ConvertFrom-Json -Depth 20
+        @($plan.Controls).Count | Should -BeGreaterThan 0
+    }
+
     It 'the standalone entry point and the library connect to nothing' {
         foreach ($src in @($script:Wrapper, $script:Lib)) {
             foreach ($forbidden in 'Invoke-TPGraphRequest', 'graph\.microsoft', 'Invoke-RestMethod', 'Invoke-WebRequest',
@@ -342,7 +363,10 @@ Describe 'NRG baseline plan — catalog and entry point integrity' {
                 $src | Should -Not -Match $forbidden -Because "the baseline plan must not $forbidden"
             }
         }
-        $script:Wrapper | Should -Match "Import-Module \(Join-Path \`$scriptDir 'TenantPosture\.psm1'\)"
+        # The loader (TenantPosture.psm1), not the manifest and its Graph RequiredModules, through
+        # the shared entry helper's -Loader switch.
+        $script:Wrapper | Should -Match 'Import-TPEntryModule -ScriptDir \$scriptDir -ProfileName ''\'' -Loader'
+        $script:Wrapper | Should -Not -Match '(?m)^\s*(\$\w+\s*=\s*)?Import-Module\b'
     }
 
     It 'the entry point computes the plan before connecting and the comparison after the compliance view' {
@@ -408,7 +432,7 @@ Describe 'Per-client collector flags (clients.json Collectors block)' {
     }
 
     It 'the entry point, the batch runner and the standalone plan all read the Collectors block' {
-        ((& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)) | Should -Match 'Get-TPClientCollectorFlags -ClientRecord \$clientRec'
+        (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw) | Should -Match 'Get-TPClientCollectorFlags -ClientRecord \$clientRec'
         (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPBatchAssessment.ps1') -Raw) | Should -Match "Collectors\.SharePointShell\) \{ \`$params\['IncludeSharePointShell'\] = \`$true \}"
         (Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Get-TPBaselinePlan.ps1') -Raw) | Should -Match 'Get-TPClientCollectorFlags -ClientRecord \$clientRec'
     }

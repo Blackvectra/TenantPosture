@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Repair-TPModuleHealth.ps1
 # Dependencies: PowerShellGet / PSResourceGet (Uninstall-PSResource or

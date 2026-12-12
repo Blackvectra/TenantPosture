@@ -297,7 +297,7 @@
       "Current": "MS.AAD.7.7v1",
       "Relation": "Manual",
       "RequirementStrength": "SHALL",
-      "Note": "NRG cannot read PIM alert configuration; the control is manual."
+      "Note": "NRG reads whether four PIM security alerts are enabled (beta roleManagementAlerts); whether that matches this policy's requirement has not been reviewed, so the relation stays Manual."
     },
     {
       "Control": "AAD-9.1",
@@ -836,7 +836,7 @@
       "Current": "MS.SECURITYSUITE.4.2v1",
       "Relation": "Manual",
       "RequirementStrength": "SHOULD",
-      "Note": "SIEM export is not readable from Microsoft 365; the NRG control is manual."
+      "Note": "The NRG control credits the Microsoft Sentinel Microsoft 365 (Office365) data connector read through Azure Resource Manager; export to any other SIEM is not readable, so without that connector it is manual review."
     },
     {
       "Control": "PVW-4.1",

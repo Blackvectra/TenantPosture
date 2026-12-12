@@ -6,7 +6,7 @@ The **Email Account Assessment** is a focused variant of the TenantPosture tool 
 
 | Scenario | Tool |
 |---|---|
-| Tenant-wide posture (CIS, SCuBA, NIST, CMMC) | `Invoke-TPAssessment.ps1` (admin scope, 21 Graph scopes) |
+| Tenant-wide posture (CIS, SCuBA, NIST, CMMC) | `Invoke-TPAssessment.ps1` (admin scope; the delegated Graph scopes are listed in `Get-TPGraphScopeList`, `Lib/Connect-TPServices.ps1`) |
 | Monthly recurring deliverable | `Invoke-TPAssessment.ps1 -MonthlyReport` |
 | **Suspect compromise, don't yet know which user(s)** | **`Invoke-TPSignInTriage.ps1` — admin-scope sign-in triage** |
 | **Compromised user account already known** | **`Invoke-TPEmailAssessment.ps1` — per-user mailbox IR** |

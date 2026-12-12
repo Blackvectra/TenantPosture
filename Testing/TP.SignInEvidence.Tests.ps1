@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.SignInEvidence.Tests.ps1
 # TenantPosture
@@ -209,7 +209,7 @@ return @{ value = @() }
             (Judge 'SingleFactorSuccess' 'AllUsers' @{ 'AAD-SignInEvidence' = $r }).State | Should -Be 'Effective'
         }
         It 'the entry point skips the collector with -SkipSignInEvidence, records the skip, and hands the collector a progress line' {
-            $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+            $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
             $entry | Should -Match '\[switch\] \$SkipSignInEvidence'
             $entry | Should -Match "if \(-not \`$SkipSignInEvidence\) \{\s+Invoke-TPCollectorStep 'Sign-in evidence \(30 days\)'"
             $entry | Should -Match "@\{ On = \`$SkipSignInEvidence; Flag = '-SkipSignInEvidence'; Keys = @\('AAD-SignInEvidence'\) \}"
@@ -396,8 +396,7 @@ return @{ value = @() }
 
         BeforeAll {
             $script:AssessPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
-            # The entry script with its phase functions expanded in place.
-            $script:AssessText = & (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot
+            $script:AssessText = Get-Content -LiteralPath $script:AssessPath -Raw
         }
 
         It 'Invoke-TPAssessment takes -SignInEvidenceBudgetMinutes as an int from 1 to 120' {

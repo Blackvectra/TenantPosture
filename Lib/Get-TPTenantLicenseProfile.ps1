@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Get-TPTenantLicenseProfile.ps1  (v4.6.2)
 #

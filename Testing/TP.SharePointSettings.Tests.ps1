@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.SharePointSettings.Tests.ps1
 # TenantPosture
@@ -95,6 +95,17 @@ Describe 'SharePoint settings are read for the control that names them' {
             (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{ SharingCapability = 'externalUserSharingOnly' } @{ RequireAnonymousLinksExpireInDays = 0 }).State | Should -Be 'NotApplicable'
             (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 0 }).State | Should -Be 'Gap'
         }
+        # CISA SCuBA MS.SHAREPOINT.3.1v1: "Expiration days for Anyone links SHALL
+        # be set to 30 days or less" (mapped Equivalent in Config/scuba-alignment.json).
+        It 'SPO-2.2 passes 1 to 30 days; a longer finite expiry is Partial, never a pass (was: up to 730 passed)' {
+            (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 30 }).State | Should -Be 'Satisfied'
+            (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 7 }).State  | Should -Be 'Satisfied'
+            foreach ($d in 31, 365, 730) {
+                $f = Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = $d }
+                $f.State        | Should -Be 'Partial' -Because "$d days"
+                $f.CurrentValue | Should -Be "RequireAnonymousLinksExpireInDays = $d"
+            }
+        }
     }
 
     Context 'sync restriction and reauthentication read the switch that governs them' {
@@ -127,7 +138,7 @@ Describe 'SharePoint settings are read for the control that names them' {
             # Microsoft: in PowerShell 7 the module "must" be imported with
             # -UseWindowsPowerShell, which starts powershell.exe. MSP machines
             # can block that with an ASR rule, so it is opt-in.
-            $entry = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+            $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
             $entry | Should -Match '\[switch\] \$IncludeSharePointShell'
             $entry | Should -Match "if \(-not \`$IncludeSharePointShell -or \`$SkipSharePoint\) \{ \`$connectParams\['SkipSharePoint'\] = \`$true \}"
             $connect = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Connect-TPServices.ps1') -Raw

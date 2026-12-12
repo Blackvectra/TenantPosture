@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Publish-TPMonthlyReport.ps1  (v4.11.1)
 #

@@ -7,11 +7,11 @@
 
 ## Introduction
 
-This baseline lists the 28 Microsoft Teams controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
+This baseline lists the 30 Microsoft Teams controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
 
 This file is generated from `Config/controls.json`, which is the single source of truth for control IDs, titles, severities, remediation and framework citations. Do not edit it by hand — change the control definition and regenerate, or the two will disagree. `Testing/*.BaselineDocs.Tests.ps1` fails the build if they do.
 
-**Severity breakdown:** 5 High · 15 Medium · 8 Low
+**Severity breakdown:** 5 High · 15 Medium · 10 Low
 
 ---
 
@@ -203,6 +203,36 @@ Set-CsTeamsClientConfiguration -AllowGuestUser $false, or configure guest invita
 
 ---
 
+### TMS-1.7 — Anonymous Users Cannot Interact with Meeting Apps
+
+**Severity:** Low  |  **Category:** Collaboration  |  **Automated:** Yes
+
+**License required:** Included (M365 Business Standard+)
+
+**Description:**
+Anonymous meeting participants cannot interact with apps in Teams meetings (DisableAppInteractionForAnonymousUsers on the tenant-wide meeting configuration).
+
+**Business risk:**
+Anonymous participants are not signed in and cannot be identified. By default they can interact with any app already in a meeting that the Global app permission policy allows, exposing app content and actions to people the organization cannot hold accountable.
+
+**Remediation:**
+Set-CsTeamsMeetingConfiguration -Identity Global -DisableAppInteractionForAnonymousUsers $true (Teams admin center: Meetings > Meeting settings > Participants > Anonymous users can interact with apps in meetings: Off).
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-3 |
+| CIS Controls v8.1 | 4.1 |
+| CMMC 2.0 | AC.L1-3.1.2 |
+| ISO/IEC 27001:2022 | A.5.15 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.312(a)(1) |
+| PCI DSS | Req 7.2.1 |
+| MITRE ATT&CK | T1078 |
+
+---
+
 ### TMS-2.1 — Skype Consumer Contact Disabled
 
 **Severity:** Medium  |  **Category:** Collaboration  |  **Automated:** Yes
@@ -341,13 +371,13 @@ External participants cannot initiate or control meeting cloud recordings.
 External participants recording meetings capture confidential discussions with no internal awareness or consent controls.
 
 **Remediation:**
-Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls $false for externally-scoped policies
+None required: there is no tenant setting for this, because Teams does not let guests or external participants start a meeting recording (third-party compliance recording aside). To limit who in your organization can record meetings, set Set-CsTeamsMeetingPolicy -AllowCloudRecording $false on the policies of users who must not record.
 
 **Framework mappings:**
 
 | Framework | Reference |
 |---|---|
-| NIST SP 800-53 Rev 5 | AU-9 |
+| NIST SP 800-53 Rev 5 | AC-3 |
 | CIS Controls v8.1 | 4.1 |
 | CMMC 2.0 | AU.L2-3.3.8 |
 | ISO/IEC 27001:2022 | A.8.10, A.8.12 |
@@ -365,13 +395,13 @@ Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls $false for externally-scop
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Channel meeting scheduling that invites all channel members is restricted or requires deliberate selection.
+A channel meeting reaches every member of the team, guests included. The assessment reads AllowChannelMeetingScheduling in every meeting policy in force and counts the guest members of each Teams-enabled Microsoft 365 group. Scheduling off in every policy in force passes; scheduling on with no guest member in any team read to its last page passes; scheduling on while at least one team has a guest member is a Gap; when guest membership was not read, was cut off at the cap or was partly refused, the control is not assessed unless a guest was found. Teams whose group lacks the Team provisioning value (some unused old teams) and the members of private and shared channels are not read.
 
 **Business risk:**
 Channel meetings can inadvertently include all members — including external guests — in sensitive meeting invites.
 
 **Remediation:**
-Review AllowChannelMeetingScheduling in meeting policy — restrict if channels have broad guest membership.
+Review the teams the finding names as having guest members (Get-TeamUser -GroupId <team id> returns each member's Role). Remove guests who no longer need access, or assign the people who schedule meetings in those teams a meeting policy with Set-CsTeamsMeetingPolicy -AllowChannelMeetingScheduling $false.
 
 **Framework mappings:**
 
@@ -575,6 +605,36 @@ Purview > DLP > Create policy targeting Teams with sensitive info types to restr
 
 ---
 
+### TMS-3.5 — External Meeting Content Sharing Restricted
+
+**Severity:** Low  |  **Category:** Collaboration  |  **Automated:** Yes
+
+**License required:** Teams Premium (add-on)
+
+**Description:**
+Users can share content only in external meetings hosted by trusted organizations and guests, or not at all (ContentSharingInExternalMeetings = EnabledForTrustedOrgs or Disabled in every meeting policy in force).
+
+**Business risk:**
+By default users can present their screen or apps in meetings any organization hosts, so sensitive content can be shown to an untrusted organization's meeting, where it can be recorded or captured outside the tenant's control.
+
+**Remediation:**
+Set-CsTeamsMeetingPolicy -Identity <policy name> -ContentSharingInExternalMeetings EnabledForTrustedOrgs (or Disabled) on every meeting policy in force. The setting applies to users with a Teams Premium license, and does not stop a user who joins an external meeting anonymously without signing in.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-4 |
+| CIS Controls v8.1 | 3.3 |
+| CMMC 2.0 | AC.L2-3.1.3 |
+| ISO/IEC 27001:2022 | A.8.12 |
+| SOC 2 | C1.1 |
+| HIPAA | §164.312(e)(1) |
+| PCI DSS | Req 3.4 |
+| MITRE ATT&CK | T1567 |
+
+---
+
 ### TMS-4.1 — Meeting Recording Expiration Configured
 
 **Severity:** Medium  |  **Category:** Collaboration  |  **Automated:** Yes
@@ -706,7 +766,7 @@ Set-CsTeamsEventsPolicy -Identity Global -EventAccessType EveryoneInCompanyExclu
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Unmanaged (personal or free) Teams accounts cannot search for users in the organization or start a chat or meeting with them: AllowTeamsConsumerInbound is False, communication with unmanaged accounts is off entirely, or the Global external access policy sets EnableTeamsConsumerInbound to False.
+Unmanaged (personal or free) Teams accounts cannot search for users in the organization or start a chat or meeting with them: AllowTeamsConsumerInbound is False, communication with unmanaged accounts is off entirely, or every external access policy in force (Global and each assigned to a user or group) sets EnableTeamsConsumerInbound to False.
 
 **Business risk:**
 Unmanaged Teams accounts take minutes to create and carry no accountability. Letting them start conversations hands phishing, malware delivery (DarkGate) and social engineering (Midnight Blizzard) a direct channel to staff outside email filtering.
@@ -768,7 +828,7 @@ Set-CsTenantFederationConfiguration -ExternalAccessWithTrialTenants Blocked (Mic
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-The Global meeting policy sets the default "Who can present" to only organizers and co-organizers (DesignatedPresenterRoleMode = OrganizerOnlyUserOverride); everyone else joins as an attendee unless the organizer changes it.
+Every meeting policy in force (Global and each assigned to a user or group) sets the default "Who can present" to only organizers and co-organizers (DesignatedPresenterRoleMode = OrganizerOnlyUserOverride); everyone else joins as an attendee unless the organizer changes it.
 
 **Business risk:**
 When everyone joins as a presenter, any participant, including an external or anonymous one, can take over the screen and share malicious content, links or confidential material with the whole meeting.
@@ -799,7 +859,7 @@ Set-CsTeamsMeetingPolicy -Identity Global -DesignatedPresenterRoleMode Organizer
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Users cannot read or send chat in meetings hosted by organizations the tenant has no trusted relationship with (Global meeting policy AllowExternalNonTrustedMeetingChat = False).
+Users cannot read or send chat in meetings hosted by organizations the tenant has no trusted relationship with (AllowExternalNonTrustedMeetingChat = False in every meeting policy in force: Global and each assigned to a user or group).
 
 **Business risk:**
 Chat in an untrusted organization's meeting carries links and files from unknown senders to staff outside email filtering, a route for phishing and malware.
@@ -861,7 +921,7 @@ Set-CsTeamsMeetingPolicy -Identity Global -AllowCloudRecording $false, and grant
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Users can report a suspicious Teams message (Global messaging policy AllowSecurityEndUserReporting = True), and the user reported settings keep reports in the organization: Teams reports go to the reporting mailbox only (ReportChatMessageEnabled = False, ReportChatMessageToCustomizedAddressEnabled = True) and junk, not-junk and phishing reports go to a named reporting mailbox.
+Users can report a suspicious Teams message (AllowSecurityEndUserReporting = True in every messaging policy in force: Global and each assigned to a user or group), and the user reported settings keep reports in the organization: Teams reports go to the reporting mailbox only (ReportChatMessageEnabled = False, ReportChatMessageToCustomizedAddressEnabled = True) and junk, not-junk and phishing reports go to a named reporting mailbox.
 
 **Business risk:**
 Without a reporting path, a malicious Teams message a user recognizes never reaches the security team, and reports sent only to Microsoft are not visible to the people who must respond.

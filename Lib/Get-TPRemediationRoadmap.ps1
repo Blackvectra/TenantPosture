@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Get-TPRemediationRoadmap.ps1
 # Dependencies: Get-TPCoverageScore, Get-TPObjectField, Get-TPControlDefinitions

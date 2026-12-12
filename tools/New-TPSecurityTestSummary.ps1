@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Writes the security test summary for TenantPosture's own attack surface,

@@ -11,10 +11,10 @@
 
 
 ### PowerShell Version
-PowerShell **7.6 or later** (the MSI build) is required: the manifest's `PowerShellVersion` is 7.6 and every file has `#Requires -Version 7.6`, so an older PowerShell stops before anything runs, the offline tools included. 7.6 is the only PowerShell line Microsoft still supports (7.4 and 7.5 ended on 2026-11-10) and the one CI tests. Upgrade with `winget install --id Microsoft.PowerShell --source winget`.
+PowerShell 7.0 or later loads the module (every file has `#Requires -Version 7.0`); Exchange Online and Purview sessions need **7.4 or later**, because the ExchangeOnlineManagement versions the tool supports do (`Get-TPExoModuleFloor` in `Lib/Get-TPModuleInstallScope.ps1`).
 
 ```powershell
-$PSVersionTable.PSVersion   # 7.6 or later
+$PSVersionTable.PSVersion   # 7.4 or later for a full assessment
 ```
 
 ### Required Modules
@@ -30,14 +30,14 @@ The ranges it enforces (source of truth: `TenantPosture.psd1` `RequiredModules`,
 | Module | Supported versions | Notes |
 |---|---|---|
 | Microsoft.Graph.Authentication | 2.20.0 to 2.99.99 | Required by the module manifest. |
-| ExchangeOnlineManagement | 3.10.0 or later | PowerShell 7.6 needs 3.10.0 or later (`Get-TPExoModuleFloor`); 3.9.x fails inside `Connect-ExchangeOnline` there, and the preflight reports it as an error. The manifest's own range is 3.7.2 to 3.99.99 (3.7.2 added `-DisableWAM`), lower so a too-old module is reported by the preflight and the installer rather than refused at import. |
-| MicrosoftTeams | 5.0.0 or later | Optional: the Teams collector skips when it is missing. |
+| ExchangeOnlineManagement | 3.7.2 to 3.9.x on PowerShell 7.4 and 7.5; 3.10.0 or later on PowerShell 7.6 or later | 3.7.2 is the floor (it added `-DisableWAM`). The manifest requires 3.7.2 to 3.99.99; the ceiling follows the PowerShell in use. |
+| MicrosoftTeams | 5.0.0 or later (6.9.0 or later to read per-user policy assignments) | Optional: the Teams collector skips when it is missing. Before 6.9.0, `Get-CsOnlineUser -Properties` fails, so a Teams control whose Global policy passes is not assessed when another policy that exists falls short. |
 | Microsoft.Online.SharePoint.PowerShell | any | Optional, only for `-IncludeSharePointShell`; SharePoint is otherwise read through Graph. |
 
 Power Platform needs no module (the assessment signs in to its admin API in-process). To install one module by hand, give the range, for example:
 
 ```powershell
-Install-PSResource -Name ExchangeOnlineManagement -Version '[3.10.0,3.99.99]' -TrustRepository
+Install-PSResource -Name ExchangeOnlineManagement -Version '[3.7.2,3.9.99]' -TrustRepository
 ```
 
 > **Integrity.** Neither `Install-PSResource` nor `Install-Module` verifies a package hash against an independent record; integrity of a PSGallery package rests on the gallery's TLS and the publisher's Authenticode signature on the module, which `Get-AuthenticodeSignature` can check after install. CI installs its tools only through `tools/Install-TPPinnedModule.ps1`, which checks a SHA-256 from `tools/pinned-modules.psd1`.
@@ -54,6 +54,9 @@ SharePoint Administrator (read-only)
 
 **Teams:**  
 Teams Administrator (read-only)
+
+**Azure (optional):**  
+The custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the client's subscriptions, for AAD-10.3 and PVW-3.1; an Owner or User Access Administrator creates and assigns it ([permissions](docs/prerequisites/permissions.md#azure-resource-manager-azure-rbac-role-optional)). `-SkipAzure` skips the read.
 
 ---
 
@@ -175,7 +178,7 @@ For GDAP batch runs: verify the GDAP relationship is active in Partner Center an
 
 **PIM controls show NotApplicable**
 
-Expected for tenants without Entra ID P2 licensing. The PIM collector probes for P2 availability and sets `PIMAvailable = $false` — evaluators surface this as NotApplicable rather than a gap.
+Expected for tenants without Entra ID P2 licensing. The PIM collector probes for P2 availability and sets `PIMAvailable = $false` — evaluators surface this as NotApplicable rather than a gap. If the probe fails some other way (not the 403 or 404 that means no P2), the controls say PIM availability was not read rather than naming P2. On a P2 tenant, AAD-8.1 and AAD-8.2 are also not assessed until the tenant consents to `RoleManagementAlert.Read.Directory` and `AccessReview.Read.All` (`Grant-TPGraphConsent.ps1`), and AAD-8.1 until a delegated sign-in holds Security Reader or Global Reader. The finding names which.
 
 ---
 

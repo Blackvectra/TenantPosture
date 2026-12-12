@@ -140,12 +140,6 @@
       "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectPurview on every DLP policy row (whether EnforcementPlanes was returned); the default $false takes the not-assessed path (a policy with the Applications workload or a Copilot name is held as unconfirmed, and PPL-3.2 reports NotApplicable rather than Gap; a policy counts as Copilot-scoped only when its EnforcementPlanes name CopilotExperiences, whatever this flag says)."
     },
     {
-      "Path": "Evaluators/Test-TPControlCopilot.ps1",
-      "Text": "if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels') -and (Get-TPObjectField -Item $d -Key 'LabelsRead' -Default $false) -ne $true) {",
-      "Count": 1,
-      "Reason": "Reviewed 2026-11-30: tool-internal completion flag set by Invoke-TPCollectM365Copilot only when the Graph sensitivity-label fallback succeeds; the default $false takes the not-assessed path (PPL-3.1 NotApplicable, 'sensitivity labels were not collected', unless the Purview SensitivityLabels section was collected)."
-    },
-    {
       "Path": "Evaluators/Test-TPControlCopilotStudio.ps1",
       "Text": "$managed = @($all | Where-Object { (Get-TPObjectField -Item $_ -Key 'IsManaged' -Default $false) -eq $true })",
       "Count": 1,

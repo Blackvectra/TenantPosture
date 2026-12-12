@@ -11,6 +11,7 @@
       "SkipSharePoint":    false,
       "SkipIntune":        false,
       "SkipPowerPlatform": false,
+      "SkipAzure":         false,
       "SkipDNS":           false,
       "Notes":             "Sample entry. Replace with real client data before running.",
       "Active":            false
@@ -26,6 +27,7 @@
       "SkipSharePoint":    false,
       "SkipIntune":        false,
       "SkipPowerPlatform": true,
+      "SkipAzure":         false,
       "SkipDNS":           false,
       "Notes":             "Sample entry showing Skip flags for a Business Standard tenant. Replace with real client data before running.",
       "Active":            false
@@ -41,6 +43,7 @@
       "SkipSharePoint":    false,
       "SkipIntune":        false,
       "SkipPowerPlatform": false,
+      "SkipAzure":         false,
       "SkipDNS":           false,
       "Notes":             "Sample entry. Replace with real client data before running.",
       "Active":            false

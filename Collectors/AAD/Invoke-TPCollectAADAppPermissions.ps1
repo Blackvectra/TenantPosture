@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Invoke-TPCollectAADAppPermissions.ps1
 # Dependencies: Invoke-TPGraphRequest, Set-TPRawData, Get-TPNestedProperty,
@@ -54,6 +54,8 @@ function Invoke-TPCollectAADAppPermissions {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'AAD-AppPermissions'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = [ordered]@{
             # Per-resource collection outcome: NotRun / Collected / Failed.

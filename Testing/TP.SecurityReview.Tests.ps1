@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.SecurityReview.Tests.ps1
 #
@@ -186,7 +186,7 @@ Describe 'PDF and the standalone script' {
 
 Describe 'Entry point wiring' {
     It 'publishes the review with -SecurityReview, prints it with -Pdf, and shadows no parameter' {
-        $text = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+        $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         $text | Should -Match '\[switch\] \$SecurityReview'
         $text | Should -Match 'Publish-TPSecurityReviewReport -Model \$reviewModel .*-Pdf:\$Pdf'
         $text | Should -Not -Match '(?m)^\s*\$securityReview\s*='

@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Get-TPApplyPolicyName.ps1
 # Purpose: the one definition of the display-name prefixes owned by the Apply

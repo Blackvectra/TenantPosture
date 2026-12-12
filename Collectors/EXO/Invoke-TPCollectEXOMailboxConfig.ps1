@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Invoke-TPCollectEXOMailboxConfig.ps1  (v4.5.5)
 # Collects Exchange Online transport, mailbox audit, SMTP AUTH, and accepted domain data,
@@ -16,6 +16,8 @@ function Invoke-TPCollectEXOMailboxConfig {
     [CmdletBinding()] param()
 
     $result = @{
+        CollectorId = 'EXO-MailboxConfig'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             TransportConfig          = $null
@@ -504,7 +506,10 @@ function Invoke-TPCollectEXOMailboxConfig {
 
         $result.Success = $true
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'EXO-MailboxConfig' -Status 'Collected'
+            # From the sections, never a literal Collected: Success is true even
+            # when every section failed (each has its own try/catch).
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            Register-TPCoverage -Family 'EXO-MailboxConfig' -Status $cov.Status -Note $cov.Note
         }
 
     } catch {

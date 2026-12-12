@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Test-TPControlDefender.ps1  (v4.5.5)
 # Evaluates Defender for Office 365 controls.
@@ -233,6 +233,9 @@ function Test-TPControlDefender {
     $saForce = if ($sa -and $sa.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $sa -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $sa -Key 'Rules') -RulePolicyKey 'SafeAttachmentPolicy' -PresetKind 'ATP') } else { @() }
     $slForce = if ($sl -and $sl.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $sl -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $sl -Key 'Rules') -RulePolicyKey 'SafeLinksPolicy' -PresetKind 'ATP') } else { @() }
     $apForce = if ($ap -and $ap.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'EOP') } else { @() }
+    # The phishing threshold is a Defender for Office 365 setting: the preset whose ATP rule is on governs
+    # it, which may cover other recipients than the EOP rule (Learn, "Preset security policies").
+    $apForceAtp = if ($ap -and $ap.Available) { @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP') } else { @() }
     $f = { param($p, $k, $d = $null) Get-TPObjectField -Item $p -Key $k -Default $d }
 
     # ── DEF-1.1 Safe Attachments with Block ──────────────────────────────
@@ -304,8 +307,10 @@ function Test-TPControlDefender {
             -PassDetail 'Sender DMARC p=reject / p=quarantine is honored.' -FailDetail 'Sender DMARC policies are not honored for these recipients.' -RequiredValue 'HonorDmarcPolicy = True'
     }
     if (& $apGate 'DEF-1.5') {
-        Add-TPPolicySetFinding -ControlId 'DEF-1.5' -Control (Get-TPControlById -ControlId 'DEF-1.5') -FrameworkIds (Get-TPFrameworkCitations -ControlId 'DEF-1.5') -Policies $apForce `
-            -Pass { [int](& $f $_ 'PhishThresholdLevel' 1) -ge 3 } -Value { "PhishThresholdLevel=$(& $f $_ 'PhishThresholdLevel' 1)" } `
+        Add-TPPolicySetFinding -ControlId 'DEF-1.5' -Control (Get-TPControlById -ControlId 'DEF-1.5') -FrameworkIds (Get-TPFrameworkCitations -ControlId 'DEF-1.5') -Policies $apForceAtp `
+            -Pass { $t = & $f $_ 'PhishThresholdLevel' $null; if ($null -eq $t -or "$t" -eq '') { $null } else { [int]$t -ge 3 } } `
+            -Unread { param($p) if ($null -eq (& $f $p 'PhishThresholdLevel' $null) -or "$(& $f $p 'PhishThresholdLevel' '')" -eq '') { 'PhishThresholdLevel' } } `
+            -Value { "PhishThresholdLevel=$(& $f $_ 'PhishThresholdLevel' '?')" } `
             -PassDetail 'Phishing threshold is 3 (More aggressive) or higher.' -FailDetail 'Phishing threshold is below 3 (More aggressive) for these recipients; CIS Microsoft 365 Foundations v7.0.0 2.1.7 requires at least 3, the level of Microsoft''s Standard preset (Strict uses 4).' -RequiredValue 'PhishThresholdLevel >= 3'
     }
     if (& $apGate 'DEF-1.6') {
@@ -405,16 +410,14 @@ function Test-TPControlDefenderPresetPolicies {
         # all empty there are no recipient restrictions: it applies to everyone. That reading is only safe
         # when the collector demonstrably read the exception fields (current results carry them); an older
         # result lacking them cannot tell "empty" from "not read", so scope stays not established.
-        $shaped = @($rules | Where-Object {
-            $r0 = $_
-            if ($r0 -is [System.Collections.IDictionary]) { $r0.Contains('ExceptIfSentToMemberOf') } else { $null -ne $r0.PSObject.Properties['ExceptIfSentToMemberOf'] } }).Count -eq $rules.Count
+        $shaped = @($rules | Where-Object { Test-TPFieldPresent -Item $_ -Key 'ExceptIfSentToMemberOf' }).Count -eq $rules.Count
         if ($doms.Count -eq 0 -and $shaped) { $cands += [pscustomobject]@{ Name = $g.Name; Exclusions = $ex }; continue }
         if ($doms.Count -eq 0) { $scopeUnknown += "$($g.Name): the rule returned no recipient scope and this result predates the exclusion fields, so who it applies to is not established"; continue }
         # A rule carrying neither the exclusion fields nor the HasExceptions flag says nothing about
         # exclusions: who it applies to is not established, never "no recipient exclusions".
         $exUnread = @($rules | Where-Object {
             $r0 = $_
-            $hasFields = if ($r0 -is [System.Collections.IDictionary]) { $r0.Contains('ExceptIfSentToMemberOf') } else { $null -ne $r0.PSObject.Properties['ExceptIfSentToMemberOf'] }
+            $hasFields = Test-TPFieldPresent -Item $r0 -Key 'ExceptIfSentToMemberOf'
             -not $hasFields -and $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r0 -Key 'HasExceptions' -Default $null)) })
         if ($exUnread.Count -gt 0) { $scopeUnknown += "$($g.Name): the rule carries neither its exclusion fields nor the HasExceptions flag, so whether it excludes any recipient is not established"; continue }
         # Unread accepted domains establish nothing either way: not assessed, never a shortfall.

@@ -103,17 +103,29 @@ jobs:
           # to 127.0.0.1 by its own code; -NoBrowser skips the browser launch.
           nohup pwsh -NoProfile -Command '. ./Lib/Start-TPWebServer.ps1; Start-TPWebServer -Port 8765 -ScriptDir (Get-Location).Path -OutputRoot $env:TP_SCAN_OUTPUT -NoBrowser' > "$RUNNER_TEMP/web.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/web.pid"
+          # The GUI serves nobody without this start's launch key, which it
+          # prints in the address it starts on. Read it from the log, mask it,
+          # and send it as the cookie the first page sets (as the browser does).
+          key=''
           for _ in $(seq 1 60); do
-            if curl -fsS -o /dev/null http://127.0.0.1:8765/; then break; fi
+            key="$(grep -oE '\?key=[0-9a-f]{64}' "$RUNNER_TEMP/web.log" | head -n1 | cut -d= -f2 || true)"
+            if [ -n "$key" ] && curl -fsS -o /dev/null -H "Cookie: tp_gui_8765=${key}" http://127.0.0.1:8765/; then break; fi
             sleep 1
           done
-          if ! curl -fsS -o /dev/null http://127.0.0.1:8765/; then
+          if [ -n "$key" ]; then echo "::add-mask::${key}"; fi
+          echo "TP_GUI_KEY=${key}" >> "$GITHUB_ENV"
+          if [ -z "$key" ] || ! curl -fsS -o /dev/null -H "Cookie: tp_gui_8765=${key}" http://127.0.0.1:8765/; then
             cat "$RUNNER_TEMP/web.log"
             echo "::error title=The web GUI did not start::Nothing answered on 127.0.0.1:8765 within 60 seconds; the server log is above."
             exit 1
           fi
           # The scan is only worth running if the routes have something to serve.
-          if ! curl -fsS http://127.0.0.1:8765/api/runs | grep -q SCANTENANT; then
+          # Without the key every route is refused: the gate is on.
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/runs)" != "403" ]; then
+            echo "::error title=The launch key is not enforced::/api/runs answered a request with no key."
+            exit 1
+          fi
+          if ! curl -fsS -H "Cookie: tp_gui_8765=${key}" http://127.0.0.1:8765/api/runs | grep -q SCANTENANT; then
             echo "::error title=The run index is empty::/api/runs does not list the fixture run, so the report routes would not be scanned."
             exit 1
           fi
@@ -133,12 +145,15 @@ jobs:
           # ZAP runs as its own user inside the image; the work folder must let
           # it write the reports, and it lives in the workspace so the upload
           # step can find it.
+          # ZAP's replacer rule adds the launch-key cookie to every request it
+          # sends, so the scan reaches the routes rather than a wall of 403s.
+          replacer="-config replacer.full_list(0).description=tpkey -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=tp_gui_8765=${TP_GUI_KEY}"
           mkdir -p zap-wrk
           cp .zap/rules.tsv zap-wrk/rules.tsv
           chmod 777 zap-wrk
           set +e
           docker run --rm --network host -v "${PWD}/zap-wrk:/zap/wrk:rw" "${image}" \
-            zap-baseline.py -t http://127.0.0.1:8765 -j -m 2 -T 10 -c rules.tsv -z "-silent" \
+            zap-baseline.py -t http://127.0.0.1:8765 -j -m 2 -T 10 -c rules.tsv -z "-silent ${replacer}" \
             -r zap-report.html -J zap-report.json -w zap-report.md
           rc=$?
           set -e
@@ -206,16 +221,28 @@ jobs:
           set -euo pipefail
           nohup pwsh -NoProfile -Command '. ./Lib/Start-TPWebServer.ps1; Start-TPWebServer -Port 8765 -ScriptDir (Get-Location).Path -OutputRoot $env:TP_SCAN_OUTPUT -NoBrowser' > "$RUNNER_TEMP/web.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/web.pid"
+          # The GUI serves nobody without this start's launch key, which it
+          # prints in the address it starts on. Read it from the log, mask it,
+          # and send it as the cookie the first page sets (as the browser does).
+          key=''
           for _ in $(seq 1 60); do
-            if curl -fsS -o /dev/null http://127.0.0.1:8765/; then break; fi
+            key="$(grep -oE '\?key=[0-9a-f]{64}' "$RUNNER_TEMP/web.log" | head -n1 | cut -d= -f2 || true)"
+            if [ -n "$key" ] && curl -fsS -o /dev/null -H "Cookie: tp_gui_8765=${key}" http://127.0.0.1:8765/; then break; fi
             sleep 1
           done
-          if ! curl -fsS -o /dev/null http://127.0.0.1:8765/; then
+          if [ -n "$key" ]; then echo "::add-mask::${key}"; fi
+          echo "TP_GUI_KEY=${key}" >> "$GITHUB_ENV"
+          if [ -z "$key" ] || ! curl -fsS -o /dev/null -H "Cookie: tp_gui_8765=${key}" http://127.0.0.1:8765/; then
             cat "$RUNNER_TEMP/web.log"
             echo "::error title=The web GUI did not start::Nothing answered on 127.0.0.1:8765 within 60 seconds; the server log is above."
             exit 1
           fi
-          if ! curl -fsS http://127.0.0.1:8765/api/runs | grep -q SCANTENANT; then
+          # Without the key every route is refused: the gate is on.
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/runs)" != "403" ]; then
+            echo "::error title=The launch key is not enforced::/api/runs answered a request with no key."
+            exit 1
+          fi
+          if ! curl -fsS -H "Cookie: tp_gui_8765=${key}" http://127.0.0.1:8765/api/runs | grep -q SCANTENANT; then
             echo "::error title=Fixture not served::/api/runs did not list the fixture run, so the report routes would not be scanned."
             exit 1
           fi
@@ -226,6 +253,8 @@ jobs:
           set -euo pipefail
           image="$(awk '/^FROM /{print $2}' .github/scanners/zap/Dockerfile)"
           echo "ZAP image: ${image}"
+          # The launch-key cookie on every request (see the baseline job).
+          replacer="-config replacer.full_list(0).description=tpkey -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=tp_gui_8765=${TP_GUI_KEY}"
           mkdir -p zap-active
           cp .zap/active-scan.yaml zap-active/active-scan.yaml
           chmod 777 zap-active
@@ -233,7 +262,7 @@ jobs:
           # The plan's own exit code is not the verdict; the report is.
           set +e
           docker run --rm --network host -e TP_ZAP_OUT=/zap/wrk -v "${PWD}/zap-active:/zap/wrk:rw" "${image}" \
-            zap.sh -cmd -silent -autorun /zap/wrk/active-scan.yaml
+            zap.sh -cmd -silent ${replacer} -autorun /zap/wrk/active-scan.yaml
           rc=$?
           set -e
           echo "zap.sh -autorun exited ${rc}"

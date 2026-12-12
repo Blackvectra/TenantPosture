@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.TeamsTruth.Tests.ps1
 # Pins the Teams verdicts to what each Get-Cs* setting means (Microsoft
@@ -6,6 +6,7 @@
 # module scope. Every case produced a wrong verdict before this change.
 #
 # Data keys: Teams (Invoke-TPCollectTeams), Purview, AAD-IdentityGovernance.
+# Graph (TMS-2.6, mocked): GET /v1.0/groups (Teams-enabled) and /v1.0/groups/{id}/members.
 #
 
 Describe 'Teams controls read the setting they name' {
@@ -21,21 +22,22 @@ Describe 'Teams controls read the setting they name' {
         foreach ($n in $script:Cmds) {
             & $script:Mod { param($n) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create("param(`$Identity) `$script:TeamsObj['$n']")) } $n
         }
-        function script:Collect { param([hashtable] $Objects)
+        function script:Collect { param([hashtable] $Objects, [hashtable] $Params = @{})
             Clear-TPState
             & $script:Mod { param($o) $script:TeamsObj = $o } $Objects
-            Invoke-TPCollectTeams | Out-Null
+            Invoke-TPCollectTeams @Params | Out-Null
         }
         function script:Verdict { param([string] $Fn, [string] $Cid) & $Fn | Out-Null; @(Get-TPFindings | Where-Object { $_.ControlId -eq $Cid })[0] }
         # Microsoft defaults, as Get-Cs* returns them.
         function script:Defaults {
             @{
                 'Get-CsTenantFederationConfiguration' = [pscustomobject]@{ AllowFederatedUsers = $true; AllowTeamsConsumer = $true; AllowTeamsConsumerInbound = $true; AllowedDomains = [pscustomobject]@{}; BlockedDomains = @() }
-                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ AllowAnonymousUsersToJoinMeeting = $true; AllowAnonymousUsersToStartMeeting = $false; AutoAdmittedUsers = 'EveryoneInCompanyExcludingGuests'
+                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowAnonymousUsersToJoinMeeting = $true; AllowAnonymousUsersToStartMeeting = $false; AutoAdmittedUsers = 'EveryoneInCompanyExcludingGuests'
                     AllowExternalParticipantGiveRequestControl = $false; AllowPSTNUsersToBypassLobby = $false; NewMeetingRecordingExpirationDays = 120; AllowChannelMeetingScheduling = $true
                     AllowWatermarkForScreenSharing = $false; MeetingChatEnabledType = 'Enabled'; AllowCloudRecording = $true }
                 'Get-CsTeamsMeetingConfiguration' = [pscustomobject]@{ DisableAnonymousJoin = $false }
-                'Get-CsTeamsEventsPolicy' = [pscustomobject]@{ AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' }
+                'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true; CommunicationWithExternalOrgs = 'OrganizationDefault'; AllowedExternalDomains = @(); BlockedExternalDomains = @() }
+                'Get-CsTeamsEventsPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Enabled'; EventAccessType = 'Everyone'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'Everyone' }
                 'Get-CsTeamsClientConfiguration' = [pscustomobject]@{ AllowEmailIntoChannel = $true; AllowDropBox = $true; AllowBox = $true; AllowGoogleDrive = $true; AllowShareFile = $true; AllowEgnyte = $true; AllowGuestUser = $true }
             }
         }
@@ -104,13 +106,210 @@ Describe 'Teams controls read the setting they name' {
         $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AutoAdmittedUsers = 'Everyone'; Collect $o
         (Verdict 'Test-TPControlTeams' 'TMS-1.3').State | Should -Be 'Gap'
     }
-    It 'TMS-3.3 / TMS-3.1 / TMS-2.6 are collected and scored (were: never collected, always not assessed)' {
+    It 'TMS-3.3 / TMS-3.1 are collected and scored (were: never collected, always not assessed)' {
         $o = Defaults; Collect $o
         (Verdict 'Test-TPControlTeamsMeetingChat' 'TMS-3.3').State | Should -Be 'Gap'
         (Verdict 'Test-TPControlTeamsWatermarks' 'TMS-3.1').State | Should -Be 'Gap'
-        (Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6').State | Should -Be 'Gap'
         $o['Get-CsTeamsMeetingPolicy'].MeetingChatEnabledType = 'EnabledExceptAnonymous'; Collect $o
         (Verdict 'Test-TPControlTeamsMeetingChat' 'TMS-3.3').State | Should -Be 'Satisfied'
+    }
+    # TMS-2.6: AllowChannelMeetingScheduling decides whether a user can schedule a
+    # channel meeting (Learn, "Manage who can start instant meetings and schedule
+    # meetings"), and a channel meeting reaches every member of the team, guests
+    # included. The collector reads which teams have guest members from Graph (the
+    # held group scopes only); Graph is stood in for by a mock of
+    # Invoke-TPGraphRequest answering with the raw v1.0 shapes of List groups and
+    # List group members. A URL the scenario does not answer fails the test.
+    Context 'TMS-2.6 judges channel meeting scheduling against team guest membership' {
+        BeforeAll {
+            $script:TeamA = '11111111-1111-4111-8111-111111111111'
+            $script:TeamB = '22222222-2222-4222-8222-222222222222'
+            $script:ListUri = 'https://graph.microsoft.com/v1.0/groups?$filter=resourceProvisioningOptions/Any(x:x eq ''Team'')&$select=id,displayName&$top=999'
+            $script:MembersUri = { param([string] $Id) "https://graph.microsoft.com/v1.0/groups/$Id/members?`$select=id,userType&`$top=999" }
+            # A group as List groups returns it with $select=id,displayName.
+            function script:New-TestTeam { param([string] $Id, [string] $Name) @{ id = $Id; displayName = $Name } }
+            # A member as List group members returns it with $select=id,userType; no
+            # userType key when $Type is empty (Graph omits what it does not return).
+            function script:New-TestMember { param([string] $Type, [string] $Id = ([guid]::NewGuid().ToString())) $h = @{ '@odata.type' = '#microsoft.graph.user'; id = $Id }; if ($Type) { $h['userType'] = $Type }; $h }
+            function script:TmsVerdict { Verdict 'Test-TPControlTeamsBroadChannel' 'TMS-2.6' }
+        }
+        BeforeEach {
+            $script:GraphTeams   = @()                  # the list's value, or an HTTP status to fail with
+            $script:GraphMembers = @{}                  # team id -> members, or an HTTP status to fail with
+            $script:GraphCalls   = [System.Collections.Generic.List[string]]::new()
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                $script:GraphCalls.Add($Uri)
+                $fail = { param([int] $Code) throw [System.Net.Http.HttpRequestException]::new("Response status code does not indicate success: $Code.", $null, [System.Net.HttpStatusCode]$Code) }
+                if ($Uri -eq $script:ListUri) {
+                    if ($script:GraphTeams -is [int]) { & $fail $script:GraphTeams }
+                    return @{ value = @($script:GraphTeams) }
+                }
+                if ($Uri -match '^https://graph\.microsoft\.com/v1\.0/groups/([0-9a-f-]{36})/members\?\$select=id,userType&\$top=999$') {
+                    $id = $Matches[1]
+                    $m = $script:GraphMembers[$id]
+                    if ($m -is [int]) { & $fail $m }
+                    return @{ value = @($m) }
+                }
+                throw "unexpected Graph request in test: $Uri"
+            }
+        }
+
+        It 'channel meeting scheduling off is Satisfied, guests or not (was: advisory, never a pass)' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Guest'), (New-TestMember 'Member'))
+            $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].AllowChannelMeetingScheduling = $false; Collect $o
+            $f = TmsVerdict
+            $f.State        | Should -Be 'Satisfied'
+            $f.Detail       | Should -Match 'Channel meeting scheduling is off'
+            $f.CurrentValue | Should -Match 'Global: AllowChannelMeetingScheduling = False'
+        }
+        It 'scheduling on with a team that has guest members is a Gap naming the team and whom the policy governs (was: advisory)' {
+            $guestId = [guid]::NewGuid().ToString(); $memberId = [guid]::NewGuid().ToString()
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'), (New-TestTeam $script:TeamB 'Finance'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Guest' $guestId), (New-TestMember 'Guest'), (New-TestMember 'Member' $memberId))
+            $script:GraphMembers[$script:TeamB] = @((New-TestMember 'Member'), (New-TestMember 'Member'))
+            Collect (Defaults)
+            $f = TmsVerdict
+            $f.State    | Should -Be 'Gap'
+            $f.Severity | Should -Be 'Low'
+            $f.Detail   | Should -Match 'Guest members were found in 1 team\(s\) of the 2 team\(s\) whose member list was read: Project Apollo \(2 guest\(s\)\)\.'
+            $f.Detail   | Should -Match 'Global \(org-wide default: every user without another assignment\): AllowChannelMeetingScheduling = True'
+            $f.Detail   | Should -Not -Match 'Finance'
+            $raw = Get-TPRawData -Key 'Teams'
+            $raw.Data.SectionStatus.TeamGuestMembership | Should -Be 'Collected'
+            $gm = $raw.Data.TeamGuestMembership
+            $gm.TeamsListed | Should -Be 2; $gm.TeamsRead | Should -Be 2; $gm.TeamsWithGuests | Should -Be 1; $gm.GuestMemberships | Should -Be 2
+            # Counts and team names only: no member id leaves the collector.
+            $json = $raw | ConvertTo-Json -Depth 20
+            $json | Should -Not -Match $guestId
+            $json | Should -Not -Match $memberId
+            # The narrowest reads the held scopes allow; never /teams or /teams/{id}/members.
+            $script:GraphCalls | Should -Contain $script:ListUri
+            $script:GraphCalls | Should -Contain (& $script:MembersUri $script:TeamA)
+            @($script:GraphCalls | Where-Object { $_ -match '/teams' }).Count | Should -Be 0
+        }
+        It 'scheduling on with no guest in any team, every team read, is Satisfied, naming the teams read and the blind spot' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'), (New-TestTeam $script:TeamB 'Finance'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Member'))
+            $script:GraphMembers[$script:TeamB] = @((New-TestMember 'Member'), (New-TestMember 'Member'))
+            Collect (Defaults)
+            $f = TmsVerdict
+            $f.State        | Should -Be 'Satisfied'
+            $f.Detail       | Should -Match 'the member lists of all 2 Teams-enabled group\(s\) were read'
+            $f.Detail       | Should -Match 'AllowChannelMeetingScheduling = True'
+            $f.Detail       | Should -Match 'resourceProvisioningOptions; Microsoft documents that certain unused old teams do not have it set'
+            $f.Detail       | Should -Not -Match '(?i)no issues|\bsafe\b|compliant'
+            $f.CurrentValue | Should -Match '^0 of 2 team\(s\) read have guest members'
+        }
+        It 'scheduling on with the guest read failed is not assessed, and the reason carries the status only (was: advisory)' {
+            $script:GraphTeams = 403
+            Collect (Defaults)
+            $f = TmsVerdict
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match '^Not assessed: channel meeting scheduling is on in the meeting policy in force \(Global'
+            $f.Detail | Should -Match 'the list of teams was not read: HTTP 403'
+            (Get-TPRawData -Key 'Teams').Data.SectionStatus.TeamGuestMembership | Should -Be 'Failed'
+            $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Teams-TeamGuestMembership' })
+            $e.Count      | Should -Be 1
+            $e[0].Message | Should -BeExactly 'The list of teams was not read: HTTP 403.'
+            @($script:GraphCalls | Where-Object { $_ -eq $script:ListUri }).Count | Should -Be 1 -Because 'a 403 is never retried'
+        }
+        It 'scheduling on with the read truncated at the cap and no guest found is not assessed' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'), (New-TestTeam $script:TeamB 'Vendors'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Member'))
+            $script:GraphMembers[$script:TeamB] = @((New-TestMember 'Guest'))
+            Collect (Defaults) @{ MaxGuestTeams = 1 }
+            $f = TmsVerdict
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match '1 team\(s\) were beyond the cap of 1 teams read and were not read; no guest member was found in the 1 team\(s\) read'
+            (Get-TPRawData -Key 'Teams').Data.SectionStatus.TeamGuestMembership | Should -Be 'Truncated'
+            $script:GraphCalls | Should -Not -Contain (& $script:MembersUri $script:TeamB) -Because 'a team beyond the cap is not requested'
+        }
+        It 'scheduling on with the read truncated and guests found is a Gap' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'), (New-TestTeam $script:TeamB 'Vendors'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Guest'))
+            Collect (Defaults) @{ MaxGuestTeams = 1 }
+            $f = TmsVerdict
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Project Apollo \(1 guest\(s\)\)\. The guest read was incomplete \(1 team\(s\) were beyond the cap'
+        }
+        It 'a member read that fails for one team counts that team as unread, never as zero guests, and a 403 is not retried' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Hidden Board'), (New-TestTeam $script:TeamB 'Finance'))
+            $script:GraphMembers[$script:TeamA] = 403
+            $script:GraphMembers[$script:TeamB] = @((New-TestMember 'Member'))
+            Collect (Defaults)
+            $f = TmsVerdict
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'the member lists of 1 team\(s\) could not be read \(HTTP 403 x1\); a team refused with HTTP 403 may have hidden membership'
+            $f.Detail | Should -Match 'no guest member was found in the 1 team\(s\) read'
+            $raw = Get-TPRawData -Key 'Teams'
+            $raw.Data.SectionStatus.TeamGuestMembership | Should -Be 'Failed'
+            $raw.Data.TeamGuestMembership.TeamsFailed | Should -Be 1
+            $raw.Data.TeamGuestMembership.TeamsRead   | Should -Be 1
+            @($script:GraphCalls | Where-Object { $_ -eq (& $script:MembersUri $script:TeamA) }).Count | Should -Be 1
+            (@(Get-TPExceptions | Where-Object { $_.Source -eq 'Teams-TeamGuestMembership' })[0]).Message | Should -BeExactly "A team's member list was not read: HTTP 403."
+
+            # The same partly failed read still supports a Gap when another team has guests.
+            $script:GraphMembers[$script:TeamB] = @((New-TestMember 'Guest'))
+            Collect (Defaults)
+            $f = TmsVerdict
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Finance \(1 guest\(s\)\)\. The guest read was incomplete \(the member lists of 1 team\(s\) could not be read'
+        }
+        # The Microsoft Graph PowerShell SDK's retry handler waits out a 429 below
+        # Invoke-MgGraphRequest; a 429 that reaches the collector is one the SDK
+        # gave up on, so the team is unread and the collector adds no retry.
+        It 'a throttled member read that reaches the collector counts the team as unread, with no second retry' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'))
+            $script:GraphMembers[$script:TeamA] = 429
+            Collect (Defaults)
+            (TmsVerdict).State | Should -Be 'NotApplicable'
+            @($script:GraphCalls | Where-Object { $_ -eq (& $script:MembersUri $script:TeamA) }).Count | Should -Be 1
+            $raw = Get-TPRawData -Key 'Teams'
+            $raw.Data.SectionStatus.TeamGuestMembership | Should -Be 'Failed'
+            $raw.Data.TeamGuestMembership.TeamsFailed | Should -Be 1
+            (@(Get-TPExceptions | Where-Object { $_.Source -eq 'Teams-TeamGuestMembership' })[0]).Message | Should -BeExactly "A team's member list was not read: HTTP 429."
+        }
+        It 'a member whose userType was not returned leaves "no guests" unestablished' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Member'), (New-TestMember ''))
+            Collect (Defaults)
+            $f = TmsVerdict
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match '1 team\(s\) have a member whose userType was not returned'
+        }
+        It 'a team id that is not a GUID is never put into a URL, and the team is unread' {
+            $script:GraphTeams = @((New-TestTeam 'x/../../users' 'Odd'))
+            Collect (Defaults)
+            @($script:GraphCalls | Where-Object { $_ -match 'users' }).Count | Should -Be 0
+            (Get-TPRawData -Key 'Teams').Data.TeamGuestMembership.TeamsFailed | Should -Be 1
+            (TmsVerdict).State | Should -Be 'NotApplicable'
+        }
+        It 'the setting not returned is not assessed when a team has guests; with no guest in any team read, the setting does not matter' {
+            $script:GraphTeams = @((New-TestTeam $script:TeamA 'Project Apollo'))
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Guest'))
+            $o = Defaults; $o['Get-CsTeamsMeetingPolicy'].PSObject.Properties.Remove('AllowChannelMeetingScheduling'); Collect $o
+            $f = TmsVerdict
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'AllowChannelMeetingScheduling not returned'
+            $f.Detail | Should -Match 'Guest members were found in 1 team\(s\)'
+            $script:GraphMembers[$script:TeamA] = @((New-TestMember 'Member'))
+            Collect $o
+            $f = TmsVerdict
+            $f.State  | Should -Be 'Satisfied'
+            $f.Detail | Should -Match 'No team has a guest member'
+            $f.Detail | Should -Match 'AllowChannelMeetingScheduling not returned'
+        }
+        It 'a results file from before the guest read: scheduling on is not assessed, off is Satisfied' {
+            $o = Defaults; Collect $o
+            $raw = Get-TPRawData -Key 'Teams'; $raw.Data.Remove('TeamGuestMembership'); $raw.Data.SectionStatus.Remove('TeamGuestMembership')
+            $f = TmsVerdict
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'a results file from before it was collected'
+            $o['Get-CsTeamsMeetingPolicy'].AllowChannelMeetingScheduling = $false; Collect $o
+            $raw = Get-TPRawData -Key 'Teams'; $raw.Data.Remove('TeamGuestMembership'); $raw.Data.SectionStatus.Remove('TeamGuestMembership')
+            (TmsVerdict).State | Should -Be 'Satisfied'
+        }
     }
     It 'TMS-2.3 counts Egnyte (was: ignored)' {
         $o = Defaults; $c = $o['Get-CsTeamsClientConfiguration']; $c.AllowDropBox = $false; $c.AllowBox = $false; $c.AllowGoogleDrive = $false; $c.AllowShareFile = $false
@@ -128,7 +327,7 @@ Describe 'Teams controls read the setting they name' {
         $o['Get-CsTeamsEventsPolicy'].EventAccessType = 'EveryoneInCompanyExcludingGuests'
         $o['Get-CsTeamsEventsPolicy'].TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests'
         # The fixture carries no broadcast policy by default (the section is absent); give it one.
-        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ AllowBroadcastScheduling = $true; BroadcastAttendeeVisibilityMode = 'Everyone' }
+        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ Identity = 'Global'; AllowBroadcastScheduling = $true; BroadcastAttendeeVisibilityMode = 'Everyone' }
         Collect $o
         $f = Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4'
         if (& $script:Mod { Test-TPLiveEventsSupported }) {
@@ -183,8 +382,8 @@ Describe 'Teams controls read the setting they name' {
     }
     It 'TMS-4.4: an event type that is on but whose attendee setting was not returned is unknown, never closed (was: Satisfied)' {
         $o = Defaults
-        $o['Get-CsTeamsEventsPolicy'] = [pscustomobject]@{ AllowWebinars = 'Enabled'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests' }
-        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ AllowBroadcastScheduling = $false; BroadcastAttendeeVisibilityMode = 'Everyone' }
+        $o['Get-CsTeamsEventsPolicy'] = [pscustomobject]@{ Identity = 'Global'; AllowWebinars = 'Enabled'; AllowTownhalls = 'Enabled'; TownhallEventAttendeeAccess = 'EveryoneInCompanyExcludingGuests' }
+        $o['Get-CsTeamsMeetingBroadcastPolicy'] = [pscustomobject]@{ Identity = 'Global'; AllowBroadcastScheduling = $false; BroadcastAttendeeVisibilityMode = 'Everyone' }
         Collect $o
         $f = Verdict 'Test-TPControlTeamsLiveEvents' 'TMS-4.4'
         $f.State  | Should -Be 'NotApplicable'
@@ -226,8 +425,8 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         function script:Defaults {
             @{
                 'Get-CsTenantFederationConfiguration' = [pscustomobject]@{ AllowFederatedUsers = $true; AllowTeamsConsumer = $true; AllowTeamsConsumerInbound = $true; AllowedDomains = [pscustomobject]@{}; BlockedDomains = @(); ExternalAccessWithTrialTenants = 'Blocked' }
-                'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true }
-                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ DesignatedPresenterRoleMode = 'EveryoneUserOverride'; AllowExternalNonTrustedMeetingChat = $true; AllowCloudRecording = $true }
+                'Get-CsExternalAccessPolicy' = [pscustomobject]@{ Identity = 'Global'; EnableFederationAccess = $true; EnableTeamsConsumerAccess = $true; EnableTeamsConsumerInbound = $true; CommunicationWithExternalOrgs = 'OrganizationDefault'; AllowedExternalDomains = @(); BlockedExternalDomains = @() }
+                'Get-CsTeamsMeetingPolicy' = [pscustomobject]@{ Identity = 'Global'; DesignatedPresenterRoleMode = 'EveryoneUserOverride'; AllowExternalNonTrustedMeetingChat = $true; AllowCloudRecording = $true }
                 'Get-CsTeamsMessagingPolicy' = [pscustomobject]@{ Identity = 'Global'; AllowSecurityEndUserReporting = $true }
             }
         }
@@ -265,13 +464,13 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         $o = Defaults; $o['Get-CsTenantFederationConfiguration'].AllowTeamsConsumer = $false; Collect $o
         (Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1').State | Should -Be 'Satisfied' -Because 'turning the parent off also stops unmanaged accounts starting a conversation'
         $o = Defaults; $o['Get-CsExternalAccessPolicy'].EnableTeamsConsumerInbound = $false; Collect $o
-        (Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1').State | Should -Be 'Satisfied' -Because 'the CIS audit accepts the Global external access policy'
+        (Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1').State | Should -Be 'Satisfied' -Because 'every external access policy in force (here Global, the only one) blocks it'
     }
     It 'TMS-5.1: an open organization with the Global policy unread is not assessed, never a Gap' {
         $o = Defaults; $o.Remove('Get-CsExternalAccessPolicy'); Collect $o
         $f = Verdict 'Test-TPControlTeamsConsumerInbound' 'TMS-5.1'
         $f.State  | Should -Be 'NotApplicable'
-        $f.Detail | Should -Match 'EnableTeamsConsumerInbound was not collected'
+        $f.Detail | Should -Match 'external access policy \(Global\) was not collected'
         @($f.FrameworkIds).Count | Should -BeGreaterThan 0
     }
     It 'TMS-5.2 (8.2.4): Blocked passes, Allowed is a Gap, not returned (module before 6.4.0) is not assessed' {
@@ -296,7 +495,7 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
         $o['Get-CsTeamsMeetingPolicy'].AllowExternalNonTrustedMeetingChat = $false; $o['Get-CsTeamsMeetingPolicy'].AllowCloudRecording = $false; Collect $o
         (Verdict 'Test-TPControlTeamsExternalMeetingChat' 'TMS-5.4').State | Should -Be 'Satisfied'
         (Verdict 'Test-TPControlTeamsCloudRecording' 'TMS-5.5').State | Should -Be 'Satisfied'
-        $o['Get-CsTeamsMeetingPolicy'] = [pscustomobject]@{ AutoAdmittedUsers = 'OrganizerOnly' }; Collect $o
+        $o['Get-CsTeamsMeetingPolicy'] = [pscustomobject]@{ Identity = 'Global'; AutoAdmittedUsers = 'OrganizerOnly' }; Collect $o
         (Verdict 'Test-TPControlTeamsExternalMeetingChat' 'TMS-5.4').State | Should -Be 'NotApplicable'
         (Verdict 'Test-TPControlTeamsCloudRecording' 'TMS-5.5').State | Should -Be 'NotApplicable'
     }
@@ -357,5 +556,34 @@ Describe 'CIS v7 Teams settings (TMS-5.1 .. TMS-5.6)' {
             $f.Detail | Should -Match 'not assessed|Not assessed'
             @($f.FrameworkIds).Count | Should -BeGreaterThan 0 -Because $p[1]
         }
+    }
+}
+
+Describe 'TMS-2.5 names the setting and control it is about' {
+    # TMS-2.5 is enforced by the platform: guests and external participants
+    # cannot start a meeting recording (Learn, "Manage Teams recording
+    # policies"). Its remediation named AllowCloudRecordingForCalls, which is
+    # the calling policy's 1:1 call switch (Set-CsTeamsCallingPolicy), not a
+    # meeting setting, and it cited AU-9 (protection of audit information),
+    # which says nothing about who may record a meeting.
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        $script:Ctl = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/controls.json') -Raw | ConvertFrom-Json).controls |
+            Where-Object { $_.ControlId -eq 'TMS-2.5' })[0]
+        $script:Doc = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'baselines/teams.md') -Raw
+        $script:Section = [regex]::Match($script:Doc, '(?s)### TMS-2\.5 .*?(?=\n### |\z)').Value
+    }
+    It 'cites NIST AC-3 (access enforcement), not AU-9 (was: AU-9)' {
+        $script:Ctl.References.NIST | Should -Be 'AC-3'
+        $script:Section | Should -Match '\| NIST SP 800-53 Rev 5 \| AC-3 \|'
+    }
+    It 'remediation never names the calling policy''s AllowCloudRecordingForCalls (was: Set-CsTeamsMeetingPolicy -AllowCloudRecordingForCalls)' {
+        $script:Ctl.Remediation | Should -Not -Match 'AllowCloudRecordingForCalls'
+        $script:Section        | Should -Not -Match 'AllowCloudRecordingForCalls'
+    }
+    It 'remediation says there is no tenant setting and names the meeting policy''s AllowCloudRecording' {
+        $script:Ctl.Remediation | Should -Match 'no tenant setting'
+        $script:Ctl.Remediation | Should -Match 'Set-CsTeamsMeetingPolicy -AllowCloudRecording\b'
+        $script:Section        | Should -Match 'Set-CsTeamsMeetingPolicy -AllowCloudRecording\b'
     }
 }

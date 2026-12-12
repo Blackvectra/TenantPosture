@@ -148,16 +148,16 @@ Set-AntiPhishPolicy -Identity "Office365 AntiPhish Default" -HonorDmarcPolicy $t
 
 **Severity:** Low  |  **Category:** Email  |  **Automated:** Yes
 
-**License required:** Included (EOP)
+**License required:** Defender for Office 365 Plan 1 (M365 Business Premium)
 
 **Description:**
-Anti-phishing PhishThresholdLevel is set to 2 (Aggressive) or higher.
+Anti-phishing PhishThresholdLevel is set to 3 (More aggressive) or higher in every anti-phishing policy in force, the level CIS Microsoft 365 Foundations v7.0.0 2.1.7 requires and Microsoft's Standard preset uses.
 
 **Business risk:**
 Standard threshold misses sophisticated phishing that aggressive scanning catches.
 
 **Remediation:**
-Set-AntiPhishPolicy -Identity "Office365 AntiPhish Default" -PhishThresholdLevel 2
+Set-AntiPhishPolicy -Identity "Office365 AntiPhish Default" -PhishThresholdLevel 3 (and the same on every custom anti-phishing policy in force), or apply the Standard or Strict preset security policy.
 
 **Framework mappings:**
 

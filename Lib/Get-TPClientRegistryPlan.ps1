@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Get-TPClientRegistryPlan.ps1
 # TenantPosture
@@ -152,6 +152,7 @@ function Get-TPClientRegistryPlan {
             SkipSharePoint    = $false
             SkipIntune        = $false
             SkipPowerPlatform = $false
+            SkipAzure         = $false
             SkipDNS           = $false
             Notes             = $note
             Active            = $false

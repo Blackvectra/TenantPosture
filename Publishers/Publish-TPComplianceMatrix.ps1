@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Publish-TPComplianceMatrix.ps1  (v4.5.5)
 # Generates a professional XLSX compliance matrix from assessment findings.

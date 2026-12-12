@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Invoke-TPCollectSharePoint.ps1
 # Collects SharePoint Online tenant configuration via Graph API.
@@ -22,6 +22,8 @@
 function Invoke-TPCollectSharePoint {
     [CmdletBinding()] param()
     $result = @{
+        CollectorId = 'SharePoint'
+        CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
         Success = $false
         Data    = @{
             TenantSettings = $null

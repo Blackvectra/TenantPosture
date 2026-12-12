@@ -30,7 +30,7 @@ Untrusted input, in order of concern:
    workbooks (`Import-TP*Questionnaire.ps1`), and PSD1 data files under `Config/`
    (`clients.json`, SSP answers, baseline exceptions, profiles). The PSD1 files
    are read with `Import-PowerShellDataFile`; they must never be executed.
-4. **The local web GUI** (`Start-TPWebViewer.ps1` or `Invoke-TPAssessment.ps1 -Web`, `Lib/Start-TPWebServer.ps1`,
+4. **The local web GUI** (`Invoke-TPAssessment.ps1 -Web`, `Lib/Start-TPWebServer.ps1`,
    `Web/`, `Lib/*Web*.ps1`): a
    Pode server bound to loopback that lists runs and serves report files, and
    nothing else: every route is a GET and none starts a process (the route that
@@ -81,7 +81,13 @@ Least / out of scope:
   Windows PowerShell 5.1 and only reads local state and writes one JSON file.
   In scope for what it writes, not for the registry reads.
 - `Testing/`, `Email-IR/Testing/`, `tools/`, `docs/`, `baselines/`: tests and
-  documentation.
+  documentation, with one exception in `tools/`: `tools/Invoke-TPCodeReview.ps1`
+  (with `AI/`) is a development-time review that reads the operator's Anthropic
+  key, sends tracked repository source (never a results file) to
+  `api.anthropic.com` and parses the model's answers, which are untrusted input.
+  A path by which the key is written or logged, a file outside its source
+  allowlist (`AI/Get-TPCodeReviewSource.ps1`) is sent, or a model answer is run
+  or changes a file other than the run folder's is a finding.
 - `Apply/` and `Apply-TPBaseline.ps1`: write mode, operator-driven, behind
   `-WhatIf`/`-Confirm`. Changes to tenant configuration there are intended.
 - Remediation text in `Config/controls.json` naming write cmdlets is

@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Connect-TPEmailServices.ps1  (v4.12.0)
 #

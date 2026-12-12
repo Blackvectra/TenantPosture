@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Get-TPPhysicalReviewItems.ps1
 # TenantPosture

@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Resolve-TPControlSelection.ps1 — TenantPosture
@@ -62,10 +62,16 @@ function Get-TPCollectorCatalog {
     .NOTES
         Service: Graph, Exchange, Purview, Teams, PowerPlatform (the Power
         Platform admin API, signed in with the same account), Public (DNS:
-        public resolvers; the domain list comes from Exchange or Graph).
-        ViewOnly: the collector feeds a view only and no control reads its
-        keys (Get-TPViewOnlyRawDataKeys), so an incomplete read of it never
-        makes the maturity label provisional.
+        public resolvers; the domain list comes from Exchange or Graph). A
+        collector that asks Get-TPResourceToken for another resource in the
+        run's Graph sign-in mode (Defender for Endpoint, Azure Resource
+        Manager) is Graph: it needs that sign-in and no other connection.
+        ViewOnly: the collector feeds a view, or a context sentence on a
+        finding, and no verdict reads its keys (Get-TPViewOnlyRawDataKeys),
+        so an incomplete read of it never makes the maturity label
+        provisional. AAD-Groups feeds the group hygiene view;
+        DefenderEndpoint-Devices adds context to INT-2.1's Detail and never
+        changes its state.
     #>
     [CmdletBinding()]
     param()
@@ -86,8 +92,15 @@ function Get-TPCollectorCatalog {
         [ordered]@{ Function = 'Invoke-TPCollectIntuneEndpointSecurity'; Keys = @('Intune-EndpointSecurity'); Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectIntuneDeviceCompliance'; Keys = @('Intune-DeviceCompliance'); Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectIntuneAppProtection';    Keys = @('Intune-AppProtection');    Service = 'Graph' }
+        # Context on INT-2.1 only (the Defender for Endpoint API, signed in
+        # through the run's Graph sign-in mode); no verdict reads it.
+        [ordered]@{ Function = 'Invoke-TPCollectDefenderEndpointDevices'; Keys = @('DefenderEndpoint-Devices'); Service = 'Graph'; ViewOnly = $true }
         [ordered]@{ Function = 'Invoke-TPCollectPowerPlatform';          Keys = @('PowerPlatform');           Service = 'PowerPlatform' }
         [ordered]@{ Function = 'Invoke-TPCollectCopilotStudio';          Keys = @('CopilotStudio');           Service = 'PowerPlatform' }
+        # Azure Resource Manager (Microsoft Sentinel and Azure Monitor rules),
+        # signed in through the run's Graph sign-in mode; AAD-10.3 and PVW-3.1
+        # read it, so it is not ViewOnly.
+        [ordered]@{ Function = 'Invoke-TPCollectAzureMonitoring';        Keys = @('Azure-Monitoring');        Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectEXOMailboxConfig';       Keys = @('EXO-MailboxConfig');       Service = 'Exchange' }
         [ordered]@{ Function = 'Invoke-TPCollectEXOConnectionFilter';    Keys = @('EXO-ConnectionFilter');    Service = 'Exchange' }
         [ordered]@{ Function = 'Invoke-TPCollectEXOInventory';           Keys = @('EXO-Inventory');           Service = 'Exchange' }
@@ -103,8 +116,9 @@ function Get-TPViewOnlyRawDataKeys {
     <#
     .SYNOPSIS
         The raw-data keys (and coverage families) of collectors that feed a
-        view only: no control reads them, so their completeness says nothing
-        about any verdict. Read from the catalog's ViewOnly flag.
+        view or a context sentence only: no verdict reads them, so their
+        completeness says nothing about any verdict. Read from the catalog's
+        ViewOnly flag.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
@@ -344,7 +358,7 @@ function Resolve-TPControlSelection {
     $undetermined = [System.Collections.Generic.List[object]]::new()
     $null = $need.Add('AAD-Inventory')
     foreach ($c in $selected) {
-        foreach ($k in @(([string](Get-TPObjectField -Item $c -Key 'CollectorDependency' -Default '')) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { $null = $need.Add($k) }
+        foreach ($k in @(Split-TPCollectorDependency ([string](Get-TPObjectField -Item $c -Key 'CollectorDependency' -Default '')))) { $null = $need.Add($k) }
     }
     $index = if ($null -ne $ReadIndex) { $ReadIndex } else { Get-TPRawDataReadIndex }
     foreach ($fn in $evaluators) {

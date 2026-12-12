@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Resolve-TPTenantId.ps1
 # TenantPosture

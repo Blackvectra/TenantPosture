@@ -79,6 +79,10 @@
         "SkipPowerPlatform": {
           "type": "boolean"
         },
+        "SkipAzure": {
+          "type": "boolean",
+          "description": "Optional. Skip the Azure Resource Manager read (Microsoft Sentinel analytics rules and data connectors, Azure Monitor log search alert rules) that AAD-10.3 and PVW-3.1 use. Absent is false."
+        },
         "SkipDNS": {
           "type": "boolean"
         },
@@ -127,6 +131,24 @@
             "Hardened"
           ],
           "description": "NRG Security Baseline tier this client is held to. Optional; the assessment defaults to Standard."
+        },
+        "Profile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional: the profile this client's run uses (validated by Resolve-TPProfilePath); without it the run uses TP_PROFILE."
+        },
+        "MonitoringAddresses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3
+          },
+          "description": "Optional: the addresses that receive this client's security alerts; -MonitoringAddress and the profile's MonitoringAddresses are the other sources."
+        },
+        "UserPrincipalName": {
+          "type": "string",
+          "pattern": "^[^@\\s]+@[^@\\s]+$",
+          "description": "Optional: the account the batch runner passes to the assessment as -UserPrincipalName. The tenant pin still holds the run to this record's TenantId."
         },
         "Collectors": {
           "type": "object",

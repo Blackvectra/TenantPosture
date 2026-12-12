@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Get-TPBaselinePlan.ps1 — TenantPosture
@@ -42,7 +42,11 @@ param(
     [switch] $SkipSharePoint,
     [switch] $SkipIntune,
     [switch] $SkipPowerPlatform,
+    [switch] $SkipAzure,
     [switch] $SkipDNS,
+    # Every flag of Get-TPWorkloadSkipMap is a parameter here: the plan reads
+    # them by name.
+    [switch] $SkipSignInEvidence,
     [string] $ResultsPath = '',
     [string] $OutputPath = '',
     [switch] $PassThru
@@ -51,9 +55,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $scriptDir = $PSScriptRoot
-# The psm1, not the manifest: the manifest declares the Graph modules as
-# required and this script needs none of them.
-Import-Module (Join-Path $scriptDir 'TenantPosture.psm1') -Force -ErrorAction Stop
+# Through the shared entry helper (Lib/Initialize-TPEntryScript.ps1) with -Loader: the
+# psm1, not the manifest, whose RequiredModules (the Graph module) this script does not
+# need. A profile name that is not a profile is refused before anything loads, and
+# TP_PROFILE is put back. A failed import is thrown, as Import-Module's error was.
+. (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
+. (Join-Path $scriptDir 'Lib' 'Initialize-TPEntryScript.ps1')
+$entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName '' -Loader
+if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
 # ── Prior run: licensing and defaults, from disk only ─────────────────────────
 $licenseProfile = $null

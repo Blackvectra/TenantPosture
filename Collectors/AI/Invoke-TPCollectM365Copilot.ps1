@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Invoke-TPCollectM365Copilot.ps1  (v4.6.1)
 # TenantPosture
@@ -14,6 +14,8 @@
 # holds each seat count with its availability, source and completeness
 # (Lib/Get-TPCopilotLicensingState.ps1). The other sections (labels, DLP,
 # Copilot Studio name match, audit) do not publish a status yet.
+# Data.SectionNotRunReason and Data.SectionPrerequisite (set only when needed)
+# say why a section fed by the Purview collector was left NotRun.
 #
 # Required Graph scopes (already requested by Connect-TPServices):
 #   Organization.Read.All     — /subscribedSkus
@@ -66,7 +68,13 @@ function Invoke-TPCollectM365Copilot {
             # count is a measurement with its availability, source and completeness
             # (Lib/Get-TPCopilotLicensingState.ps1). A value that was not read stays
             # $null: a default zero is not evidence of a successful read.
-            SectionStatus               = [ordered]@{ Licensing = 'NotRun'; Users = 'NotRun' }
+            # The supplemental reads have a status too, so a partial result names
+            # the read that did not complete. Their names are not data keys, so
+            # Test-TPSectionCollected reads the data keys as before. A read whose
+            # source (the Purview collector) did not run stays NotRun, except DLP,
+            # which records the missing session as a failed read.
+            SectionStatus               = [ordered]@{ Licensing = 'NotRun'; Users = 'NotRun'; SensitivityLabels = 'NotRun'; AutoLabelPolicies = 'NotRun'
+                                                      CopilotDLP = 'NotRun'; CopilotStudioApps = 'NotRun'; AuditRetention = 'NotRun' }
             SectionErrors               = [ordered]@{}
             LicensingMeasurements       = [ordered]@{
                 RecognizedSkuCount     = (New-TPCopilotMeasurement -Kind 'RecognizedProducts' -Source $srcRecognized)
@@ -311,28 +319,13 @@ function Invoke-TPCollectM365Copilot {
             $labels = @($purview.Data.SensitivityLabels ?? @())
             $result.Data.SensitivityLabelCount = $labels.Count
             $result.Data.SensitivityLabelsEnabled = ($labels.Count -gt 0)
-        } else {
-            # Fallback to Graph endpoint (v4.6.4 EMERGENCY FIX Critical #1).
-            # PRIOR URL '/beta/security/labels/sensitivityLabels' was wrong (404).
-            # Correct surfaces:
-            #   /beta/informationProtection/policy/labels  — user-scoped labels
-            #   /v1.0/security/informationProtection/sensitivityLabels — newer
-            try {
-                $sLabels = Invoke-TPGraphRequest -Method GET `
-                    -Uri 'https://graph.microsoft.com/beta/informationProtection/policy/labels' `
-                    -ErrorAction Stop
-                $lValues = @($sLabels.value ?? @())
-                $result.Data['LabelsRead'] = $true
-                $result.Data.SensitivityLabelCount = $lValues.Count
-                $result.Data.SensitivityLabelsEnabled = ($lValues.Count -gt 0)
-            } catch {
-                $msg = "sensitivityLabels query inaccessible: $($_.Exception.Message)"
-                $result.Errors += $msg
-                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'M365Copilot-Labels' -Message $msg
-                }
-            }
+            $result.Data.SectionStatus.SensitivityLabels = 'Collected'
         }
+        # No Graph fallback. The one this used, /beta/informationProtection/policy/labels,
+        # is deprecated and stopped returning data on 2023-01-01 (Learn, "informationProtectionLabel:
+        # listLabels (deprecated)"), and no label list says whether a policy publishes the
+        # labels. PPL-3.1 reads labels and label policies from the Purview collector's
+        # sections, and is not assessed when those did not run.
 
         # Auto-label policies — best-effort via IPPS cmdlet if available
         if (Get-Command Get-AutoSensitivityLabelPolicy -ErrorAction SilentlyContinue) {
@@ -346,12 +339,15 @@ function Invoke-TPCollectM365Copilot {
                     @($auto | Where-Object { $_ -and [string](Get-TPObjectField -Item $_ -Key 'Mode' -Default '') -eq 'Enable' -and (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null) -eq $true }).Count -gt 0
                 )
                 $result.Data.AutoLabelPoliciesRead = $true
+                $result.Data.SectionStatus.AutoLabelPolicies = 'Collected'
             } catch {
                 $result.Errors += "AutoLabelPolicy query failed: $($_.Exception.Message)"
+                $result.Data.SectionStatus.AutoLabelPolicies = 'Failed'
             }
         }
     } catch {
         $result.Errors += "Label collection error: $($_.Exception.Message)"
+        $result.Data.SectionStatus.SensitivityLabels = 'Failed'
     }
 
     # ── 4) DLP coverage for Copilot ───────────────────────────────────────────
@@ -402,11 +398,15 @@ function Invoke-TPCollectM365Copilot {
         # evaluator and HTML report can show the gap honestly.
         if (-not ($purview -and $purview.Success)) {
             $result.Errors += 'Copilot DLP requires Purview/IPPS session (Get-DlpCompliancePolicy); no Graph fallback exists.'
+            $result.Data.SectionStatus.CopilotDLP = 'Failed'
+        } else {
+            $result.Data.SectionStatus.CopilotDLP = 'Collected'
         }
 
         $result.Data.CopilotDLPPolicies = $copilotDlpFromPurview
     } catch {
         $result.Errors += "DLP collection error: $($_.Exception.Message)"
+        $result.Data.SectionStatus.CopilotDLP = 'Failed'
     }
 
     # ── 5) Copilot Studio bots — external publishing ─────────────────────────
@@ -450,9 +450,11 @@ function Invoke-TPCollectM365Copilot {
             $_.PublisherDomain -and $_.PublisherDomain -notmatch 'onmicrosoft\.com$'
         }).Count -gt 0
         $result.Data.ExternalPublishingEnabled = $externalDetected
+        $result.Data.SectionStatus.CopilotStudioApps = 'Collected'
     } catch {
         $msg = "Copilot Studio enumeration inaccessible: $($_.Exception.Message)"
         $result.Errors += $msg
+        $result.Data.SectionStatus.CopilotStudioApps = 'Failed'
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
             Register-TPException -Source 'M365Copilot-Studio' -Message $msg
         }
@@ -476,12 +478,49 @@ function Invoke-TPCollectM365Copilot {
                 $result.Data.AuditCopilotEnabled = if ($ualOn -eq $true) { $true } elseif ($ualOn -eq $false -and $ualSrc -eq 'ExchangeOnline') { $false } else { $null }
             }
 
-            # Retention of Copilot interactions, judged from the "Teams chats and
-            # Copilot interactions" location, never a policy's name or Workload.
-            $result.Data.CopilotInteractionRetention = Get-TPCopilotRetentionCoverage -Policies @($purview.Data.RetentionPolicies ?? @())
+            # Retention of Copilot interactions, judged from the "Microsoft Copilot
+            # experiences" location (app retention policies) and, until 2027-01-15,
+            # the older "Teams chats and Copilot interactions" location; never a
+            # policy's name or Workload.
+            $appRet = Get-TPObjectField -Item $purview.Data -Key 'AppRetentionPolicies' -Default @()
+            $result.Data.CopilotInteractionRetention = Get-TPCopilotRetentionCoverage -Policies @($purview.Data.RetentionPolicies ?? @()) -AppPolicies @($appRet)
+            $result.Data.SectionStatus.AuditRetention = 'Collected'
         }
     } catch {
         $result.Errors += "Audit/retention collection error: $($_.Exception.Message)"
+        $result.Data.SectionStatus.AuditRetention = 'Failed'
+    }
+
+    # ── Why a Purview-fed section did not run ────────────────────────────────
+    # SensitivityLabels and AuditRetention read only the Purview collector's raw
+    # data, and AutoLabelPolicies needs the Security & Compliance session that
+    # is opened for that collector. A section left NotRun records why, from the
+    # closed set (Get-TPSectionNotRunReasonCode), and names the key it waited
+    # on: PrerequisiteNotRun when the Purview collector did not run in this
+    # assessment (its key is absent: -SkipPurview, an app-only run, or a
+    # control selection without Purview), PrerequisiteFailed when it ran and
+    # did not succeed. AutoLabelPolicies gets a code only when Purview did not
+    # run: once the Purview collector ran, the session was open, and a cmdlet
+    # missing from it is a role question this cannot tell, so no reason is
+    # recorded. DLP is not here: it records the missing source as a failed read
+    # (section 4). No exception is registered for a skipped source: nothing
+    # was called.
+    if (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) {
+        $purviewRaw = Get-TPRawData -Key 'Purview'
+        $purviewRan = $null -ne $purviewRaw
+        if (-not ($purviewRan -and $purviewRaw.Success -eq $true)) {
+            foreach ($sec in @('SensitivityLabels', 'AutoLabelPolicies', 'AuditRetention')) {
+                if ([string]$result.Data.SectionStatus[$sec] -cne 'NotRun') { continue }
+                if ($sec -ceq 'AutoLabelPolicies' -and $purviewRan) { continue }
+                if (-not $result.Data.Contains('SectionNotRunReason')) {
+                    $result.Data['SectionNotRunReason'] = [ordered]@{}
+                    $result.Data['SectionPrerequisite'] = [ordered]@{}
+                }
+                if ($purviewRan) { $result.Data.SectionNotRunReason[$sec] = 'PrerequisiteFailed' }
+                else             { $result.Data.SectionNotRunReason[$sec] = 'PrerequisiteNotRun' }
+                $result.Data.SectionPrerequisite[$sec] = 'Purview'
+            }
+        }
     }
 
     # ── Finalize ─────────────────────────────────────────────────────────────
@@ -510,14 +549,16 @@ function Invoke-TPCollectM365Copilot {
     }
     if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
         if ($result.Success) {
-            # A truncated or failed licensing or user read is incomplete coverage
-            # even when no other endpoint failed.
-            $incomplete = @(@('Licensing', 'Users') | Where-Object { $result.Data.SectionStatus[$_] -ne 'Collected' })
-            $note = if ($result.Errors.Count -gt 0 -or $incomplete.Count -gt 0) {
-                (@(if ($incomplete.Count -gt 0) { "Incomplete: $(@($incomplete | ForEach-Object { "$_ $($result.Data.SectionStatus[$_])" }) -join ', ')" }) +
-                 @(if ($result.Errors.Count -gt 0) { "$($result.Errors.Count) endpoint error(s)" })) -join '; '
-            } else { '' }
-            $status = if ($result.Errors.Count -gt 0 -or $incomplete.Count -gt 0) { 'Partial' } else { 'Collected' }
+            # From the sections (Get-TPSectionCoverageStatus), so the note names
+            # each read that did not complete, never only a count of errors: a
+            # truncated or failed licensing or user read is incomplete coverage,
+            # and so is a failed supplemental read. Every Errors entry above sets
+            # its read's status; an error no status names still makes it Partial.
+            $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+            $status = $cov.Status; $note = $cov.Note
+            if ($status -eq 'Collected' -and $result.Errors.Count -gt 0) {
+                $status = 'Partial'; $note = "$($result.Errors.Count) error(s) recorded with no read named"
+            }
             Register-TPCoverage -Family 'M365Copilot' -Status $status -Note $note
         } else {
             Register-TPCoverage -Family 'M365Copilot' -Status 'Failed' -Note ($result.Errors -join '; ')

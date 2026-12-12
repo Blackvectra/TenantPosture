@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Get-TPScapView.ps1
 # Dependencies: none beyond .NET (System.Xml)

@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Start-TPMcpServer.ps1 — TenantPosture
@@ -99,7 +99,8 @@ $ctx = @{
     StateRank         = (& $module { Get-TPStateSeverityRank })
     ToolVersion       = [string]$TPAssessmentVersion
     ProtocolVersion   = (Get-TPMcpSupportedVersions)[0]
-    Initialized       = $false
+    Initialized        = $false
+    InitializeAnswered = $false
 }
 
 [Console]::Error.WriteLine("tenantposture-mcp: serving $(if ($IncludeIdentities) { 'with identities' } else { 'with pseudonymized identities' }); read-only; waiting on standard input.")

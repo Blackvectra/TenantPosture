@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #Requires -Modules @{ ModuleName='Microsoft.Graph.Authentication'; ModuleVersion='2.20.0' }
 #Requires -Modules @{ ModuleName='ExchangeOnlineManagement'; ModuleVersion='3.0.0' }
 <#
@@ -145,6 +145,8 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 # The one Markdown escape, for the batch summary; dot-sourced so the summary never
 # depends on what state the module is in after the last client.
 . (Join-Path $scriptDir 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
+# The Exchange read-cmdlet list, for the runner's own Connect-ExchangeOnline below.
+. (Join-Path $scriptDir 'Lib' 'Get-TPExoSessionCommand.ps1')
 
 # A selection (-ControlId / -ExcludeControlId) is judged once, before the first sign-in, by the
 # same resolver each client's run uses: a pattern that matches no control stops the batch here.
@@ -301,17 +303,20 @@ $batchScopes = @(
     'TeamSettings.Read.All',
     'IdentityRiskyServicePrincipal.Read.All',
     'AttackSimulation.Read.All',
-    'AccessReview.Read.All'
+    'AccessReview.Read.All',
+    'RoleManagementAlert.Read.Directory',
+    'CustomDetection.Read.All'
 )
 try {
-    # Request the SAME 24 scopes as Connect-TPServices / CLAUDE.md. This one
+    # Request the SAME 26 scopes as Connect-TPServices / CLAUDE.md. This one
     # login must cover everything the per-client orchestrator needs, because the
     # orchestrator now REUSES this context instead of reconnecting (reconnecting
     # with a superset of scopes would trigger MSAL incremental-consent re-auth on
-    # every client). The two re-consent-only scopes
-    # (IdentityRiskyServicePrincipal / AttackSimulation) are requested here too so
-    # AAD-11.3 / DEF-4.6 collect in batch wherever the client tenant has granted
-    # them; where they haven't, those two controls simply report NotApplicable.
+    # every client). The re-consent-only scopes (IdentityRiskyServicePrincipal,
+    # AttackSimulation, AccessReview, RoleManagementAlert, CustomDetection) are
+    # requested here too so AAD-11.3 / DEF-4.6 / AAD-8.2 / AAD-8.1 / AAD-10.3
+    # collect in batch wherever the client tenant has granted them; where they
+    # haven't, those controls report NotApplicable naming the permission.
     Connect-MgGraph -Scopes $batchScopes -ContextScope Process -NoWelcome -ErrorAction Stop
     Write-Host '  [+] Graph authenticated' -ForegroundColor Green
 } catch {
@@ -383,15 +388,11 @@ foreach ($client in $clients) {
         if (-not $tenantMismatch) {
             # Connect EXO via delegated org
             Write-Host "  [-] Connecting EXO → $($client.DelegatedOrg)..." -ForegroundColor DarkGray
-            # The assessment reuses this session, so it is opened the way the
-            # assessment's own sign-in opens it: only the Get-* cmdlets the
-            # collectors run (Get-TPExchangeReadCommand), when the installed
-            # Connect-ExchangeOnline has -CommandName.
-            $batchExoParams = @{ DelegatedOrganization = $client.DelegatedOrg; ShowBanner = $false; ErrorAction = 'Stop' }
-            if ((Get-Command Connect-ExchangeOnline -ErrorAction Stop).Parameters.ContainsKey('CommandName')) {
-                $batchExoParams['CommandName'] = Get-TPExchangeReadCommand
-            }
-            Connect-ExchangeOnline @batchExoParams
+            # The same read-cmdlet list every TenantPosture connection loads, so the
+            # assessment that reuses this session finds every cmdlet it calls.
+            Connect-ExchangeOnline -DelegatedOrganization $client.DelegatedOrg `
+                -CommandName (Get-TPExoSessionCommand -Session ExchangeOnline) `
+                -ShowBanner:$false -ErrorAction Stop
 
             # Same defense-in-depth for EXO. Get-ConnectionInformation surfaces
             # the actual tenant of the established session — compare against
@@ -419,12 +420,18 @@ foreach ($client in $clients) {
             $params = @{ OutputPath = $clientOut; TenantDomain = $client.TenantDomain; KeepSession = $true; ClientsFile = $resolvedCfg }
             # The client's own profile when its record names one (validated above); otherwise the child uses TP_PROFILE.
             if ($client.PSObject.Properties['Profile'] -and "$($client.Profile)") { $params['Profile'] = [string]$client.Profile }
-            if ($client.UserPrincipalName) { $params['UserPrincipalName'] = $client.UserPrincipalName }
+            # Optional field: read through PSObject.Properties, as Profile is above, because a
+            # plain read of a missing property throws under StrictMode and failed every record
+            # without it.
+            if ($client.PSObject.Properties['UserPrincipalName'] -and "$($client.UserPrincipalName)") { $params['UserPrincipalName'] = [string]$client.UserPrincipalName }
             if ($client.SkipPurview)       { $params['SkipPurview']       = $true }
             if ($client.SkipTeams)         { $params['SkipTeams']         = $true }
             if ($client.SkipSharePoint)    { $params['SkipSharePoint']    = $true }
             if ($client.SkipIntune)        { $params['SkipIntune']        = $true }
             if ($client.SkipPowerPlatform) { $params['SkipPowerPlatform'] = $true }
+            # Optional in clients.json (a record written before the Azure read lacks it): absent is
+            # not skipped, and only a JSON true skips.
+            if ((Get-TPObjectField -Item $client -Key 'SkipAzure' -Default $null) -eq $true) { $params['SkipAzure'] = $true }
             if ($client.SkipDNS)           { $params['SkipDNS']           = $true }
             # Opt-in collectors from the client's Collectors block (the entry point reads the same block by -TenantDomain; passing it here keeps the batch explicit).
             if ($client.PSObject.Properties['Collectors'] -and $client.Collectors -and $client.Collectors.PSObject.Properties['SharePointShell'] -and [bool]$client.Collectors.SharePointShell) { $params['IncludeSharePointShell'] = $true }
@@ -476,7 +483,15 @@ foreach ($client in $clients) {
                     $collectedTid = ''
                     if ($collected.Connections -and $collected.Connections.TenantId) { $collectedTid = [string]$collected.Connections.TenantId }
                     elseif ($collected.Metadata -and $collected.Metadata.TenantId)    { $collectedTid = [string]$collected.Metadata.TenantId }
-                    if ($collectedTid -and $collectedTid -ne $client.TenantId) {
+                    if (-not $collectedTid) {
+                        # A run whose Graph session did not connect records no
+                        # tenant, though its other workloads may have collected
+                        # from some tenant. An empty value proves nothing, so it
+                        # is not reported as verified.
+                        Write-Warning "POST-RUN TENANT NOT VERIFIED for $($client.ClientName): the report records no tenant ID, so it cannot be shown to be tenant $($client.TenantId). Do NOT deliver it until checked."
+                        $status = 'TenantVerifyFailed'
+                        $errMsg = "Collected tenant not recorded; expected $($client.TenantId)"
+                    } elseif ($collectedTid -ne $client.TenantId) {
                         Write-Warning "POST-RUN TENANT MISMATCH for $($client.ClientName): report tenant $collectedTid != expected $($client.TenantId). The report may reflect the WRONG tenant — do NOT deliver it."
                         $status = 'TenantVerifyFailed'
                         $errMsg = "Collected tenant $collectedTid != expected $($client.TenantId)"

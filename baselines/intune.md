@@ -475,13 +475,13 @@ Intune > Endpoint security > Account protection > Create Windows LAPS policy. Co
 **License required:** M365 Business Premium or Intune Plan 1
 
 **Description:**
-Windows Hello for Business is deployed via Intune policy, enabling phishing-resistant passwordless authentication on enrolled Windows endpoints.
+Windows Hello for Business is turned on by Intune policy for all users or all devices: an Account protection, settings-catalog or security baseline policy sets Use Windows Hello For Business to true with no exclusion group or assignment filter (or the tenant-wide enrollment policy is Enabled), and no policy sets it to false, enabling phishing-resistant passwordless authentication on enrolled Windows endpoints.
 
 **Business risk:**
 WHfB eliminates password-based credential theft on enrolled endpoints — LSASS dumping yields nothing, phishing yields nothing. It is the highest-value passwordless deployment available at no extra license cost.
 
 **Remediation:**
-Intune > Devices > Windows > Windows enrollment > Windows Hello for Business settings. Or deploy via endpoint protection policy: Use Windows Hello for Business = Enabled.
+Intune admin center > Endpoint security > Account protection > Create policy (platform Windows, profile Account protection): set Use Windows Hello For Business = true and assign it to All users or All devices with no exclusion group; remove any policy that sets it to false. The tenant-wide policy (Devices > Enrollment > Windows > Windows Hello for Business) applies only when a device enrolls, and Microsoft documents it as usually disabled in favor of a targeted Account protection policy.
 
 **Framework mappings:**
 

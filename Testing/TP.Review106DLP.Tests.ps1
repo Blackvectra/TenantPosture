@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.Review106DLP.Tests.ps1
 # TenantPosture

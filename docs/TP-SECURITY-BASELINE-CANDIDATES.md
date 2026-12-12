@@ -76,7 +76,7 @@ plus a `BaselineCompliance` summary (counts by observed state, constraint and di
 | Minimum | 116 | 73 | 43 |
 | Standard | 16 | 7 | 9 |
 | Hardened | 59 | 39 | 20 |
-| Assessment-only controls | 134 | | |
+| Assessment-only controls | 136 | | |
 
 All 160 v7.0.0 recommendations are represented; 119 rows are tool-checked controls and 72 are manual. Effectiveness is read for five rows, from the sign-in log (`AAD-SignInEvidence`, the last 30 days): AAD-1.2 and CIS-5.2.2.1 (no successful interactive sign-in that needed only one factor, for all users and for privileged-role holders), CIS-5.2.2.3, EXO-1.6 and SPO-1.3 (no successful sign-in through a legacy authentication client, tenant-wide, to Exchange Online and to SharePoint Online). Every other row's `EffectivenessCapability` is `NotCollected`.
 
@@ -125,6 +125,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | TMS-1.4 | External Participants Cannot Take Screen Control | Low | Included (M365 Business Standard+) | 8.5.7 | **Minimum** |
 | TMS-1.5 | Recording Storage in Organization | Low | M365 Business Premium or E3+ | — | **Assessment-only** |
 | TMS-1.6 | Teams Guest Access Controlled | Medium | Included (M365 Business Standard+) | — | **Assessment-only** |
+| TMS-1.7 | Anonymous Users Cannot Interact with Meeting Apps | Low | Included (M365 Business Standard+) | — | **Assessment-only** |
 | PVW-1.1 | Unified Audit Log Enabled | Critical | Included (M365 Business Standard+) | 3.1.1 | **Minimum** |
 | PVW-1.2 | Audit Log Retention Minimum 90 Days | Medium | Included (all plans) | — | **Assessment-only** |
 | PVW-1.3 | DLP Policy Active for Sensitive Data | High | M365 Business Premium or E3+ | 3.2.1 | **Minimum** |
@@ -227,6 +228,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | TMS-3.2 | Auto-Admit Only Authenticated Organization Users | High | Included (M365 Business Standard+) | 8.5.3 | **Minimum** |
 | TMS-3.3 | Meeting Chat Disabled for Anonymous Participants | Medium | Included (M365 Business Standard+) | 8.5.5 | **Hardened** |
 | TMS-3.4 | Meeting Chat Copy Prevention via DLP | Low | Included (M365 Business Standard+) | — | **Assessment-only** |
+| TMS-3.5 | External Meeting Content Sharing Restricted | Low | Teams Premium (add-on) | — | **Assessment-only** |
 | PVW-3.1 | Audit Logs Exported to SIEM | Medium | Microsoft Sentinel (add-on) or Defender XDR | — | **Assessment-only** |
 | PVW-3.2 | eDiscovery Case Management Configured | Medium | M365 Business Premium or E3+ | — | **Assessment-only** |
 | PVW-3.3 | Compliance Score Improvement Actions Tracked | Low | Included (all plans) | — | **Assessment-only** |

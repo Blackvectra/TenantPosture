@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Runs PSScriptAnalyzer's security rules and Microsoft's InjectionHunter

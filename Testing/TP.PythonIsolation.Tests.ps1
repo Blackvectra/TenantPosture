@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.PythonIsolation.Tests.ps1
 # TenantPosture

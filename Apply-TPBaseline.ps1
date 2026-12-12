@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Apply-TPBaseline.ps1  (v4.6.3)
 # Interactive WRITE-MODE deployment tool for TenantPosture remediations.
@@ -14,8 +14,9 @@
 #   * SupportsShouldProcess + ConfirmImpact='High' (free -WhatIf / -Confirm)
 #   * Per-control idempotency re-read (no write if already compliant)
 #   * Rollback log flushed JSON-lines per applied change (interrupt-safe audit)
-#   * Tenant-ID pin: results.json Metadata.TenantId must match connected Graph
-#     session before any apply executes — prevents Tenant-B-apply-to-Tenant-A.
+#   * Tenant-ID pin: results.json Metadata.TenantId (or, with -Findings,
+#     -ExpectedTenantId) must match the connected Graph session before any
+#     apply executes — prevents Tenant-B-apply-to-Tenant-A.
 #   * Auth gate — refuses to run if required service is not connected
 #   * Filters input findings to State = Gap / Partial only
 #   * Path-traversal guard on Apply/*.ps1 dot-source (mirrors psm1 loader)
@@ -52,6 +53,12 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'FromObjects')]
     [object[]] $Findings,
 
+    # The tenant (GUID) the -Findings objects describe. Findings carry no
+    # tenant of their own, so a real run with -Findings needs this for the
+    # tenant-ID pin and is refused without it; -WhatIf does not need it.
+    [Parameter(ParameterSetName = 'FromObjects')]
+    [string] $ExpectedTenantId,
+
     # Scope: apply only these control IDs. Default = all v1-supported controls
     # with State Gap or Partial in the input.
     [string[]] $ControlIds,
@@ -66,8 +73,11 @@ param(
     # Alias for -WhatIf with verbose markdown preview output.
     [switch] $DryRun,
 
-    # Enforce Authenticode signatures on every Apply-TP*.ps1 file before
-    # any of them runs. Default: $false — emit Write-Warning per unsigned
+    # Enforce Authenticode signatures on every Apply-TP*.ps1 file and on
+    # every Lib/ helper this script loads (Set-TPSensitiveFileAcl,
+    # Get-TPBreakGlassExclusions, Add-TPFinding, Get-TPApplyPolicyName,
+    # Test-TPSignatureStatus) before any of them runs: a helper is checked
+    # before it is dot-sourced. Default: $false — emit Write-Warning per unsigned
     # script and continue. Strict mode ($true): refuse to dispatch if any
     # Apply-TP* file has Status != 'Valid' (NotSigned, HashMismatch,
     # UntrustedRoot, Expired, Error all block).
@@ -134,8 +144,29 @@ Write-Host ""
 # Set-TPSensitiveFileAcl is required to harden the rollback log + results
 # files (tenant inventory + change history — same sensitivity tier as the
 # assessor baseline JSON).
+#
+# Under -RequireSignedCode each helper's signature is checked before it is
+# dot-sourced: a helper runs in the operator's admin session and two of them
+# shape the Conditional Access policies written to the tenant, so an unsigned
+# helper is the same mutable code on the guarded tree as an unsigned Apply
+# script. A helper that cannot be verified (including on a host without
+# Authenticode) is refused.
+function Assert-TPApplyHelperSigned {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Path)
+    if (-not $RequireSignedCode) { return }
+    $name = 'Lib/' + [System.IO.Path]::GetFileName($Path)
+    $status = 'Unknown'
+    try { $status = [string](Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop).Status }
+    catch { $status = "not verifiable: $($_.Exception.Message)" }
+    if ($status -ne 'Valid') {
+        throw "Refusing to dispatch: -RequireSignedCode is set and $name does not carry a valid Authenticode signature ($status), so it is not loaded."
+    }
+}
+
 $aclHelperPath = Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1'
 if (Test-Path -LiteralPath $aclHelperPath) {
+    Assert-TPApplyHelperSigned -Path $aclHelperPath
     . $aclHelperPath
 } else {
     Write-Warning "Set-TPSensitiveFileAcl.ps1 not found at $aclHelperPath — output files will not be ACL-hardened."
@@ -146,6 +177,7 @@ if (Test-Path -LiteralPath $aclHelperPath) {
 # a future operator promotes the report-only policy to enabled via portal.
 $bgHelperPath = Join-Path $scriptDir 'Lib' 'Get-TPBreakGlassExclusions.ps1'
 if (Test-Path -LiteralPath $bgHelperPath) {
+    Assert-TPApplyHelperSigned -Path $bgHelperPath
     . $bgHelperPath
 } else {
     Write-Warning "Get-TPBreakGlassExclusions.ps1 not found at $bgHelperPath — CA policies will be created with empty exclusion lists."
@@ -157,6 +189,7 @@ if (Test-Path -LiteralPath $bgHelperPath) {
 foreach ($helper in @('Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1')) {
     $helperPath = Join-Path $scriptDir 'Lib' $helper
     if (-not (Test-Path -LiteralPath $helperPath)) { throw "Required helper not found: $helperPath" }
+    Assert-TPApplyHelperSigned -Path $helperPath
     . $helperPath
 }
 
@@ -254,6 +287,68 @@ $script:TPApplyDispatch = @{
     'DEF-1.1' = @{ Function = 'Apply-TPDefenderPreset';  RequiredService = 'EXO'   }
 }
 
+# ── Tenant-ID pin (both parameter sets) ─────────────────────────────────────
+# H6: the tenant the findings describe must be the tenant the Graph (and EXO)
+# session is connected to, or an operator with two tenant connections open
+# could apply Tenant B's remediations to Tenant A. A results file supplies
+# that tenant from Metadata.TenantId; findings passed with -Findings carry
+# none, so the caller names it with -ExpectedTenantId. Not called under
+# -WhatIf (nothing is written, and -WhatIf is the preview path that needs no
+# connection).
+function Assert-TPApplyTenantPin {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $ExpectedTenantId,
+        [AllowEmptyString()] [string] $ExpectedTenantDomain,
+        [Parameter(Mandatory)] [string] $Source
+    )
+    # Graph context check
+    $mgCtx = $null
+    try { $mgCtx = Get-MgContext -ErrorAction SilentlyContinue } catch { }
+    if (-not $mgCtx -or [string]::IsNullOrWhiteSpace($mgCtx.TenantId)) {
+        throw "Graph session not connected — cannot verify tenant pin. Run Connect-TPServices first."
+    }
+    if ($mgCtx.TenantId -ne $ExpectedTenantId) {
+        throw "Tenant mismatch: $Source was generated for $ExpectedTenantId, connected Graph session is $($mgCtx.TenantId). Refusing to apply to wrong tenant."
+    }
+    Write-Host "  [+] Tenant pin: Graph $($mgCtx.TenantId) matches $Source" -ForegroundColor Green
+
+    # EXO context check (best-effort — only fires if EOM is loaded and a
+    # session is open; the auth gate further below handles the "not
+    # connected at all" case for EXO-dependent controls).
+    if (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue) {
+        $exoInfo = $null
+        try { $exoInfo = @(Get-ConnectionInformation -ErrorAction SilentlyContinue) } catch { }
+        $exoActive = @($exoInfo | Where-Object { $_.State -eq 'Connected' -or $_.TokenStatus -eq 'Active' })
+        if ($exoActive.Count -gt 0) {
+            $exoTenantId = $null
+            foreach ($p in 'TenantId','TenantID','TenantGuid') {
+                if ($exoActive[0].PSObject.Properties.Match($p).Count -gt 0 -and $exoActive[0].$p) {
+                    $exoTenantId = [string]$exoActive[0].$p
+                    break
+                }
+            }
+            if ($exoTenantId -and $exoTenantId -ne $ExpectedTenantId) {
+                throw "Tenant mismatch (EXO): $Source TenantId $ExpectedTenantId, EXO session TenantId $exoTenantId. Refusing to apply."
+            }
+            # If EXO exposes Organization (the .onmicrosoft.com routing domain)
+            # and results carry TenantDomain, surface a warning on mismatch
+            # but do not block — TenantDomain in results may be primary, EXO
+            # always reports the routing domain.
+            if ($ExpectedTenantDomain -and $exoActive[0].PSObject.Properties.Match('Organization').Count -gt 0) {
+                $exoOrg = [string]$exoActive[0].Organization
+                if ($exoOrg -and -not (
+                    $exoOrg -eq $ExpectedTenantDomain -or
+                    $ExpectedTenantDomain.StartsWith(($exoOrg -split '\.')[0], [StringComparison]::OrdinalIgnoreCase)
+                )) {
+                    Write-Warning "EXO Organization '$exoOrg' does not obviously match $Source TenantDomain '$ExpectedTenantDomain'. TenantId pin matched, so proceeding — verify this is intentional."
+                }
+            }
+            Write-Host "  [+] Tenant pin: EXO session matches $Source" -ForegroundColor Green
+        }
+    }
+}
+
 # ── Load findings ───────────────────────────────────────────────────────────
 $loadedFindings = @()
 if ($PSCmdlet.ParameterSetName -eq 'FromFile') {
@@ -319,51 +414,7 @@ if ($PSCmdlet.ParameterSetName -eq 'FromFile') {
             throw "Results JSON has no TenantId — refusing to apply against an unverified target."
         }
 
-        # Graph context check
-        $mgCtx = $null
-        try { $mgCtx = Get-MgContext -ErrorAction SilentlyContinue } catch { }
-        if (-not $mgCtx -or [string]::IsNullOrWhiteSpace($mgCtx.TenantId)) {
-            throw "Graph session not connected — cannot verify tenant pin. Run Connect-TPServices first."
-        }
-        if ($mgCtx.TenantId -ne $resultsTenantId) {
-            throw "Tenant mismatch: results.json was generated for $resultsTenantId, connected Graph session is $($mgCtx.TenantId). Refusing to apply to wrong tenant."
-        }
-        Write-Host "  [+] Tenant pin: Graph $($mgCtx.TenantId) matches results.json" -ForegroundColor Green
-
-        # EXO context check (best-effort — only fires if EOM is loaded and a
-        # session is open; the auth gate further below handles the "not
-        # connected at all" case for EXO-dependent controls).
-        if (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue) {
-            $exoInfo = $null
-            try { $exoInfo = @(Get-ConnectionInformation -ErrorAction SilentlyContinue) } catch { }
-            $exoActive = @($exoInfo | Where-Object { $_.State -eq 'Connected' -or $_.TokenStatus -eq 'Active' })
-            if ($exoActive.Count -gt 0) {
-                $exoTenantId = $null
-                foreach ($p in 'TenantId','TenantID','TenantGuid') {
-                    if ($exoActive[0].PSObject.Properties.Match($p).Count -gt 0 -and $exoActive[0].$p) {
-                        $exoTenantId = [string]$exoActive[0].$p
-                        break
-                    }
-                }
-                if ($exoTenantId -and $exoTenantId -ne $resultsTenantId) {
-                    throw "Tenant mismatch (EXO): results.json TenantId $resultsTenantId, EXO session TenantId $exoTenantId. Refusing to apply."
-                }
-                # If EXO exposes Organization (the .onmicrosoft.com routing domain)
-                # and results carry TenantDomain, surface a warning on mismatch
-                # but do not block — TenantDomain in results may be primary, EXO
-                # always reports the routing domain.
-                if ($resultsTenantDomain -and $exoActive[0].PSObject.Properties.Match('Organization').Count -gt 0) {
-                    $exoOrg = [string]$exoActive[0].Organization
-                    if ($exoOrg -and -not (
-                        $exoOrg -eq $resultsTenantDomain -or
-                        $resultsTenantDomain.StartsWith(($exoOrg -split '\.')[0], [StringComparison]::OrdinalIgnoreCase)
-                    )) {
-                        Write-Warning "EXO Organization '$exoOrg' does not obviously match results.json TenantDomain '$resultsTenantDomain'. TenantId pin matched, so proceeding — verify this is intentional."
-                    }
-                }
-                Write-Host "  [+] Tenant pin: EXO session matches results.json" -ForegroundColor Green
-            }
-        }
+        Assert-TPApplyTenantPin -ExpectedTenantId $resultsTenantId -ExpectedTenantDomain $resultsTenantDomain -Source 'results.json'
     } else {
         if ([string]::IsNullOrWhiteSpace($resultsTenantId)) {
             Write-Warning "Results JSON has no TenantId (skipped under -WhatIf, but real run will be refused)."
@@ -372,6 +423,16 @@ if ($PSCmdlet.ParameterSetName -eq 'FromFile') {
 } else {
     $loadedFindings = @($Findings)
     Write-Host "[-] Using $($loadedFindings.Count) findings from -Findings parameter" -ForegroundColor Cyan
+    # Findings objects carry no tenant, so the pin needs the caller to name it.
+    # Without one a real run is refused, as a results file without TenantId is.
+    if (-not $WhatIfPreference) {
+        if ([string]::IsNullOrWhiteSpace($ExpectedTenantId) -or $ExpectedTenantId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+            throw "-Findings needs -ExpectedTenantId (the GUID of the tenant the findings describe) to apply; refusing to apply against an unverified target."
+        }
+        Assert-TPApplyTenantPin -ExpectedTenantId $ExpectedTenantId -Source '-ExpectedTenantId'
+    } elseif ([string]::IsNullOrWhiteSpace($ExpectedTenantId)) {
+        Write-Warning "-Findings without -ExpectedTenantId (allowed under -WhatIf, but a real run will be refused)."
+    }
 }
 
 # ── Filter: Gap/Partial only ────────────────────────────────────────────────
@@ -458,9 +519,40 @@ if ($missingServices.Count -gt 0 -and -not $WhatIfPreference) {
         $ctrls = $missingServices[$svc] -join ', '
         Write-Host "    $svc — needed for: $ctrls" -ForegroundColor Red
     }
-    throw "One or more required services are not connected. Run Connect-TPServices first, OR re-run with -WhatIf to preview without connecting."
+    throw "One or more required services are not connected. Connect Graph with Connect-TPServices and Exchange Online with Connect-ExchangeOnline (a full session; TenantPosture's own Exchange sessions load only read cmdlets), OR re-run with -WhatIf to preview without connecting."
 } elseif ($missingServices.Count -gt 0 -and $WhatIfPreference) {
-    Write-Warning "Required services not connected (Graph/EXO). Continuing in -WhatIf mode — real run will require Connect-TPServices."
+    Write-Warning "Required services not connected (Graph/EXO). Continuing in -WhatIf mode — a real run needs Graph from Connect-TPServices and a full Exchange Online session from Connect-ExchangeOnline."
+}
+
+# ── Command gate: every command an apply function calls must exist ──────────
+# A connected session is not enough. TenantPosture's own Exchange sessions load only
+# the read cmdlets the assessment uses (Get-TPExoSessionCommand), so Set-TransportConfig,
+# Set-RemoteDomain, Set-OrganizationConfig and Enable-*ProtectionPolicyRule do not exist
+# in them, and an apply function would fail part-way, possibly after an earlier control
+# was already changed. Read each dispatched function's own calls and refuse before any
+# change when one does not resolve.
+$missingCommands = [ordered]@{}
+foreach ($d in $dispatchable) {
+    $fn = $script:TPApplyDispatch[$d.ControlId].Function
+    $fnCmd = Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue
+    if (-not $fnCmd) { continue }   # reported per control by the dispatch loop below
+    $called = @($fnCmd.ScriptBlock.Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true) |
+        ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)
+    $absent = @($called | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
+    if ($absent.Count -gt 0) { $missingCommands[$d.ControlId] = $absent }
+}
+if ($missingCommands.Count -gt 0) {
+    Write-Host ""
+    Write-Host "[!] The connected sessions lack commands the apply functions call:" -ForegroundColor Red
+    foreach ($cid in $missingCommands.Keys) {
+        Write-Host "    $cid — $($missingCommands[$cid] -join ', ')" -ForegroundColor Red
+    }
+    $how = 'TenantPosture''s assessment sessions load only read cmdlets. Open a full Exchange Online session with Connect-ExchangeOnline (without -CommandName; add -DelegatedOrganization <tenant>.onmicrosoft.com for a GDAP client), then run Apply-TPBaseline.ps1 again.'
+    if ($WhatIfPreference) {
+        Write-Warning "Commands missing for a real run. $how"
+    } else {
+        throw "Nothing was changed: the connected sessions lack commands the apply functions need. $how"
+    }
 }
 
 # ── Reports directory ───────────────────────────────────────────────────────

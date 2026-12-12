@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.CAChecklist.Tests.ps1
 #
@@ -533,6 +533,20 @@ Describe 'The What If collector' {
             Clear-TPState
         }
     }
+    It 'says whether the user read was not run or failed (Get-TPSectionNotRunReasonCode)' {
+        & $script:Mod {
+            Clear-TPState
+            $r = Invoke-TPCollectAADCAWhatIf
+            $r.Data.SectionNotRunReason['Regular'] | Should -BeExactly 'PrerequisiteNotRun' -Because 'no AAD-Users key: the read was not run in this assessment'
+            $r.Data.SectionPrerequisite['Regular'] | Should -BeExactly 'AAD-Users'
+            Clear-TPState
+            Set-TPRawData -Key 'AAD-Users' -Data ([ordered]@{ CollectorId = 'AAD-Users'; CollectedAt = (Get-Date).ToString('o'); Success = $false; Data = [ordered]@{ Users = @() } })
+            $r = Invoke-TPCollectAADCAWhatIf
+            $r.Data.SectionNotRunReason['Regular'] | Should -BeExactly 'PrerequisiteFailed' -Because 'the AAD-Users read ran and did not succeed'
+            $r.Data.SectionPrerequisite['Regular'] | Should -BeExactly 'AAD-Users'
+            Clear-TPState
+        }
+    }
 }
 
 Describe 'The referenced-object read' {
@@ -599,7 +613,7 @@ Describe 'The referenced-object read' {
 
 Describe 'Entry point wiring' {
     It 'writes the view to the results JSON as CAChecklist under a name that shadows no parameter' {
-        $text = (& (Join-Path $script:RepoRoot 'Testing' 'Get-TPAssessmentSource.ps1') -Root $script:RepoRoot)
+        $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
         $text | Should -Match 'CAChecklist\s+=\s+\$caChecklistView'
         $text | Should -Match '\[switch\] \$CAChecklist'
         $text | Should -Match '\[switch\] \$SkipCAWhatIf'

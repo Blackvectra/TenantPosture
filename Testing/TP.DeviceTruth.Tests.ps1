@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.DeviceTruth.Tests.ps1
 # Pins the endpoint (DEV-*) verdicts: one result per device (latest wins),

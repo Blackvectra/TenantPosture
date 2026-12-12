@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # TP.ExchangeTruth.Tests.ps1
 # Pins the Exchange, Defender-for-Office and identity-inventory verdicts to
@@ -395,6 +395,72 @@ Describe 'Exchange controls read the setting they name' {
             $f = Verdict 'Test-TPControlDefenderTenantAllowBlockList' 'DEF-5.1'
             $f.State  | Should -Be 'NotApplicable'
             $f.Detail | Should -Match 'not read'
+        }
+    }
+
+    # A Tenant Allow/Block List cmdlet missing from the Exchange Online session
+    # (not in the session's -CommandName list, or an older module) used to leave
+    # the section 'NotRun': no exception was registered, coverage does not count
+    # NotRun, so EXO-Inventory reported Collected while DEF-5.1 was not assessed
+    # with no reason given. Every other section here is stubbed to read cleanly,
+    # so the coverage status turns on the Tenant Allow/Block List alone.
+    Context 'Collector: DEF-5.1 when a Tenant Allow/Block List cmdlet is absent from the session' {
+        BeforeAll {
+            Inject 'Get-AcceptedDomain' '[pscustomobject]@{ DomainName = "contoso.com" }'
+            Inject 'Get-OrganizationConfig' '[pscustomobject]@{ InPlaceHolds = @() }'
+            Inject 'Get-Mailbox' '@([pscustomobject]@{ UserPrincipalName = "a@contoso.com"; PrimarySmtpAddress = "a@contoso.com"; Guid = "mbx-a"; DisplayName = "A"; RecipientTypeDetails = "UserMailbox"; LitigationHoldEnabled = $false; InPlaceHolds = @(); RetentionPolicy = "Default MRM Policy"; RetainDeletedItemsFor = "14.00:00:00" })'
+            Inject 'Get-InboxRule' '@()'
+            Inject 'Get-MailboxAuditBypassAssociation' '@()'
+            Inject 'Get-CASMailbox' '@()'
+            Inject 'Get-InboundConnector' '@()'
+            Inject 'Get-OutboundConnector' '@()'
+            Inject 'Get-TransportRule' '@()'
+        }
+        AfterAll {
+            foreach ($n in @('Get-AcceptedDomain', 'Get-OrganizationConfig', 'Get-Mailbox', 'Get-InboxRule', 'Get-MailboxAuditBypassAssociation', 'Get-CASMailbox', 'Get-InboundConnector', 'Get-OutboundConnector', 'Get-TransportRule')) { Remove $n }
+        }
+
+        It 'with every section stubbed and both list cmdlets present, coverage is Collected (the baseline the next cases differ from)' {
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -MockWith { [pscustomobject]@{ Command = $null; Source = 'ExchangeOnline' } }
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -ParameterFilter { $Name -eq 'Get-TenantAllowBlockListItems' } -MockWith {
+                [pscustomobject]@{ Command = { param($ListType, [switch]$Allow, [switch]$Block, [switch]$NoExpiration) @() }; Source = 'ExchangeOnline' } }
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -ParameterFilter { $Name -eq 'Get-TenantAllowBlockListSpoofItems' } -MockWith { [pscustomobject]@{ Command = { @() }; Source = 'ExchangeOnline' } }
+            $r = Invoke-TPCollectEXOInventory
+            $r.Data.SectionStatus.TenantAllowBlockList | Should -Be 'Collected'
+            (Get-TPCoverage)['EXO-Inventory'].Status | Should -Be 'Collected'
+        }
+        It 'Get-TenantAllowBlockListItems absent: the section is Failed, the reason is registered and coverage is Partial (was: NotRun, no reason, Collected)' {
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -MockWith { [pscustomobject]@{ Command = $null; Source = 'ExchangeOnline' } }
+            $r = Invoke-TPCollectEXOInventory
+            $r.Data.SectionStatus.TenantAllowBlockList | Should -Be 'Failed'
+            $why = @(Get-TPExceptions | Where-Object { $_.Source -eq 'EXO-TenantAllowBlockList' })
+            $why.Count | Should -Be 1
+            $why[0].Message | Should -Be 'Get-TenantAllowBlockListItems is not available in the Exchange Online session.'
+            $cov = (Get-TPCoverage)['EXO-Inventory']
+            $cov.Status | Should -Be 'Partial'
+            $cov.Note   | Should -Match 'TenantAllowBlockList \(Failed\)'
+            # The finding states the reason the collector registered, and keeps its citations.
+            Set-TPRawData -Key 'EXO-Inventory' -Data $r
+            $f = Verdict 'Test-TPControlDefenderTenantAllowBlockList' 'DEF-5.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match '^TenantAllowBlockList was not collected; not assessed\.'
+            $f.Detail | Should -Match 'Get-TenantAllowBlockListItems is not available in the Exchange Online session'
+            @($f.FrameworkIds).Count | Should -BeGreaterThan 0 -Because 'an uncited NotApplicable vanishes from the NIST rollup'
+        }
+        It 'Get-TenantAllowBlockListSpoofItems absent: the section is Failed and the reason is registered (was: Failed with no reason)' {
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -MockWith { [pscustomobject]@{ Command = $null; Source = 'ExchangeOnline' } }
+            Mock -ModuleName 'TenantPosture' Get-TPExoCommand -ParameterFilter { $Name -eq 'Get-TenantAllowBlockListItems' } -MockWith {
+                [pscustomobject]@{ Command = { param($ListType, [switch]$Allow, [switch]$Block, [switch]$NoExpiration) @() }; Source = 'ExchangeOnline' } }
+            $r = Invoke-TPCollectEXOInventory
+            $r.Data.SectionStatus.TenantAllowBlockList | Should -Be 'Failed'
+            $why = @(Get-TPExceptions | Where-Object { $_.Source -eq 'EXO-TenantAllowBlockList' })
+            $why.Count | Should -Be 1
+            $why[0].Message | Should -Be '[Spoof] Get-TenantAllowBlockListSpoofItems is not available in the Exchange Online session.'
+            (Get-TPCoverage)['EXO-Inventory'].Status | Should -Be 'Partial'
+            Set-TPRawData -Key 'EXO-Inventory' -Data $r
+            $f = Verdict 'Test-TPControlDefenderTenantAllowBlockList' 'DEF-5.1'
+            $f.State  | Should -Be 'NotApplicable' -Because 'the spoofed-sender allows, which never expire, were not read'
+            $f.Detail | Should -Match 'Get-TenantAllowBlockListSpoofItems is not available'
         }
     }
 
@@ -1233,6 +1299,27 @@ Describe 'Exchange and Defender controls judge the settings they claim' {
         }
         It 'Standard values with spam and phishing ZAP on are Satisfied' {
             JSetSpam
+            (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Satisfied'
+        }
+        # Learn, "Preset security policies": Strict, then Standard, then custom and default policies.
+        It 'a weak custom policy applied by an enabled rule is judged too (was: the default alone)' {
+            $good = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'MoveToJmf'; BulkThreshold = 6; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            $weak = @{ Name = 'Sales'; IsDefault = $false; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($good, $weak)
+                AntiSpamRules = @(@{ Name = 'Sales'; HostedContentFilterPolicy = 'Sales'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); HasExceptions = $true })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected' } })
+            $f = JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4'
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Sales: BulkThreshold = 9'
+        }
+        It 'a weak default policy shadowed by a Strict preset covering every domain governs nobody' {
+            $weakDefault = @{ Name = 'Default'; IsDefault = $true; SpamAction = 'AddXHeader'; BulkThreshold = 9; SpamZapEnabled = $false; PhishZapEnabled = $false }
+            $strict = @{ Name = 'Strict Preset Security Policy1'; RecommendedPolicyType = 'Strict'; SpamAction = 'Quarantine'; BulkThreshold = 5; SpamZapEnabled = $true; PhishZapEnabled = $true }
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (JRaw @{ AntiSpamPolicies = @($weakDefault, $strict); AntiSpamRules = @()
+                AcceptedDomains = @(@{ DomainName = 'contoso.com' })
+                SectionStatus = @{ AntiSpamPolicies = 'Collected'; AntiSpamRules = 'Collected'; AcceptedDomains = 'Collected' } })
+            Set-TPRawData -Key 'Defender-Policies' -Data (JRaw @{ PresetRules = @{ Available = $true; ATP = @()
+                EOP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled'; RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); HasExceptions = $false }) } })
             (JVerdict 'Test-TPControlEXOAntiSpamInbound' 'EXO-4.4').State | Should -Be 'Satisfied'
         }
         It 'PhishZapEnabled off is a shortfall even when the deprecated ZapEnabled reads True (was: Satisfied)' {

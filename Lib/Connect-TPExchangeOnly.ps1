@@ -1,16 +1,16 @@
-#Requires -Version 7.6
+#Requires -Version 7.0
 #
 # Connect-TPExchangeOnly.ps1
 # TenantPosture
 # Purpose: Sign in to Exchange Online ONLY, for the distribution-list scan
-#          (Invoke-TPAssessment.ps1 -DistributionListsOnly). It connects to no Graph,
+#          (Invoke-TPDistributionListAssessment.ps1). It connects to no Graph,
 #          no Security & Compliance (Purview), no Teams and no SharePoint, so a scan
 #          that needs one service signs in to one service, and the operator is not
 #          asked for permissions the scan never uses.
 #
 # Sets:     nothing (returns the connection summary)
 # Consumes: nothing
-# Cmdlets:  Connect-ExchangeOnline (-CommandName from Get-TPExchangeReadCommand), Get-ConnectionInformation, Get-Command
+# Cmdlets:  Connect-ExchangeOnline (-CommandName from Get-TPExoSessionCommand), Get-ConnectionInformation, Get-Command
 #
 # Same sign-in rules as Connect-TPServices: the WAM broker is kept off so the system
 # browser handles the sign-in with the same MFA and Conditional Access; -DisableWAM is
@@ -88,6 +88,9 @@ function Connect-TPExchangeOnly {
         & $describe $existing
         if ($result.TenantId -and $result.TenantId -ieq $want) {
             $result.EXO = $true; $result.Reused = $true
+            # A session this scan did not open may lack cmdlets the scan uses; name them.
+            $gap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Reused
+            if ($gap) { Write-Warning $gap }
             return $result
         }
     }
@@ -95,13 +98,12 @@ function Connect-TPExchangeOnly {
     if (-not (Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue)) {
         throw 'Connect-ExchangeOnline is not available: the ExchangeOnlineManagement module is not installed or not importable. Run .\Install-TPPrerequisites.ps1.'
     }
-    $params = @{ ShowBanner = $false; ErrorAction = 'Stop' }
+    # Only the read cmdlets TenantPosture uses, the same list as Connect-TPServices, so a
+    # session either path opens serves the other (Get-TPExoSessionCommand).
+    $params = @{ ShowBanner = $false; ErrorAction = 'Stop'; CommandName = (Get-TPExoSessionCommand -Session ExchangeOnline) }
     $cmd = Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue
     $pmap = if ($cmd) { Get-TPObjectField -Item $cmd -Key 'Parameters' -Default $null } else { $null }
     if ($null -ne $pmap -and $pmap.ContainsKey('DisableWAM')) { $params['DisableWAM'] = $true }
-    # The scan only reads: the session imports only the Get-* cmdlets in
-    # Get-TPExchangeReadCommand (passed when the installed cmdlet has -CommandName).
-    if ($null -ne $pmap -and $pmap.ContainsKey('CommandName')) { $params['CommandName'] = Get-TPExchangeReadCommand }
     if ($isAppOnly) {
         $params['AppId'] = $AppId; $params['CertificateThumbprint'] = $CertificateThumbprint; $params['Organization'] = $OrganizationDomain
     } else {
@@ -128,5 +130,8 @@ function Connect-TPExchangeOnly {
         }
     }
     $result.EXO = $true
+    # The signed-in account's Exchange roles decide which listed cmdlets the session has.
+    $gap = Register-TPExoSessionGap -Session ExchangeOnline -Origin Opened
+    if ($gap) { Write-Warning $gap }
     return $result
 }
