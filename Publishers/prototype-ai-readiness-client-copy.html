@@ -1,5 +1,5 @@
 <title>AI readiness review prototype</title>
-<meta name="claude:search" content="A throwaway prototype of a client report called the AI readiness review, for a fictional company. Three layouts can be switched from a bar at the bottom: a long printable report, a one-page decision brief with a unit chart of accounts, and a matrix of accounts against readiness conditions. It resembles a security assessment report or audit summary.">
+<meta name="claude:search" content="A throwaway prototype of a client report called the AI readiness review, for a fictional company. Four layouts can be switched from a bar at the bottom: the chosen combination, a long printable report, a one-page decision brief with a unit chart of accounts, and a matrix of accounts against readiness conditions. It resembles a security assessment report or audit summary.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -80,7 +80,7 @@ ul.tight li{margin:2px 0}
 <script>
 {
 /* PROTOTYPE, throwaway: Wayfinder ticket "What the client copy looks like".
-   Three variants of the AI readiness review client copy, switched with #A, #B, #C.
+   Four variants of the AI readiness review client copy, switched with #D, #A, #B, #C (D is the owner's pick).
    All data is fictional (contoso.com). Nothing here is production code. */
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -226,7 +226,7 @@ function summary() {
     `Of ${total} accounts, ${count('cop')} already have Copilot, ${count('meet')} meet the client's conditions, ${count('fail')} do not and ${count('na')} were not assessed. 2 accounts are excluded as declared (a shared mailbox and a service account).`,
     ...away.map(a => `${plural(a.n, 'account meets', 'accounts meet')} every other condition; the missing one is ${a.c.phrase}.`),
     `${plural(blk, 'item', 'items')} to fix or review before any rollout (section 2).`,
-    `${plural(count('na'), 'account', 'accounts')} not assessed. ` + na.slice(0, 3).map(([r, n]) => `${REASON[r]} (${plural(n, 'account', 'accounts')})`).join(' ')
+    `${plural(count('na'), 'account', 'accounts')} not assessed. ` + na.slice(0, 3).map(([r, n]) => `${REASON[r].replace(/\.$/, '')} (${plural(n, 'account', 'accounts')}).`).join(' ')
   ];
 }
 const header = (extra = '') => `<h1>AI readiness review</h1><p class="meta">Contoso Ltd (contoso.com). Prepared by Example MSP on 2026-12-12 from the assessment of 2026-12-12 09:12.</p>${extra}<span class="sample">Prototype with sample data: a fictional tenant</span>`;
@@ -300,7 +300,32 @@ function renderC() {
   </div></div>`;
 }
 
-const V = [['A', 'Report, sections in order', renderA], ['B', 'Decision brief', renderB], ['C', 'Condition matrix', renderC]];
+/* Variant D: the owner's pick, B's first screen as section 1, then A's report sections */
+function renderD() {
+  const s = summary(), away = oneAway(users);
+  const units = ORDER.flatMap(st => users.filter(x => x.s === st)).map(x => `<div class="unit ${x.s === 'na' ? 'hatch' : ''}" title="${esc(x.n + ': ' + STATUS[x.s])}" style="${x.s === 'na' ? '' : 'background:' + color(x.s)}"></div>`).join('');
+  return `<div class="band"><div class="wrap">${header()}
+    <section style="margin-top:24px"><h2 style="position:absolute;left:-9999px">1. Summary</h2>
+    <div class="first">
+      <div><div class="key"><b>${count('cop') + count('meet')} of ${total}</b>accounts have Copilot or meet the client's conditions</div>
+        <div class="units" role="img" aria-label="Each square is one account, coloured by status">${units}</div>
+        <div class="legend">${ORDER.map(st => `<span><i class="${st === 'na' ? 'hatch' : ''}" style="${st === 'na' ? '' : 'background:' + color(st)}"></i>${esc(STATUS[st])} ${count(st)}</span>`).join('')}</div></div>
+      <div><h2>One condition away</h2>${away.map(a => `<div class="grp"><p style="margin:0">${esc(plural(a.n, 'account meets', 'accounts meet') + ' every other condition; the missing one is ' + a.c.phrase + '.')}</p><p class="meta">See next steps (section 11): ${esc(a.c.group)}</p></div>`).join('')}
+        <h2 style="margin-top:18px">Fix before any rollout (proposed)</h2><ul class="tight">${BLOCKERS.filter(b => b.st !== 'Satisfied').map(b => `<li><span class="pill ${b.cls}">${esc(b.st)}</span> ${esc(b.t)}</li>`).join('')}</ul>
+        <p class="meta">Details in section 2.</p></div>
+    </div>
+    <div class="read" style="margin-top:20px"><p>${esc(s[0])}</p><p>${esc(s[1])}</p><p>${esc(s[s.length - 1])}</p><p class="meta">3 parts of this review were not assessed (Appendix B).</p></div></section>
+    <div class="read">
+    <section class="sec"><h2>2. Fix before any rollout (proposed)</h2><p>No overall verdict is given. The list is proposed until the owner approves it.</p>${blockersTable()}${evHtml({based:'Control findings and tenant settings from this run', complete:'Collected', notread:'Internal oversharing', declared:'None'})}</section>
+    <section class="sec"><h2>3. Who meets the client's conditions</h2>${meetsSection()}${evHtml({based:'Users, licenses, Conditional Access, Intune devices and usage reports, read 2026-12-12 09:12–09:19', complete:'Collected; per-user MFA read for 3 uncovered accounts', notread:'PIM-eligible role holders', declared:DECL})}</section>
+    ${SECTIONS.map((x, i) => `<section class="sec"><h2>${i + 4}. ${esc(x.t)}</h2><p class="lead">${esc(x.lead)}</p>${x.body()}${evHtml(x.ev)}</section>`).join('')}
+    <section class="sec appendix"><h2>12. Appendix A: accounts by status</h2>${appendixA(false)}</section>
+    <section class="sec appendix"><h2>13. Appendix B: what this review did not read</h2>${appendixB()}</section>
+    </div>
+  </div></div>`;
+}
+
+const V = [['D', 'Chosen: brief first screen + report sections', renderD], ['A', 'Report, sections in order', renderA], ['B', 'Decision brief', renderB], ['C', 'Condition matrix', renderC]];
 const app = document.getElementById('app'), lbl = document.getElementById('lbl');
 function show() {
   let i = V.findIndex(v => '#' + v[0] === location.hash);
