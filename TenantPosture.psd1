@@ -137,6 +137,7 @@
         'ConvertTo-TPLedgerIssueText',
         'Get-TPLedgerCauseClasses',
         'Get-TPLedgerCurrentProposal',
+        'Get-TPLedgerProposalId',
         'Add-TPLedgerProposal',
         'Set-TPLedgerProposalState',
         'Get-TPLedgerProposalCandidates',

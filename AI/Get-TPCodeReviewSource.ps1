@@ -154,6 +154,22 @@ function Get-TPCodeReviewPathRefusal {
     return $null
 }
 
+function Get-TPCodeReviewWorktreeBlob {
+    <#
+    .SYNOPSIS
+        The git blob ID of each path's working copy, in the order given, as git
+        hash-object computes it (with the repository's own filters, such as
+        line endings, so a checkout git sees as unchanged has its index blob).
+        Compared with Index.Tracked[path].Blob it says whether the bytes read
+        are the ones git's index holds.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Index, [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]] $Paths)
+    if ($Paths.Count -eq 0) { return [string[]]@() }
+    return [string[]]@(Invoke-TPCodeReviewGit -RepoRoot $Index.Root -Arguments @('hash-object', '--stdin-paths') -InputLines $Paths)
+}
+
 function Read-TPCodeReviewFile {
     <#
     .SYNOPSIS

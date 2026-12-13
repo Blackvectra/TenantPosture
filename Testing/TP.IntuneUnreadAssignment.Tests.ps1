@@ -132,6 +132,31 @@ Describe 'Intune: a verdict never rests on an assignment that was not read (#492
         }
     }
 
+    It 'every evaluator that selects policies, directly or through a helper, starts with the guard' {
+        $file = Join-Path $script:RepoRoot 'Evaluators' 'Test-TPControlIntune.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$null)
+        $fns = @{}
+        foreach ($d in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $fns[$d.Name] = $d }
+        $calls = { param($d) @($d.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ }) }
+        # Functions that reach Select-TPAssignedPolicies, followed through this file's helpers.
+        $reach = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        do {
+            $grew = $false
+            foreach ($n in $fns.Keys) {
+                if ($reach.Contains($n) -or $n -in 'Select-TPAssignedPolicies', 'Invoke-TPAssignmentAwareEvaluation') { continue }
+                if (@(& $calls $fns[$n] | Where-Object { $_ -eq 'Select-TPAssignedPolicies' -or $reach.Contains($_) }).Count) { [void]$reach.Add($n); $grew = $true }
+            }
+        } while ($grew)
+        $evaluators = @((Get-Content (Join-Path $script:RepoRoot 'Config' 'controls.json') -Raw | ConvertFrom-Json).controls.EvaluatorFunction | Sort-Object -Unique)
+        $guarded = @($reach | Where-Object { $_ -in $evaluators } | Sort-Object)
+        $guarded.Count | Should -BeGreaterThan 0
+        $missing = @($guarded | Where-Object {
+            $first = @($fns[$_].Body.EndBlock.Statements)[0]
+            -not ($first -and $first.Extent.Text -match '^if \(Invoke-TPAssignmentAwareEvaluation -Evaluator \$MyInvocation\.MyCommand\.Name\) \{ return \}')
+        })
+        $missing | Should -BeNullOrEmpty -Because "each evaluator that selects policies must start with the #492 guard: $($guarded -join ', ')"
+    }
+
     It 'a direct call outside an evaluator keeps an unread policy, as before' {
         $kept = & $script:Mod { Select-TPAssignedPolicies @(@{ DisplayName = 'a'; IsAssigned = $true }, @{ DisplayName = 'b' }, @{ DisplayName = 'c'; IsAssigned = $false }) }
         @($kept | ForEach-Object { $_.DisplayName }) | Should -Be @('a', 'b')

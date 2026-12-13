@@ -138,7 +138,17 @@ function ConvertTo-TPAIProposalPayload {
     if ($wantSource) {
         try {
             $repoIndex = Get-TPCodeReviewRepoIndex -RepoRoot $RepoRoot
-            $fnIndex = Get-TPCodeReviewFunctionIndex -Index $repoIndex -Folders @('Collectors')
+            # The source sent is what git's index holds (#493): a working copy
+            # that differs would be sent under blob IDs that name other text,
+            # so then no source is sent and the note names the files.
+            $paths = [string[]]@(Get-TPCodeReviewTrackedPaths -Index $repoIndex -Folders @('Collectors'))
+            $wt = @(Get-TPCodeReviewWorktreeBlob -Index $repoIndex -Paths $paths)
+            $differ = @(for ($i = 0; $i -lt $paths.Count; $i++) { if ($wt[$i] -cne $repoIndex.Tracked[$paths[$i]].Blob) { $paths[$i] } })
+            if ($differ.Count -gt 0) {
+                $sourceNote = "$($differ.Count) collector file(s) differ from git's index ($((@($differ | Select-Object -First 5)) -join ', ')$(if ($differ.Count -gt 5) { ', ...' })); none is sent. Stage or restore them, then run the pass again."
+            } else {
+                $fnIndex = Get-TPCodeReviewFunctionIndex -Index $repoIndex -Folders @('Collectors')
+            }
         } catch {
             $sourceNote = 'The collector source could not be read from the repository (it needs a git checkout); none is sent.'
         }
@@ -290,9 +300,9 @@ function Get-TPAIProposalEvidenceMap {
     $out = [System.Collections.Generic.List[object]]::new()
     $runs = $Build['RunRefs']
     foreach ($ref in $Refs) {
-        if ($Build.FingerprintRefs.Contains($ref)) {
+        if ($ref -cin @($Build.FingerprintRefs.Keys)) {
             $out.Add([ordered]@{ Ref = $ref; Kind = 'Fingerprint'; FingerprintId = [string]$Build.FingerprintRefs[$ref] })
-        } elseif ($runs -is [System.Collections.IDictionary] -and (Test-TPFieldPresent -Item $runs -Key $ref)) {
+        } elseif ($runs -is [System.Collections.IDictionary] -and $ref -cin @($runs.Keys)) {
             $out.Add([ordered]@{ Ref = $ref; Kind = 'Run'; RunId = [string]$runs[$ref]['RunId']; StartedAt = [string]$runs[$ref]['StartedAt'] })
         } else {
             $s = @(@($Build.Sources) | Where-Object { $_ -is [System.Collections.IDictionary] -and [string]$_['Ref'] -ceq $ref }) | Select-Object -First 1
@@ -331,7 +341,7 @@ function Test-TPAIProposalResponse {
     }
     $claim = "$(Get-TPAIClaimPattern)|(?i)\b(is|are|was|were|has\s+been|have\s+been|now)\s+(now\s+)?(fixed|resolved)\b"
     $causes = Get-TPLedgerCauseClasses
-    $seen = @{}
+    $seen = [System.Collections.Generic.Dictionary[string, bool]]::new([System.StringComparer]::Ordinal)
     $accepted = [System.Collections.Generic.List[object]]::new()
     $rejected = [System.Collections.Generic.List[object]]::new()
     $i = -1
@@ -341,11 +351,14 @@ function Test-TPAIProposalResponse {
         if ($p -isnot [System.Collections.IDictionary]) { $rejected.Add([ordered]@{ index = $i; reason = 'not an object' }); continue }
         $ref = [string]$p['fingerprint_ref']
         $erefs = @(@($p['evidence_refs']) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
-        if (-not $Build.FingerprintRefs.Contains($ref)) { $reason = "fingerprint '$ref' was not in the data sent" }
+        # Refs compare case-sensitively everywhere (#493): the request's tables are
+        # ordered dictionaries, whose lookups ignore case, so 'f1' would pass here
+        # and then be dropped from the evidence map the ledger keeps.
+        if ($ref -cnotin @($Build.FingerprintRefs.Keys)) { $reason = "fingerprint '$ref' was not in the data sent" }
         elseif ($seen.ContainsKey($ref)) { $reason = "a second proposal for fingerprint $ref" }
         if (-not $reason -and [string]$p['cause_class'] -cnotin $causes) { $reason = 'cause class is not on the closed list' }
         if (-not $reason -and $erefs.Count -eq 0) { $reason = 'cites no evidence' }
-        if (-not $reason) { foreach ($e in $erefs) { if (-not $Build.Evidence.Contains($e)) { $reason = "cites evidence '$e' that was not in the data sent"; break } } }
+        if (-not $reason) { foreach ($e in $erefs) { if ($e -cnotin @($Build.Evidence.Keys)) { $reason = "cites evidence '$e' that was not in the data sent"; break } } }
         # Source alone is not evidence of what a run met: a fingerprint or a run must be cited.
         if (-not $reason -and @($erefs | Where-Object { $_ -cmatch '\A[FR]\d+\z' }).Count -eq 0) { $reason = 'cites no fingerprint or run' }
         if (-not $reason) {
@@ -360,7 +373,7 @@ function Test-TPAIProposalResponse {
         if (-not $reason -and [string]$p['confidence'] -cnotin $script:TPAIProposalConfidence) { $reason = 'confidence is not low, medium or high' }
         if ($reason) { $rejected.Add([ordered]@{ index = $i; reason = $reason }); continue }
         $seen[$ref] = $true
-        [string[]] $cited = @($erefs | Sort-Object -Unique)
+        [string[]] $cited = @($erefs | Sort-Object -Unique -CaseSensitive)
         $accepted.Add([ordered]@{
             Ref           = $ref
             FingerprintId = $Build.FingerprintRefs[$ref]
@@ -395,12 +408,21 @@ function ConvertTo-TPAIProposalReportMarkdown {
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Results,
         [int] $LeftOver = 0,
-        [string] $LedgerNote = ''
+        [string] $LedgerNote = '',
+        [string] $SourceNote = ''
     )
     $md = { param($v) ConvertTo-TPMarkdownSafe -Value ([string]$v) }
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine('# AI proposals: run ledger').AppendLine()
-    [void]$sb.AppendLine('> **Advisory, not a finding.** Written by a language model from the run ledger and the collector source. Each proposal is a hypothesis about why a run met a problem; none has been verified, and none changes a finding, a score, the code or the ledger''s counts. Accept or reject each with `Invoke-TPRunLedger.ps1 -Action Accept|Reject -Fingerprint <id>`.').AppendLine()
+    # The banner states what this pass did, not what a pass can do: source is
+    # named only when a request carried some, and the Accept/Reject command only
+    # when a proposal was recorded in the ledger (a refused save records none).
+    $sentSource = @($Results | Where-Object { $_.Build -and @($_.Build['Sources'] | Where-Object { $_ }).Count -gt 0 }).Count -gt 0
+    $recorded = @($Results | ForEach-Object { @($_.Items) } | Where-Object { $_ -is [System.Collections.IDictionary] -and $_.Contains('ProposalId') -and $_['ProposalId'] }).Count
+    $from = if ($sentSource) { 'the run ledger and the tracked collector source' } else { 'the run ledger alone (no collector source was sent)' }
+    $decide = if ($recorded) { ' Accept or reject each with `Invoke-TPRunLedger.ps1 -Action Accept|Reject -Fingerprint <id> -ProposalId <id>`.' } else { ' No proposal was recorded in the ledger, so there is nothing to accept or reject.' }
+    [void]$sb.AppendLine("> **Advisory, not a finding.** Written by a language model from $from. Each proposal is a hypothesis about why a run met a problem; none has been verified, and none changes a finding, a score, the code or the ledger's counts.$decide").AppendLine()
+    if ($SourceNote) { [void]$sb.AppendLine((& $md $SourceNote)).AppendLine() }
     if ($LedgerNote) { [void]$sb.AppendLine("**$(& $md $LedgerNote)**").AppendLine() }
     if ($LeftOver -gt 0) { [void]$sb.AppendLine("$LeftOver fingerprint(s) were left for a later pass (the request cap).").AppendLine() }
     foreach ($r in $Results) {
@@ -419,6 +441,9 @@ function ConvertTo-TPAIProposalReportMarkdown {
         foreach ($it in @($r.Items)) {
             [void]$sb.AppendLine("### $(& $md $it.FingerprintId) ($(& $md $it.Ref))").AppendLine()
             [void]$sb.AppendLine("- Fingerprint: $(& $md $b.Evidence[$it.Ref])")
+            # Set by the caller only once the proposal is saved in the ledger.
+            $propId = if ($it -is [System.Collections.IDictionary] -and $it.Contains('ProposalId')) { [string]$it['ProposalId'] } else { '' }
+            [void]$sb.AppendLine("- Proposal ID: $(if ($propId) { & $md $propId } else { 'none: not recorded in the ledger' })")
             [void]$sb.AppendLine("- Likely cause: $(& $md $it.CauseClass) (confidence $(& $md $it.Confidence))")
             [void]$sb.AppendLine("- Hypothesis: $(& $md $it.Hypothesis)")
             [void]$sb.AppendLine("- Next check: $(& $md $it.NextCheck)")

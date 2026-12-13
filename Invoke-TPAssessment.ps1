@@ -619,6 +619,9 @@ $script:TPThresholdExitCode = $null
 # Threshold only applies when no fatal error occurred — a crash that happens
 # to leave a threshold value set must not masquerade as a graceful breach.
 function Resolve-TPRunExitCode {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param()
     if ($script:TPFatalExitCode) { return [int]$script:TPFatalExitCode }
     if ($script:TPThresholdExitCode) { return [int]$script:TPThresholdExitCode }
     if ($null -ne $script:TPSuccessExitCode) { return [int]$script:TPSuccessExitCode }

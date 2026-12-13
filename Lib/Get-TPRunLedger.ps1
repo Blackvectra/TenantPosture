@@ -49,6 +49,13 @@ $script:TPRunLedgerMaxProposalText = 2000
 $script:TPRunFunctionNamePattern = '\A[A-Za-z][A-Za-z0-9-]{0,99}\z'
 # The states a proposal can be in; Superseded is set only by a newer proposal.
 $script:TPRunLedgerProposalStates = @('Proposed', 'Accepted', 'Rejected', 'Superseded')
+# A run ID as Write-TPRunEvent makes it (a GUID, 32 hex digits). An event with
+# any other runId is not a run event of this tool and is skipped.
+$script:TPRunIdPattern = '\A[0-9a-f]{32}\z'
+# The SHA-256 of each ledger file as Read-TPRunLedger last read it (full path
+# -> hash; '' when the file did not exist), so Save-TPRunLedger can refuse to
+# overwrite a ledger another Update or AI pass saved in between.
+$script:TPRunLedgerReadHash = @{}
 
 # The ledger path: $env:TP_RUN_LEDGER, else the user's application-data folder.
 function Get-TPRunLedgerDefaultPath {
@@ -107,7 +114,11 @@ function Read-TPRunLogFile {
             if (-not $line.Trim()) { continue }
             $e = $null
             try { $e = $line | ConvertFrom-Json -AsHashtable -Depth 10 -ErrorAction Stop } catch { $e = $null }
-            if ($e -is [System.Collections.IDictionary] -and $e['event'] -is [string] -and $e['runId'] -is [string]) {
+            # A run event carries a runId in the writer's form; a log is one run, so an
+            # event of another run (a file that was appended to, or edited) is skipped too.
+            $isEvent = $e -is [System.Collections.IDictionary] -and $e['event'] -is [string] -and
+                $e['runId'] -is [string] -and $e['runId'] -cmatch $script:TPRunIdPattern
+            if ($isEvent -and ($events.Count -eq 0 -or $e['runId'] -ceq [string]$events[0]['runId'])) {
                 $events.Add((ConvertTo-TPRunTimeText -Value $e))
             } else { $skipped++ }
         }
@@ -342,8 +353,15 @@ function Read-TPRunLedger {
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
     param([Parameter(Mandatory)] [string] $Path)
 
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return New-TPRunLedger }
-    $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -Depth 20 -ErrorAction Stop
+    $full = [System.IO.Path]::GetFullPath($Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        $script:TPRunLedgerReadHash[$full] = ''
+        return New-TPRunLedger
+    }
+    # The hash and the parse come from the same bytes, so the hash is of what was read.
+    $bytes = [System.IO.File]::ReadAllBytes($full)
+    $script:TPRunLedgerReadHash[$full] = Get-TPRunLedgerBytesHash -Bytes $bytes
+    $raw = [System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json -AsHashtable -Depth 20 -ErrorAction Stop
     $raw = ConvertTo-TPRunTimeText -Value $raw
     # -and and -or have equal precedence in PowerShell: the grouping is explicit.
     if (($raw -isnot [System.Collections.IDictionary]) -or (($raw['schema'] -isnot [long]) -and ($raw['schema'] -isnot [int]))) {
@@ -363,28 +381,42 @@ function Read-TPRunLedger {
     return $ledger
 }
 
-# Writes the ledger through a temporary file in the same folder, then replaces
-# the old one, so an interrupted write never leaves half a ledger.
+# The SHA-256 of a ledger file's bytes, as lowercase hex.
+function Get-TPRunLedgerBytesHash {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]] $Bytes)
+    return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
+}
+
+# Writes the ledger through Set-TPSensitiveFileContent, the repository's one
+# safe writer: a new owner-only file beside the target, moved over it, so an
+# interrupted write never leaves half a ledger and a link planted at the name
+# is replaced, never followed. When this session read the file
+# (Read-TPRunLedger), the file must still hold what was read: another Update or
+# AI pass that saved in between would otherwise be overwritten without a word,
+# so the save is refused and nothing is written. A ledger never read here (a
+# new one) is written as it is.
 function Save-TPRunLedger {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger,
         [Parameter(Mandatory)] [string] $Path
     )
-    $dir = Split-Path -Parent $Path
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
     # New-Item has no -LiteralPath; its -Path is not wildcard-expanded, and the guard reads it literally.
     if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop }
+    if ($script:TPRunLedgerReadHash.ContainsKey($full)) {
+        $now = if (Test-Path -LiteralPath $full -PathType Leaf) { Get-TPRunLedgerBytesHash -Bytes ([System.IO.File]::ReadAllBytes($full)) } else { '' }
+        if ($now -ne $script:TPRunLedgerReadHash[$full]) {
+            throw "$(Split-Path -Leaf $full) was changed by another Update or AI pass after it was read here, so it was not overwritten. Run the command again."
+        }
+    }
     $Ledger.updated = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
     $json = $Ledger | ConvertTo-Json -Depth 20
-    $tmp = "$Path.tmp-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    try {
-        [System.IO.File]::WriteAllText($tmp, $json, [System.Text.UTF8Encoding]::new($false))
-        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop
-        # The run log's permissions: readable by the operator only.
-        if (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue) { Set-TPSensitiveFileAcl -Path $Path }
-    } finally {
-        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
-    }
+    Set-TPSensitiveFileContent -Path $full -Content $json
+    $script:TPRunLedgerReadHash[$full] = Get-TPRunLedgerBytesHash -Bytes ([System.Text.UTF8Encoding]::new($false).GetBytes($json))
 }
 
 # Whether a run did what would have shown a fingerprint, so that not showing it
@@ -574,8 +606,8 @@ function Add-TPRunLogToLedger {
 }
 
 # Marks a fingerprint Open, Promoted (the owner turned it into an issue) or
-# Dismissed (the owner judged it expected), with a note. A promoted or
-# dismissed fingerprint keeps counting.
+# Dismissed (the owner judged it expected; it needs a note saying why), with a
+# note. A promoted or dismissed fingerprint keeps counting.
 function Set-TPLedgerFingerprintStatus {
     [CmdletBinding()]
     param(
@@ -585,9 +617,12 @@ function Set-TPLedgerFingerprintStatus {
         [ValidateLength(0, 500)] [string] $Note = ''
     )
     if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
+    $clean = ConvertTo-TPLedgerLine -Text $Note
+    # A dismissal says why the problem is expected, or nobody can review it later.
+    if ($Status -eq 'Dismissed' -and -not $clean) { throw 'Dismissing a fingerprint needs a reason (-Reason).' }
     $f = $Ledger.fingerprints[$FingerprintId]
     $f['Status'] = $Status
-    $f['StatusNote'] = ConvertTo-TPLedgerLine -Text $Note
+    $f['StatusNote'] = $clean
     $f['StatusChanged'] = (ConvertTo-TPRunTimeText -Value ([datetime]::UtcNow))
     # The fingerprint's own history when the status changed, so what runs show
     # afterwards is judged against it (Get-TPLedgerPromotionOutcome), never by
@@ -739,19 +774,41 @@ function Add-TPLedgerProposal {
     return $new
 }
 
+# A proposal's ID: P- and eight hex digits of the SHA-256 of what was fixed
+# when it was written (its fingerprint, time, cause and hypothesis), so it is
+# the same on every read, needs no field of its own (older ledgers have their
+# proposals' IDs too) and changes when a later AI pass replaces the proposal.
+function Get-TPLedgerProposalId {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [string] $FingerprintId,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Proposal
+    )
+    $text = '{0}|{1}|{2}|{3}' -f $FingerprintId, [string]$Proposal['Created'], [string]$Proposal['CauseClass'], [string]$Proposal['Hypothesis']
+    return 'P-' + [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($text))).Substring(0, 8).ToLowerInvariant()
+}
+
 # The owner's decision on a fingerprint's current proposal: Accepted or
-# Rejected (a rejection needs a reason). The AI pass never calls this.
+# Rejected (a rejection needs a reason). -ProposalId must name the current
+# proposal, so a decision made on what List showed never lands on a proposal
+# a later AI pass wrote in between. The AI pass never calls this.
 function Set-TPLedgerProposalState {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Ledger,
         [Parameter(Mandatory)] [ValidatePattern('^FP-[0-9a-f]{10}$')] [string] $FingerprintId,
+        [Parameter(Mandatory)] [ValidatePattern('\AP-[0-9a-f]{8}\z', Options = 'None')] [string] $ProposalId,
         [Parameter(Mandatory)] [ValidateSet('Accepted', 'Rejected')] [string] $State,
         [ValidateLength(0, 500)] [string] $Note = ''
     )
     if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
     $cur = Get-TPLedgerCurrentProposal -Fingerprint $Ledger.fingerprints[$FingerprintId]
     if ($null -eq $cur) { throw "Fingerprint $FingerprintId has no proposal to accept or reject." }
+    $curId = Get-TPLedgerProposalId -FingerprintId $FingerprintId -Proposal $cur
+    if ($curId -cne $ProposalId) {
+        throw "The current proposal for $FingerprintId is $curId, not $ProposalId (a later AI pass may have replaced it). List it and decide again."
+    }
     $clean = ConvertTo-TPLedgerLine -Text $Note
     if ($State -eq 'Rejected' -and -not $clean) { throw 'Rejecting a proposal needs a reason (-Reason).' }
     $cur['State'] = $State
@@ -814,6 +871,9 @@ function Get-TPLedgerPromotionOutcome {
     return 'no run of its collector since it was promoted'
 }
 
+# The fingerprint kinds Get-TPRunFingerprints writes: the closed list.
+$script:TPRunFingerprintKinds = @('RunInterrupted', 'RunFailed', 'CollectorFailed', 'CollectorThrew', 'SectionFailed', 'SectionPartial', 'GraphStatus', 'ExceptionSource')
+
 # What each fingerprint kind means, for the issue text and the listing.
 function Get-TPRunFingerprintKindText {
     [CmdletBinding()]
@@ -832,8 +892,40 @@ function Get-TPRunFingerprintKindText {
     }
 }
 
+# The shape each field of the issue text may have. A value is printed only
+# when it has its field's shape, and '[withheld]' otherwise: an allowlist, so a
+# ledger edited by hand, or a value the run-log writer's check let through,
+# never reaches text meant to be posted. Names (collector steps, coverage
+# families, exception sources, phases) are the code's own labels: letters,
+# digits, spaces and the punctuation those labels use, and no '.' or '@', the
+# characters every domain and address has.
+$script:TPLedgerExportShapes = @{
+    Name       = '\A[A-Za-z0-9 _:()/,+|-]{1,120}\z'
+    Version    = '\A\d{1,4}(\.\d{1,6}){1,3}\z'
+    Time       = '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,7})?Z\z'
+    Count      = '\A\d{1,9}\z'
+    RunId      = '\A[0-9a-f]{32}\z'
+    Fingerprint = '\AFP-[0-9a-f]{10}\z'
+    Model      = '\A[a-z0-9][a-z0-9.-]{0,63}\z'
+    Confidence = '\A(low|medium|high)\z'
+    Ref        = '\A[FRS][1-9][0-9]{0,2}\z'
+    SourcePath = '\ACollectors(/[A-Za-z0-9_-]+)+\.ps1\z'
+    Blob       = '\A[0-9a-f]{40}([0-9a-f]{24})?\z'
+}
+
+# One value for the issue text: itself when it has the field's shape, else '[withheld]'.
+function ConvertTo-TPLedgerExportValue {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [ValidateScript({ $script:TPLedgerExportShapes.ContainsKey($_) })] [string] $Shape, [AllowNull()] [object] $Value)
+    $v = [string]$Value
+    if ($v -cmatch $script:TPLedgerExportShapes[$Shape]) { return $v }
+    return '[withheld]'
+}
+
 # Issue text for one fingerprint, for the owner to review and post. Built from
-# the ledger only, so it carries no tenant data; it says so.
+# the ledger only, every field through its shape (ConvertTo-TPLedgerExportValue),
+# so it carries no tenant data; it says so.
 function ConvertTo-TPLedgerIssueText {
     [CmdletBinding()]
     [OutputType([string])]
@@ -844,22 +936,24 @@ function ConvertTo-TPLedgerIssueText {
     if (-not $Ledger.fingerprints.Contains($FingerprintId)) { throw "No fingerprint $FingerprintId in the ledger." }
     $f = $Ledger.fingerprints[$FingerprintId]
     $md = { param([string] $s) ConvertTo-TPMarkdownSafe -Value $s }
+    $x = { param([string] $Shape, $Value) ConvertTo-TPLedgerExportValue -Shape $Shape -Value $Value }
+    $kind = if ([string]$f['Kind'] -cin $script:TPRunFingerprintKinds) { [string]$f['Kind'] } else { '[withheld]' }
     $sb = [System.Text.StringBuilder]::new()
-    $null = $sb.AppendLine("# Run ledger: $([string]$f['Kind']) — $(& $md ([string]$f['Subject']))")
+    $null = $sb.AppendLine("# Run ledger: $kind — $(& $md (& $x Name $f['Subject']))")
     $null = $sb.AppendLine()
-    $null = $sb.AppendLine((Get-TPRunFingerprintKindText -Kind ([string]$f['Kind'])))
+    $null = $sb.AppendLine((Get-TPRunFingerprintKindText -Kind $kind))
     $null = $sb.AppendLine()
     $null = $sb.AppendLine('| Field | Value |')
     $null = $sb.AppendLine('|---|---|')
     $rows = [ordered]@{
         'Fingerprint'          = $FingerprintId
-        'Collector step'       = $(if ($f['Collector']) { [string]$f['Collector'] } else { '(the run as a whole)' })
-        'Runs that showed it'  = [string]$f['RunCount']
-        'First seen (UTC)'     = [string]$f['FirstSeen']
-        'Last seen (UTC)'      = [string]$f['LastSeen']
-        'Tool versions'        = (@($f['ToolVersions']) -join ', ')
-        'Clean runs since'     = [string]$f['CleanRunsSince']
-        'Recent run IDs'       = (@($f['RunIds']) | Select-Object -Last 5) -join ', '
+        'Collector step'       = $(if ($f['Collector']) { & $x Name $f['Collector'] } else { '(the run as a whole)' })
+        'Runs that showed it'  = (& $x Count $f['RunCount'])
+        'First seen (UTC)'     = (& $x Time $f['FirstSeen'])
+        'Last seen (UTC)'      = (& $x Time $f['LastSeen'])
+        'Tool versions'        = (@(@($f['ToolVersions']) | ForEach-Object { & $x Version $_ }) -join ', ')
+        'Clean runs since'     = (& $x Count $f['CleanRunsSince'])
+        'Recent run IDs'       = (@(@($f['RunIds']) | Select-Object -Last 5 | ForEach-Object { & $x RunId $_ }) -join ', ')
     }
     foreach ($k in $rows.Keys) { $null = $sb.AppendLine("| $k | $(& $md ([string]$rows[$k])) |") }
     $null = $sb.AppendLine()
@@ -869,9 +963,10 @@ function ConvertTo-TPLedgerIssueText {
     if ($cur -and [string]$cur['State'] -eq 'Accepted') {
         $null = $sb.AppendLine('## AI hypothesis (not verified)')
         $null = $sb.AppendLine()
-        $null = $sb.AppendLine("_Written by $(& $md ([string]$cur['Model'])) on $(& $md ([string]$cur['Created'])) from the ledger (tool version $(& $md ([string]$cur['ToolVersion']))), and accepted by the owner. It is a hypothesis to check, not a finding._")
+        $null = $sb.AppendLine("_Written by $(& $md (& $x Model $cur['Model'])) on $(& $md (& $x Time $cur['Created'])) from the ledger (tool version $(& $md (& $x Version $cur['ToolVersion']))), and accepted by the owner. It is a hypothesis to check, not a finding. The hypothesis and next check are the model's text as the owner accepted it; review them before posting._")
         $null = $sb.AppendLine()
-        $null = $sb.AppendLine("- Likely cause: $(& $md ([string]$cur['CauseClass'])) (confidence $(& $md ([string]$cur['Confidence'])))")
+        $cause = if ([string]$cur['CauseClass'] -cin (Get-TPLedgerCauseClasses)) { [string]$cur['CauseClass'] } else { '[withheld]' }
+        $null = $sb.AppendLine("- Likely cause: $cause (confidence $(& $x Confidence $cur['Confidence']))")
         $null = $sb.AppendLine("- Hypothesis: $(& $md ([string]$cur['Hypothesis']))")
         $null = $sb.AppendLine("- Next check: $(& $md ([string]$cur['NextCheck']))")
         # The labels the model cited (F1, R1, S1) were numbered per AI request and
@@ -879,19 +974,19 @@ function ConvertTo-TPLedgerIssueText {
         # proposal itself, so the text needs no other file to be read.
         $map = @(@(Get-TPObjectField -Item $cur -Key 'EvidenceMap' -Default @()) | Where-Object { $_ -is [System.Collections.IDictionary] })
         if ($map.Count -gt 0) {
-            $step = if ([string](Get-TPObjectField -Item $cur -Key 'CollectorStep' -Default '')) { [string]$cur['CollectorStep'] } else { '(the run as a whole)' }
+            $step = if ([string](Get-TPObjectField -Item $cur -Key 'CollectorStep' -Default '')) { & $x Name $cur['CollectorStep'] } else { '(the run as a whole)' }
             $null = $sb.AppendLine("- Evidence it cites, labeled as in the AI request for the step $(& $md $step):")
             foreach ($e in $map) {
                 $line = switch ([string]$e['Kind']) {
-                    'Fingerprint' { "fingerprint $([string]$e['FingerprintId'])" }
-                    'Run'         { "run $([string]$e['RunId']), started $(if ([string]$e['StartedAt']) { [string]$e['StartedAt'] } else { '(not recorded)' })" }
-                    'Source'      { "$([string]$e['Function']) in $([string]$e['Path']), git blob $([string]$e['Blob'])" }
+                    'Fingerprint' { "fingerprint $(& $x Fingerprint $e['FingerprintId'])" }
+                    'Run'         { "run $(& $x RunId $e['RunId']), started $(if ([string]$e['StartedAt']) { & $x Time $e['StartedAt'] } else { '(not recorded)' })" }
+                    'Source'      { "$(& $x Name $e['Function']) in $(& $x SourcePath $e['Path']), git blob $(& $x Blob $e['Blob'])" }
                     default       { 'not recorded' }
                 }
-                $null = $sb.AppendLine("  - $(& $md ([string]$e['Ref'])): $(& $md $line)")
+                $null = $sb.AppendLine("  - $(& $md (& $x Ref $e['Ref'])): $(& $md $line)")
             }
         } else {
-            $refs = (@(Get-TPObjectField -Item $cur -Key 'Evidence' -Default @()) | Where-Object { $_ }) -join ', '
+            $refs = (@(Get-TPObjectField -Item $cur -Key 'Evidence' -Default @()) | Where-Object { $_ } | ForEach-Object { & $x Ref $_ }) -join ', '
             $null = $sb.AppendLine("- Evidence it cites: $(& $md $(if ($refs) { $refs } else { 'none' })) (what these labels meant was not recorded with this proposal)")
         }
         $null = $sb.AppendLine()

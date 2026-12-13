@@ -28,17 +28,18 @@
                never added twice, also after its summary was pruned.
       List     print the open fingerprints, most frequent first (-All adds
                promoted and dismissed ones), with each one's current AI
-               proposal (cause class and state) and, for a promoted one, what
-               the runs since the promotion show.
+               proposal (its ID, cause class, state and hypothesis) and, for a
+               promoted one, what the runs since the promotion show.
       Promote  write issue text for -Fingerprint to -OutFile and mark it
                Promoted. Nothing is filed: the owner reviews and posts it.
       Dismiss  mark -Fingerprint Dismissed with -Reason (expected, not a
-               defect). It keeps counting.
-      Accept   accept the current AI proposal of -Fingerprint. Promote then
-               includes it, labeled as an unverified AI hypothesis.
-      Reject   reject the current AI proposal of -Fingerprint, with -Reason.
-               An AI pass writes no new one for it until the fingerprint is
-               seen again on another tool version.
+               defect; required). It keeps counting.
+      Accept   accept the current AI proposal of -Fingerprint, named by
+               -ProposalId (as List shows it). Promote then includes it,
+               labeled as an unverified AI hypothesis.
+      Reject   reject the current AI proposal of -Fingerprint, named by
+               -ProposalId, with -Reason. An AI pass writes no new one for it
+               until the fingerprint is seen again on another tool version.
 
     AI proposals are written by Invoke-TPAIAnalysis.ps1 -Category ledger
     (state Proposed); this script never calls a model and only records the
@@ -61,6 +62,10 @@
 .PARAMETER Fingerprint
     The fingerprint ID (FP- and ten hex digits) for Promote, Dismiss, Accept
     and Reject.
+.PARAMETER ProposalId
+    The proposal ID (P- and eight hex digits) for Accept and Reject, as List
+    and the AI pass's report show it. It must be the fingerprint's current
+    proposal: one a later AI pass replaced is refused.
 .PARAMETER OutFile
     Where Promote writes the issue text. Default:
     .\ledger-issue-<fingerprint>.md in the current folder.
@@ -80,16 +85,22 @@
 .EXAMPLE
     .\Invoke-TPRunLedger.ps1 -Action Promote -Fingerprint FP-0123456789
 .EXAMPLE
-    .\Invoke-TPRunLedger.ps1 -Action Reject -Fingerprint FP-0123456789 -Reason 'The app has the scope; the 403 is a Conditional Access block.'
+    .\Invoke-TPRunLedger.ps1 -Action Reject -Fingerprint FP-0123456789 -ProposalId P-01234567 -Reason 'The app has the scope; the 403 is a Conditional Access block.'
 
 .NOTES
     Data consumed: run-*.jsonl files; the ledger file. Graph scopes / cmdlets:
     none.
-    Exit codes: 0 done; 2 Update found no run log to read; 4 refused or failed
-    (a ledger path inside the repository, a ledger it cannot read, an unknown
-    fingerprint, no proposal to accept or reject, a rejection with no
-    reason), with nothing written, or a failure after the ledger was saved,
-    which says so.
+    Exit codes: 0 done; 2 Update found no run log to read (no output folder,
+    or no run-*.jsonl in it), with nothing written; 4 refused or failed (a
+    ledger path inside the repository, a ledger it cannot read, a missing
+    -Fingerprint, an unknown fingerprint, a dismissal or rejection with no
+    reason, a missing or stale -ProposalId, no proposal to accept or reject,
+    a Promote output folder that does not exist, a ledger another Update or
+    AI pass changed since it was read), with nothing written, or a failure
+    after the ledger was saved, which says so. A -Path, -LedgerPath or
+    -OutFile with a '..' segment, a malformed -Fingerprint or -ProposalId,
+    or an unknown -Action is refused by PowerShell before the script runs
+    (exit 1).
 #>
 [CmdletBinding()]
 param(
@@ -111,6 +122,9 @@ param(
 
     [ValidatePattern('\AFP-[0-9a-f]{10}\z', Options = 'None')]
     [string] $Fingerprint,
+
+    [ValidatePattern('\AP-[0-9a-f]{8}\z', Options = 'None')]
+    [string] $ProposalId,
 
     [ValidateScript({
         if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed.' }
@@ -192,7 +206,8 @@ try {
             foreach ($r in $added) {
                 # The summary Add built: the ledger's own list may already have pruned it.
                 $sum = $r.Summary
-                Write-Host ("  Run {0} ({1}, {2}): {3} new, {4} recurring, {5} clean." -f $r.RunId.Substring(0, 8), $sum['StartedAt'], $sum['Outcome'], @($r.New).Count, @($r.Recurring).Count, @($r.Clean).Count)
+                # A run ID is 32 hex digits (Read-TPRunLogFile keeps no other); the guard costs nothing.
+                Write-Host ("  Run {0} ({1}, {2}): {3} new, {4} recurring, {5} clean." -f ([string]$r.RunId).Substring(0, [math]::Min(8, ([string]$r.RunId).Length)), $sum['StartedAt'], $sum['Outcome'], @($r.New).Count, @($r.Recurring).Count, @($r.Clean).Count)
                 foreach ($id in @($r.New)) {
                     $fp = $ledger.fingerprints[$id]
                     Write-Host ("    new  {0}  {1}: {2}" -f $id, $fp['Kind'], $fp['Subject']) -ForegroundColor Yellow
@@ -209,8 +224,10 @@ try {
             foreach ($fp in $list) {
                 $state = if ($fp['Status'] -ne 'Open') { " [$($fp['Status'])]" } else { '' }
                 $cur = Get-TPLedgerCurrentProposal -Fingerprint $fp
-                $prop = if ($cur) { "  proposal: $($cur['CauseClass']), $($cur['State'])" } else { '' }
+                $prop = if ($cur) { "  proposal $(Get-TPLedgerProposalId -FingerprintId $fp['Id'] -Proposal $cur): $($cur['CauseClass']), $($cur['State'])" } else { '' }
                 Write-Host ("  {0}  runs {1,3}  clean since {2,3}  {3}: {4}{5}{6}" -f $fp['Id'], $fp['RunCount'], $fp['CleanRunsSince'], $fp['Kind'], $fp['Subject'], $state, $prop)
+                # The hypothesis is one line of model text (ConvertTo-TPLedgerLine): the owner reads it before deciding.
+                if ($cur -and [string]$cur['Hypothesis']) { Write-Host "      hypothesis: $([string]$cur['Hypothesis'])" -ForegroundColor DarkGray }
                 $outcome = Get-TPLedgerPromotionOutcome -Fingerprint $fp
                 if ($outcome) { Write-Host "      $outcome" -ForegroundColor DarkGray }
             }
@@ -221,26 +238,36 @@ try {
             if (-not $ledger.fingerprints.Contains($Fingerprint)) { & $finish 4 "No fingerprint $Fingerprint in the ledger." }
             $text = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $Fingerprint
             if (-not $OutFile) { $OutFile = Join-Path (Get-Location).Path "ledger-issue-$Fingerprint.md" }
-            [System.IO.File]::WriteAllText([System.IO.Path]::GetFullPath($OutFile), $text, [System.Text.UTF8Encoding]::new($false))
+            $OutFile = [System.IO.Path]::GetFullPath($OutFile)
+            if (-not (Test-Path -LiteralPath (Split-Path -Parent $OutFile) -PathType Container)) { & $finish 4 "The folder for -OutFile does not exist: $(Split-Path -Parent $OutFile)." }
             Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $Fingerprint -Status 'Promoted' -Note $Reason
+            # The ledger first: a failed write of the issue text then leaves a
+            # promotion the owner can repeat, never issue text for a promotion
+            # the ledger refused (another Update saved in between).
             Save-TPRunLedger -Ledger $ledger -Path $LedgerPath
+            $ledgerSaved = $true
+            # The repository's one safe writer: a new owner-only file moved over the target.
+            Set-TPSensitiveFileContent -Path $OutFile -Content $text
             Write-Host ''
             Write-Host "Issue text for $Fingerprint written to $OutFile. Nothing was filed: review it, then post it yourself." -ForegroundColor Cyan
-            & $finish 0 'Promoted.' ([System.IO.Path]::GetFullPath($OutFile))
+            & $finish 0 'Promoted.' $OutFile
         }
         'Dismiss' {
             if (-not $Fingerprint) { & $finish 4 'Dismiss needs -Fingerprint.' }
             if (-not $ledger.fingerprints.Contains($Fingerprint)) { & $finish 4 "No fingerprint $Fingerprint in the ledger." }
-            Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $Fingerprint -Status 'Dismissed' -Note $Reason
+            try { Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $Fingerprint -Status 'Dismissed' -Note $Reason } catch { & $finish 4 $_.Exception.Message }
             Save-TPRunLedger -Ledger $ledger -Path $LedgerPath
+            $ledgerSaved = $true
             & $finish 0 "Dismissed $Fingerprint."
         }
         { $_ -in 'Accept', 'Reject' } {
             if (-not $Fingerprint) { & $finish 4 "$Action needs -Fingerprint." }
             if (-not $ledger.fingerprints.Contains($Fingerprint)) { & $finish 4 "No fingerprint $Fingerprint in the ledger." }
+            if (-not $ProposalId) { & $finish 4 "$Action needs -ProposalId (List shows the current proposal's ID)." }
             $state = if ($Action -eq 'Accept') { 'Accepted' } else { 'Rejected' }
-            try { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $Fingerprint -State $state -Note $Reason } catch { & $finish 4 $_.Exception.Message }
+            try { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $Fingerprint -ProposalId $ProposalId -State $state -Note $Reason } catch { & $finish 4 $_.Exception.Message }
             Save-TPRunLedger -Ledger $ledger -Path $LedgerPath
+            $ledgerSaved = $true
             & $finish 0 "$state the proposal for $Fingerprint."
         }
     }
