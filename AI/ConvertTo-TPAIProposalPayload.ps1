@@ -418,7 +418,7 @@ function ConvertTo-TPAIProposalReportMarkdown {
     # named only when a request carried some, and the Accept/Reject command only
     # when a proposal was recorded in the ledger (a refused save records none).
     $sentSource = @($Results | Where-Object { $_.Build -and @($_.Build['Sources'] | Where-Object { $_ }).Count -gt 0 }).Count -gt 0
-    $recorded = @($Results | ForEach-Object { @($_.Items) } | Where-Object { $_ -is [System.Collections.IDictionary] -and $_.Contains('ProposalId') -and $_['ProposalId'] }).Count
+    $recorded = @($Results | ForEach-Object { @($_.Items) } | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ProposalId' -Default '') }).Count
     $from = if ($sentSource) { 'the run ledger and the tracked collector source' } else { 'the run ledger alone (no collector source was sent)' }
     $decide = if ($recorded) { ' Accept or reject each with `Invoke-TPRunLedger.ps1 -Action Accept|Reject -Fingerprint <id> -ProposalId <id>`.' } else { ' No proposal was recorded in the ledger, so there is nothing to accept or reject.' }
     [void]$sb.AppendLine("> **Advisory, not a finding.** Written by a language model from $from. Each proposal is a hypothesis about why a run met a problem; none has been verified, and none changes a finding, a score, the code or the ledger's counts.$decide").AppendLine()
@@ -442,7 +442,7 @@ function ConvertTo-TPAIProposalReportMarkdown {
             [void]$sb.AppendLine("### $(& $md $it.FingerprintId) ($(& $md $it.Ref))").AppendLine()
             [void]$sb.AppendLine("- Fingerprint: $(& $md $b.Evidence[$it.Ref])")
             # Set by the caller only once the proposal is saved in the ledger.
-            $propId = if ($it -is [System.Collections.IDictionary] -and $it.Contains('ProposalId')) { [string]$it['ProposalId'] } else { '' }
+            $propId = [string](Get-TPObjectField -Item $it -Key 'ProposalId' -Default '')
             [void]$sb.AppendLine("- Proposal ID: $(if ($propId) { & $md $propId } else { 'none: not recorded in the ledger' })")
             [void]$sb.AppendLine("- Likely cause: $(& $md $it.CauseClass) (confidence $(& $md $it.Confidence))")
             [void]$sb.AppendLine("- Hypothesis: $(& $md $it.Hypothesis)")
