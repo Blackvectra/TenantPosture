@@ -26,7 +26,7 @@
 Describe 'AI proposals over the run ledger' {
     BeforeAll {
         $script:Root = Split-Path -Parent $PSScriptRoot
-        foreach ($f in 'ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Invoke-TPGraphRequest.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPObjectField.ps1') {
+        foreach ($f in 'ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Get-TPCloudEnvironment.ps1', 'Get-TPResourceToken.ps1', 'Invoke-TPGraphRequest.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPObjectField.ps1') {
             . (Join-Path $script:Root 'Lib' $f)
         }
         . (Join-Path $script:Root 'tools' 'Test-TPNoClientData.ps1') -DefinitionsOnly

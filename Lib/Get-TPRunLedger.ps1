@@ -128,7 +128,7 @@ function Get-TPRunEventField {
     param([AllowNull()] $Event, [Parameter(Mandatory)] [string] $Key, $Default = $null)
     if ($Event -isnot [System.Collections.IDictionary]) { return $Default }
     $data = $Event['data']
-    if ($data -isnot [System.Collections.IDictionary] -or -not $data.Contains($Key)) { return $Default }
+    if ($data -isnot [System.Collections.IDictionary] -or -not (Test-TPFieldPresent -Item $data -Key $Key)) { return $Default }
     return $data[$Key]
 }
 
@@ -398,7 +398,7 @@ function Test-TPRunCoversFingerprint {
     $col = [string]$Fingerprint['Collector']
     if (-not $col) { return (($Summary['Ended'] -eq $true) -and $full) }
     $steps = $Summary['Collectors']
-    if ($steps -isnot [System.Collections.IDictionary] -or -not $steps.Contains($col)) { return $false }
+    if ($steps -isnot [System.Collections.IDictionary] -or -not (Test-TPFieldPresent -Item $steps -Key $col)) { return $false }
     $need = @(@($Fingerprint['Functions']) | Where-Object { $_ })
     if ($need.Count -eq 0) { return $full }
     $step = $steps[$col]

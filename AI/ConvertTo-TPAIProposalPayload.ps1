@@ -178,7 +178,7 @@ function ConvertTo-TPAIProposalPayload {
                     $runRefs[$rid] = $rref
                     $runByRef[$rref] = [ordered]@{ RunId = $rid; StartedAt = [string]$sum['StartedAt'] }
                     $evidence[$rref] = "run $($rid.Substring(0, [math]::Min(8, $rid.Length))) started $($sum['StartedAt'])"
-                    $col = if ($k -and $sum['Collectors'] -is [System.Collections.IDictionary] -and $sum['Collectors'].Contains($k)) { $sum['Collectors'][$k] } else { $null }
+                    $col = if ($k -and $sum['Collectors'] -is [System.Collections.IDictionary] -and (Test-TPFieldPresent -Item $sum['Collectors'] -Key $k)) { $sum['Collectors'][$k] } else { $null }
                     $runs.Add([ordered]@{
                         ref            = $rref
                         startedAt      = (& $safe ([string]$sum['StartedAt']))
@@ -292,7 +292,7 @@ function Get-TPAIProposalEvidenceMap {
     foreach ($ref in $Refs) {
         if ($Build.FingerprintRefs.Contains($ref)) {
             $out.Add([ordered]@{ Ref = $ref; Kind = 'Fingerprint'; FingerprintId = [string]$Build.FingerprintRefs[$ref] })
-        } elseif ($runs -is [System.Collections.IDictionary] -and $runs.Contains($ref)) {
+        } elseif ($runs -is [System.Collections.IDictionary] -and (Test-TPFieldPresent -Item $runs -Key $ref)) {
             $out.Add([ordered]@{ Ref = $ref; Kind = 'Run'; RunId = [string]$runs[$ref]['RunId']; StartedAt = [string]$runs[$ref]['StartedAt'] })
         } else {
             $s = @(@($Build.Sources) | Where-Object { $_ -is [System.Collections.IDictionary] -and [string]$_['Ref'] -ceq $ref }) | Select-Object -First 1

@@ -32,6 +32,8 @@
 Describe 'Run ledger' {
     BeforeAll {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Write-TPRunEvent.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')

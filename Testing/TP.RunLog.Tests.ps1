@@ -20,6 +20,8 @@
 Describe 'Run log: Start-TPRunLog, Write-TPRunEvent, Stop-TPRunLog' {
     BeforeAll {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Write-TPRunEvent.ps1')
         $script:Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tp-runlog-" + [guid]::NewGuid().ToString('N'))
@@ -188,6 +190,8 @@ Describe 'Run log: Start-TPRunLog, Write-TPRunEvent, Stop-TPRunLog' {
 Describe 'Graph request counters (Get-TPGraphRequestStats)' {
     BeforeAll {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         # Get-TPRuleList / Get-TPObjectField for the paging helper.
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
