@@ -14,6 +14,8 @@
 #
 # Reads from module state:
 #   Get-TPRawData -Key 'AAD-DirectoryRoles'  (Invoke-TPCollectAADRoles)
+#   Get-TPRawData -Key 'AAD-PIMSchedules'    (Invoke-TPCollectAADPIM; whether
+#     Graph said the tenant holds no PIM license, Test-TPPIMLicenseAbsent)
 #
 # NIST SP 800-53: AC-6, AC-6(5)
 # MITRE ATT&CK:   T1078.004, T1098
@@ -116,13 +118,12 @@ function Test-TPControlAADPrivAccess {
     # or a group holds the role and who is eligible for the group through PIM
     # for Groups is never read (it needs a permission the owner chose not to
     # add, 2026-12-12). Neither can add anyone when Graph said the tenant has no
-    # PIM license (AAD-PIMSchedules Data.PimLicense = 'Absent'); an unknown
+    # PIM license (Test-TPPIMLicenseAbsent); an unknown
     # license is not absence. Above four is a Gap and a synchronized holder is
     # judged either way; two to four, or fewer than two, is not assessed.
     $eligSection  = Get-TPNestedProperty -Object $roleRaw -Path 'Data.SectionStatus.RoleEligibilitySchedules' -Default $null
     $eligUnread   = ($null -ne $eligSection -and $eligSection -ne 'Collected')
-    $pimRaw       = Get-TPRawData -Key 'AAD-PIMSchedules'
-    $pimAbsent    = ([string](Get-TPNestedProperty -Object $pimRaw -Path 'Data.PimLicense' -Default '') -eq 'Absent')
+    $pimAbsent    = Test-TPPIMLicenseAbsent -Raw (Get-TPRawData -Key 'AAD-PIMSchedules')
     $viaGroupCnt  = @($globalAdmins | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ViaGroup' -Default '') }).Count
     $countIsMin   = (-not $pimAbsent) -and ($eligUnread -or $gaGroups.Count -gt 0)
     $groupNote    = if ($gaGroups.Count -gt 0) { " ($viaGroupCnt through $($gaGroups.Count) group(s))" } else { '' }

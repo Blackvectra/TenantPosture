@@ -444,6 +444,32 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
                 $f.Detail | Should -Match 'HTTP 403' -Because "$cid names the reason the collector recorded"
             }
         }
+
+        It 'reads Data.PimLicense only through Test-TPPIMLicenseAbsent' {
+            # One definition (CLAUDE.md): the collectors set PimLicense and one
+            # function reads it; a second comparison is how two meanings of
+            # "no PIM license" ship. A write (the member on the left of an
+            # assignment, or a hashtable key) is allowed; any other mention
+            # outside the reader's file is a second reader. The field is named
+            # as a member, a key or a path ('Data.PimLicense'), never as part of
+            # a word, so the reader's own name is not counted.
+            $dirs = foreach ($d in 'Lib', 'Collectors', 'Evaluators', 'Publishers', 'Email-IR') { Join-Path $script:RepoRoot $d }
+            $readers = foreach ($file in (Get-ChildItem -Path $dirs -Filter '*.ps1' -Recurse)) {
+                if ($file.Name -eq 'Get-TPPIMAlertCatalog.ps1') { continue }
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $named = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match '(^|\.)PimLicense$' }, $true)
+                foreach ($node in $named) {
+                    $parent  = $node.Parent
+                    $isWrite = ($parent -is [System.Management.Automation.Language.HashtableAst]) -or
+                               ($parent -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                                [object]::ReferenceEquals($parent.Member, $node) -and
+                                $parent.Parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                                [object]::ReferenceEquals($parent.Parent.Left, $parent))
+                    if (-not $isWrite) { "$($file.Name):$($node.Extent.StartLineNumber)" }
+                }
+            }
+            @($readers) | Should -BeNullOrEmpty -Because 'Test-TPPIMLicenseAbsent is the one reader of Data.PimLicense'
+        }
     }
 }
 
