@@ -1011,7 +1011,7 @@ function Test-TPControlEXOAlertForwarding {
                else { 'Get-ProtectionAlert was unavailable — this requires a Security & Compliance (IPPS) session' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "Alert policy configuration could not be read: $why. Forwarding rule alerting was not assessed."
+            -Detail "Alert policy configuration could not be read: $why. Forwarding rule alerting was not assessed.$(Get-TPSectionNotCollectedReason -Raw $pvw -Section 'ProtectionAlerts')"
         return
     }
 
@@ -1103,7 +1103,7 @@ function Test-TPControlEXOAlertVolume {
                else { 'Get-ProtectionAlert was unavailable — this requires a Security & Compliance (IPPS) session' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "Alert policy configuration could not be read: $why. Mail volume alerting was not assessed."
+            -Detail "Alert policy configuration could not be read: $why. Mail volume alerting was not assessed.$(Get-TPSectionNotCollectedReason -Raw $pvw -Section 'ProtectionAlerts')"
         return
     }
 

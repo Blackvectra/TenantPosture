@@ -292,7 +292,7 @@ function Test-TPControlTeamsRecordingRetention {
     $pvw = Get-TPRawData -Key 'Purview'
     if (-not $pvw -or -not $pvw.Success -or -not (Test-TPSectionCollected $pvw 'RetentionPolicies')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category 'Teams' -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'Purview retention policies were not collected, so whether a retention policy covers the OneDrive and SharePoint locations holding meeting recordings was not assessed.'
+            -Detail ('Purview retention policies were not collected, so whether a retention policy covers the OneDrive and SharePoint locations holding meeting recordings was not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'RetentionPolicies'))
         return
     }
     # Judged from the enabled policies' locations, never Workload, which Microsoft documents as
@@ -706,7 +706,7 @@ function Test-TPControlTeamsChatCopy {
     $pvw = Get-TPRawData -Key 'Purview'
     if (-not $pvw -or -not $pvw.Success -or (Get-TPNestedProperty -Object $pvw -Path 'Data.SectionStatus.DLPPolicies' -Default 'Collected') -ne 'Collected') {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'Purview DLP policies were not collected — Teams chat DLP coverage was not assessed.'
+            -Detail ('Purview DLP policies were not collected — Teams chat DLP coverage was not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPPolicies'))
         return
     }
 
@@ -736,7 +736,7 @@ function Test-TPControlTeamsChatCopy {
     }
     if ($enabledTeams.Count -gt 0 -and -not (Test-TPSectionCollected $pvw 'DLPRules')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "$($enabledTeams.Count) enabled DLP policy(ies) cover the Teams workload ($teamsNames), but DLP rules were not collected, so whether any of them has an enabled rule was not assessed. An enforcing policy with no enabled rule inspects nothing."
+            -Detail "$($enabledTeams.Count) enabled DLP policy(ies) cover the Teams workload ($teamsNames), but DLP rules were not collected, so whether any of them has an enabled rule was not assessed. An enforcing policy with no enabled rule inspects nothing.$(Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPRules')"
     } elseif ($enabledTeams.Count -gt 0 -and $liveRules.Count -eq 0 -and $unknownRules.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "Not assessed. $($enabledTeams.Count) enabled DLP policy(ies) cover the Teams workload ($teamsNames) and no rule was read as enabled, but whether $($unknownRules.Count) rule(s) are enabled was not read (Disabled not returned, or the policy Mode not recognized): $((@($unknownRules | ForEach-Object { "$($_.Rule) [$($_.Policy)]" }) | Select-Object -First 5) -join ', '). Confirm the rules in Purview > Data loss prevention > Policies."

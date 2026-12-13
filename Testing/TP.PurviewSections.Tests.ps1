@@ -96,6 +96,42 @@ Describe 'Purview Security & Compliance sections' {
         $r.Data.SectionErrors['RetentionLabels'] | Should -Match 'throttled'
         (Get-Verdict 'Test-TPControlPurviewRecordsManagement' 'PVW-4.4').Detail | Should -Match 'Reason recorded by the collector: The request was throttled'
     }
+    It 'a section skipped because the session lacks its cmdlet stays NotRun and records which cmdlet, and its findings name it (#494)' {
+        # The older sections are guarded by Get-Command. When the cmdlet was missing they stayed
+        # NotRun with no reason, so the report could not tell a missing role from a session that
+        # never loaded it. $script:Full serves none of these cmdlets; Get-Label is served.
+        $r = Invoke-Purview $script:Full
+        $expect = [ordered]@{
+            AuditConfig          = 'Get-AdminAuditLogConfig'
+            DLPPolicies          = 'Get-DlpCompliancePolicy'
+            DLPRules             = 'Get-DlpComplianceRule'
+            RetentionPolicies    = 'Get-RetentionCompliancePolicy'
+            AppRetentionPolicies = 'Get-AppRetentionCompliancePolicy'
+            ProtectionAlerts     = 'Get-ProtectionAlert'
+        }
+        foreach ($section in $expect.Keys) {
+            $r.Data.SectionStatus[$section] | Should -Be 'NotRun' -Because "$section was never attempted, so it did not fail"
+            $r.Data.SectionErrors[$section] | Should -Match "^$([regex]::Escape($expect[$section])) is not available in the .+ session, so $section was not collected\.$"
+        }
+        $r.Data.SectionStatus['SensitivityLabels'] | Should -Be 'Collected'
+        $r.Data.SectionErrors.ContainsKey('SensitivityLabels') | Should -BeFalse -Because 'a section that ran records no reason'
+
+        $cases = @(
+            @('Test-TPControlPurview',                  'PVW-1.1', 'Get-AdminAuditLogConfig'),
+            @('Test-TPControlPurview',                  'PVW-1.3', 'Get-DlpCompliancePolicy'),
+            @('Test-TPControlPurviewRetention',         'PVW-2.5', 'Get-RetentionCompliancePolicy'),
+            @('Test-TPControlPurviewSensitiveInfoTypes', 'PVW-3.4', 'Get-DlpComplianceRule'),
+            @('Test-TPControlDefenderAlertNotification', 'DEF-3.4', 'Get-ProtectionAlert'),
+            @('Test-TPControlDefenderDLPSITs',          'DEF-4.2', 'Get-DlpComplianceRule')
+        )
+        foreach ($c in $cases) {
+            & $script:Mod { $script:TPFindings.Clear() }
+            $f = Get-Verdict $c[0] $c[1]
+            $f | Should -Not -BeNullOrEmpty -Because "$($c[1]) writes a finding"
+            $f.State  | Should -Be 'NotApplicable' -Because $c[1]
+            $f.Detail | Should -Match "Reason recorded by the collector: $([regex]::Escape($c[2])) is not available" -Because $c[1]
+        }
+    }
     It 'a results file from before SectionErrors keeps the plain sentence, and a reason never changes the state' {
         & $script:Mod { Clear-TPState }
         Set-TPRawData -Key 'Purview' -Data ([ordered]@{ CollectorId = 'x'; CollectedAt = '2026-09-01T00:00:00Z'; Success = $true

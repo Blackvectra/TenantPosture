@@ -48,6 +48,15 @@ function script:Test-TPCopilotPurviewSection {
     return [bool]($p -and $p.Success -and (Test-TPSectionCollected $p $Section))
 }
 
+# The reason the Purview collector recorded for a section it did not
+# collect (a missing cmdlet, a failed read), as the sentence that ends a
+# "not collected" detail; '' when none was recorded.
+function script:Get-TPCopilotPurviewReason {
+    param([string] $Section)
+    if (-not (Get-Command Get-TPRawData -ErrorAction SilentlyContinue)) { return '' }
+    return Get-TPSectionNotCollectedReason -Raw (Get-TPRawData -Key 'Purview') -Section $Section
+}
+
 function script:Test-TPCopilotPurviewCollected {
     if (-not (Get-Command Get-TPRawData -ErrorAction SilentlyContinue)) { return $false }
     $purviewRaw = Get-TPRawData -Key 'Purview'
@@ -127,7 +136,7 @@ function Test-TPControlAICopilotSensitivityLabels {
     # assessed, never "no labels".
     if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "$licensedPhrase, but sensitivity labels were not collected (the Purview SensitivityLabels section did not run); not assessed."
+            -Detail "$licensedPhrase, but sensitivity labels were not collected (the Purview SensitivityLabels section did not run); not assessed.$(Get-TPCopilotPurviewReason 'SensitivityLabels')"
         return
     }
     $pvwData    = (Get-TPRawData -Key 'Purview').Data
@@ -136,7 +145,7 @@ function Test-TPControlAICopilotSensitivityLabels {
     if ($labelCount -gt 0) {
         if (-not (Test-TPCopilotPurviewSection 'LabelPolicies')) {
             Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-                -Detail "$labelCount sensitivity label(s) are defined, but label publishing policies were not collected, so whether users (and Copilot's label handling) can use them was not assessed."
+                -Detail "$labelCount sensitivity label(s) are defined, but label publishing policies were not collected, so whether users (and Copilot's label handling) can use them was not assessed.$(Get-TPCopilotPurviewReason 'LabelPolicies')"
             return
         }
         # A label policy counts only when it publishes a label (Get-TPLabelPolicyPublishing, as PVW-1.4 and PVW-4.3).
@@ -228,7 +237,7 @@ function Test-TPControlAICopilotDLP {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' `
             -Category $ctrl.Category -Title $ctrl.Title `
             -FrameworkIds $cit `
-            -Detail "$licensedPhrase but DLP coverage could not be evaluated — the Purview/IPPS session did not collect data (there is no Graph fallback for Copilot DLP policies). Run the assessment with Purview included to verify DLP coverage for Copilot interactions."
+            -Detail "$licensedPhrase but DLP coverage could not be evaluated — the Purview/IPPS session did not collect data (there is no Graph fallback for Copilot DLP policies). Run the assessment with Purview included to verify DLP coverage for Copilot interactions.$(Get-TPCopilotPurviewReason 'DLPPolicies')"
         return
     }
     $pvd = (Get-TPRawData -Key 'Purview').Data
@@ -255,7 +264,7 @@ function Test-TPControlAICopilotDLP {
     }
     if (-not (Test-TPCopilotPurviewSection 'DLPRules')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -RequiredValue $req `
-            -Detail "DLP rules were not collected, so whether the Copilot DLP policy(ies) ($(@(($copilot + $unconfirmed) | ForEach-Object { & $nameOf $_ } | Select-Object -First 5) -join ', ')) have an enabled rule was not assessed."
+            -Detail "DLP rules were not collected, so whether the Copilot DLP policy(ies) ($(@(($copilot + $unconfirmed) | ForEach-Object { & $nameOf $_ } | Select-Object -First 5) -join ', ')) have an enabled rule was not assessed.$(Get-TPCopilotPurviewReason 'DLPRules')"
         return
     }
     $rules = @(Get-TPDlpRuleStates -Policies $policies -Rules @(@(Get-TPObjectField -Item $pvd -Key 'DLPRules' -Default @()) | Where-Object { $null -ne $_ }))
@@ -451,12 +460,12 @@ function Test-TPControlAICopilotInteractionData {
         # The "Microsoft Copilot experiences" location is read only by
         # Get-AppRetentionCompliancePolicy; unread, "no covering policy" is unknown.
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'Unified audit logging is on, but app retention policies (the "Microsoft Copilot experiences" location, Get-AppRetentionCompliancePolicy) were not read, so whether Copilot interactions are retained was not assessed.'
+            -Detail ('Unified audit logging is on, but app retention policies (the "Microsoft Copilot experiences" location, Get-AppRetentionCompliancePolicy) were not read, so whether Copilot interactions are retained was not assessed.' + (Get-TPCopilotPurviewReason 'AppRetentionPolicies'))
     } elseif (($null -eq $retention -or [string]$retention -eq '') -and -not (Test-TPCopilotPurviewSection 'RetentionPolicies')) {
         # Audit is on, but retention policies were not read: whether one
         # covers Copilot is unknown, not "none".
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'Unified audit logging is on, but Purview retention policies were not collected, so whether Copilot interactions are retained beyond the default was not assessed.'
+            -Detail ('Unified audit logging is on, but Purview retention policies were not collected, so whether Copilot interactions are retained beyond the default was not assessed.' + (Get-TPCopilotPurviewReason 'RetentionPolicies'))
     } elseif ([string]$retention -eq 'unread') {
         # An app retention policy's applications (or its enabled state) were not read, so
         # "no policy on the Copilot location" cannot be concluded.
