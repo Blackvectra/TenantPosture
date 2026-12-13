@@ -16,8 +16,9 @@
 #     within its timeout (output pipes included), for a PDF that another
 #     browser process finishes after the one started exits, and takes it only
 #     once it ends with %%EOF; a failed conversion stops only the processes
-#     named by its temp folder. These run fake browsers (shell scripts) and are
-#     skipped on Windows (the stop test also on macOS, which stops nothing).
+#     named by its temp folder; a temp folder it cannot remove is named. These
+#     run fake browsers (shell scripts) and are skipped on Windows (the stop
+#     test also on macOS, which stops nothing).
 #   - the entry point and the standalone script are wired
 # Data keys consumed: synthetic findings only. Graph scopes / cmdlets: none.
 
@@ -264,6 +265,43 @@ exit 0
             $clock.Elapsed.TotalSeconds | Should -BeLessThan 13
         } finally {
             if ($hold) { Stop-Process -Id $hold -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    # Windows refuses to delete a file another process holds; the mock stands
+    # for that. The folder can hold the browser's copy of the PDF, so it is
+    # named, never left behind silently.
+    It 'names a temp folder it could not remove: in the reason of a failed conversion, as a warning after a written PDF (was: left behind silently)' -Skip:$IsWindows {
+        Mock -ModuleName 'TenantPosture' Remove-Item -ParameterFilter { "$LiteralPath" -match 'tp-pdf-[0-9a-f]{32}' } -MockWith {
+            throw [System.IO.IOException]::new('The process cannot access the file because it is being used by another process.')
+        }
+        $template = @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+WRITE > "$out"
+exit 0
+'@
+        $okFake = Join-Path $script:Tmp 'fake-msedge-ok'
+        $badFake = Join-Path $script:Tmp 'fake-msedge-notpdf'
+        Set-Content -LiteralPath $okFake -NoNewline -Encoding utf8 -Value $template.Replace('WRITE', "printf '%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n'")
+        Set-Content -LiteralPath $badFake -NoNewline -Encoding utf8 -Value $template.Replace('WRITE', "printf 'not a pdf'")
+        & chmod +x $okFake $badFake
+        $html = Join-Path $script:Tmp 'left.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        $w = $null; $ok = $null; $bad = $null
+        try {
+            $ok = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'left.pdf') -Browser $okFake -TimeoutSeconds 10 -WarningVariable w -WarningAction SilentlyContinue
+            $ok.Written | Should -BeTrue -Because $ok.Reason
+            "$w" | Should -Match 'tp-pdf-[0-9a-f]{32} could not be removed'
+            $bad = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'left-bad.pdf') -Browser $badFake -TimeoutSeconds 10
+            $bad.Written | Should -BeFalse
+            $bad.Reason | Should -Match 'not a PDF'
+            $bad.Reason | Should -Match 'tp-pdf-[0-9a-f]{32} could not be removed'
+        } finally {
+            # Only the folders the messages name: a concurrent run's are not ours.
+            foreach ($m in [regex]::Matches("$w $(if ($bad) { $bad.Reason })", 'tp-pdf-[0-9a-f]{32}')) {
+                $d = Join-Path ([System.IO.Path]::GetTempPath()) $m.Value
+                if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            }
         }
     }
     It 'prints a real PDF when a headless browser is available' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {

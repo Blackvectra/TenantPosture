@@ -33,6 +33,9 @@
 #     handed to it would not change its command line. Command lines are read
 #     with one CIM query on Windows and from /proc on Linux; on macOS none is
 #     read, so nothing is stopped there.
+#   - The temp folder is removed. One that cannot be (a browser still holding
+#     it) is named, in the Reason of a failed conversion and as a warning after
+#     a written PDF, because it can hold the browser's copy of the PDF.
 #   - The bytes are written to the target through Set-TPSensitiveFileContent,
 #     so the PDF gets the same owner-only protection as every other output.
 #   - Only a browser named msedge/chrome/chromium (or Microsoft Edge / Google
@@ -194,6 +197,22 @@ function Stop-TPPdfWorkProcess {
     return $stopped
 }
 
+# Removes the temp folder, trying three times half a second apart (a browser
+# that is exiting can still hold its profile). Returns '' once it is gone,
+# otherwise a sentence naming the folder.
+function Remove-TPPdfWorkFolder {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $WorkFolder)
+    $why = 'it is still there'
+    foreach ($attempt in 1..3) {
+        try { Remove-Item -LiteralPath $WorkFolder -Recurse -Force -ErrorAction Stop } catch { $why = $_.Exception.Message }
+        if (-not (Test-Path -LiteralPath $WorkFolder)) { return '' }
+        if ($attempt -lt 3) { Start-Sleep -Milliseconds 500 }
+    }
+    return "The temporary folder $WorkFolder could not be removed ($why). It can hold the browser's copy of the PDF; delete it."
+}
+
 function ConvertTo-TPPdf {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -226,7 +245,9 @@ function ConvertTo-TPPdf {
         # A failed conversion (timed out, unfinished, not a PDF) can leave the
         # browser running in its temp folder.
         if (-not $result.Written) { $null = Stop-TPPdfWorkProcess -WorkFolder $work }
-        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        $left = Remove-TPPdfWorkFolder -WorkFolder $work
+        if ($left -and $result.Written) { Write-Warning $left }
+        elseif ($left) { $result.Reason = "$($result.Reason) $left" }
     }
     return $result
 }
