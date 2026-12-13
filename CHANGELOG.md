@@ -16,6 +16,15 @@
   - DNS-2.3 `Test-TPControlDNSTLSCertExpiry`.
 
   The generic-Dictionary cases need the `Get-TPObjectField` fix (#376) and the `Get-TPNestedProperty` fix above; without them, 19 and 3 of those cases fail. The README suite count goes up by one.
+- **[Test] The field-presence guard also catches the single-line form.** The guard in `TP.ObjectField.Tests.ps1` (`Field presence has one definition`) flagged a statement only when it tested `IDictionary`, called `.Contains(` and read `PSObject.Properties[`, the two-shape copy. The one-shape form, `if ($x -is [IDictionary] -and $x.Contains($k)) { $x[$k] } else { $null }`, passed it. Run against `main` before the folds above, the widened guard fails on 17 such sites. It now flags the smallest `if` or `-and`/`-or` expression in which a value is tested as `IDictionary` and `.Contains(` is called on that same value, directly or through an inline `[IDictionary]` cast; the `PSObject` half is no longer required.
+  - A `.Contains` call on another value inside a dictionary branch, such as `$list.Contains($y)`, is not flagged.
+  - Four deliberate sites join the two already listed, each with its reason:
+    - `Select-TPFirstPartyServicePrincipal`, which the onboarding scripts dot-source alone;
+    - the `Get-TPRemediationRoadmap` fallback;
+    - the loader's brand default, which runs before `Lib/` loads;
+    - the test gate's own reader.
+  - New detector cases: the single-line form, a nested `if`, an `-isnot` guard, the inline cast, and the not-flagged case.
+
 - **[Refactor] The inline `.Contains` reads on dictionaries now go through the shared readers.** Fifteen sites called `.Contains` directly on a value they had tested as `IDictionary`. A generic `Dictionary` implements `IDictionary.Contains` only explicitly, so each of those calls threw on one. Every input these sites receive today is a hashtable or `[ordered]` dictionary, so no verdict or view changes; the defect was latent. They now call the shared readers in `Lib/Get-TPObjectField.ps1`:
   - `Get-TPObjectField` for value reads:
     - `Lib/Get-TPBaseline.ps1`, three: run coverage, raw data, and sign-in coverage;
