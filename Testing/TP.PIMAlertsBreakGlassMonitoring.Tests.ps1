@@ -308,18 +308,19 @@ throw $er
         # available. The collector took that 400 for a failed read, so AAD-3.2,
         # AAD-8.1 and AAD-8.2 said "not read" for a tenant without P2.
         BeforeAll {
-            # The stub's text, made into a function inside the module (below) so
-            # $script:TPT is the module's test state, as in the stubs above.
-            $script:LicenseRequired400 = @'
+            # An unbound copy of the stub (Ast.GetScriptBlock) is made into a
+            # function inside the module (below), so $script:TPT is the module's
+            # test state, as in the stubs above.
+            $script:LicenseRequired400 = {
 [CmdletBinding()]
 param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
 $script:TPT.Uris.Add($Uri)
 $er = [System.Management.Automation.ErrorRecord]::new([System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: BadRequest (Bad Request).'), 'GraphBadRequest', 'InvalidOperation', $null)
 $er.ErrorDetails = [System.Management.Automation.ErrorDetails]::new("GET $Uri`nHTTP/1.1 400 Bad Request`nContent-Type: application/json`n`n{`"error`":{`"code`":`"AadPremiumLicenseRequired`",`"message`":`"The tenant needs to have Microsoft Entra ID P2 or Microsoft Entra ID Governance license.`",`"innerError`":{`"date`":`"2026-12-12T00:00:00`",`"request-id`":`"00000000-0000-0000-0000-000000000000`",`"client-request-id`":`"00000000-0000-0000-0000-000000000000`"}}}")
 throw $er
-'@
+            }
             function script:Set-LicenseRequired400 {
-                & $script:Mod { param($t) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value ([scriptblock]::Create($t)) } $script:LicenseRequired400
+                & $script:Mod { param($b) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $b.Ast.GetScriptBlock() } $script:LicenseRequired400
             }
         }
 
