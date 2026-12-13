@@ -20,7 +20,7 @@ function Get-TPStandards {
         RequiredConditionalAccessTemplates, and the two distribution-list
         standards DistributionListMaxMembers and
         DistributionListMemberJoinRestriction, CopilotStudioDormantDays for
-        PPL-4.10, and CopilotReadinessBlockers for the AI use review's gate). A missing or unreadable file yields
+        PPL-4.10, and CopilotReadinessBlockers for the AI readiness review, with CopilotReadinessBlockersApproval (By, On) once approved). A missing or unreadable file yields
         empty lists, which means "not approved", never "nothing required is met".
     #>
     [CmdletBinding()]
@@ -29,7 +29,8 @@ function Get-TPStandards {
 
     $std = [ordered]@{ DmarcReportingAddresses = @(); CommonAttachmentFileTypes = @(); PriorityUsers = @(); RequiredConditionalAccessTemplates = @()
                        DistributionListMaxMembers = @(); DistributionListMemberJoinRestriction = @(); CopilotStudioDormantDays = @()
-                       CopilotReadinessBlockers = @(); CopilotReadinessBlockersProposed = @(); CopilotReadinessBlockersState = 'Unreadable' }
+                       CopilotReadinessBlockers = @(); CopilotReadinessBlockersProposed = @(); CopilotReadinessBlockersState = 'Unreadable'
+                       CopilotReadinessBlockersApproval = $null }
     # An explicit -Path is the whole truth for that call; only the shared default file is
     # completed by the active profile below.
     $usingDefaultFile = -not $Path
@@ -60,7 +61,11 @@ function Get-TPStandards {
             $std.CopilotReadinessBlockersProposed = @($std.CopilotReadinessBlockers)
             $std.CopilotReadinessBlockers = @()
             $std.CopilotReadinessBlockersState = 'Proposed'
-        } else { $std.CopilotReadinessBlockersState = 'Approved' }
+        } else {
+            $std.CopilotReadinessBlockersState = 'Approved'
+            # Who approved the list and when, for the AI readiness review's evidence line.
+            $std.CopilotReadinessBlockersApproval = [ordered]@{ By = $by.Trim(); On = $d.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) }
+        }
     }
     # The DMARC reporting address is the practice's own, so the active profile
     # (DmarcReportingAddresses in Config/branding.psd1 or Config/profiles/

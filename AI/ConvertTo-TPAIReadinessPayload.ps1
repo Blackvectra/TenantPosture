@@ -3,16 +3,17 @@
 # ConvertTo-TPAIReadinessPayload.ps1
 #
 # Purpose: The transmission allowlist for AI deployment readiness, governance
-#   and licensing commentary (ADR 0002, decision 4). Its input is the AI use
-#   review model that Get-TPAiUseReview computes from a saved results file,
-#   the same deterministic code behind New-TPAiUseReview.ps1, so the Copilot
+#   and licensing commentary (ADR 0002, decision 4). Its input is the AI
+#   readiness review model that Get-TPAiReadinessReview computes from a saved
+#   results file, the same deterministic code behind
+#   New-TPAiReadinessReview.ps1, so the Copilot
 #   deployment gate's outcome is the tool's, never the model's. Only closed-set
 #   values, numbers and text from the repository's own catalogs
-#   (Config/controls.json, Config/ai-use-review.json) are copied. The client
+#   (Config/controls.json, Config/ai-readiness-review.json) are copied. The client
 #   name, the preparer, the per-account facts and the tool's sentences are
 #   never sent.
 #
-# Data consumed: the Get-TPAiUseReview model (Readiness, Groups, Observed,
+# Data consumed: the Get-TPAiReadinessReview model (Readiness, Groups, Observed,
 #   Organizational, NextSteps, ToolVersion), the parsed Config/controls.json,
 #   and the operator's closed-set context (Get-TPAIContext).
 # Graph scopes / cmdlets: none. Connects to nothing.
@@ -20,7 +21,7 @@
 Set-StrictMode -Version Latest
 
 $script:TPAIReadinessOutcomes = @('BlockersFound', 'NoBlockersInCheckedControls', 'NotDetermined', 'NotConfigured')
-$script:TPAIGateStates        = @('Approved', 'Proposed', 'Unreadable', 'NotConfigured')
+$script:TPAIGateStates        = @('Approved', 'Supplied', 'Proposed', 'Unreadable', 'NotConfigured')
 $script:TPAIReviewGroups      = @('Observed', 'Verified', 'Attention', 'Attested', 'NotVerified')
 $script:TPAIReviewReasons     = @('Satisfied', 'Shortfall', 'ThirdPartyDeclared', 'Observation', 'NoFinding', 'NotSelected', 'NotEvaluatedThisMode',
                                   'CheckErrored', 'EvidenceConflict', 'LicenseNotHeld', 'NotCollected', 'ManualReview', 'SkippedByOperator',
@@ -32,7 +33,7 @@ $script:TPAICountKinds        = @('PurchasedCapacity', 'SkuAssignments', 'Unique
 $script:TPAISeatAssignment    = @('Assigned', 'NoneAssigned', 'Unknown')
 
 function Get-TPAIReadinessLabel {
-    <# The tool's label for a gate outcome (the same wording as Get-TPAiUseReview). #>
+    <# The commentary's label for a gate outcome. The review page itself prints no verdict word; the outcome code is model data for this payload. #>
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [string] $Outcome)
@@ -49,7 +50,7 @@ function ConvertTo-TPAIReadinessPayload {
     .SYNOPSIS
         The allowlisted payload for one AI readiness request.
     .PARAMETER Review
-        The model Get-TPAiUseReview returned (Available = true).
+        The model Get-TPAiReadinessReview returned (Available = true).
     .PARAMETER Controls
         The control entries of Config/controls.json (trusted catalog).
     .PARAMETER Context
@@ -65,7 +66,7 @@ function ConvertTo-TPAIReadinessPayload {
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Controls,
         [AllowNull()] [System.Collections.IDictionary] $Context
     )
-    if ((Get-TPObjectField -NoEnumerate -Item $Review -Key 'Available') -ne $true) { throw 'The AI use review is not available for this results file.' }
+    if ((Get-TPObjectField -NoEnumerate -Item $Review -Key 'Available') -ne $true) { throw 'The AI readiness review is not available for this results file.' }
     $drops = [System.Collections.Generic.List[string]]::new()
     $evidence = [ordered]@{}
     $catalog = @{}
@@ -87,7 +88,7 @@ function ConvertTo-TPAIReadinessPayload {
     $rd = Get-TPObjectField -NoEnumerate -Item $Review -Key 'Readiness'
     $outcome = & $pick (Get-TPObjectField -NoEnumerate -Item $rd -Key 'Outcome') $script:TPAIReadinessOutcomes
     $gateState = & $pick (Get-TPObjectField -NoEnumerate -Item $rd -Key 'GateState') $script:TPAIGateStates
-    if (-not $outcome) { throw 'The AI use review returned no recognized deployment-gate outcome.' }
+    if (-not $outcome) { throw 'The AI readiness review returned no recognized deployment-gate outcome.' }
     $gateRows = { param([string] $key, [bool] $withReason)
         foreach ($r in (Get-TPAIList -Item $rd -Key $key)) {
             $id = [string](Get-TPObjectField -NoEnumerate -Item $r -Key 'ControlId')
@@ -105,7 +106,9 @@ function ConvertTo-TPAIReadinessPayload {
         ref            = 'G1'
         outcome        = $outcome
         gateState      = $gateState
-        decidedBy      = 'TenantPosture (Get-TPAiUseReview over the approved blocker list in Config/tp-standards.json), not the model'
+        # A supplied list (-BlockerControlIds) has no approval record; say so.
+        decidedBy      = $(if ($gateState -eq 'Supplied') { 'TenantPosture (Get-TPAiReadinessReview over a blocker list supplied for this run, which has no recorded approval), not the model' }
+                           else { 'TenantPosture (Get-TPAiReadinessReview over the approved blocker list in Config/tp-standards.json), not the model' })
         blockers       = @(& $gateRows 'Blockers' $true)
         passed         = @(& $gateRows 'Passed' $false)
         notVerified    = @(& $gateRows 'NotVerified' $true)

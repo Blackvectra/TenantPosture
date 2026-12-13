@@ -17,8 +17,9 @@
              reject (AI/ConvertTo-TPAIProposalPayload.ps1).
              It connects to no tenant and holds no Graph, Exchange, Teams or
              SharePoint credential. For the readiness categories it imports the
-             module only to run the AI use review offline (Get-TPAiUseReview,
-             the code behind New-TPAiUseReview.ps1), so the Copilot deployment
+             module only to run the AI readiness review offline
+             (Get-TPAiReadinessReview, the code behind
+             New-TPAiReadinessReview.ps1), so the Copilot deployment
              gate is the tool's own outcome; it calls no connect function. It
              never changes the results file or any deliverable, and runs
              nothing the model suggests. The payload counts with the report's
@@ -53,8 +54,9 @@
     validated proposal in the ledger as Proposed. Every category but developer
     and performance sends Tier T data and needs -IncludeTenantData plus
     AllowTenantTier = true in the configuration. ai_readiness, governance and
-    licensing need a full assessment (the AI use review refuses a partial run
-    or a quick scan).
+    licensing need a full assessment, or a partial run that covers the AI
+    readiness review (the review refuses a quick scan and any other partial
+    run).
 .PARAMETER IncludeTenantData
     Per-run authorization to send Tier T data (control states, catalog
     citations, the deployment gate outcome and Copilot seat counts; still no
@@ -324,9 +326,9 @@ if ($plan.Count -gt $cfg.MaxRequestsPerRun) {
     exit 4
 }
 
-# The readiness categories explain the tool's own AI use review. The module is
-# imported for that offline computation only (the same calls New-TPAiUseReview.ps1
-# makes); nothing here connects to a tenant.
+# The readiness categories explain the tool's own AI readiness review. The module
+# is imported for that offline computation only (the same call
+# New-TPAiReadinessReview.ps1 makes); nothing here connects to a tenant.
 $review = $null
 if (@($plan | Where-Object Kind -eq 'readiness').Count) {
     # -Loader imports TenantPosture.psm1, not the manifest, whose RequiredModules
@@ -336,16 +338,16 @@ if (@($plan | Where-Object Kind -eq 'readiness').Count) {
     # API key, so any failure to import is fatal (4).
     $entryImport = Import-TPEntryModule -ScriptDir $root -ProfileName '' -Loader
     if ($entryImport.ExitCode -ne 0) {
-        Write-Host "[x] The AI use review could not be computed: $($entryImport.Message)" -ForegroundColor Red
+        Write-Host "[x] The AI readiness review could not be computed: $($entryImport.Message)" -ForegroundColor Red
         exit 4
     }
     try {
-        $runRecord = Read-TPRunRecord -Path $full
-        if ($runRecord.IsIncidentResponse) { throw 'That file is an incident-response output, not an assessment.' }
-        $reviewScope = Get-TPAiUseReviewScope -Path $full
-        $review = Get-TPAiUseReview -Findings @($runRecord.Findings) -Metadata $runRecord.Metadata -Facts (Read-TPAiUseFacts -Path $full) -ScopeBuckets $reviewScope.Buckets
+        # The path form reads the file once and refuses an incident-response
+        # output, a quick scan, a partial run that does not cover the review and
+        # an oversized or non-results file, each with its own sentence.
+        $review = Get-TPAiReadinessReview -ResultsPath $full
     } catch {
-        Write-Host "[x] The AI use review could not be computed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "[x] The AI readiness review could not be computed: $($_.Exception.Message)" -ForegroundColor Red
         exit 4
     }
     if (-not $review.Available) {

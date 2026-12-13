@@ -26,6 +26,23 @@ function Get-TPRunRecordMaxBytes {
     return 256MB
 }
 
+# The fixed sentences a results-file reader throws, by reason: the one place
+# they are written (honesty principle 10). A reader throws one of these, never
+# the file's content, and a caller that turns the exception into a refusal
+# recognizes it here, so a sentence edited in one place cannot stop matching
+# in another.
+function Get-TPResultsFileRefusal {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    return [ordered]@{
+        NotAFile   = 'The results path is not a file.'
+        TooLarge   = 'The results file is larger than this tool reads.'
+        NotJson    = 'The results file is not valid JSON.'
+        NotResults = 'The file is not an assessment results file.'
+    }
+}
+
 # The finding fields the offline deliverables render. Detail is not among them:
 # it can name users and objects, and none of these outputs needs it.
 function Get-TPRunRecordFindingFields {
@@ -63,9 +80,10 @@ function Read-TPRunRecord {
 
     Set-StrictMode -Version Latest
 
+    $refusal = Get-TPResultsFileRefusal
     $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-    if ($item -isnot [System.IO.FileInfo]) { throw 'The results path is not a file.' }
-    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw 'The results file is larger than this tool reads.' }
+    if ($item -isnot [System.IO.FileInfo]) { throw $refusal.NotAFile }
+    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw $refusal.TooLarge }
 
     $record = [ordered]@{
         FileName           = $item.Name
@@ -95,11 +113,11 @@ function Read-TPRunRecord {
         try {
             $doc = [System.Text.Json.JsonDocument]::Parse($stream, $options)
         } catch {
-            throw 'The results file is not valid JSON.'
+            throw $refusal.NotJson
         }
         try {
             $root = $doc.RootElement
-            if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { throw 'The file is not an assessment results file.' }
+            if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { throw $refusal.NotResults }
             $el = [System.Text.Json.JsonElement]::new()
 
             if ($root.TryGetProperty('DeepDives', [ref]$el)) { $record.IsIncidentResponse = $true; return $record }
@@ -191,6 +209,50 @@ function Get-TPRunScope {
     if ($null -ne $sel -and [bool](Get-TPObjectField -Item $sel -Key 'Partial' -Default $true)) { return 'Partial' }
     if ([bool](Get-TPObjectField -Item $Metadata -Key 'QuickScan' -Default $false)) { return 'Quick' }
     return 'Full'
+}
+
+# Whether a run read everything a view needs. RunScope is Get-TPRunScope's run
+# kind, as it decides it (a partial quick run is 'Partial' there too);
+# QuickScan is the run's recorded -Quick flag. A quick scan never covers,
+# whatever it selected: it evaluates Critical and High controls only, and a
+# partial quick run records its selection before that filter. A full run
+# covers. A partial run covers only when nothing is missing: the given control
+# ids its selection did not include and the given raw-data keys it did not read
+# (Metadata.ControlSelection SelectedControlIds and RawDataKeys; with
+# -PresentRawDataKeys, a declared key the file's RawData does not hold was not
+# read either: a -Skip flag or a collector that stopped before it set its
+# data). A selection that does not record its ids or keys (an older file)
+# misses all of them: what was not recorded was not read.
+function Get-TPRunSelectionCoverage {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [AllowNull()] [object] $Metadata,
+        [AllowEmptyCollection()] [string[]] $ControlIds = @(),
+        [AllowEmptyCollection()] [string[]] $RawDataKeys = @(),
+        # The raw-data keys the results file's RawData holds. When given, a key
+        # counts as read only when the selection declares it AND the file holds it.
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $PresentRawDataKeys
+    )
+    $scope = Get-TPRunScope -Metadata $Metadata
+    $quick = [bool](Get-TPObjectField -Item $Metadata -Key 'QuickScan' -Default $false)
+    $out = [ordered]@{ RunScope = $scope; QuickScan = $quick; Covers = $false; MissingControlIds = @(); MissingRawDataKeys = @() }
+    if ($quick) { return $out }
+    if ($scope -eq 'Full') { $out.Covers = $true; return $out }
+    $sel = Get-TPObjectField -Item $Metadata -Key 'ControlSelection' -Default $null
+    $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($v in @(Get-TPObjectField -Item $sel -Key 'SelectedControlIds' -Default @())) { if ($v -is [string] -and $v) { $null = $ids.Add($v) } }
+    $keys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($v in @(Get-TPObjectField -Item $sel -Key 'RawDataKeys' -Default @())) { if ($v -is [string] -and $v) { $null = $keys.Add($v) } }
+    if ($PSBoundParameters.ContainsKey('PresentRawDataKeys')) {
+        # Declared is not read: keep only the keys the file actually holds.
+        $held = [System.Collections.Generic.HashSet[string]]::new([string[]]@($PresentRawDataKeys | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
+        $keys.IntersectWith($held)
+    }
+    $out.MissingControlIds = @($ControlIds | Where-Object { $_ -and -not $ids.Contains($_) })
+    $out.MissingRawDataKeys = @($RawDataKeys | Where-Object { $_ -and -not $keys.Contains($_) })
+    $out.Covers = ($out.MissingControlIds.Count -eq 0 -and $out.MissingRawDataKeys.Count -eq 0)
+    return $out
 }
 
 # Why two run records cannot be compared as an earlier and a later run of ONE

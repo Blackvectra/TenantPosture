@@ -170,7 +170,7 @@ Describe 'Profile consistency' {
             # the import sits in a try whose catch exits 4, 1 (an uncaught error, as before) for
             # the three that import at top level.
             $scripts = [ordered]@{
-                'New-TPAiUseReview.ps1'                    = @{ Code = 4; Args = @('-ResultsPath', $fake) }
+                'New-TPAiReadinessReview.ps1'              = @{ Code = 4; Args = @('-ResultsPath', $fake) }
                 'New-TPFleetDashboard.ps1'                 = @{ Code = 4; Args = @() }
                 'New-TPDriftReport.ps1'                    = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
                 'New-TPRemediationProof.ps1'               = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
