@@ -239,7 +239,9 @@ function Invoke-TPCollectAADIdentityGovernance {
             }
         }
 
-        # High-risk OAuth consent grants — app-only grants to all users.
+        # Tenant-wide OAuth consent grants: delegated grants an admin consented for
+        # every user (consentType AllPrincipals). App-only permissions are
+        # appRoleAssignments and never appear in this table.
         # Paged by Get-TPGraphAllPages, as the inventory collector reads the
         # same table: at the page cap it throws and the section reads Failed.
         # This read used to take the first page of 200 and report it Collected.

@@ -810,8 +810,7 @@ function Invoke-TPMcpGetChangeImpact {
 function Get-TPMcpRunLicenseProfile {
     [CmdletBinding()]
     param([Parameter(Mandatory)] $Run)
-    $status = $null
-    if ($Run.RawDataStatus -is [System.Collections.IDictionary] -and $Run.RawDataStatus.Contains('AAD-Inventory')) { $status = $Run.RawDataStatus['AAD-Inventory'] }
+    $status = Get-TPObjectField -Item (Get-TPObjectField -Item $Run -Key 'RawDataStatus' -Default $null) -Key 'AAD-Inventory' -Default $null
     $ok = (Get-TPObjectField -Item $status -Key 'Success' -Default $null) -eq $true
     return Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $ok; Data = @{ SubscribedSkus = @($Run.SubscribedSkus) } } }
 }

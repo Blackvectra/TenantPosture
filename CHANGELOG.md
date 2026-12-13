@@ -45,7 +45,7 @@
   - `TenantPosture.psm1`'s brand check, which runs before `Lib/` is loaded;
   - `tools/Invoke-TPTestGate.ps1`'s own reader, which judges the module without loading it;
   - `Get-TPNestedProperty` and `Test-TPSectionCollected`, which are listed exceptions in the presence guard;
-  - three private readers whose result shape differs from the shared readers: `Get-TPAIFieldValue` and `Get-TPMcpField` return an array without unrolling it, and `Get-TPRemediationRoadmap` has a fallback for when the helper is not loaded.
+  - three private readers whose result shape differs from the shared readers: `Get-TPAIFieldValue` and `Get-TPMcpField` return an array without unrolling it (the next entry folds both into `Get-TPObjectField -NoEnumerate`), and `Get-TPRemediationRoadmap` has a fallback for when the helper is not loaded.
 - **[Refactor] The AI payload and MCP readers use `Get-TPObjectField -NoEnumerate`; their private copies are gone.** `Get-TPAIFieldValue` (`AI/ConvertTo-TPAIPayload.ps1`) and `Get-TPMcpField` (`Mcp/Read-TPMcpRun.ps1`) were copies of the shared field reader that returned a field whole: an empty or one-element array stayed an array instead of being unrolled by the pipeline. `Get-TPObjectField` gains a `-NoEnumerate` switch with that behavior. Their 90 call sites now use it:
   - 40 in `AI/ConvertTo-TPAIPayload.ps1`;
   - 40 in `AI/ConvertTo-TPAIReadinessPayload.ps1`;

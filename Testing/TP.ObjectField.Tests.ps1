@@ -252,16 +252,22 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
         }
 
         # Every tracked PowerShell file outside the tests, except the one definition.
+        # Tracked files only (git ls-files, as the one-line guard below reads them):
+        # walking the checkout also reached ./.modules, where CONTRIBUTING.md
+        # installs Pester, and Pester's own single-line dictionary form failed the
+        # scan wherever the folder is not hidden (Windows).
         $script:Found = @{}
         $script:ParseErrors = [System.Collections.Generic.List[string]]::new()
-        $files = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include '*.ps1', '*.psm1' |
-            Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|node_modules)[\\/]' })
+        $script:LsFilesExit = $null
+        $files = @(& git -C $script:Root ls-files -- '*.ps1' '*.psm1' 2>$null |
+            Where-Object { $_ -notmatch '^Testing/' })
+        $script:LsFilesExit = $LASTEXITCODE
         $script:FileCount = $files.Count
-        foreach ($file in $files) {
-            $rel = [System.IO.Path]::GetRelativePath($script:Root, $file.FullName) -replace '\\', '/'
+        foreach ($rel in $files) {
             if ($rel -eq 'Lib/Get-TPObjectField.ps1') { continue }
+            $full = Join-Path $script:Root $rel
             $tokens = $null; $errors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
             if (@($errors).Count -gt 0) { $script:ParseErrors.Add($rel) }
             foreach ($hit in @(& $script:FindCopies $ast)) {
                 $key = "$rel|$($hit.Arg)"
@@ -272,6 +278,7 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     }
 
     It 'parses the production scripts it searches (a scan of nothing would pass)' {
+        $script:LsFilesExit | Should -Be 0 -Because 'the scan reads the tracked files from git ls-files'
         $script:FileCount | Should -BeGreaterThan 50
         ($script:ParseErrors -join ', ') | Should -BeNullOrEmpty
     }
