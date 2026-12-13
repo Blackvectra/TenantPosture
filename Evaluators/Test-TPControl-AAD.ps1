@@ -3480,11 +3480,40 @@ function Test-TPControlAADCrossTenantAccess {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'The cross-tenant default policy did not return its inbound MFA and device trust settings; not assessed.'
         return
     }
+    # Partner configurations. The control judges the default: trusting a named
+    # partner is the documented way to grant trust deliberately, so a partner
+    # does not change the verdict. Each partner whose effective trust accepts
+    # MFA or compliant devices is named for confirmation. A flag the partner
+    # leaves null inherits the default (Microsoft Learn,
+    # crossTenantAccessPolicyConfigurationPartner), and a list that was not
+    # read is said, never read as "no partner trusts".
+    $partnerNote = ''
+    # Get-TPRuleList keeps "no partners" (an empty list) distinct from "not
+    # read" ($null, including a results file from before partners were read).
+    $partners = Get-TPRuleList -Item (Get-TPObjectField -Item $auth -Key 'Data' -Default $null) -Key 'CrossTenantPartners'
+    if ($null -eq $partners -or -not (Test-TPSectionCollected $auth 'CrossTenantPartners')) {
+        $partnerNote = ' The cross-tenant partner configurations could not be read, so partner-specific trust was not checked.'
+    } else {
+        $effective = { param($p, [string] $Key, $Default)
+            $v = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $p -Key $Key -Default $null)
+            if ($null -eq $v) { $Default } else { $v } }
+        $trusting = @(foreach ($p in @($partners | Where-Object { $null -ne $_ })) {
+            $what = @()
+            if ((& $effective $p 'IsMfaAccepted' $trustsMFA) -eq $true) { $what += 'MFA' }
+            if ((& $effective $p 'IsCompliantDeviceAccepted' $trustsDevice) -eq $true) { $what += 'Device Compliance' }
+            if ($what.Count) { "$([string](Get-TPObjectField -Item $p -Key 'TenantId' -Default '?')) ($($what -join ', '))" }
+        })
+        if ($trusting.Count) {
+            $shown = @($trusting | Select-Object -First 10) -join '; '
+            $more = if ($trusting.Count -gt 10) { " and $($trusting.Count - 10) more" } else { '' }
+            $partnerNote = " $($trusting.Count) partner tenant configuration(s) trust external claims: $shown$more. Confirm each partner trust is intended."
+        }
+    }
     if (-not $anyTrusted) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Cross-tenant default inbound settings do not trust external MFA or device compliance claims.'
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "Cross-tenant default inbound settings do not trust external MFA or device compliance claims.$partnerNote"
     } else {
         $trusted = @(); if ($trustsMFA -eq $true) { $trusted += 'MFA' }; if ($trustsDevice -eq $true) { $trusted += 'Device Compliance' }
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Default inbound cross-tenant trust accepts: $($trusted -join ', ') from all external tenants. An attacker in any tenant could satisfy your MFA/compliance requirements using their own tenant's weaker controls." -CurrentValue "Trusts: $($trusted -join ', ')" -RequiredValue 'No trust of external MFA or device compliance by default' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail "Default inbound cross-tenant trust accepts: $($trusted -join ', ') from all external tenants. An attacker in any tenant could satisfy your MFA/compliance requirements using their own tenant's weaker controls.$partnerNote" -CurrentValue "Trusts: $($trusted -join ', ')" -RequiredValue 'No trust of external MFA or device compliance by default' -Remediation $ctrl.Remediation
     }
 }
 

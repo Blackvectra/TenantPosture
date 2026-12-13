@@ -408,7 +408,9 @@ function Test-TPControlAICopilotStudio {
     # called an agent on contoso.com "externally published". Nothing readable
     # here answers the question either way.
     $bots = @(Get-TPObjectField -Item $raw.Data -Key 'CopilotStudioBots' -Default @())
-    $seen = if ($bots.Count -gt 0) { " $($bots.Count) Copilot Studio app registration(s) were found: $((@($bots) | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') } | Select-Object -First 5) -join ', ')." } else { '' }
+    # The app list read is only a hint here, but an unread list is named, never
+    # left to read as "none found".
+    $seen = if (-not (Test-TPSectionCollected $raw 'CopilotStudioApps')) { ' The app registrations could not be read, so Copilot Studio app registrations were not listed.' } elseif ($bots.Count -gt 0) { " $($bots.Count) Copilot Studio app registration(s) were found: $((@($bots) | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') } | Select-Object -First 5) -join ', ')." } else { '' }
     Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title "$($ctrl.Title) (Manual review required)" -FrameworkIds $cit `
         -Detail "This control requires manual verification — Copilot Studio agent publishing channels are not exposed by a supported read API.$seen Check Power Platform admin center > Copilot Studio (and the Copilot Studio authentication / channel settings of each agent) that no agent is published without authentication."
 }

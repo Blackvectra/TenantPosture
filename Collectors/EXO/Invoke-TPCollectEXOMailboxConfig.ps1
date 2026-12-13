@@ -176,7 +176,11 @@ function Invoke-TPCollectEXOMailboxConfig {
                 @{
                     DomainName         = [string]$_.DomainName
                     Name               = [string]$_.Name
-                    AutoForwardEnabled = [bool]$_.AutoForwardEnabled
+                    # Tri-state: a value not returned is $null (not read), never "forwarding
+                    # off", and a string 'False' is $false, where a [bool] cast read $true.
+                    # A direct read of an omitted property threw under StrictMode and
+                    # failed the whole section.
+                    AutoForwardEnabled = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'AutoForwardEnabled' -Default $null)
                     IsDefault          = $_.DomainName -eq '*'
                 }
             })
