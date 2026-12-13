@@ -58,6 +58,9 @@ if ($Uri -like '*servicePrincipals?*$select=id,appId,displayName,appOwnerOrganiz
         # appOwnerOrganizationId an agent identity carries, so one is given Microsoft's tenant and one none.
         @{ id='sp-agent-ms'; appId='eeee'; displayName='Copilot Agent';  appOwnerOrganizationId='f8cdef31-a31e-4b4a-93e4-5f571e91255a'; servicePrincipalType='ServiceIdentity'; accountEnabled=$true }
         @{ id='sp-agent';    displayName='Helpdesk Agent';               servicePrincipalType='ServiceIdentity'; accountEnabled=$true }
+        # Two more agent identities, one reporting another tenant as owner and one this tenant.
+        @{ id='sp-agent-ext'; displayName='Partner Agent'; appOwnerOrganizationId='99999999-9999-9999-9999-999999999999'; servicePrincipalType='ServiceIdentity'; accountEnabled=$true }
+        @{ id='sp-agent-own'; displayName='Payroll Agent'; appOwnerOrganizationId='11111111-1111-1111-1111-111111111111'; servicePrincipalType='ServiceIdentity'; accountEnabled=$true }
     ) }
 }
 if ($Uri -like "*appId eq '*'*") {
@@ -98,6 +101,9 @@ if ($Uri -like '*appRoleAssignedTo*') {
     if ($s -eq 'UnknownOwner')     { $v += @{ principalId='sp-noown'; principalDisplayName='Mystery App';      principalType='ServicePrincipal'; appRoleId='role-rmrw';   createdDateTime='2026-09-18T00:00:00Z' } }
     if ($s -eq 'AgentMsOwner')     { $v += @{ principalId='sp-agent-ms'; principalDisplayName='Copilot Agent'; principalType='ServicePrincipal'; appRoleId='role-rmrw';   createdDateTime='2026-11-02T00:00:00Z' } }
     if ($s -eq 'AgentNoOwner')     { $v += @{ principalId='sp-agent'; principalDisplayName='Helpdesk Agent';   principalType='ServicePrincipal'; appRoleId='role-mailrw'; createdDateTime='2026-11-02T00:00:00Z' } }
+    if ($s -eq 'AgentExtOwner')    { $v += @{ principalId='sp-agent-ext'; principalDisplayName='Partner Agent'; principalType='ServicePrincipal'; appRoleId='role-mailrw'; createdDateTime='2026-11-03T00:00:00Z' } }
+    if ($s -eq 'AgentOwnTenant')   { $v += @{ principalId='sp-agent-own'; principalDisplayName='Payroll Agent'; principalType='ServicePrincipal'; appRoleId='role-mailrw'; createdDateTime='2026-11-03T00:00:00Z' } }
+    if ($s -eq 'AgentMsOwnerData') { $v += @{ principalId='sp-agent-ms'; principalDisplayName='Copilot Agent';  principalType='ServicePrincipal'; appRoleId='role-mailrw'; createdDateTime='2026-11-03T00:00:00Z' } }
     return @{ value = $v }
 }
 return @{ value = @() }
@@ -254,6 +260,53 @@ return @{ value = @() }
             $o = Run 'AgentNoOwner'
             $o.T2.State | Should -Be 'Gap'
             ($o.T2.AffectedObjects -join ' ') | Should -Match 'Helpdesk Agent \[Agent identity\] — Mail\.ReadWrite'
+        }
+    }
+
+    # What kind of principal holds a grant (an agent identity) is kept apart from
+    # who owns it. An agent identity is an outside party unless its owner reads as
+    # this tenant, so AAD-15.2 rates it High and counts it among the grants held
+    # outside the organization. Was: the "Agent identity" label replaced the owner
+    # class, AAD-15.2's outside-party test read only External and Unknown, and an
+    # agent with no owner or another tenant's owner was rated Medium and not counted.
+    Context 'an agent identity keeps its owner class' {
+
+        It 'an agent identity with no owner tenant is an outside party: High, and counted' {
+            $o = Run 'AgentNoOwner'
+            $o.T2.State    | Should -Be 'Gap'
+            $o.T2.Severity | Should -Be 'High'
+            $o.T2.Detail   | Should -Match '\b1 of these grant\(s\) are held by an outside party'
+            ($o.T2.AffectedObjects -join ' ') | Should -Match 'Helpdesk Agent \[Agent identity\] — Mail\.ReadWrite[^\n]* Owner: Unknown\.'
+        }
+
+        It 'an agent identity owned by another tenant is an outside party: High, and counted' {
+            $o = Run 'AgentExtOwner'
+            $o.T2.State    | Should -Be 'Gap'
+            $o.T2.Severity | Should -Be 'High'
+            $o.T2.Detail   | Should -Match '\b1 of these grant\(s\) are held by an outside party'
+            ($o.T2.AffectedObjects -join ' ') | Should -Match 'Partner Agent \[Agent identity\] — Mail\.ReadWrite[^\n]* Owner: External\.'
+        }
+
+        It 'an agent identity reporting Microsoft''s owner tenant is an outside party, never set aside as first-party' {
+            $o = Run 'AgentMsOwnerData'
+            $o.T2.Severity | Should -Be 'High'
+            $o.T2.Detail   | Should -Match '\b1 of these grant\(s\) are held by an outside party'
+            $o.T2.Detail   | Should -Match ' 1 grant\(s\) held by Microsoft first-party' -Because 'only Microsoft Intune is set aside, not the agent'
+            ($o.T2.AffectedObjects -join ' ') | Should -Match 'Copilot Agent \[Agent identity\] — Mail\.ReadWrite[^\n]* Owner: Microsoft\.'
+        }
+
+        It 'an agent identity owned by this tenant is the organization''s own: Medium, not counted as outside' {
+            $o = Run 'AgentOwnTenant'
+            $o.T2.State    | Should -Be 'Gap'
+            $o.T2.Severity | Should -Be 'Medium'
+            $o.T2.Detail   | Should -Match '\b0 of these grant\(s\) are held by an outside party'
+            ($o.T2.AffectedObjects -join ' ') | Should -Match 'Payroll Agent \[Agent identity\] — Mail\.ReadWrite[^\n]* Owner: This tenant\.'
+        }
+
+        It 'an application that is not an agent identity carries no owner note: its label is its owner class' {
+            $o = Run 'ExternalData'
+            ($o.T2.AffectedObjects -join ' ') | Should -Match 'ThirdParty Connect \[External\] — Mail\.ReadWrite'
+            ($o.T2.AffectedObjects -join ' ') | Should -Not -Match 'Owner:'
         }
     }
 

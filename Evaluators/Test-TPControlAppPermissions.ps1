@@ -3,7 +3,8 @@
 # Test-TPControlAppPermissions.ps1
 # TenantPosture
 #
-# Consumes:     AAD-AppPermissions (Data.Grants, Data.SectionStatus, Data.TenantId)
+# Consumes:     AAD-AppPermissions (Data.Grants, Data.Principals, Data.SectionStatus,
+#               Data.TenantId)
 # Sets:         findings only (Add-TPFinding)
 # Cmdlets:      none — scoring only, no Graph or EXO calls
 # Dependencies: Get-TPRawData, Get-TPControlById, Get-TPFrameworkCitations,
@@ -150,31 +151,39 @@ function Get-TPAppPermissionContext {
         $owner = [string](Get-TPObjectField -Item $g -Key 'OwnerOrgId' -Default '')
         # Owner attribution, conservative by default: an unknown owner is
         # treated as third-party and scored, never set aside as Microsoft's.
-        # An Entra agent identity (servicePrincipalType ServiceIdentity, Learn
-        # "servicePrincipal resource type") is created in this tenant and acts
-        # for an agent; Learn does not document the appOwnerOrganizationId it
-        # carries, so whatever owner tenant it reports it is scored as an
-        # agent identity, never set aside as Microsoft first-party. The type
-        # comes from the collector's principal directory (Data.Principals,
-        # keyed by object id, in older results files too).
-        $pid0 = [string](Get-TPObjectField -Item $g -Key 'PrincipalId' -Default '')
-        $spType = if ($pid0 -and $null -ne $principals) {
-            [string](Get-TPObjectField -Item (Get-TPObjectField -Item $principals -Key $pid0 -Default $null) -Key 'Type' -Default '')
-        } else { '' }
-        $origin = if ($spType -eq 'ServiceIdentity') { 'Agent identity' }
-                  elseif ($owner -and $msOrgs.ContainsKey($owner)) { 'Microsoft' }
+        $origin = if ($owner -and $msOrgs.ContainsKey($owner)) { 'Microsoft' }
                   elseif ($owner -and $tenantId -and $owner -eq $tenantId) { 'This tenant' }
                   elseif ($owner) { 'External' }
                   else { 'Unknown' }
+        # What KIND of principal holds the grant is kept apart from who owns
+        # it. An Entra agent identity (servicePrincipalType ServiceIdentity,
+        # Learn "servicePrincipal resource type" and "agentIdentity resource
+        # type") acts autonomously in the tenant, Learn does not list
+        # appOwnerOrganizationId among an agent identity's properties, and its
+        # blueprint can be multitenant. So an agent identity is never set aside
+        # as Microsoft first-party, and it is an outside party unless its owner
+        # reads as this tenant. The type comes from the collector's principal
+        # directory (Data.Principals, keyed by object id).
+        $principalId = [string](Get-TPObjectField -Item $g -Key 'PrincipalId' -Default '')
+        $spType = if ($principalId -and $null -ne $principals) {
+            [string](Get-TPObjectField -Item (Get-TPObjectField -Item $principals -Key $principalId -Default $null) -Key 'Type' -Default '')
+        } else { '' }
+        $isAgent = $spType -eq 'ServiceIdentity'
         $row = [ordered]@{
             Resource      = [string](Get-TPObjectField -Item $g -Key 'Resource' -Default '')
             Permission    = [string](Get-TPObjectField -Item $g -Key 'Permission' -Default '')
             PrincipalName = [string](Get-TPObjectField -Item $g -Key 'PrincipalName' -Default '')
             AppId         = [string](Get-TPObjectField -Item $g -Key 'AppId' -Default '')
             GrantedOn     = [string](Get-TPObjectField -Item $g -Key 'GrantedOn' -Default '')
+            # Owner class: Microsoft, This tenant, External or Unknown.
             Origin        = $origin
+            AgentIdentity = $isAgent
+            # Not shown to be this organization's own: the owner reads as
+            # another organization (Microsoft included, for an agent identity)
+            # or could not be determined.
+            OutsideParty  = ($origin -ne 'This tenant')
         }
-        if ($origin -eq 'Microsoft') { $firstParty.Add([pscustomobject]$row) } else { $scored.Add([pscustomobject]$row) }
+        if ($origin -eq 'Microsoft' -and -not $isAgent) { $firstParty.Add([pscustomobject]$row) } else { $scored.Add([pscustomobject]$row) }
     }
 
     return [ordered]@{
@@ -196,6 +205,20 @@ function Get-TPAppPermissionTierMap {
         if ($p) { $map[$p] = [string](Get-TPObjectField -Item $e -Key 'Why' -Default '') }
     }
     return $map
+}
+
+# One affected-object line per scored grant, for both controls. The bracket is
+# the holder's owner class, or "Agent identity" for an agent identity, whose
+# owner class then follows the reason so the kind never hides the owner.
+function Format-TPAppPermissionGrant {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Grant, [AllowEmptyString()] [string] $Why = '')
+    Set-StrictMode -Version Latest
+    $when  = if ($Grant.GrantedOn) { " granted $($Grant.GrantedOn)" } else { '' }
+    $label = if ($Grant.AgentIdentity) { 'Agent identity' } else { $Grant.Origin }
+    $owner = if ($Grant.AgentIdentity) { " Owner: $($Grant.Origin)." } else { '' }
+    return "$($Grant.PrincipalName) [$label] — $($Grant.Permission) on $($Grant.Resource)$when — $Why$owner"
 }
 
 # ── AAD-15.1 Tenant-takeover application permissions ─────────────────────────
@@ -225,8 +248,7 @@ function Test-TPControlAppPermTenantTakeover {
     }
 
     $objects = @($hits | Sort-Object Permission, PrincipalName | Select-Object -First 40 | ForEach-Object {
-        $when = if ($_.GrantedOn) { " granted $($_.GrantedOn)" } else { '' }
-        "$($_.PrincipalName) [$($_.Origin)] — $($_.Permission) on $($_.Resource)$when — $($tier1[$_.Permission])"
+        Format-TPAppPermissionGrant -Grant $_ -Why ([string]$tier1[$_.Permission])
     })
     $perms = @($hits | ForEach-Object { $_.Permission } | Sort-Object -Unique)
 
@@ -269,11 +291,12 @@ function Test-TPControlAppPermDataAccess {
     }
 
     $objects = @($hits | Sort-Object PrincipalName, Permission | Select-Object -First 40 | ForEach-Object {
-        $when = if ($_.GrantedOn) { " granted $($_.GrantedOn)" } else { '' }
-        "$($_.PrincipalName) [$($_.Origin)] — $($_.Permission) on $($_.Resource)$when — $($tier2[$_.Permission])"
+        Format-TPAppPermissionGrant -Grant $_ -Why ([string]$tier2[$_.Permission])
     })
     $apps  = @($hits | ForEach-Object { $_.PrincipalName } | Sort-Object -Unique)
-    $ext   = @($hits | Where-Object { $_.Origin -eq 'External' -or $_.Origin -eq 'Unknown' })
+    # An outside party: owned by another organization or by no organization the
+    # tool could determine; an agent identity counts unless it is this tenant's.
+    $ext   = @($hits | Where-Object { $_.OutsideParty })
 
     # Severity rises when the holder is an outside party: the same permission
     # is a larger exposure when the organization does not own the application.
@@ -284,7 +307,7 @@ function Test-TPControlAppPermDataAccess {
         -Detail ("$($apps.Count) application(s) hold $($hits.Count) tenant-wide data-access permission(s); each grant states what it can read. " +
                  'They act with no signed-in user, so user MFA does not apply; Conditional Access covers an app only through a ' +
                  'workload-identity policy on an eligible single-tenant service principal. ' +
-                 "$($ext.Count) of these grant(s) are held by applications this organization does not own. Each grant should " +
+                 "$($ext.Count) of these grant(s) are held by an outside party (an application or agent identity this organization is not shown to own). Each grant should " +
                  "name a business owner and a reason, or be revoked.$msNote") `
         -CurrentValue "$($apps.Count) application(s) with tenant-wide data access" `
         -RequiredValue 'Every application permission reviewed, owned and justified' `

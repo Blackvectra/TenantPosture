@@ -13,13 +13,18 @@
 #
 # Both runs here come from the real collectors (Invoke-TPCollectAADRoles,
 # Invoke-TPCollectAADCAPolicies, Invoke-TPCollectAADInventory) over a Graph
-# stand-in that returns the documented v1.0 shapes, so the fixture cannot drift
-# from what the collectors write. The baseline goes through ConvertTo-Json and
-# back, as a saved results file does.
+# stand-in that returns the documented v1.0 shapes and the two beta lists the
+# collectors read (the role privilege flags and the Conditional Access policy
+# list, which also returns policies the v1.0 list withholds), so the fixture
+# cannot drift from what the collectors write. The baseline goes through
+# ConvertTo-Json and back, as a saved results file does.
+#
+# A drift section that was not compared says so; it never also says "no
+# changes" (a deliverable never claims no change for what it did not compare).
 #
 # Data keys: AAD-DirectoryRoles (RoleAssignments, RoleEligibilitySchedules,
-#            PrivilegedRoleIds), AAD-CAPolicies (Policies), AAD-Inventory
-#            (OAuthGrantedApps).
+#            RoleDefinitions, PrivilegedRoleIds), AAD-CAPolicies (Policies,
+#            SectionStatus.PolicyCompleteness), AAD-Inventory (OAuthGrantedApps).
 
 Describe 'Delta report configuration drift reads what the collectors write' {
 
@@ -58,7 +63,10 @@ Describe 'Delta report configuration drift reads what the collectors write' {
 
         # One run: the Graph stand-in answers the reads the three collectors make
         # and refuses the rest (each refused read is its own section's failure).
-        # $Fail names reads to refuse: 'assignments', 'eligibility', 'flags', 'grants'.
+        # $Fail names reads to refuse: 'assignments', 'eligibility', 'flags',
+        # 'grants', 'policies' (the v1.0 policy list) and 'beta' (the beta one).
+        # $State.BetaOnly holds policies only the beta list returns, and
+        # $State.Flags, when present, replaces the beta privilege-flag rows.
         function script:Collect([hashtable] $State, [string[]] $Fail = @()) {
             & $script:Mod {
                 param($st, $fail, $ga, $dr)
@@ -66,6 +74,7 @@ Describe 'Delta report configuration drift reads what the collectors write' {
                 $script:T_Defs = @(@{ id = $ga; displayName = 'Global Administrator'; isBuiltIn = $true; isEnabled = $true }
                                    @{ id = $dr; displayName = 'Directory Readers'; isBuiltIn = $true; isEnabled = $true })
                 $script:T_Flags = @(@{ id = $ga; isPrivileged = $true }, @{ id = $dr; isPrivileged = $false })
+                if ($st.ContainsKey('Flags')) { $script:T_Flags = @($st['Flags']) }
                 Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
                     param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, $Body, [string] $OutputType = 'HashTable')
                     $f = $script:T_Fail
@@ -76,7 +85,16 @@ Describe 'Delta report configuration drift reads what the collectors write' {
                         if ('assignments' -in $f) { throw 'Forbidden' }; return @{ value = @($script:T_State.Assignments) } }
                     if ($Uri -match '/roleManagement/directory/roleEligibilitySchedules') {
                         if ('eligibility' -in $f) { throw 'Forbidden' }; return @{ value = @($script:T_State.Eligible) } }
-                    if ($Uri -match '/v1\.0/identity/conditionalAccess/policies') { return @{ value = @($script:T_State.Policies) } }
+                    if ($Uri -match '/v1\.0/identity/conditionalAccess/policies') {
+                        if ('policies' -in $f) { throw 'Forbidden' }; return @{ value = @($script:T_State.Policies) } }
+                    # The beta list returns every policy the v1.0 list does and the
+                    # ones the v1.0 list withholds (the collector keeps those as Source 'beta').
+                    if ($Uri -match '/beta/identity/conditionalAccess/policies') {
+                        if ('beta' -in $f) { throw 'Forbidden' }
+                        $rows = [System.Collections.Generic.List[object]]::new()
+                        foreach ($p in @($script:T_State.Policies)) { $rows.Add($p) }
+                        if ($script:T_State.ContainsKey('BetaOnly')) { foreach ($p in @($script:T_State['BetaOnly'])) { $rows.Add($p) } }
+                        return @{ value = $rows.ToArray() } }
                     if ($Uri -match '/oauth2PermissionGrants') {
                         if ('grants' -in $f) { throw 'Forbidden' }; return @{ value = @($script:T_State.Grants) } }
                     if ($Uri -match '/servicePrincipals/([^?]+)\?') {
@@ -90,9 +108,12 @@ Describe 'Delta report configuration drift reads what the collectors write' {
             } $State $Fail $script:GA $script:DR
         }
         # A saved results file: the baseline as Invoke-TPAssessment writes it.
-        function script:SaveBaseline([hashtable] $State, [string[]] $Fail = @(), [scriptblock] $Edit) {
+        # $EditRaw receives the collected raw data before it is saved, to make
+        # an older results file from it.
+        function script:SaveBaseline([hashtable] $State, [string[]] $Fail = @(), [scriptblock] $Edit, [scriptblock] $EditRaw) {
             Collect $State $Fail
             $raw = & $script:Mod { Get-TPRawData }
+            if ($EditRaw) { & $EditRaw $raw }
             $doc = [ordered]@{
                 Metadata = @{ TenantId = '11111111-2222-3333-4444-555555555555'; TenantDomain = 'contoso.example'; AssessmentDate = 'December 01, 2026' }
                 Findings = @(@{ ControlId = 'AAD-1.1'; State = 'Satisfied'; Severity = 'High'; Title = 'one' })
@@ -130,6 +151,18 @@ Describe 'Delta report configuration drift reads what the collectors write' {
             Policies    = @((Policy 'p1' 'Require MFA' 'enabled'), (Policy 'p2' 'Block legacy auth' 'enabled'), (Policy 'p4' 'New policy' 'disabled'))
             Grants      = @((Grant 'c1' ' User.Read  Mail.ReadWrite '), (Grant 'c2' 'Files.Read.All'))
         }
+        # A results file from before the collector read the beta policy list:
+        # no policy only that list returns (the beta read is refused when it is
+        # collected) and none of the section states that read records.
+        $script:PreBeta = {
+            param($raw)
+            $d = $raw['AAD-CAPolicies'].Data
+            foreach ($k in @('PolicyCompleteness', 'TokenProtection', 'ContinuousAccessEvaluation')) { $d.SectionStatus.Remove($k) }
+            $d.Remove('PoliciesOnlyInBeta')
+        }
+        # A user-risk policy that requires risk remediation: the v1.0 list
+        # withholds such a policy, so the collector keeps it from the beta list.
+        $script:BetaPolicy = Policy 'p9' 'Require password change for high-risk users' 'enabled'
     }
     AfterAll {
         & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:OrigGraph
@@ -145,6 +178,7 @@ Describe 'Delta report configuration drift reads what the collectors write' {
         $raw['AAD-DirectoryRoles'].Data.SectionStatus.PrivilegedRoleFlags | Should -Be 'Collected'
         $raw['AAD-CAPolicies'].Success | Should -BeTrue
         @($raw['AAD-CAPolicies'].Data.Policies).Count | Should -Be 3
+        $raw['AAD-CAPolicies'].Data.SectionStatus.PolicyCompleteness | Should -Be 'Collected'
         $raw['AAD-Inventory'].Data.SectionStatus.OAuthGrantedApps | Should -Be 'Collected'
         @($raw['AAD-Inventory'].Data.OAuthGrantedApps).Count | Should -Be 2
     }
@@ -218,5 +252,62 @@ Describe 'Delta report configuration drift reads what the collectors write' {
         $d.NewAdminAssignments[0].RoleDisplayName | Should -Be 'Some Role'
         $d.NewAdminAssignments[0].AssignmentType | Should -Be 'Active'
         $d.NewAdminAssignments[0].HighPrivilege | Should -BeNullOrEmpty
+    }
+
+    It 'a role whose isPrivileged flag was not returned is Unknown, never Standard (was: Standard once the flag read succeeded)' {
+        # The flag read succeeds, but Graph returns no isPrivileged for Directory
+        # Readers, so whether Microsoft marks it privileged was not read.
+        $after = $script:After.Clone()
+        $after['Flags'] = @(@{ id = $script:GA; isPrivileged = $true }, @{ id = $script:DR })
+        $md = Delta (SaveBaseline $script:Before) $after
+        $md | Should -Match '\| Unknown \| Directory Readers \| drew@contoso\.example \| Active \|'
+        $md | Should -Not -Match '\| Standard \| Directory Readers'
+        $md | Should -Match '\| &#x1F534; High \| Global Administrator \| casey@contoso\.example \| Active \|'
+    }
+
+    It 'a drift section that was not compared says so, and never says there were no changes (was: "No CA policy changes since baseline." under "Not compared")' {
+        $md = Delta (SaveBaseline $script:Before) $script:Before -Fail @('policies', 'assignments', 'grants')
+        $md | Should -Match 'Conditional Access Policies \(not compared\)'
+        $md | Should -Not -Match 'No CA policy changes since baseline'
+        $md | Should -Match 'Active role assignments were not compared'
+        $md | Should -Not -Match 'No new admin role assignments since baseline'
+        $md | Should -Match 'New Tenant-Wide Consent Grants \(not compared\)'
+        $md | Should -Not -Match 'No app gained'
+        # DNS is not collected in this suite, so DMARC is never compared here.
+        $md | Should -Match 'DMARC Policy Regressions \(not compared\)'
+        $md | Should -Not -Match 'No DMARC policy regressions since baseline'
+    }
+
+    Context 'Conditional Access policies only the beta list returns' {
+
+        It 'one is not reported Added against a baseline from before the beta list was read (was: Added)' {
+            $after = $script:Before.Clone(); $after['BetaOnly'] = @($script:BetaPolicy)
+            $md = Delta (SaveBaseline $script:Before -Fail @('beta') -EditRaw $script:PreBeta) $after
+            $md | Should -Not -Match '\| Added\s+\| Require password change'
+            $md | Should -Match 'Not compared: Conditional Access policies that only the beta policy list returns[^\n]*baseline run: not recorded'
+            $md | Should -Match 'Require password change for high-risk users \(this run\)'
+            $md | Should -Not -Match 'No CA policy changes since baseline' -Because 'the beta-only policies were not compared'
+        }
+
+        It 'one is not reported Removed when this run''s beta read failed (was: Removed)' {
+            $withBeta = $script:Before.Clone(); $withBeta['BetaOnly'] = @($script:BetaPolicy)
+            $md = Delta (SaveBaseline $withBeta) $withBeta -Fail @('beta')
+            $md | Should -Not -Match '\| Removed\s+\| Require password change'
+            $md | Should -Match 'Not compared: Conditional Access policies that only the beta policy list returns[^\n]*this run: the read failed'
+            $md | Should -Match 'Require password change for high-risk users \(baseline run\)'
+            $md | Should -Not -Match 'No CA policy changes since baseline'
+        }
+
+        It 'with the beta list read in both runs, a beta-only policy added, removed or changed is reported' {
+            $b = $script:Before.Clone(); $b['BetaOnly'] = @((Policy 'p8' 'Beta removed' 'enabled'), (Policy 'p9' 'Beta changed' 'enabledForReportingButNotEnforced'))
+            $a = $script:Before.Clone(); $a['BetaOnly'] = @((Policy 'p9' 'Beta changed' 'enabled'), (Policy 'p10' 'Beta added' 'enabled'))
+            $md = Delta (SaveBaseline $b) $a
+            $md | Should -Match '\| Added\s+\| Beta added \|'
+            $md | Should -Match '\| Removed\s+\| Beta removed \|'
+            $md | Should -Match '\| State changed \| Beta changed \| enabledForReportingButNotEnforced -> enabled \|'
+            $md | Should -Not -Match 'only the beta policy list returns' -Because 'both runs read the beta list'
+            $raw = & $script:Mod { Get-TPRawData }
+            @($raw['AAD-CAPolicies'].Data.Policies | Where-Object { $_['Source'] -eq 'beta' }).Count | Should -Be 2 -Because 'the collector keeps the beta-only policies, marked'
+        }
     }
 }

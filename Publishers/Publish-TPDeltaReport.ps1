@@ -5,10 +5,14 @@
 # prior run baseline JSON. Produces a Markdown delta report showing:
 #   - Finding state changes (new gaps, resolved, regressed, unchanged)
 #   - Configuration drift (Phase 3):
-#       * New / removed / state-changed Conditional Access policies
-#       * New admin role assignments (high-priv roles tagged)
+#       * New / removed / state-changed Conditional Access policies (a policy
+#         only the beta list returns is compared only when both runs read it)
+#       * New admin role assignments (high-priv roles tagged; Unknown when
+#         neither source establishes the role's privilege)
 #       * New tenant-wide (admin-consented) delegated permission grants
 #       * DMARC policy regression (quarantine/reject -> none)
+#     A section not read in both runs is shown as not compared, never as
+#     "no changes".
 #   - Score delta
 #
 # Drift detection only fires when both the baseline AND the current run
@@ -22,9 +26,11 @@
 #     -BaselineResultsPath ".\prior-run-results.json" `
 #     -Metadata $meta -OutputPath ".\delta.md"
 #
-# Raw data consumed (both runs): AAD-CAPolicies (Policies), AAD-DirectoryRoles
-# (RoleAssignments, RoleEligibilitySchedules), AAD-Inventory (OAuthGrantedApps),
-# DNS-EmailRecords (Domains). No Graph scope or cmdlet: offline comparison.
+# Raw data consumed (both runs): AAD-CAPolicies (Policies,
+# SectionStatus.PolicyCompleteness), AAD-DirectoryRoles (RoleAssignments,
+# RoleEligibilitySchedules; this run's RoleDefinitions and PrivilegedRoleIds),
+# AAD-Inventory (OAuthGrantedApps), DNS-EmailRecords (Domains). No Graph scope
+# or cmdlet: offline comparison.
 #
 # NIST SP 800-53: CM-3 (configuration change control), AU-6 (audit review)
 # MITRE ATT&CK:   T1098 (Account Manipulation), T1136 (Create Account),
@@ -43,9 +49,19 @@ function Get-TPRawDataDrift {
         CAPoliciesAdded       = @()
         CAPoliciesRemoved     = @()
         CAPoliciesStateChange = @()
+        # Policies only the beta list returns, found in one run only while that
+        # list was not read in both runs: not compared (Run names the run).
+        CAPoliciesNotCompared = @()
+        # Whether both runs read the beta policy list, and what each run
+        # recorded for it (SectionStatus.PolicyCompleteness; '' = not recorded).
+        CABetaCompared        = $false
+        CABetaStatus          = [ordered]@{ Baseline = ''; Current = '' }
         NewAdminAssignments   = @()
         NewOAuthApps          = @()
         DMARCRegressions      = @()
+        # 'Key (Section)' -> whether both runs read it. NotCompared lists the
+        # ones that were not; the report shows each as not compared.
+        Compared              = [ordered]@{}
         NotCompared           = @()
     }
     if ($drift.BaselineMissing -or $drift.CurrentMissing) { return $drift }
@@ -69,7 +85,8 @@ function Get-TPRawDataDrift {
         (Test-TPSectionCollected -Raw (Get-TPObjectField -Item $Baseline -Key $key) -Section $section) -and
         (Test-TPSectionCollected -Raw (Get-TPObjectField -Item $Current  -Key $key) -Section $section)
     }
-    $drift.NotCompared = @(foreach ($c in $compared) { if (-not (& $both $c.Key $c.Section)) { "$($c.Key) ($($c.Section))" } })
+    foreach ($c in $compared) { $drift.Compared["$($c.Key) ($($c.Section))"] = [bool](& $both $c.Key $c.Section) }
+    $drift.NotCompared = @($drift.Compared.Keys | Where-Object { -not $drift.Compared[$_] })
 
     # Defensive extractor — drift only fires when both runs collected the
     # data. A missing collector or schema rename is treated as "no drift,"
@@ -95,37 +112,64 @@ function Get-TPRawDataDrift {
     # Rows read through Get-TPObjectField: the current run's rows are
     # hashtables and the baseline's come from ConvertFrom-Json, and StrictMode
     # throws on a missing key or property read with dot notation.
-    $fv = { param($o, [string] $k) [string](Get-TPObjectField -Item $o -Key $k -Default '') }
+    $fieldText = { param($o, [string] $k) [string](Get-TPObjectField -Item $o -Key $k -Default '') }
 
     # ── Conditional Access drift ─────────────────────────────────────────
+    # The policy list comes from two reads. Policies is the v1.0 list plus each
+    # policy only the beta list returns (the v1.0 list withholds some, such as
+    # a user-risk policy that requires risk remediation), kept with Source
+    # 'beta'; SectionStatus.PolicyCompleteness records whether the beta list
+    # was read. A policy in both runs is compared whichever list it came from.
+    # A beta-only policy found in one run only is reported Added or Removed
+    # only when BOTH runs positively record the beta read as Collected: a
+    # results file from before that read records nothing and holds no such
+    # policy, and a run whose beta read failed holds none either, so either
+    # one would show every beta-only policy as added or removed. Such a policy
+    # is listed as not compared instead, with the run that read it.
+    # Test-TPSectionCollected reads the status, as for every other section;
+    # there is no Data.PolicyCompleteness, so an absent status is "not read".
+    # Get-TPPolicyListIncomplete (the AAD evaluators' rule) does not fit here:
+    # it reads an absent status as complete so that older results replay
+    # unchanged, which is the reading that would make those policies "added".
+    $betaStatusOf = {
+        param([object] $root)
+        [string](Get-TPNestedProperty -Object (Get-TPObjectField -Item $root -Key 'AAD-CAPolicies') -Path 'Data.SectionStatus.PolicyCompleteness' -Default '')
+    }
+    $drift.CABetaStatus   = [ordered]@{ Baseline = (& $betaStatusOf $Baseline); Current = (& $betaStatusOf $Current) }
+    $drift.CABetaCompared = [bool](& $both 'AAD-CAPolicies' 'PolicyCompleteness')
+    $betaUncompared = { param($p) (-not $drift.CABetaCompared) -and (& $fieldText $p 'Source') -eq 'beta' }
     $bCA = @(& $getBag $Baseline 'AAD-CAPolicies' 'Policies')
     $cCA = @(& $getBag $Current  'AAD-CAPolicies' 'Policies')
-    if ((& $both 'AAD-CAPolicies' 'Policies') -and ($bCA.Count -gt 0 -or $cCA.Count -gt 0)) {
-        $bMap = @{}; foreach ($p in $bCA) { $id = & $fv $p 'Id'; if ($id) { $bMap[$id] = $p } }
-        $cMap = @{}; foreach ($p in $cCA) { $id = & $fv $p 'Id'; if ($id) { $cMap[$id] = $p } }
+    if ($drift.Compared['AAD-CAPolicies (Policies)'] -and ($bCA.Count -gt 0 -or $cCA.Count -gt 0)) {
+        $bMap = @{}; foreach ($p in $bCA) { $id = & $fieldText $p 'Id'; if ($id) { $bMap[$id] = $p } }
+        $cMap = @{}; foreach ($p in $cCA) { $id = & $fieldText $p 'Id'; if ($id) { $cMap[$id] = $p } }
         foreach ($id in $cMap.Keys) {
             if (-not $bMap.ContainsKey($id)) {
-                $drift.CAPoliciesAdded += @{
+                $row = @{
                     Id          = $id
-                    DisplayName = & $fv $cMap[$id] 'DisplayName'
-                    State       = & $fv $cMap[$id] 'State'
+                    DisplayName = & $fieldText $cMap[$id] 'DisplayName'
+                    State       = & $fieldText $cMap[$id] 'State'
                 }
-            } elseif ((& $fv $bMap[$id] 'State') -ne (& $fv $cMap[$id] 'State')) {
+                if (& $betaUncompared $cMap[$id]) { $row['Run'] = 'current'; $drift.CAPoliciesNotCompared += $row }
+                else { $drift.CAPoliciesAdded += $row }
+            } elseif ((& $fieldText $bMap[$id] 'State') -ne (& $fieldText $cMap[$id] 'State')) {
                 $drift.CAPoliciesStateChange += @{
                     Id          = $id
-                    DisplayName = & $fv $cMap[$id] 'DisplayName'
-                    From        = & $fv $bMap[$id] 'State'
-                    To          = & $fv $cMap[$id] 'State'
+                    DisplayName = & $fieldText $cMap[$id] 'DisplayName'
+                    From        = & $fieldText $bMap[$id] 'State'
+                    To          = & $fieldText $cMap[$id] 'State'
                 }
             }
         }
         foreach ($id in $bMap.Keys) {
             if (-not $cMap.ContainsKey($id)) {
-                $drift.CAPoliciesRemoved += @{
+                $row = @{
                     Id          = $id
-                    DisplayName = & $fv $bMap[$id] 'DisplayName'
-                    State       = & $fv $bMap[$id] 'State'
+                    DisplayName = & $fieldText $bMap[$id] 'DisplayName'
+                    State       = & $fieldText $bMap[$id] 'State'
                 }
+                if (& $betaUncompared $bMap[$id]) { $row['Run'] = 'baseline'; $drift.CAPoliciesNotCompared += $row }
+                else { $drift.CAPoliciesRemoved += $row }
             }
         }
     }
@@ -134,32 +178,38 @@ function Get-TPRawDataDrift {
     # RoleAssignments are the active assignments (roleManagement/directory/
     # roleAssignments) and RoleEligibilitySchedules the PIM-eligible ones; each
     # is compared only when both runs read it. HighPrivilege uses the
-    # collector's two sources, as AAD-11.2 does: IsPriv (the tool's privileged
-    # role templates) and Microsoft's isPrivileged flag (PrivilegedRoleIds).
-    # It is $false only when IsPriv says no and Microsoft's flags were read;
-    # otherwise (an older results file, flags not read) it is unknown, never
-    # "standard".
+    # collector's two sources, as AAD-11.7 does: IsPriv (the tool's privileged
+    # role templates) and Microsoft's isPrivileged flag (RoleDefinitions
+    # IsPrivileged, and PrivilegedRoleIds for the roles it marks privileged).
+    # Either one saying privileged makes it $true. It is $false only when both
+    # were read and both say no; a role whose flag Graph did not return, a run
+    # that did not read the flags and an older results file all leave it
+    # unknown, never "standard".
     $curRoles = Get-TPObjectField -Item $Current -Key 'AAD-DirectoryRoles'
-    $flagsRead = [string](Get-TPNestedProperty -Object $curRoles -Path 'Data.SectionStatus.PrivilegedRoleFlags' -Default '') -eq 'Collected'
-    $msPriv = @{}
-    foreach ($rid in @(Get-TPNestedProperty -Object $curRoles -Path 'Data.PrivilegedRoleIds' -Default @() | Where-Object { $_ })) { $msPriv[[string]$rid] = $true }
+    $msFlag = @{}
+    foreach ($d in @(Get-TPNestedProperty -Object $curRoles -Path 'Data.RoleDefinitions' -Default @())) {
+        $did = & $fieldText $d 'Id'
+        if ($did) { $msFlag[$did] = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $d -Key 'IsPrivileged' -Default $null) }
+    }
+    foreach ($rid in @(Get-TPNestedProperty -Object $curRoles -Path 'Data.PrivilegedRoleIds' -Default @() | Where-Object { $_ })) { $msFlag[[string]$rid] = $true }
     foreach ($src in @(@{ Section = 'RoleAssignments'; Type = 'Active' }, @{ Section = 'RoleEligibilitySchedules'; Type = 'Eligible' })) {
-        if (-not (& $both 'AAD-DirectoryRoles' $src.Section)) { continue }
+        if (-not $drift.Compared["AAD-DirectoryRoles ($($src.Section))"]) { continue }
         $bRoles = @(& $getBag $Baseline 'AAD-DirectoryRoles' $src.Section)
         $cRoles = @(& $getBag $Current  'AAD-DirectoryRoles' $src.Section)
-        $assignKey = { param($r) "$(& $fv $r 'PrincipalId')|$(& $fv $r 'RoleDefinitionId')" }
+        $assignKey = { param($r) "$(& $fieldText $r 'PrincipalId')|$(& $fieldText $r 'RoleDefinitionId')" }
         $bSet = @{}; foreach ($r in $bRoles) { $bSet[(& $assignKey $r)] = $true }
         foreach ($r in $cRoles) {
             if ($bSet.ContainsKey((& $assignKey $r))) { continue }
-            $roleName = & $fv $r 'RoleDefinitionName'
-            if (-not $roleName) { $roleName = & $fv $r 'RoleDefinitionId' }
+            $roleName = & $fieldText $r 'RoleDefinitionName'
+            if (-not $roleName) { $roleName = & $fieldText $r 'RoleDefinitionId' }
             $isPriv = Get-TPObjectField -Item $r -Key 'IsPriv' -Default $null
-            $high = if ($isPriv -eq $true -or $msPriv.ContainsKey((& $fv $r 'RoleDefinitionId'))) { $true }
-                    elseif ($isPriv -eq $false -and $flagsRead) { $false }
+            $flag   = $msFlag[(& $fieldText $r 'RoleDefinitionId')]
+            $high = if ($isPriv -eq $true -or $flag -eq $true) { $true }
+                    elseif ($isPriv -eq $false -and $flag -eq $false) { $false }
                     else { $null }
             $drift.NewAdminAssignments += @{
-                PrincipalUPN     = & $fv $r 'PrincipalUPN'
-                PrincipalName    = & $fv $r 'PrincipalDisplayName'
+                PrincipalUPN     = & $fieldText $r 'PrincipalUPN'
+                PrincipalName    = & $fieldText $r 'PrincipalDisplayName'
                 RoleDisplayName  = $roleName
                 AssignmentType   = $src.Type
                 HighPrivilege    = $high
@@ -179,16 +229,16 @@ function Get-TPRawDataDrift {
         $scopesOf = { param($g) @(([string](Get-TPObjectField -Item $g -Key 'Scope' -Default '')) -split '\s+' | Where-Object { $_ }) }
         $bGrant = @{}; $bClient = @{}
         foreach ($g in $bOAuth) {
-            $cl = & $fv $g 'ClientId'; if (-not $cl) { continue }
+            $cl = & $fieldText $g 'ClientId'; if (-not $cl) { continue }
             $bClient[$cl] = $true
-            foreach ($sc in (& $scopesOf $g)) { $bGrant["$cl|$(& $fv $g 'ResourceId')|$($sc.ToLowerInvariant())"] = $true }
+            foreach ($sc in (& $scopesOf $g)) { $bGrant["$cl|$(& $fieldText $g 'ResourceId')|$($sc.ToLowerInvariant())"] = $true }
         }
         $added = [ordered]@{}
         foreach ($g in $cOAuth) {
-            $cl = & $fv $g 'ClientId'; if (-not $cl) { continue }
+            $cl = & $fieldText $g 'ClientId'; if (-not $cl) { continue }
             foreach ($sc in (& $scopesOf $g)) {
-                if ($bGrant.ContainsKey("$cl|$(& $fv $g 'ResourceId')|$($sc.ToLowerInvariant())")) { continue }
-                if (-not $added.Contains($cl)) { $added[$cl] = @{ Name = (& $fv $g 'AppName'); Scopes = [System.Collections.Generic.List[string]]::new() } }
+                if ($bGrant.ContainsKey("$cl|$(& $fieldText $g 'ResourceId')|$($sc.ToLowerInvariant())")) { continue }
+                if (-not $added.Contains($cl)) { $added[$cl] = @{ Name = (& $fieldText $g 'AppName'); Scopes = [System.Collections.Generic.List[string]]::new() } }
                 if (-not $added[$cl].Scopes.Contains($sc)) { $added[$cl].Scopes.Add($sc) }
             }
         }
@@ -446,48 +496,101 @@ function Publish-TPDeltaReport {
         $null = $sb.AppendLine("*Current run did not capture raw configuration data — drift detection unavailable.*")
         $null = $sb.AppendLine()
     } else {
+        # A section not read in both runs says it was not compared, under its
+        # own heading. It never also says "no changes": nothing was read from
+        # it that could say so. A label missing from Compared reads as not
+        # compared.
+        $isCompared = { param([string] $label) [bool]$drift.Compared[$label] }
         if (@($drift.NotCompared).Count -gt 0) {
-            $null = $sb.AppendLine("*Not compared: $(EscMdStrict (@($drift.NotCompared) -join ', ')) was not collected successfully in both runs, so no change is read from it (a partial run, a skipped workload or a failed collector). An empty section below for these means not compared, not unchanged.*")
+            $null = $sb.AppendLine("*Not compared: $(EscMdStrict (@($drift.NotCompared) -join ', ')) was not collected successfully in both runs, so no change is read from it (a partial run, a skipped workload or a failed collector).*")
             $null = $sb.AppendLine()
         }
         # CA policies
-        $caAny =$drift.CAPoliciesAdded.Count + $drift.CAPoliciesRemoved.Count + $drift.CAPoliciesStateChange.Count
-        $null = $sb.AppendLine("### Conditional Access Policies ($caAny change$(if($caAny -ne 1){'s'}))")
-        $null = $sb.AppendLine()
-        if ($caAny -eq 0) {
-            $null = $sb.AppendLine("*No CA policy changes since baseline.*")
+        if (-not (& $isCompared 'AAD-CAPolicies (Policies)')) {
+            $null = $sb.AppendLine("### Conditional Access Policies (not compared)")
+            $null = $sb.AppendLine()
+            $null = $sb.AppendLine("*Not compared: the Conditional Access policy list was not read in both runs, so no change is read from it.*")
         } else {
-            $null = $sb.AppendLine("| Change | Policy | Detail |")
-            $null = $sb.AppendLine("|---|---|---|")
-            foreach ($p in $drift.CAPoliciesAdded)       { $null = $sb.AppendLine("| Added         | $(EscMdStrict $p.DisplayName) | State: $(EscMdStrict $p.State) |") }
-            foreach ($p in $drift.CAPoliciesRemoved)     { $null = $sb.AppendLine("| Removed       | $(EscMdStrict $p.DisplayName) | Was: $(EscMdStrict $p.State) |") }
-            foreach ($p in $drift.CAPoliciesStateChange) { $null = $sb.AppendLine("| State changed | $(EscMdStrict $p.DisplayName) | $(EscMdStrict $p.From) -> $(EscMdStrict $p.To) |") }
+            $caAny = $drift.CAPoliciesAdded.Count + $drift.CAPoliciesRemoved.Count + $drift.CAPoliciesStateChange.Count
+            $null = $sb.AppendLine("### Conditional Access Policies ($caAny change$(if($caAny -ne 1){'s'}))")
+            $null = $sb.AppendLine()
+            if (-not $drift.CABetaCompared) {
+                # What each run recorded about the beta list (PolicyCompleteness).
+                $readOf = {
+                    param([string] $st)
+                    switch ($st) {
+                        'Collected' { 'read' }
+                        ''          { 'not recorded, a results file from before that list was read' }
+                        'Failed'    { 'the read failed' }
+                        'NotRun'    { 'the read did not run' }
+                        default     { "status $(EscMdStrict $st)" }
+                    }
+                }
+                $runName = @{ baseline = 'baseline run'; current = 'this run' }
+                $oneRun = @($drift.CAPoliciesNotCompared | Sort-Object { [string]$_.Run }, { [string]$_.DisplayName } |
+                    ForEach-Object { "$(EscMdStrict $_.DisplayName) ($($runName[[string]$_.Run]))" })
+                $listed = if ($oneRun.Count -gt 0) { " A policy found in one run only is not reported as added or removed: $($oneRun -join ', ')." } else { '' }
+                $null = $sb.AppendLine("*Not compared: Conditional Access policies that only the beta policy list returns, because that list was not read in both runs (baseline run: $(& $readOf $drift.CABetaStatus.Baseline); this run: $(& $readOf $drift.CABetaStatus.Current)).$listed*")
+                $null = $sb.AppendLine()
+            }
+            if ($caAny -eq 0) {
+                $none = if ($drift.CABetaCompared) { 'No CA policy changes since baseline.' } else { 'No change since baseline among the policies compared.' }
+                $null = $sb.AppendLine("*$none*")
+            } else {
+                $null = $sb.AppendLine("| Change | Policy | Detail |")
+                $null = $sb.AppendLine("|---|---|---|")
+                foreach ($p in $drift.CAPoliciesAdded)       { $null = $sb.AppendLine("| Added         | $(EscMdStrict $p.DisplayName) | State: $(EscMdStrict $p.State) |") }
+                foreach ($p in $drift.CAPoliciesRemoved)     { $null = $sb.AppendLine("| Removed       | $(EscMdStrict $p.DisplayName) | Was: $(EscMdStrict $p.State) |") }
+                foreach ($p in $drift.CAPoliciesStateChange) { $null = $sb.AppendLine("| State changed | $(EscMdStrict $p.DisplayName) | $(EscMdStrict $p.From) -> $(EscMdStrict $p.To) |") }
+            }
         }
         $null = $sb.AppendLine()
 
         # New admin role assignments
-        $null = $sb.AppendLine("### New Admin Role Assignments ($($drift.NewAdminAssignments.Count))")
-        $null = $sb.AppendLine()
-        if ($drift.NewAdminAssignments.Count -eq 0) {
-            $null = $sb.AppendLine("*No new admin role assignments since baseline.*")
+        $activeCompared   = & $isCompared 'AAD-DirectoryRoles (RoleAssignments)'
+        $eligibleCompared = & $isCompared 'AAD-DirectoryRoles (RoleEligibilitySchedules)'
+        if (-not $activeCompared -and -not $eligibleCompared) {
+            $null = $sb.AppendLine("### New Admin Role Assignments (not compared)")
+            $null = $sb.AppendLine()
+            $null = $sb.AppendLine("*Not compared: neither the active nor the eligible (PIM) role assignments were read in both runs, so no change is read from them.*")
         } else {
-            $null = $sb.AppendLine("| Privilege | Role | Assigned to | Type |")
-            $null = $sb.AppendLine("|---|---|---|---|")
-            foreach ($r in ($drift.NewAdminAssignments | Sort-Object @{Expression={if($_.HighPrivilege -eq $true){0}elseif($null -eq $_.HighPrivilege){1}else{2}}}, RoleDisplayName)) {
-                # Unknown: the row did not say whether the role is privileged (an older results file).
-                $tag = if ($r.HighPrivilege -eq $true) { '&#x1F534; High' } elseif ($null -eq $r.HighPrivilege) { 'Unknown' } else { 'Standard' }
-                $upnRaw = if ($r.PrincipalUPN) { $r.PrincipalUPN } else { $r.PrincipalName }
-                $null = $sb.AppendLine("| $tag | $(EscMdStrict $r.RoleDisplayName) | $(EscMdStrict $upnRaw) | $(EscMdStrict $r.AssignmentType) |")
+            $skipped = if (-not $activeCompared) { 'Active role assignments were not compared: they were not read in both runs.' }
+                       elseif (-not $eligibleCompared) { 'Eligible (PIM) role assignments were not compared: they were not read in both runs.' }
+                       else { '' }
+            $null = $sb.AppendLine("### New Admin Role Assignments ($($drift.NewAdminAssignments.Count))")
+            $null = $sb.AppendLine()
+            if ($drift.NewAdminAssignments.Count -eq 0) {
+                $none = if (-not $activeCompared) { 'No new eligible (PIM) role assignments since baseline.' }
+                        elseif (-not $eligibleCompared) { 'No new active role assignments since baseline.' }
+                        else { 'No new admin role assignments since baseline.' }
+                $null = $sb.AppendLine("*$none$(if ($skipped) { " $skipped" })*")
+            } else {
+                $null = $sb.AppendLine("| Privilege | Role | Assigned to | Type |")
+                $null = $sb.AppendLine("|---|---|---|---|")
+                foreach ($r in ($drift.NewAdminAssignments | Sort-Object @{Expression={if($_.HighPrivilege -eq $true){0}elseif($null -eq $_.HighPrivilege){1}else{2}}}, RoleDisplayName)) {
+                    # Unknown: neither source established whether the role is privileged
+                    # (Microsoft's flag not returned or not read, or an older results file).
+                    $tag = if ($r.HighPrivilege -eq $true) { '&#x1F534; High' } elseif ($null -eq $r.HighPrivilege) { 'Unknown' } else { 'Standard' }
+                    $upnRaw = if ($r.PrincipalUPN) { $r.PrincipalUPN } else { $r.PrincipalName }
+                    $null = $sb.AppendLine("| $tag | $(EscMdStrict $r.RoleDisplayName) | $(EscMdStrict $upnRaw) | $(EscMdStrict $r.AssignmentType) |")
+                }
+                if ($skipped) { $null = $sb.AppendLine(); $null = $sb.AppendLine("*$skipped*") }
             }
         }
         $null = $sb.AppendLine()
 
         # New OAuth apps
-        $null = $sb.AppendLine("### New Tenant-Wide Consent Grants ($($drift.NewOAuthApps.Count))")
-        $null = $sb.AppendLine()
-        if ($drift.NewOAuthApps.Count -eq 0) {
+        if (-not (& $isCompared 'AAD-Inventory (OAuthGrantedApps)')) {
+            $null = $sb.AppendLine("### New Tenant-Wide Consent Grants (not compared)")
+            $null = $sb.AppendLine()
+            $null = $sb.AppendLine("*Not compared: the admin-consented (all users) delegated permission grants were not read in both runs, so no change is read from them.*")
+        } elseif ($drift.NewOAuthApps.Count -eq 0) {
+            $null = $sb.AppendLine("### New Tenant-Wide Consent Grants (0)")
+            $null = $sb.AppendLine()
             $null = $sb.AppendLine("*No app gained an admin-consented (all users) delegated permission since baseline.*")
         } else {
+            $null = $sb.AppendLine("### New Tenant-Wide Consent Grants ($($drift.NewOAuthApps.Count))")
+            $null = $sb.AppendLine()
             $null = $sb.AppendLine("*Delegated permissions granted for every user (admin consent) that the baseline did not have, per app.*")
             $null = $sb.AppendLine()
             $null = $sb.AppendLine("| Risk | App | Change | Added scopes |")
@@ -502,11 +605,17 @@ function Publish-TPDeltaReport {
         $null = $sb.AppendLine()
 
         # DMARC regressions
-        $null = $sb.AppendLine("### DMARC Policy Regressions ($($drift.DMARCRegressions.Count))")
-        $null = $sb.AppendLine()
-        if ($drift.DMARCRegressions.Count -eq 0) {
+        if (-not (& $isCompared 'DNS-EmailRecords (Domains)')) {
+            $null = $sb.AppendLine("### DMARC Policy Regressions (not compared)")
+            $null = $sb.AppendLine()
+            $null = $sb.AppendLine("*Not compared: the DMARC records were not read in both runs, so no change is read from them.*")
+        } elseif ($drift.DMARCRegressions.Count -eq 0) {
+            $null = $sb.AppendLine("### DMARC Policy Regressions (0)")
+            $null = $sb.AppendLine()
             $null = $sb.AppendLine("*No DMARC policy regressions since baseline.*")
         } else {
+            $null = $sb.AppendLine("### DMARC Policy Regressions ($($drift.DMARCRegressions.Count))")
+            $null = $sb.AppendLine()
             $null = $sb.AppendLine("| Domain | Policy regression |")
             $null = $sb.AppendLine("|---|---|")
             foreach ($d in $drift.DMARCRegressions) {
