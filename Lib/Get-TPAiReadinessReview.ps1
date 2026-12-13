@@ -769,7 +769,8 @@ function Get-TPAiReadinessReview {
     $defKeys = @($catalog.Definition.RawDataKeys)
     $selection = Get-TPRunSelectionCoverage -Metadata $Metadata -ControlIds $defIds -RawDataKeys $defKeys
     $runScope = [string]$selection.RunScope
-    if ($runScope -eq 'Quick') {
+    # A quick scan, partial or not: its flag, not a second run-kind decision.
+    if ([bool]$selection.QuickScan) {
         return (& $refuse 'QuickScan' 'The AI readiness review is not written from a quick scan (-Quick evaluates Critical and High controls only). Run a full assessment, or a partial run that selects every review control.')
     }
     if (-not $selection.Covers) {

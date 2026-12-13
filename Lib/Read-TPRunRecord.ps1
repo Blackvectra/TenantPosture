@@ -193,13 +193,16 @@ function Get-TPRunScope {
     return 'Full'
 }
 
-# Whether a run read everything a view needs: Get-TPRunScope's run kind plus,
-# for a partial run, the given control ids its selection did not include and
-# the given raw-data keys it did not read (Metadata.ControlSelection
-# SelectedControlIds and RawDataKeys). A full run covers; a quick scan never
-# does (it evaluates Critical and High controls only); a partial run covers
-# only when nothing is missing. A selection that does not record its ids or
-# keys (an older file) misses all of them: what was not recorded was not read.
+# Whether a run read everything a view needs. RunScope is Get-TPRunScope's run
+# kind, as it decides it (a partial quick run is 'Partial' there too);
+# QuickScan is the run's recorded -Quick flag. A quick scan never covers,
+# whatever it selected: it evaluates Critical and High controls only, and a
+# partial quick run records its selection before that filter. A full run
+# covers. A partial run covers only when nothing is missing: the given control
+# ids its selection did not include and the given raw-data keys it did not read
+# (Metadata.ControlSelection SelectedControlIds and RawDataKeys). A selection
+# that does not record its ids or keys (an older file) misses all of them: what
+# was not recorded was not read.
 function Get-TPRunSelectionCoverage {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -209,10 +212,10 @@ function Get-TPRunSelectionCoverage {
         [AllowEmptyCollection()] [string[]] $RawDataKeys = @()
     )
     $scope = Get-TPRunScope -Metadata $Metadata
-    if ($scope -eq 'Partial' -and [bool](Get-TPObjectField -Item $Metadata -Key 'QuickScan' -Default $false)) { $scope = 'Quick' }
-    $out = [ordered]@{ RunScope = $scope; Covers = $false; MissingControlIds = @(); MissingRawDataKeys = @() }
+    $quick = [bool](Get-TPObjectField -Item $Metadata -Key 'QuickScan' -Default $false)
+    $out = [ordered]@{ RunScope = $scope; QuickScan = $quick; Covers = $false; MissingControlIds = @(); MissingRawDataKeys = @() }
+    if ($quick) { return $out }
     if ($scope -eq 'Full') { $out.Covers = $true; return $out }
-    if ($scope -eq 'Quick') { return $out }
     $sel = Get-TPObjectField -Item $Metadata -Key 'ControlSelection' -Default $null
     $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($v in @(Get-TPObjectField -Item $sel -Key 'SelectedControlIds' -Default @())) { if ($v -is [string] -and $v) { $null = $ids.Add($v) } }

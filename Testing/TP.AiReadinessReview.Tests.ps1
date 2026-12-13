@@ -1011,6 +1011,18 @@ Describe 'AI readiness review: accepted and refused runs' {
         $m.Note | Should -Match $Want
         $m.Contains('Sections') | Should -BeFalse
     }
+    It 'the selection coverage keeps the run kind Get-TPRunScope decides, and a quick scan never covers' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -RunKind Partial
+        $r.Metadata.QuickScan = $true
+        $kind = & $script:Mod { param($m) Get-TPRunScope -Metadata $m } $r.Metadata
+        $cov = & $script:Mod { param($m) Get-TPRunSelectionCoverage -Metadata $m -ControlIds @('AAD-1.1') -RawDataKeys @('AAD-Inventory') } $r.Metadata
+        $cov.RunScope | Should -Be $kind -Because 'the run kind is decided in one place (Get-TPRunScope)'
+        $cov.QuickScan | Should -BeTrue
+        $cov.Covers | Should -BeFalse -Because 'a quick scan evaluates Critical and High controls only, whatever it selected'
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory (Join-Path $script:Tmp 'fx-runs') -Name 'quick-partial-results.json')
+        $m.Refused | Should -BeTrue
+        $m.RefusalReason | Should -Be 'QuickScan'
+    }
     It 'refuses an oversized or non-results file with a fixed sentence' {
         $notJson = Join-Path $script:Tmp 'not-json-results.json'; Set-Content -LiteralPath $notJson -Value 'not json {'
         $array = Join-Path $script:Tmp 'array-results.json'; Set-Content -LiteralPath $array -Value '[1,2,3]'
