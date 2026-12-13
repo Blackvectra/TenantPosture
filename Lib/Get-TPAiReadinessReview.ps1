@@ -339,9 +339,10 @@ function Read-TPAiUseFacts {
     if (-not $PSBoundParameters.ContainsKey('RawDataKeys')) { $RawDataKeys = @((Get-TPAiUseReviewCatalog).Definition.RawDataKeys) }
     $allowedKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@($RawDataKeys), [System.StringComparer]::Ordinal)
 
+    $refusal = Get-TPResultsFileRefusal
     $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-    if ($item -isnot [System.IO.FileInfo]) { throw 'The results path is not a file.' }
-    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw 'The results file is larger than this tool reads.' }
+    if ($item -isnot [System.IO.FileInfo]) { throw $refusal.NotAFile }
+    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw $refusal.TooLarge }
 
     $facts = [ordered]@{
         Available          = $false
@@ -387,10 +388,10 @@ function Read-TPAiUseFacts {
     $options.MaxDepth = 256
     $stream = [System.IO.File]::Open($item.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
     try {
-        try { $doc = [System.Text.Json.JsonDocument]::Parse($stream, $options) } catch { throw 'The results file is not valid JSON.' }
+        try { $doc = [System.Text.Json.JsonDocument]::Parse($stream, $options) } catch { throw $refusal.NotJson }
         try {
             $root = $doc.RootElement
-            if ($root.ValueKind -ne $kinds::Object) { throw 'The file is not an assessment results file.' }
+            if ($root.ValueKind -ne $kinds::Object) { throw $refusal.NotResults }
             if ($null -ne (& $prop $root 'DeepDives')) { $facts.IsIncidentResponse = $true; return $facts }
             $findings = & $prop $root 'Findings'
             if ($null -ne $findings -and $findings.ValueKind -eq $kinds::Array) {
@@ -631,11 +632,12 @@ function Get-TPAiUseReviewScope {
     Set-StrictMode -Version Latest
     if (-not $PSBoundParameters.ContainsKey('RawDataKeys')) { $RawDataKeys = @((Get-TPAiUseReviewCatalog).Definition.RawDataKeys) }
 
+    $refusal = Get-TPResultsFileRefusal
     $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-    if ($item -isnot [System.IO.FileInfo]) { throw 'The results path is not a file.' }
-    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw 'The results file is larger than this tool reads.' }
+    if ($item -isnot [System.IO.FileInfo]) { throw $refusal.NotAFile }
+    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw $refusal.TooLarge }
     $full = Get-Content -LiteralPath $item.FullName -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -Depth 64 -ErrorAction Stop
-    if ($full -isnot [System.Collections.IDictionary]) { throw 'The file is not an assessment results file.' }
+    if ($full -isnot [System.Collections.IDictionary]) { throw $refusal.NotResults }
 
     $dropped = @()
     $findings = @(Select-TPReplayedFinding -Findings @(Get-TPObjectField -Item $full -Key 'Findings' -Default @()) -Dropped ([ref]$dropped))
@@ -740,20 +742,26 @@ function Get-TPAiReadinessReview {
     $catalog = Get-TPAiUseReviewCatalog -ConfigPath $ConfigPath
 
     if ($PSCmdlet.ParameterSetName -eq 'Path') {
-        # Fixed sentences only: an exception's own text never reaches the model.
-        $fixed = @('The results file is larger than this tool reads.', 'The results file is not valid JSON.', 'The file is not an assessment results file.', 'The results path is not a file.')
+        # Fixed sentences only (Get-TPResultsFileRefusal): an exception's own
+        # text, which can name a path, never reaches the model.
+        $refusal = Get-TPResultsFileRefusal
+        $unreadable = 'The results file could not be read as an assessment results file.'
         try {
             $f = Read-TPAiUseFacts -Path $ResultsPath -RawDataKeys @($catalog.Definition.RawDataKeys)
         } catch {
             $m = [string]$_.Exception.Message
-            $code = switch ($m) { 'The results file is larger than this tool reads.' { 'TooLarge' } 'The results file is not valid JSON.' { 'NotJson' } default { 'NotResults' } }
-            return (& $refuse $code $(if ($m -cin $fixed) { $m } else { 'The results file could not be read as an assessment results file.' }))
+            $reason = ''
+            foreach ($k in @($refusal.Keys)) { if ($refusal[$k] -ceq $m) { $reason = [string]$k } }
+            # TooLarge and NotJson keep their own code; a path that is not a
+            # file, a file that is not results and anything else is NotResults.
+            $code = if ($reason -cin @('TooLarge', 'NotJson')) { $reason } else { 'NotResults' }
+            return (& $refuse $code $(if ($reason) { $m } else { $unreadable }))
         }
         if ([bool]$f.IsIncidentResponse) { return (& $refuse 'IncidentResponse' 'That file is an incident-response output, not an assessment. The AI readiness review is written from an assessment results file.') }
         try {
             $run = Read-TPRunRecord -Path $ResultsPath
             $sc = Get-TPAiUseReviewScope -Path $ResultsPath -RawDataKeys @($catalog.Definition.RawDataKeys)
-        } catch { return (& $refuse 'NotResults' 'The results file could not be read as an assessment results file.') }
+        } catch { return (& $refuse 'NotResults' $unreadable) }
         $pass = @{}
         foreach ($k in 'LicenseProfile', 'ClientName', 'PreparedBy', 'Hipaa', 'ConfigPath', 'StandardsPath', 'BlockerControlIds') {
             if ($PSBoundParameters.ContainsKey($k)) { $pass[$k] = $PSBoundParameters[$k] }

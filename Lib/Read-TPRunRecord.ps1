@@ -26,6 +26,23 @@ function Get-TPRunRecordMaxBytes {
     return 256MB
 }
 
+# The fixed sentences a results-file reader throws, by reason: the one place
+# they are written (honesty principle 10). A reader throws one of these, never
+# the file's content, and a caller that turns the exception into a refusal
+# recognizes it here, so a sentence edited in one place cannot stop matching
+# in another.
+function Get-TPResultsFileRefusal {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    return [ordered]@{
+        NotAFile   = 'The results path is not a file.'
+        TooLarge   = 'The results file is larger than this tool reads.'
+        NotJson    = 'The results file is not valid JSON.'
+        NotResults = 'The file is not an assessment results file.'
+    }
+}
+
 # The finding fields the offline deliverables render. Detail is not among them:
 # it can name users and objects, and none of these outputs needs it.
 function Get-TPRunRecordFindingFields {
@@ -63,9 +80,10 @@ function Read-TPRunRecord {
 
     Set-StrictMode -Version Latest
 
+    $refusal = Get-TPResultsFileRefusal
     $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-    if ($item -isnot [System.IO.FileInfo]) { throw 'The results path is not a file.' }
-    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw 'The results file is larger than this tool reads.' }
+    if ($item -isnot [System.IO.FileInfo]) { throw $refusal.NotAFile }
+    if ($item.Length -gt (Get-TPRunRecordMaxBytes)) { throw $refusal.TooLarge }
 
     $record = [ordered]@{
         FileName           = $item.Name
@@ -95,11 +113,11 @@ function Read-TPRunRecord {
         try {
             $doc = [System.Text.Json.JsonDocument]::Parse($stream, $options)
         } catch {
-            throw 'The results file is not valid JSON.'
+            throw $refusal.NotJson
         }
         try {
             $root = $doc.RootElement
-            if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { throw 'The file is not an assessment results file.' }
+            if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { throw $refusal.NotResults }
             $el = [System.Text.Json.JsonElement]::new()
 
             if ($root.TryGetProperty('DeepDives', [ref]$el)) { $record.IsIncidentResponse = $true; return $record }

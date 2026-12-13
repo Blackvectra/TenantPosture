@@ -588,7 +588,17 @@ Describe 'AI readiness review model: privacy' {
         { Read-TPAiUseFacts -Path $p } | Should -Throw 'The file is not an assessment results file.'
         $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPAiReadinessReview.ps1') -Raw
         $src | Should -Match 'Get-TPRunRecordMaxBytes'
-        $src | Should -Match 'larger than this tool reads'
+        $src | Should -Match '\$refusal\.TooLarge' -Because 'the oversized file is refused with the one fixed sentence'
+    }
+    It 'the fixed refusal sentences are written once (Get-TPResultsFileRefusal) and the review copies none' {
+        $refusals = & $script:Mod { Get-TPResultsFileRefusal }
+        @($refusals.Keys) | Should -Be @('NotAFile', 'TooLarge', 'NotJson', 'NotResults')
+        $review = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPAiReadinessReview.ps1') -Raw
+        $reader = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Read-TPRunRecord.ps1') -Raw
+        foreach ($s in @($refusals.Values)) {
+            $review | Should -Not -Match ([regex]::Escape($s)) -Because 'the review throws and recognizes the one definition'
+            ([regex]::Matches($reader, [regex]::Escape($s))).Count | Should -Be 1 -Because "'$s' is written once, in Get-TPResultsFileRefusal"
+        }
     }
     It 'an incident-response file is recognized by DeepDives or by EMAIL-/SIGNIN- findings' {
         $ir1 = & $script:WriteRun @{ Metadata = (& $script:FullMeta); DeepDives = @(@{ User = $script:S.Upn }); Findings = @() } 'ir1.json'
