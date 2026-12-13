@@ -986,7 +986,9 @@ function Get-TPAiReadinessReview {
         $gateIds = @($BlockerControlIds); $listIds = @($BlockerControlIds); $gateState = 'Approved'; $approval = $null
     } else {
         $gateIds = @($std.CopilotReadinessBlockers)
-        $listIds = if ($listState -eq 'Proposed') { @($std.CopilotReadinessBlockersProposed) } else { @($std.CopilotReadinessBlockers) }
+        # @() around the if: an if-expression unrolls its array, so one id
+        # would be a scalar and none would be $null.
+        $listIds = @(if ($listState -eq 'Proposed') { $std.CopilotReadinessBlockersProposed } else { $std.CopilotReadinessBlockers })
         $gateState = $listState
     }
     $judgeList = {
