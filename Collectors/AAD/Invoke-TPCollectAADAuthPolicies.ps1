@@ -13,6 +13,9 @@
 # verdict): GET /v1.0/identityProtection/riskyUsers?$select=riskLevel,riskState,
 # counts by risk level only (Data.RiskyUsers, section RiskyUsers).
 #
+# Also reads the cross-tenant access default and partner configurations
+# (AAD-11.6): /policies/crossTenantAccessPolicy/default and /partners.
+#
 # Required Graph scopes: Policy.Read.All, Directory.Read.All,
 #                        IdentityRiskyServicePrincipal.Read.All,
 #                        IdentityRiskyUser.Read.All (risky users)
@@ -112,6 +115,7 @@ function Invoke-TPCollectAADAuthPolicies {
             AdminConsentPolicy      = $null
             ConsentPolicies         = $null
             CrossTenantAccess       = $null
+            CrossTenantPartners     = $null
             RiskyServicePrincipals  = $null
             RiskyUsers              = $null
             Domains                 = @()
@@ -490,6 +494,33 @@ function Invoke-TPCollectAADAuthPolicies {
             }
         }
 
+        # Cross-tenant partner configurations (AAD-11.6 evidence). Each partner
+        # can trust external MFA or devices on its own, overriding the default:
+        # GET /v1.0/policies/crossTenantAccessPolicy/partners (Policy.Read.All),
+        # read to the last page. A partner whose inboundTrust is null inherits
+        # the default (InboundTrustConfigured false, each flag $null), never
+        # "trust off". Kept per partner: the tenant ID and the three trust flags.
+        # A failed read leaves the list $null, which the section loop below
+        # reports as Failed, never "no partners".
+        try {
+            $partnerRows = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/policies/crossTenantAccessPolicy/partners?$select=tenantId,inboundTrust')
+            $result.Data.CrossTenantPartners = @($partnerRows | ForEach-Object {
+                $it = Get-TPObjectField -Item $_ -Key 'inboundTrust' -Default $null
+                [ordered]@{
+                    TenantId               = [string](Get-TPObjectField -Item $_ -Key 'tenantId' -Default '')
+                    InboundTrustConfigured = ($null -ne $it)
+                    IsMfaAccepted          = ConvertTo-TPTriStateBool (Get-TPNestedProperty -Object $_ -Path 'inboundTrust.isMfaAccepted' -Default $null)
+                    IsCompliantDeviceAccepted = ConvertTo-TPTriStateBool (Get-TPNestedProperty -Object $_ -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $null)
+                    IsHybridAzureADJoinedDeviceAccepted = ConvertTo-TPTriStateBool (Get-TPNestedProperty -Object $_ -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $null)
+                }
+            })
+        } catch {
+            $result.Data.CrossTenantPartners = $null
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'AAD-CrossTenantPartners' -Message "The cross-tenant partner configurations were not read ($(Format-TPGraphError -ErrorRecord $_))."
+            }
+        }
+
         # ── Risky service principals (workload identity risk) — AAD-11.3 ──────
         # Needs IdentityRiskyServicePrincipal.Read.All (v4.13 re-consent) AND
         # Entra ID P2 + Workload Identities Premium for detections to populate.
@@ -551,7 +582,7 @@ function Invoke-TPCollectAADAuthPolicies {
         # TP.CoverageFromSections.Tests.ps1 holds this list to the keys the
         # collector initializes.
         foreach ($k in @('AuthMethodsPolicy', 'AuthorizationPolicy', 'SecurityDefaults', 'AdminConsentPolicy',
-                         'PasswordProtection', 'CrossTenantAccess', 'RiskyServicePrincipals')) {
+                         'PasswordProtection', 'CrossTenantAccess', 'CrossTenantPartners', 'RiskyServicePrincipals')) {
             $read = $null -ne $result.Data[$k]
             if ($k -eq 'SecurityDefaults' -and $read) { $read = (Get-TPObjectField -Item $result.Data[$k] -Key 'IsEnabled' -Default $null) -is [bool] }
             $result.Data.SectionStatus[$k] = if ($read) { 'Collected' } else { 'Failed' }
