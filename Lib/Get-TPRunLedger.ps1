@@ -190,10 +190,17 @@ function Get-TPRunSummary {
             'collector.end' {
                 $label = [string](Get-TPRunEventField $e 'label' '')
                 $null = $open.Remove($label)
+                # Coverage: the status this step recorded for each section family
+                # it changed, so a clean run for a section needs that section read.
+                $coverage = [ordered]@{}
+                foreach ($c in @(Get-TPRunEventField $e 'coverage' @())) {
+                    if ($c -is [System.Collections.IDictionary] -and $c['family']) { $coverage[[string]$c['family']] = [string]$c['status'] }
+                }
                 $collectors[$label] = [ordered]@{
                     Seconds   = Get-TPRunEventField $e 'seconds' $null
                     Outcome   = [string](Get-TPRunEventField $e 'outcome' '')
                     Functions = [string[]]@(if ($functions.ContainsKey($label)) { $functions[$label] })
+                    Coverage  = $coverage
                 }
             }
         }
@@ -387,6 +394,10 @@ function Save-TPRunLedger {
 # step, and every function the fingerprint recorded for that step; when the
 # fingerprint recorded none, only a full run counts. A grouped step that a
 # partial run cut to some of its functions says nothing about the others.
+# The step must also have read something (outcome Ok or Issues; a step that was
+# not available or failed showed nothing), and a section fingerprint needs that
+# section recorded as Collected in the step's coverage. A summary without
+# coverage (a ledger written before it was kept) says nothing about a section.
 function Test-TPRunCoversFingerprint {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -399,9 +410,16 @@ function Test-TPRunCoversFingerprint {
     if (-not $col) { return (($Summary['Ended'] -eq $true) -and $full) }
     $steps = $Summary['Collectors']
     if ($steps -isnot [System.Collections.IDictionary] -or -not (Test-TPFieldPresent -Item $steps -Key $col)) { return $false }
+    $step = $steps[$col]
+    if ($step -isnot [System.Collections.IDictionary]) { return $false }
+    if ([string](Get-TPObjectField -Item $step -Key 'Outcome' -Default '') -notin 'Ok', 'Issues') { return $false }
+    if ([string]$Fingerprint['Kind'] -in 'SectionFailed', 'SectionPartial') {
+        $cov = Get-TPObjectField -Item $step -Key 'Coverage' -Default $null
+        if ($cov -isnot [System.Collections.IDictionary]) { return $false }
+        if ([string](Get-TPObjectField -Item $cov -Key ([string]$Fingerprint['Subject']) -Default '') -ne 'Collected') { return $false }
+    }
     $need = @(@($Fingerprint['Functions']) | Where-Object { $_ })
     if ($need.Count -eq 0) { return $full }
-    $step = $steps[$col]
     $ran = @(if ($step -is [System.Collections.IDictionary]) { @($step['Functions']) | Where-Object { $_ } | ForEach-Object { [string]$_ } })
     foreach ($n in $need) { if ($ran -notcontains [string]$n) { return $false } }
     return $true

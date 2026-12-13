@@ -214,6 +214,37 @@ Describe 'Run ledger' {
             $sec['CleanRunsSince'] | Should -Be 0
             $sec['RunCount'] | Should -Be 3
         }
+        It 'a run whose collector step ran but did not collect the section counts no clean run for it (was: clean)' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $byKind = @{}; foreach ($f in $ledger.fingerprints.Values) { $byKind[[string]$f['Kind']] = $f }
+
+            # The step ran and was not available (the section was not collected):
+            # nothing showed whether the failure is gone.
+            $na = @{ Label = $script:CA; Outcome = 'NotAvailable'; Coverage = [ordered]@{ 'AAD-CAPolicies' = 'NotCollected' } }
+            $r = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($na)))
+            @($r.Clean).Count | Should -Be 0
+            $byKind['SectionFailed']['CleanRunsSince'] | Should -Be 0
+            $byKind['CollectorFailed']['CleanRunsSince'] | Should -Be 0
+
+            # The step ran and succeeded but recorded nothing for that section:
+            # the collector is clean, the section says nothing.
+            $quiet = @{ Label = $script:CA; Outcome = 'Ok'; Coverage = [ordered]@{ 'AAD-Other' = 'Collected' } }
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($quiet)))
+            $byKind['CollectorFailed']['CleanRunsSince'] | Should -Be 1
+            $byKind['SectionFailed']['CleanRunsSince'] | Should -Be 0
+
+            # Collected: now it is a clean run for the section too.
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean)))
+            $byKind['SectionFailed']['CleanRunsSince'] | Should -Be 1
+        }
+        It 'a stored run summary without section coverage (an older ledger) counts no clean run for a section' {
+            $ledger = New-TPRunLedger
+            $s = Get-TPRunSummary -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean)))
+            $s.Collectors[$script:CA].Remove('Coverage')
+            $fp = [ordered]@{ Kind = 'SectionFailed'; Subject = 'AAD-CAPolicies'; Collector = $script:CA; Functions = @('Get-TPX') }
+            Test-TPRunCoversFingerprint -Summary $s -Fingerprint $fp | Should -BeFalse
+        }
         It 'an interrupted run counts no clean run for a run-level fingerprint, an ended one does' {
             $ledger = New-TPRunLedger
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Outcome 'Failed'))
