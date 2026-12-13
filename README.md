@@ -441,7 +441,7 @@ Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnai
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (554 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (556 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -1031,4 +1031,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 554 exported functions · full Pester suite (195 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 556 exported functions · full Pester suite (195 suites) gating CI*

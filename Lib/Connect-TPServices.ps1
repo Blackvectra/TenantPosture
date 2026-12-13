@@ -58,7 +58,9 @@
 #   -TeamsEnvironmentName and Connect-SPOService -Region. Commercial and GCC
 #   pass none of them (the worldwide defaults). A reused Graph session is
 #   reused only when it is in the requested cloud. Teams app-only sign-in has
-#   no cloud parameter, so it is skipped in GCC High and DoD.
+#   no cloud parameter, so it is skipped in GCC High and DoD (Test-TPCloudServiceRead;
+#   the entry point records the skip as coverage, not only on the console).
+#   The requested cloud is recorded for the run (Set-TPRunCloudEnvironment).
 #
 # CVE-2025-54100 (Dec 2025, CVSS 7.8): MSHTML-based Invoke-WebRequest parser injection
 # affects Windows PowerShell 5.1 only. This module requires PowerShell 7.4+ which is
@@ -272,8 +274,12 @@ function Connect-TPServices {
     }
 
     # The connection values of the requested cloud, from the one definition.
+    # The run's cloud is recorded for the Graph host and the token backstop
+    # (Resolve-TPGraphUri, Get-TPResourceToken), which cannot tell GCC from
+    # commercial by the Graph session alone.
     $cloud = Get-TPCloudEnvironment -Name $Environment
     $result['Environment'] = [string]$cloud.Name
+    Set-TPRunCloudEnvironment -Name $cloud.Name
     Write-Host "  [i] Microsoft cloud: $($cloud.Label) ($($cloud.Name))" -ForegroundColor DarkGray
 
     # Disable the WAM broker + token broker BEFORE any connection so every service
@@ -759,12 +765,15 @@ function Connect-TPServices {
         # assessed (Teams = $false), never a pass.
         Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
         Write-Host "      Note: Teams sign-in with a managed identity is not supported by this tool yet. Skipping." -ForegroundColor DarkYellow
-    } elseif ($isAppOnly -and $cloud.TeamsEnvironmentName -and -not $SkipTeams) {
+    } elseif ($isAppOnly -and -not $SkipTeams -and -not (Test-TPCloudServiceRead -Environment $cloud.Name -Service 'Teams' -AppOnly)) {
         # Connect-MicrosoftTeams takes -TeamsEnvironmentName in its user sign-in
         # only; its certificate sign-in has no cloud parameter, so it would
-        # sign in to the worldwide cloud. The Teams controls stay not assessed.
+        # sign in to the worldwide cloud. The decision and its sentence come
+        # from the one definition (Get-TPCloudUnreadService), which the entry
+        # point records as coverage 'Skipped' under the Teams key, so the
+        # Teams controls read "Not available in this Microsoft cloud".
         Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
-        Write-Host "      Note: Teams app-only sign-in to $($cloud.Label) is not supported by the MicrosoftTeams module's certificate sign-in. Skipping." -ForegroundColor DarkYellow
+        Write-Host "      $(Get-TPCloudUnavailableNote -Environment $cloud.Name -Service 'Teams') Skipping." -ForegroundColor DarkYellow
     } elseif (-not $SkipTeams) {
         Write-Host "  [*] Microsoft Teams..." -ForegroundColor Cyan
         try {

@@ -77,7 +77,15 @@ function Get-TPSiteScopeKind {
     try { $scope = Get-TPAssessmentScope -Findings @($Findings) @ScopeArgs } catch { Write-Verbose "Report site: assessment scope unavailable: $($_.Exception.Message)"; return $map }
     if (-not $scope -or -not $scope.Available) { return $map }
     foreach ($bucket in $script:TPSiteScopeBucketKind.Keys) {
-        foreach ($c in @($scope[$bucket])) { if ($null -ne $c) { $map[[string]$c.ControlId] = $script:TPSiteScopeBucketKind[$bucket] } }
+        foreach ($c in @($scope[$bucket])) {
+            if ($null -eq $c) { continue }
+            $kind = $script:TPSiteScopeBucketKind[$bucket]
+            # A skipped row whose reason is the run's Microsoft cloud (the scope
+            # writes "Not assessed: " and then Get-TPCloudUnavailableNote's
+            # sentence) is not an operator's skip: it gets its own label.
+            if ($kind -eq 'Skipped' -and (Test-TPCloudUnavailableNote -Text ([string](Get-TPObjectField -Item $c -Key 'Reason' -Default '') -replace '^Not assessed:\s*', ''))) { $kind = 'NotInCloud' }
+            $map[[string]$c.ControlId] = $kind
+        }
     }
     return $map
 }
@@ -96,6 +104,7 @@ function Get-TPSiteVerdict {
     switch ($Kind) {
         'Declaration'         { return @{ Label = 'Declared, not verified'; Css = 'na' } }
         'Skipped'             { return @{ Label = 'Not assessed (skipped by the operator)'; Css = 'unk' } }
+        'NotInCloud'          { return @{ Label = 'Not assessed (not available in this Microsoft cloud)'; Css = 'unk' } }
         'Licensing'           { return @{ Label = 'Not licensed (not scored)'; Css = 'na' } }
         'NotApplicable'       { return @{ Label = 'Not applicable'; Css = 'na' } }
         default               { return @{ Label = 'Not assessed'; Css = 'unk' } }
@@ -338,7 +347,7 @@ table.ft td:nth-child(2){min-width:16rem;overflow-wrap:break-word}table.ft td:nt
             Satisfied = @($wrows | Where-Object { $_.State -eq 'Satisfied' }).Count; Partial = @($wrows | Where-Object { $_.State -eq 'Partial' }).Count
             Gap = @($wrows | Where-Object { $_.State -eq 'Gap' }).Count
             Errored = @($wrows | Where-Object { $_.State -eq 'Error' }).Count
-            NotAssessed = @($wrows | Where-Object { $_.State -eq 'NotApplicable' -and $_.Kind -in @('Collection', 'StandardNotApproved', 'Manual', 'Skipped') }).Count
+            NotAssessed = @($wrows | Where-Object { $_.State -eq 'NotApplicable' -and $_.Kind -in @('Collection', 'StandardNotApproved', 'Manual', 'Skipped', 'NotInCloud') }).Count
             Other = @($wrows | Where-Object { $_.State -eq 'NotApplicable' -and $_.Kind -in @('Licensing', 'Declaration', 'NotApplicable') }).Count }
         $body = "<h2>$(& $hx $name)</h2><p class='note'>Grouped by security topic. The verdict is NRG's baseline judgment; the badge says how the check was made (automated, manual, or an operator declaration) and is not a verdict. Risk severity is NRG's; requirement strength (SHALL / SHOULD) is the independent baseline's and is shown only where a rule is mapped.</p>"
         foreach ($topic in @($wrows | ForEach-Object { $_.Topic } | Sort-Object -Unique)) {
@@ -369,7 +378,7 @@ table.ft td:nth-child(2){min-width:16rem;overflow-wrap:break-word}table.ft td:nt
                 $ev = "<dl class='ev'><dt>Detail</dt><dd>$(& $hx $r.Detail)</dd>"
                 if ($r.Observed) { $ev += "<dt>Observed</dt><dd>$(& $hx $r.Observed)</dd>" }
                 if ($r.State -eq 'Error') { $ev += "<dt>Limitation</dt><dd>The check errored and did not reach a verdict: re-run or investigate it. Neither a pass nor a failure.</dd>" }
-                if ($r.Kind -ne 'Verdict') { $ev += "<dt>Limitation</dt><dd>$(& $hx @{ Collection = 'Collection: the evidence was not read'; Manual = 'Manual check: no automated test'; Declaration = 'Operator declaration: not verified by this assessment'; Licensing = 'Licensing: not scored'; StandardNotApproved = 'An NRG standard is not approved or configured'; NotApplicable = 'Reported not applicable'; Skipped = 'Skipped by the operator: this workload was not assessed this run' }[$r.Kind])</dd>" }
+                if ($r.Kind -ne 'Verdict') { $ev += "<dt>Limitation</dt><dd>$(& $hx @{ Collection = 'Collection: the evidence was not read'; Manual = 'Manual check: no automated test'; Declaration = 'Operator declaration: not verified by this assessment'; Licensing = 'Licensing: not scored'; StandardNotApproved = 'An NRG standard is not approved or configured'; NotApplicable = 'Reported not applicable'; Skipped = 'Skipped by the operator: this workload was not assessed this run'; NotInCloud = 'Not available in this Microsoft cloud: this tool does not read this service in the cloud the run was set to (-Environment)' }[$r.Kind])</dd>" }
                 if (@($r.Affected).Count -gt 0) {
                     $aff = @($r.Affected | Select-Object -First 25 | ForEach-Object { if ($_ -is [System.Collections.IDictionary]) { ($_.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ', ' } elseif ($_ -isnot [string] -and @($_.PSObject.Properties).Count -gt 0 -and $_ -isnot [ValueType]) { ($_.PSObject.Properties | ForEach-Object { "$($_.Name): $($_.Value)" }) -join ', ' } else { [string]$_ } })
                     $ev += "<dt>Affected objects ($(@($r.Affected).Count))</dt><dd>$((@($aff | ForEach-Object { & $hx $_ }) -join '<br>'))$(if (@($r.Affected).Count -gt 25) { '<br>...' })</dd>"
@@ -415,7 +424,7 @@ table.ft td:nth-child(2){min-width:16rem;overflow-wrap:break-word}table.ft td:nt
         if (@($gapSummary.FoldedSameSetting).Count -gt 0) { $landing += '<p><b>Controls that read the same setting (counted once in the score)</b></p><ul>' + ((@($gapSummary.FoldedSameSetting | ForEach-Object { "<li><b>$(& $hx $_.Primary)</b> also covers $(& $hx (@($_.AlsoCounted) -join ', '))</li>" })) -join '') + '</ul>' }
         $landing += '</div>'
     }
-    $kinds = [ordered]@{ Collection = 'Collection failures (evidence not read)'; Licensing = 'Licensing limits (not scored)'; Manual = 'Manual checks (no automated test)'; Declaration = 'Operator declarations (not verified)'; StandardNotApproved = 'NRG standards not approved or configured'; Skipped = 'Workloads skipped by the operator (not assessed)' }
+    $kinds = [ordered]@{ Collection = 'Collection failures (evidence not read)'; Licensing = 'Licensing limits (not scored)'; Manual = 'Manual checks (no automated test)'; Declaration = 'Operator declarations (not verified)'; StandardNotApproved = 'NRG standards not approved or configured'; Skipped = 'Workloads skipped by the operator (not assessed)'; NotInCloud = 'Services not read in this Microsoft cloud (not assessed)' }
     $landing += "<h2>Limitations, kept distinct</h2><div class='card'><ul>"
     # A control ID can come from a replayed results file: each one is HTML-encoded, like every other cell.
     foreach ($k in $kinds.Keys) { $n = @($rows | Where-Object { $_.Kind -eq $k }).Count; $landing += "<li><b>$n</b> $(& $hx $kinds[$k])$(if ($n -gt 0) { ': ' + ((@($rows | Where-Object { $_.Kind -eq $k } | Select-Object -First 12 | ForEach-Object { $_.ControlId } | Sort-Object -Unique) | ForEach-Object { & $hx $_ }) -join ', ') + $(if ($n -gt 12) { ', ...' }) })</li>" }

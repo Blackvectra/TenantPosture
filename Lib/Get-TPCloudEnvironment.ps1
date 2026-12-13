@@ -4,12 +4,16 @@
 # TenantPosture
 #
 # Purpose: The one definition of the Microsoft clouds an assessment can sign in
-#   to (-Environment commercial | gcc | gcchigh | dod) and the connection values
-#   each one needs, plus the Graph host of the session that is signed in.
+#   to (-Environment commercial | gcc | gcchigh | dod): their names, the
+#   connection values each one needs, the services this tool does not read in
+#   each one and the sentence that says so, plus the Graph host of the session
+#   that is signed in.
 #
-# Data keys: none (sets and reads no raw data).
-# Graph scopes: none. Cmdlets: Get-MgContext (Resolve-TPGraphUri and
-#   Get-TPConnectedGraphEnvironment read the signed-in session's Environment).
+# Data keys: none set. Reads module coverage (Get-TPCoverage) and findings for
+#   the "not available in this Microsoft cloud" note (Set-TPCloudUnavailableNote).
+# Graph scopes: none. Cmdlets: none directly; the signed-in session's
+#   Environment comes from the one Get-MgContext read, Get-TPSignInContext
+#   (Lib/Get-TPResourceToken.ps1).
 #
 # SOURCES (Microsoft Learn)
 #   Graph:     "Microsoft Graph national cloud deployments" (service roots) and
@@ -27,11 +31,43 @@
 #   SharePoint: Connect-SPOService -Region ITAR ("applies only to GCC High and
 #              DoD tenants"); Default otherwise.
 #
-# WORLDWIDE-ONLY READS
+# SERVICES NOT READ IN A CLOUD (NotReadServices, Get-TPCloudUnreadService)
 #   The Power Platform, Defender for Endpoint and Azure Resource Manager reads
 #   (Get-TPResourceToken) sign in at login.microsoftonline.com and call
-#   worldwide hosts. In GCC High and DoD they are refused with the cloud named
-#   (WorldwideResourceReads = $false), never requested from the wrong cloud.
+#   worldwide hosts only; this tool calls no other host for them. Where Microsoft Learn
+#   documents another host for a cloud, the service is not read there: the
+#   entry point records it as coverage 'Skipped' with Get-TPCloudUnavailableNote
+#   as the note and does not run its collectors, so its controls read "Not
+#   available in this Microsoft cloud" (never a collection failure, an
+#   exception or exit code 3), and Get-TPResourceToken refuses the token as a
+#   backstop.
+#   - Power Platform (and Copilot Studio, which reads through it): GCC, GCC High
+#     and DoD have their own admin hosts ("Power Apps US Government", service
+#     URLs: gcc.admin.powerplatform.microsoft.us, high.admin..., admin.appsplatform.us;
+#     "Power Platform URLs and IP address ranges": api.admin.powerplatform.microsoft.com
+#     is "Required to call Power Platform admin center service in public
+#     cloud"; Add-PowerAppsAccount -Endpoint usgov for GCC).
+#   - Defender for Endpoint: GCC uses api-gcc.securitycenter.microsoft.us, GCC
+#     High and DoD api-gov.securitycenter.microsoft.us ("Microsoft Defender for
+#     Endpoint for US Government customers", API section).
+#   - Azure Resource Manager: GCC is paired with Microsoft Entra ID in Azure
+#     (worldwide), GCC High and DoD with Azure Government ("Feature availability
+#     for US Government customers", Microsoft 365 integration), whose ARM host is
+#     management.usgovcloudapi.net ("Compare Azure Government and global Azure",
+#     guidance for developers). So GCC reads ARM at management.azure.com and
+#     GCC High and DoD do not read it.
+#   - Teams (NotReadAppOnlyServices): only for a certificate (app-only) sign-in,
+#     whose parameter sets have no cloud parameter; an interactive run reads it.
+
+# The prefix every "not available in this Microsoft cloud" sentence starts with.
+# The scope section, the report site and INT-2.1's Defender for Endpoint context
+# recognize a cloud note by it, through Test-TPCloudUnavailableNote; change them
+# together.
+$script:TPCloudUnavailablePrefix = 'Not available in this Microsoft cloud:'
+
+# The cloud the current run was set to (-Environment), recorded by
+# Connect-TPServices and reset by Clear-TPState. '' means no run has set one.
+$script:TPRunCloudEnvironment = ''
 
 function Get-TPCloudEnvironmentTable {
     [CmdletBinding()]
@@ -40,46 +76,56 @@ function Get-TPCloudEnvironmentTable {
     $worldwide = [ordered]@{
         GraphEnvironment                    = 'Global'
         GraphHost                           = 'https://graph.microsoft.com'
-        LoginHost                           = 'https://login.microsoftonline.com'
         ExchangeEnvironmentName             = 'O365Default'
         ComplianceConnectionUri             = ''
         ComplianceAuthorizationEndpointUri  = ''
         TeamsEnvironmentName                = ''
         SharePointRegion                    = 'Default'
-        WorldwideResourceReads              = $true
     }
+    $usGovNotRead = @('PowerPlatform', 'DefenderEndpoint', 'AzureResourceManager')
     $table = [ordered]@{}
     foreach ($row in @(
-            @{ Name = 'commercial'; Label = 'Microsoft 365 commercial'; Values = $worldwide }
-            @{ Name = 'gcc'; Label = 'Microsoft 365 GCC'; Values = $worldwide }
-            @{ Name = 'gcchigh'; Label = 'Microsoft 365 GCC High (US Government L4)'; Values = [ordered]@{
+            @{ Name = 'commercial'; Label = 'Microsoft 365 commercial'; Settings = $worldwide; NotRead = @(); NotReadAppOnly = @() }
+            @{ Name = 'gcc'; Label = 'Microsoft 365 GCC'; Settings = $worldwide; NotRead = @('PowerPlatform', 'DefenderEndpoint'); NotReadAppOnly = @() }
+            @{ Name = 'gcchigh'; Label = 'Microsoft 365 GCC High (US Government L4)'; NotRead = $usGovNotRead; NotReadAppOnly = @('Teams'); Settings = [ordered]@{
                     GraphEnvironment                   = 'USGov'
                     GraphHost                          = 'https://graph.microsoft.us'
-                    LoginHost                          = 'https://login.microsoftonline.us'
                     ExchangeEnvironmentName            = 'O365USGovGCCHigh'
                     ComplianceConnectionUri            = 'https://ps.compliance.protection.office365.us/powershell-liveid/'
                     ComplianceAuthorizationEndpointUri = 'https://login.microsoftonline.us/organizations'
                     TeamsEnvironmentName               = 'TeamsGCCH'
                     SharePointRegion                   = 'ITAR'
-                    WorldwideResourceReads             = $false
                 } }
-            @{ Name = 'dod'; Label = 'Microsoft 365 DoD (US Government L5)'; Values = [ordered]@{
+            @{ Name = 'dod'; Label = 'Microsoft 365 DoD (US Government L5)'; NotRead = $usGovNotRead; NotReadAppOnly = @('Teams'); Settings = [ordered]@{
                     GraphEnvironment                   = 'USGovDoD'
                     GraphHost                          = 'https://dod-graph.microsoft.us'
-                    LoginHost                          = 'https://login.microsoftonline.us'
                     ExchangeEnvironmentName            = 'O365USGovDoD'
                     ComplianceConnectionUri            = 'https://l5.ps.compliance.protection.office365.us/powershell-liveid/'
                     ComplianceAuthorizationEndpointUri = 'https://login.microsoftonline.us/organizations'
                     TeamsEnvironmentName               = 'TeamsDOD'
                     SharePointRegion                   = 'ITAR'
-                    WorldwideResourceReads             = $false
                 } }
         )) {
         $rec = [ordered]@{ Name = $row.Name; Label = $row.Label }
-        foreach ($k in $row.Values.Keys) { $rec[$k] = $row.Values[$k] }
+        foreach ($k in $row.Settings.Keys) { $rec[$k] = $row.Settings[$k] }
+        $rec['NotReadServices']        = [string[]]@($row.NotRead)
+        $rec['NotReadAppOnlyServices'] = [string[]]@($row.NotReadAppOnly)
         $table[$row.Name] = $rec
     }
     return $table
+}
+
+function Get-TPCloudEnvironmentName {
+    <#
+    .SYNOPSIS
+        The -Environment names, in order: the one list. A ValidateSet binds
+        before any module loads, so each -Environment parameter carries a copy
+        of it as literals; TP.CloudEnvironment.Tests.ps1 fails if a copy differs.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    return [string[]]@((Get-TPCloudEnvironmentTable).Keys)
 }
 
 function Get-TPCloudEnvironment {
@@ -100,20 +146,155 @@ function Get-TPCloudEnvironment {
     return $copy
 }
 
+function Get-TPCloudServiceCatalog {
+    <#
+    .SYNOPSIS
+        The services a cloud's NotReadServices / NotReadAppOnlyServices name:
+        the label the deliverables use, the raw-data keys their collectors set
+        (the controls.json CollectorDependency values) and the
+        Get-TPResourceToken resource that reads them ('' for none).
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    return [ordered]@{
+        PowerPlatform        = [ordered]@{ Label = 'Power Platform and Copilot Studio'; Keys = [string[]]@('PowerPlatform', 'CopilotStudio'); TokenResource = 'PowerPlatform' }
+        DefenderEndpoint     = [ordered]@{ Label = 'Microsoft Defender for Endpoint'; Keys = [string[]]@('DefenderEndpoint-Devices'); TokenResource = 'DefenderEndpoint' }
+        AzureResourceManager = [ordered]@{ Label = 'Azure Resource Manager (Microsoft Sentinel and Azure Monitor)'; Keys = [string[]]@('Azure-Monitoring'); TokenResource = 'AzureResourceManager' }
+        Teams                = [ordered]@{ Label = 'Microsoft Teams'; Keys = [string[]]@('Teams'); TokenResource = '' }
+    }
+}
+
+function Get-TPCloudUnreadService {
+    <#
+    .SYNOPSIS
+        The services this tool does not read in one cloud, each with its
+        raw-data keys and the sentence that says why (Note, which starts with
+        "Not available in this Microsoft cloud:"). Empty for commercial.
+    .PARAMETER AppOnly
+        The run signs in with a certificate (app-only), which adds the
+        services only that sign-in cannot reach in the cloud (Teams in GCC
+        High and DoD).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment,
+        [switch] $AppOnly
+    )
+    $cloud   = Get-TPCloudEnvironment -Name $Environment
+    $catalog = Get-TPCloudServiceCatalog
+    $names = [System.Collections.Generic.List[string]]::new()
+    foreach ($n in @($cloud.NotReadServices)) { $names.Add([string]$n) }
+    if ($AppOnly) { foreach ($n in @($cloud.NotReadAppOnlyServices)) { if (-not $names.Contains([string]$n)) { $names.Add([string]$n) } } }
+    foreach ($n in $names) {
+        $svc = $catalog[$n]
+        [ordered]@{
+            Service = $n
+            Label   = [string]$svc.Label
+            Keys    = [string[]]@($svc.Keys)
+            Note    = Get-TPCloudUnavailableNote -Environment $cloud.Name -Service $n
+        }
+    }
+}
+
+function Get-TPCloudUnavailableNote {
+    <#
+    .SYNOPSIS
+        The one sentence that says a service is not read in a cloud, for the
+        coverage note, the finding detail and the scope section.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment,
+        [Parameter(Mandatory)] [string] $Service
+    )
+    $cloud = Get-TPCloudEnvironment -Name $Environment
+    $svc = (Get-TPCloudServiceCatalog)[$Service]
+    if ($null -eq $svc) { throw "Unknown service '$Service' (Get-TPCloudServiceCatalog)." }
+    $where = "$($cloud.Label) (-Environment $($cloud.Name))"
+    if (@($cloud.NotReadAppOnlyServices) -contains $Service -and @($cloud.NotReadServices) -notcontains $Service) {
+        return "$script:TPCloudUnavailablePrefix the certificate (app-only) sign-in of $($svc.Label) has no cloud parameter, so this tool does not read it in $where with an app-only sign-in; an interactive run reads it."
+    }
+    return "$script:TPCloudUnavailablePrefix this tool reads $($svc.Label) only from the worldwide endpoints, and this run is set to $where."
+}
+
+function Test-TPCloudUnavailableNote {
+    <#
+    .SYNOPSIS
+        True when a text is a "not available in this Microsoft cloud" sentence
+        from Get-TPCloudUnavailableNote (a coverage note or a finding detail
+        that starts with one).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    return $Text.StartsWith($script:TPCloudUnavailablePrefix, [System.StringComparison]::Ordinal)
+}
+
+function Test-TPCloudServiceRead {
+    <#
+    .SYNOPSIS
+        True when this tool reads the service in the cloud (for that sign-in).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment,
+        [Parameter(Mandatory)] [string] $Service,
+        [switch] $AppOnly
+    )
+    return (@(Get-TPCloudUnreadService -Environment $Environment -AppOnly:$AppOnly | Where-Object { $_.Service -ceq $Service }).Count -eq 0)
+}
+
+function Set-TPRunCloudEnvironment {
+    <#
+    .SYNOPSIS
+        Records the cloud the current run was set to (Connect-TPServices
+        -Environment). Clear-TPState resets it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Name
+    )
+    $script:TPRunCloudEnvironment = $Name.ToLowerInvariant()
+}
+
+function Get-TPRunCloudEnvironment {
+    <#
+    .SYNOPSIS
+        The cloud the current run was set to, or '' when no run set one.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    $v = Get-Variable -Name TPRunCloudEnvironment -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    return [string]$v
+}
+
 function Get-TPConnectedGraphEnvironment {
     <#
     .SYNOPSIS
         The Environment of the signed-in Microsoft Graph session (Global,
         USGov, USGovDoD, ...), or '' when there is no session or it does not
-        say. Unknown is never read as Global.
+        say. Unknown is never read as Global: Resolve-TPGraphUri then follows
+        the run's cloud (Get-TPRunCloudEnvironment).
+    .NOTES
+        Read through Get-TPSignInContext, the one Get-MgContext read.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param()
-    $ctx = $null
-    try { $ctx = Get-MgContext -ErrorAction Stop } catch { $ctx = $null }
-    if ($null -eq $ctx) { return '' }
-    return [string](Get-TPObjectField -Item $ctx -Key 'Environment' -Default '')
+    return [string](Get-TPObjectField -Item (Get-TPSignInContext) -Key 'Environment' -Default '')
 }
 
 function Find-TPCloudEnvironmentByGraph {
@@ -121,7 +302,8 @@ function Find-TPCloudEnvironmentByGraph {
     .SYNOPSIS
         The cloud whose Graph environment is this one (USGov is gcchigh,
         USGovDoD is dod), or $null. Global is shared by commercial and GCC,
-        which connect alike, and is returned as commercial.
+        which connect alike, and is returned as commercial: a caller that must
+        tell them apart reads the run's cloud (Get-TPRunCloudEnvironment).
     #>
     [CmdletBinding()]
     param([AllowNull()] [AllowEmptyString()] [string] $GraphEnvironment)
@@ -140,20 +322,82 @@ function Resolve-TPGraphUri {
         the session is signed in to. Any other URI, and every URI when the
         session is worldwide or its cloud is not one of this tool's, is
         returned unchanged.
+    .NOTES
+        A session that does not say its cloud is unknown, never Global: the
+        run's cloud (Get-TPRunCloudEnvironment) decides. With neither there is
+        no signed-in session to send the request to, and the URI is returned
+        as written for the Graph SDK to refuse.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Uri,
-        # The signed-in session's Graph environment; read from Get-MgContext
+        # The signed-in session's Graph environment; read from the session
         # when not given.
         [AllowNull()] [AllowEmptyString()] [string] $GraphEnvironment = $null
     )
     $worldwide = 'https://graph.microsoft.com/'
     if (-not $Uri.StartsWith($worldwide, [System.StringComparison]::OrdinalIgnoreCase)) { return $Uri }
     if (-not $PSBoundParameters.ContainsKey('GraphEnvironment')) { $GraphEnvironment = Get-TPConnectedGraphEnvironment }
-    if ([string]::IsNullOrEmpty($GraphEnvironment) -or $GraphEnvironment -eq 'Global') { return $Uri }
-    $cloud = Find-TPCloudEnvironmentByGraph -GraphEnvironment $GraphEnvironment
-    if ($null -eq $cloud) { return $Uri }
+    $cloud = $null
+    if (-not [string]::IsNullOrEmpty($GraphEnvironment)) {
+        $cloud = Find-TPCloudEnvironmentByGraph -GraphEnvironment $GraphEnvironment
+    } else {
+        $runCloud = Get-TPRunCloudEnvironment
+        if ($runCloud) { $cloud = Get-TPCloudEnvironment -Name $runCloud }
+    }
+    if ($null -eq $cloud -or $cloud.GraphEnvironment -eq 'Global') { return $Uri }
     return [string]$cloud.GraphHost + '/' + $Uri.Substring($worldwide.Length)
+}
+
+function Set-TPCloudUnavailableNote {
+    <#
+    .SYNOPSIS
+        Starts the Detail of each not-assessed finding whose control reads a
+        service this run's cloud does not read with that cloud's sentence
+        ("Not available in this Microsoft cloud: ..."), so the finding says
+        why. Changes only that Detail text: no finding's State, no verdict
+        and no score; idempotent. Returns the number of findings changed.
+    .PARAMETER Findings
+        Findings to annotate in place. Defaults to the module's findings;
+        -FromResults passes the findings it loaded.
+    .PARAMETER Coverage
+        Coverage to read the cloud notes from. Defaults to the module's.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [object[]] $Findings,
+        [AllowNull()] [System.Collections.IDictionary] $Coverage
+    )
+    Initialize-TPState
+    $cov = if ($PSBoundParameters.ContainsKey('Coverage')) { $Coverage } else { Get-TPCoverage }
+    if ($null -eq $cov) { return 0 }
+    $noteByKey = @{}
+    foreach ($k in @($cov.Keys)) {
+        $entry = $cov[$k]
+        if ([string](Get-TPObjectField -Item $entry -Key 'Status' -Default '') -cne 'Skipped') { continue }
+        $note = [string](Get-TPObjectField -Item $entry -Key 'Note' -Default '')
+        if (Test-TPCloudUnavailableNote -Text $note) { $noteByKey[[string]$k] = $note }
+    }
+    if ($noteByKey.Count -eq 0) { return 0 }
+    $targets = if ($PSBoundParameters.ContainsKey('Findings')) { @($Findings | Where-Object { $null -ne $_ }) } else { @($script:TPFindings) }
+    $changed = 0
+    foreach ($f in $targets) {
+        # A verdict was reached from data that was read; only a finding that
+        # reached none is explained by the read that was not made.
+        if ([string](Get-TPObjectField -Item $f -Key 'State' -Default '') -cne 'NotApplicable') { continue }
+        $detail = [string](Get-TPObjectField -Item $f -Key 'Detail' -Default '')
+        if (Test-TPCloudUnavailableNote -Text $detail) { continue }
+        $ctrl = $null
+        try { $ctrl = Get-TPControlById -ControlId ([string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')) } catch { $ctrl = $null }
+        if ($null -eq $ctrl) { continue }
+        foreach ($dep in @(Split-TPCollectorDependency ([string](Get-TPObjectField -Item $ctrl -Key 'CollectorDependency' -Default '')))) {
+            if (-not $noteByKey.ContainsKey([string]$dep)) { continue }
+            $f.Detail = "$($noteByKey[[string]$dep])$(if ($detail) { " $detail" })"
+            $changed++
+            break
+        }
+    }
+    return $changed
 }

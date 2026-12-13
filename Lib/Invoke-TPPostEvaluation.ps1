@@ -7,7 +7,8 @@
 #
 # Sets:     nothing new; rewrites findings in module state, or in -Findings when given
 # Consumes: findings; Config/baseline-exceptions/<tenant>.psd1 (EmergencyAccess);
-#           AAD-Inventory raw data (license gating)
+#           AAD-Inventory raw data (license gating); module coverage (the
+#           "not available in this Microsoft cloud" notes)
 # Cmdlets:  none against any tenant
 #
 # Why this exists. The live run and the -FromResults republish both run the same
@@ -18,12 +19,16 @@
 #   2. Third-party awareness declaration (Set-TPThirdPartyAwareness)
 #   3. Approved emergency-access exclusions (Set-TPEmergencyAccessApproval)
 #   4. License gating                  (Set-TPLicenseGating)
-#   5. Selection filter, live partial run only (Select-TPSelectedFindings)
+#   5. Not available in this Microsoft cloud (Set-TPCloudUnavailableNote)
+#   6. Selection filter, live partial run only (Select-TPSelectedFindings)
 #
 # 1 and 2 come before 4 so a client with a declared product is not pitched the
 # Microsoft license for checks the product covers. 3 comes before 4 because it
 # unwraps a license-gated finding and gating then runs again over the result.
-# 5 comes last so a shared evaluator's unselected findings are dropped after
+# 5 changes no verdict: it starts the detail of a not-assessed finding whose
+# service the run's cloud does not read with that cloud's sentence, after
+# every pass that can rewrite a detail, so the sentence is the first thing read.
+# 6 comes last so a shared evaluator's unselected findings are dropped after
 # every step that can change a verdict. Both paths call this function, so the
 # order lives here once. It writes nothing to the host: it returns the counts
 # and the sentences the caller prints.
@@ -48,7 +53,7 @@ function Invoke-TPPostEvaluation {
         filtered.
     .OUTPUTS
         An ordered dictionary: EdrCount, AwarenessCount, EmergencyAccessCount,
-        LicenseGatedCount, SelectionDropped (string[]) and Messages (string[],
+        LicenseGatedCount, CloudUnavailableCount, SelectionDropped (string[]) and Messages (string[],
         one sentence per pass that changed something, in pass order).
     #>
     [CmdletBinding()]
@@ -71,6 +76,7 @@ function Invoke-TPPostEvaluation {
         AwarenessCount       = 0
         EmergencyAccessCount = 0
         LicenseGatedCount    = 0
+        CloudUnavailableCount = 0
         SelectionDropped     = [string[]]@()
         Messages             = [string[]]@()
     }
@@ -93,6 +99,10 @@ function Invoke-TPPostEvaluation {
     $result.LicenseGatedCount = [int](Set-TPLicenseGating @target)
     if ($result.LicenseGatedCount -gt 0) {
         $messages.Add("$($result.LicenseGatedCount) control(s) need a license this tenant does not hold — listed as upgrade opportunities, not scored")
+    }
+    $result.CloudUnavailableCount = [int](Set-TPCloudUnavailableNote @target)
+    if ($result.CloudUnavailableCount -gt 0) {
+        $messages.Add("$($result.CloudUnavailableCount) finding(s) read a service this tool does not read in this run's Microsoft cloud — each says so, not assessed, not scored")
     }
 
     if ($PSBoundParameters.ContainsKey('SelectedControlIds') -and -not $PSBoundParameters.ContainsKey('Findings')) {
