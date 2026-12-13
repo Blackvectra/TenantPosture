@@ -119,8 +119,6 @@ throw $script:TPT.ProbeError
                     RoleAssignments = @([pscustomobject]@{ IsPriv = $true; PrincipalType = 'user'; PrincipalId = 'u1'
                         PrincipalDisplayName = 'Standing Admin'; RoleDefinitionName = 'Exchange Administrator'; RoleDefinitionId = 'r1' }) } }
         }
-        # Get-TPPIMAvailability is not exported; read it where the evaluators do.
-        function script:Avail($Raw) { & $script:Mod { param($r) Get-TPPIMAvailability -Raw $r } $Raw }
         function script:Run-PIM { $null = Invoke-TPCollectAADPIM; Test-TPControlAADPIMAlerts; Find 'AAD-8.1' }
         function script:Find([string] $Cid) { @(Get-TPFindings | Where-Object { $_.ControlId -eq $Cid })[0] }
         function script:Uris([string] $Like) { @($script:State.Uris | Where-Object { $_ -like $Like }) }
@@ -296,6 +294,104 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
             (Uris '*roleManagementAlerts*').Count | Should -Be 0
         }
 
+        # Client run 2026-12-12: every PIM read answered 400 and the run kept
+        # only "Response status code does not indicate success: BadRequest", the
+        # same text for every cause. The reason is the status and Graph's error
+        # code (Format-TPGraphError), as the alert sections already record it,
+        # never the response body.
+        It 'a probe 400 records the status and Graph error code, never the body text (was: "BadRequest (Bad Request)")' {
+            Set-Scenario
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+$er = [System.Management.Automation.ErrorRecord]::new([System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: BadRequest (Bad Request).'), 'GraphBadRequest', 'InvalidOperation', $null)
+$er.ErrorDetails = [System.Management.Automation.ErrorDetails]::new("GET $Uri`nHTTP/1.1 400 Bad Request`n`n{`"error`":{`"code`":`"ExampleCode`",`"message`":`"BODY-TEXT-NOT-KEPT`"}}")
+throw $er
+} }
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Data.SectionErrors['Probe'] | Should -Match 'HTTP 400 \(ExampleCode\)'
+            $msgs = @(Get-TPExceptions | ForEach-Object { [string]$_.Message })
+            ($msgs -join "`n") | Should -Match 'HTTP 400 \(ExampleCode\)'
+            ($msgs -join "`n") | Should -Not -Match 'BODY-TEXT-NOT-KEPT|does not indicate success'
+        }
+
+        # Probe of a client tenant (2026-12-12) holding Entra ID P1 with its P2
+        # plan suspended: every PIM list (eligibility, active schedules, policies,
+        # policy assignments, alerts), with or without $top or $expand, answered
+        # HTTP 400 with Graph code AadPremiumLicenseRequired, while the role
+        # assignments list answered 200. Microsoft Learn ("Microsoft Entra ID
+        # Governance licensing fundamentals", what happens to PIM when a license
+        # expires): eligible assignments are removed and the PIM API is no longer
+        # available. The collector took that 400 for a failed read, so AAD-3.2,
+        # AAD-8.1 and AAD-8.2 said "not read" for a tenant without P2.
+        BeforeAll {
+            # An unbound copy of the stub (Ast.GetScriptBlock) is made into a
+            # function inside the module (below), so $script:TPT is the module's
+            # test state, as in the stubs above.
+            $script:LicenseRequired400 = {
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+$er = [System.Management.Automation.ErrorRecord]::new([System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: BadRequest (Bad Request).'), 'GraphBadRequest', 'InvalidOperation', $null)
+$er.ErrorDetails = [System.Management.Automation.ErrorDetails]::new("GET $Uri`nHTTP/1.1 400 Bad Request`nContent-Type: application/json`n`n{`"error`":{`"code`":`"AadPremiumLicenseRequired`",`"message`":`"The tenant needs to have Microsoft Entra ID P2 or Microsoft Entra ID Governance license.`",`"innerError`":{`"date`":`"2026-12-12T00:00:00`",`"request-id`":`"00000000-0000-0000-0000-000000000000`",`"client-request-id`":`"00000000-0000-0000-0000-000000000000`"}}}")
+throw $er
+            }
+            function script:Set-LicenseRequired400 {
+                & $script:Mod { param($b) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $b.Ast.GetScriptBlock() } $script:LicenseRequired400
+            }
+        }
+
+        It 'a probe 400 AadPremiumLicenseRequired is a tenant without P2, never a failed read (was: not read)' {
+            Set-Scenario
+            Set-LicenseRequired400
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Success           | Should -BeTrue
+            $raw.PIMAvailable      | Should -BeFalse
+            $raw.Data.PimLicense   | Should -Be 'Absent'
+            (& $script:Mod { param($r) Get-TPPIMAvailability -Raw $r } $raw) | Should -Be 'NotAvailable'
+            $raw.Data.SectionErrors['Probe'] | Should -Match 'HTTP 400 \(AadPremiumLicenseRequired\)'
+            $msgs = @(Get-TPExceptions | ForEach-Object { [string]$_.Message })
+            ($msgs -join "`n") | Should -Not -Match 'was not read'
+        }
+
+        # Graph's code is positive evidence the tenant is not licensed, so the
+        # three P2 controls are license-gated (not scored, an upgrade
+        # opportunity), as the inventory controls are when Graph says
+        # signInActivity is unlicensed; never "not assessed", and AAD-3.2 never
+        # the Gap it reached when the PIM probe succeeded at saying no.
+        It 'a tenant without P2 by Graph''s code is not scored on AAD-3.2, AAD-8.1 and AAD-8.2, naming the code (was: not read)' {
+            Set-Scenario
+            Set-LicenseRequired400
+            $null = Invoke-TPCollectAADPIM
+            Test-TPControlAADNoPermanentAdmins; Test-TPControlAADPIMAlerts; Test-TPControlAADAccessReviews
+            foreach ($cid in 'AAD-3.2', 'AAD-8.1', 'AAD-8.2') {
+                $f = Find $cid
+                $f.State  | Should -Be 'NotApplicable' -Because $cid
+                $f.Detail | Should -Match '^Not available due to licensing:' -Because "$cid leads with what the reader needs"
+                $f.CurrentValue | Should -Be 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -Because $cid
+                $f.Detail | Should -Match 'Entra ID P2' -Because $cid
+                $f.Detail | Should -Match 'HTTP 400 \(AadPremiumLicenseRequired\)' -Because "$cid states the evidence that the tenant has no P2"
+                (& $script:Mod { param($d) (Get-TPFindingAdjustment -Detail $d).LicenseGated } $f.Detail) | Should -BeTrue -Because "$cid is license-gated, not a collection gap"
+            }
+        }
+
+        It 'a probe 403 with no Graph code is still "PIM not available" and claims no license code' {
+            Set-Scenario
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+} }
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            (& $script:Mod { param($r) Get-TPPIMAvailability -Raw $r } $raw) | Should -Be 'NotAvailable'
+            $raw.Data.PimLicense | Should -Not -Be 'Absent' -Because 'a 403 can be a missing permission; only Graph''s license code is evidence the tenant has no P2'
+        }
+
         # A probe that answers 401, 403 or 404 leaves Success $true and
         # PIMAvailable $false. AAD-3.2 gated its "PIM not available" branch on
         # Success being false, so it never ran: AAD-3.2 went on to the role
@@ -325,53 +421,6 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
             $f = Find 'AAD-3.2'
             $f.Detail | Should -Not -Match '(?<!Whether )PIM is available|permanent' -Because 'the role checks do not run when the probe says PIM is not available'
             @(Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-3.2' }).Count | Should -Be 1
-        }
-
-        # Graph's positive license answer is its own state, recorded as
-        # Data.PimLicense = 'Absent', never by keeping the response body.
-        It 'Graph''s license refusal (400 AadPremiumLicenseRequired) is recorded as PimLicense Absent and reported as not licensed on all three' {
-            Set-Scenario
-            Set-ProbeError 'Response status code does not indicate success: BadRequest (Bad Request). {"error":{"code":"AadPremiumLicenseRequired","message":"SECRET-BODY-TEXT"}}'
-            Set-StandingAdmin
-            $null = Invoke-TPCollectAADPIM
-            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
-            $raw.Success          | Should -BeTrue
-            $raw.PIMAvailable     | Should -BeFalse
-            $raw.Data['PimLicense'] | Should -Be 'Absent'
-            ($raw | ConvertTo-Json -Depth 8) | Should -Not -Match 'SECRET-BODY-TEXT'
-            Avail $raw | Should -Be 'NotLicensed'
-            Test-TPControlAADNoPermanentAdmins; Test-TPControlAADPIMAlerts; Test-TPControlAADAccessReviews
-            foreach ($cid in 'AAD-3.2', 'AAD-8.1', 'AAD-8.2') {
-                $f = Find $cid
-                $f.State  | Should -Be 'NotApplicable' -Because $cid
-                $f.Detail | Should -Match 'PIM not available' -Because $cid
-                $f.Detail | Should -Match 'Microsoft Graph answered that this tenant has no Microsoft Entra ID P2 or Microsoft Entra ID Governance license' -Because $cid
-                $f.Detail | Should -Not -Match 'SECRET-BODY-TEXT' -Because $cid
-            }
-            (Uris '*roleManagementAlerts*').Count | Should -Be 0
-        }
-
-        It 'a 400 that is not the license refusal is a failed read, never "not licensed"' {
-            Set-Scenario
-            Set-ProbeError 'Response status code does not indicate success: BadRequest (Bad Request). {"error":{"code":"Request_UnsupportedQuery","message":"x"}}'
-            $null = Invoke-TPCollectAADPIM
-            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
-            $raw.Success | Should -BeFalse
-            $raw.Data['PimLicense'] | Should -BeNullOrEmpty
-            Avail $raw | Should -Be 'Unknown'
-        }
-
-        It 'PimLicense is read only as the exact string Absent beside a probe that did not answer' {
-            foreach ($case in @(
-                    @{ Lic = 'absent ';  Avail = $false; Want = 'NotAvailable' }
-                    @{ Lic = $true;      Avail = $false; Want = 'NotAvailable' }
-                    @{ Lic = 'Absent';   Avail = $true;  Want = 'Available' }
-                    @{ Lic = 'Absent';   Avail = $false; Want = 'NotLicensed' })) {
-                $raw = @{ Success = $true; PIMAvailable = $case.Avail; Data = @{ PimLicense = $case.Lic } }
-                Avail $raw | Should -Be $case.Want -Because "PimLicense = '$($case.Lic)', PIMAvailable = $($case.Avail)"
-            }
-            # A failed collection is unknown whatever it says about the license.
-            Avail @{ Success = $false; PIMAvailable = $false; Data = @{ PimLicense = 'Absent' } } | Should -Be 'Unknown'
         }
 
         # "PIM is available but no eligible ..." claimed PIM had answered. Only

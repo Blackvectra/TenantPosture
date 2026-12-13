@@ -9,8 +9,9 @@
 #   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
 #   The collector (Invoke-TPCollectAADPIM) and the evaluator
 #   (Test-TPControlAADPIMAlerts) both read it. Also the one reading of
-#   whether PIM is available (Get-TPPIMAvailability) and of the Detail a
-#   control gives when it is not (Get-TPPIMAvailabilityDetail), which AAD-3.2,
+#   whether PIM is available (Get-TPPIMAvailability), of the Detail a control
+#   gives when it is not (Get-TPPIMAvailabilityDetail) and of a tenant Graph
+#   says holds no PIM license (Get-TPPIMNotLicensedDetail), which AAD-3.2,
 #   AAD-8.1 and AAD-8.2 share.
 #
 # Sets:     nothing (pure functions)
@@ -69,22 +70,19 @@ function Get-TPPIMAvailability {
     <#
     .SYNOPSIS
         Whether PIM is available, from the AAD-PIMSchedules raw data:
-        'Available', 'NotLicensed', 'NotAvailable' or 'Unknown'.
+        'Available', 'NotAvailable' or 'Unknown'.
     .DESCRIPTION
         Invoke-TPCollectAADPIM starts PIMAvailable at $false. Its probe sets it
-        $true when the eligibility list answers. Two refusals return with
-        Success $true and PIMAvailable still $false:
-          - Graph's own license answer (HTTP 400 AadPremiumLicenseRequired),
-            recorded as Data.PimLicense = 'Absent': 'NotLicensed';
-          - a 401, 403 or 404: 'NotAvailable' (the owner's decision,
-            2026-12-13, is that AAD-3.2, AAD-8.1 and AAD-8.2 report it as
-            "PIM not available").
-        Any other probe error reaches the outer catch with Success $false, so
-        PIMAvailable $false alone does not mean "no P2": it is 'NotLicensed'
-        or 'NotAvailable' only when Success is $true. PIMAvailable and Success
-        are read only as booleans and PimLicense only as the exact string
-        'Absent'; absent, another type or a failed read is 'Unknown', never
-        "PIM not available".
+        $true when the eligibility list answers, and on a 401, 403 or 404, or
+        Graph's license code (Get-TPPIMNotLicensedDetail, which the controls
+        check first), it returns with Success $true and PIMAvailable still
+        $false. A 403 can also be a missing permission or reader role; the
+        owner's decision (2026-12-13) is that AAD-3.2, AAD-8.1 and AAD-8.2
+        report it as "PIM not available" all the same. Any other probe error reaches the outer
+        catch with Success $false, so PIMAvailable $false alone does not mean
+        "no P2": it is 'NotAvailable' only when Success is $true. Both fields
+        are read only as booleans; absent, a string or a failed read is
+        'Unknown', never "PIM not available".
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -93,11 +91,7 @@ function Get-TPPIMAvailability {
     $available = Get-TPObjectField -Item $Raw -Key 'PIMAvailable' -Default $null
     $success   = Get-TPObjectField -Item $Raw -Key 'Success' -Default $null
     if ($available -is [bool] -and $available) { return 'Available' }
-    if ($available -is [bool] -and $success -is [bool] -and $success) {
-        $license = Get-TPNestedProperty -Object $Raw -Path 'Data.PimLicense' -Default $null
-        if ($license -is [string] -and $license -ceq 'Absent') { return 'NotLicensed' }
-        return 'NotAvailable'
-    }
+    if ($available -is [bool] -and $success -is [bool] -and $success) { return 'NotAvailable' }
     return 'Unknown'
 }
 
@@ -105,16 +99,45 @@ function Get-TPPIMAvailabilityDetail {
     <#
     .SYNOPSIS
         The one Detail for a PIM control that stops because PIM is not
-        'Available' (Get-TPPIMAvailability): AAD-3.2, AAD-8.1 and AAD-8.2 all
-        say the same thing for the same probe. $null when it is 'Available'.
+        'Available' (Get-TPPIMAvailability): AAD-3.2, AAD-8.1 and AAD-8.2 say
+        the same thing for the same probe. $null when it is 'Available'.
+        Graph's license answer is Get-TPPIMNotLicensedDetail's, checked first.
     #>
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)] [ValidateSet('Available', 'NotLicensed', 'NotAvailable', 'Unknown')] [string] $Availability)
+    param([Parameter(Mandatory)] [ValidateSet('Available', 'NotAvailable', 'Unknown')] [string] $Availability)
     switch ($Availability) {
         'Available'    { return $null }
-        'NotLicensed'  { return 'PIM not available: Microsoft Graph answered that this tenant has no Microsoft Entra ID P2 or Microsoft Entra ID Governance license, which PIM requires.' }
         'NotAvailable' { return 'PIM not available (requires a Microsoft Entra ID P2 or Microsoft Entra ID Governance license).' }
         default        { return 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
     }
+}
+
+function Get-TPPIMNotLicensedDetail {
+    <#
+    .SYNOPSIS
+        The detail of a PIM control the tenant is not licensed for, when
+        Microsoft Graph said so; '' otherwise.
+    .DESCRIPTION
+        Invoke-TPCollectAADPIM sets Data.PimLicense = 'Absent' only when Graph
+        answered its probe with the license code AadPremiumLicenseRequired,
+        and keeps the status and code in Data.SectionErrors['Probe']. That is
+        positive evidence, so AAD-3.2, AAD-8.1 and AAD-8.2 are not scored and
+        carry the licensing upgrade marker Get-TPFindingAdjustment reads as
+        license-gated, as the inventory controls do when Graph says
+        signInActivity is unlicensed. A 403 or 404 without the code returns '':
+        it can also be a missing permission.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] $Raw,
+        # What the control needed from PIM, for the sentence's subject.
+        [Parameter(Mandatory)] [string] $Feature
+    )
+    if ($null -eq $Raw) { return '' }
+    if ([string](Get-TPNestedProperty -Object $Raw -Path 'Data.PimLicense' -Default '') -ne 'Absent') { return '' }
+    $note = [string](Get-TPNestedProperty -Object $Raw -Path 'Data.SectionErrors.Probe' -Default '')
+    $why  = if ($note) { " (Microsoft Graph answered the PIM read with $note)" } else { '' }
+    return "Not available due to licensing: $Feature requires Privileged Identity Management, which needs Microsoft Entra ID P2 or Microsoft Entra ID Governance, and this tenant does not hold either$why. Not scored — surfaced as a licensing upgrade opportunity, not counted against the score."
 }

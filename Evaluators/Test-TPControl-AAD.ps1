@@ -981,14 +981,22 @@ function Test-TPControlAADNoPermanentAdmins {
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
     $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
-    # Availability first, the same reading as AAD-8.1 and AAD-8.2. A probe that
-    # answered 401, 403 or 404, or Graph's license refusal, returns with
-    # Success $true, so this used to sit inside the "not Success" branch, where
-    # it could never run: AAD-3.2 went on to the role checks and reported a
-    # standing admin as a Gap for the probe the other two called "PIM not
-    # available". A failed collection is unknown, never "PIM not available".
+    # Graph said the tenant holds no PIM license (Get-TPPIMNotLicensedDetail):
+    # not scored, before any other read.
+    $notLicensed = Get-TPPIMNotLicensedDetail -Raw $pim -Feature 'Replacing permanent admin role assignments with eligible ones'
+    if ($notLicensed) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail $notLicensed -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
+        return
+    }
+    # Availability next, the same reading as AAD-8.1 and AAD-8.2. A probe that
+    # answered 401, 403 or 404 returns with Success $true, so this used to sit
+    # inside the "not Success" branch, where it could never run: AAD-3.2 went
+    # on to the role checks and reported a standing admin as a Gap for the
+    # probe the other two called "PIM not available". A failed collection is
+    # unknown, never "PIM not available".
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
-    if ($pimAvailability -in 'NotLicensed', 'NotAvailable' -or -not $pim -or -not $pim.Success) {
+    if ($pimAvailability -eq 'NotAvailable' -or -not $pim -or -not $pim.Success) {
         $why = if ($pimAvailability -eq 'Available') { 'The PIM probe answered, but the AAD-PIMSchedules collection then failed, so PIM eligibility was not read; not assessed.' }
                else { Get-TPPIMAvailabilityDetail -Availability $pimAvailability }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
@@ -2138,6 +2146,14 @@ function Test-TPControlAADPIMAlerts {
     $cid = 'AAD-8.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
+    # Graph said the tenant holds no PIM license (Get-TPPIMNotLicensedDetail):
+    # not scored, before any other read.
+    $notLicensed = Get-TPPIMNotLicensedDetail -Raw $pim -Feature 'PIM security alerts'
+    if ($notLicensed) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail $notLicensed -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
+        return
+    }
     # Absent, unread or a failed probe means unknown, never "PIM not
     # available" (Get-TPPIMAvailability).
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
@@ -2250,6 +2266,14 @@ function Test-TPControlAADAccessReviews {
     $cid = 'AAD-8.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
+    # Graph said the tenant holds no PIM license (Get-TPPIMNotLicensedDetail):
+    # not scored, before any other read.
+    $notLicensed = Get-TPPIMNotLicensedDetail -Raw $pim -Feature 'Access reviews of privileged roles'
+    if ($notLicensed) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail $notLicensed -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
+        return
+    }
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
     if ($pimAvailability -ne 'Available') {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
