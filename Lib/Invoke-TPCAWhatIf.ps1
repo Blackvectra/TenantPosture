@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 #
 # Invoke-TPCAWhatIf.ps1
-# Dependencies: Get-TPObjectField, Get-TPNestedProperty, Get-TPCAGrantMfaRequirement
+# Dependencies: Get-TPObjectField, Get-TPNestedProperty, Get-TPCAGrantMfaRequirement, Resolve-TPGraphUri
 #
 # Purpose: Ask Microsoft's Conditional Access What If evaluation which policies
 #   would apply to one simulated sign-in, the way Maester's MT.1033 and MT.1034
@@ -17,7 +17,9 @@
 # granted by Policy.Read.ConditionalAccess or Policy.Read.All (already held, no
 # re-consent), and it is the same call the Entra admin center's What If tool
 # makes. The guard is structural, and TP.CAChecklist.Tests.ps1 pins it:
-#   - the URI is a constant (v1.0 /identity/conditionalAccess/evaluate); no
+#   - the URI is a constant (v1.0 /identity/conditionalAccess/evaluate) on the
+#     Graph host of the run's Microsoft cloud (Resolve-TPGraphUri: the worldwide
+#     host, or the US Government one with -Environment gcchigh or dod); no
 #     caller can point this function anywhere else;
 #   - the body is built here from a validated user id (GUID), a validated
 #     application id (GUID) and a client app type from Microsoft's fixed set;
@@ -25,8 +27,9 @@
 #   - Invoke-TPGraphRequest stays GET-only, and no other file under Lib/,
 #     Collectors/ or Evaluators/ calls Invoke-MgGraphRequest with POST.
 #
-# Data consumed: none. Graph: POST /identity/conditionalAccess/evaluate (v1.0),
-#   Policy.Read.All.
+# Data consumed: the Microsoft cloud of the Graph session, or of the run when the
+#   session does not say (Resolve-TPGraphUri). Graph: POST
+#   /identity/conditionalAccess/evaluate (v1.0), Policy.Read.All.
 
 function Invoke-TPCAWhatIfEvaluation {
     [CmdletBinding()]
@@ -54,7 +57,9 @@ function Invoke-TPCAWhatIfEvaluation {
         appliedPoliciesOnly = $true
     }
     $json = $body | ConvertTo-Json -Depth 5 -Compress
-    $resp = Invoke-MgGraphRequest -Method POST -Uri 'https://graph.microsoft.com/v1.0/identity/conditionalAccess/evaluate' `
+    # The constant URI, on the Graph host of the cloud the session signed in
+    # to (Resolve-TPGraphUri, Lib/Get-TPCloudEnvironment.ps1).
+    $resp = Invoke-MgGraphRequest -Method POST -Uri (Resolve-TPGraphUri -Uri 'https://graph.microsoft.com/v1.0/identity/conditionalAccess/evaluate') `
         -Body $json -ContentType 'application/json' -OutputType HashTable -ErrorAction Stop
 
     # A response this function cannot read is a failed evaluation, never "no

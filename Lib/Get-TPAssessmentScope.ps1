@@ -2,7 +2,7 @@
 #
 # Get-TPAssessmentScope.ps1
 # Dependencies: Get-TPControlDefinitions, Get-TPCoverage, Get-TPObjectField,
-#               Test-TPLicenseRequirementMet
+#               Test-TPLicenseRequirementMet, Test-TPCloudUnavailableNote
 # TenantPosture
 #
 # Answers the question every other section of the report assumes away: which
@@ -34,8 +34,8 @@
 # It is a REPORTING VIEW ONLY. It reads findings and computes counts; it
 # emits no findings, moves no score, and changes no verdict. A test pins that.
 #
-# THE FOUR REASONS A CONTROL HAS NO SCORED VERDICT
-# ------------------------------------------------
+# THE REASONS A CONTROL HAS NO SCORED VERDICT
+# -------------------------------------------
 #   LicenceBlocked        — the tenant is not licensed for it. Expected, and
 #                           already surfaced in Upgrade Unlocks. Benign.
 #   CollectionIncomplete  — the collector did not return the data. The
@@ -50,6 +50,13 @@
 #   NotSelected           — a partial run (-ControlId / -ExcludeControlId)
 #                           did not select it. An operator choice, like
 #                           -Quick: neither a pass nor a failure.
+#   SkippedByOperator     — its collector was left out of this run on
+#                           purpose: a -Skip flag, or a service this tool
+#                           does not read in the run's Microsoft cloud
+#                           (-Environment; coverage 'Skipped' whose note is
+#                           Get-TPCloudUnavailableNote's sentence, which the
+#                           row's Reason and its own limitation line repeat).
+#                           Neither a pass nor a failure.
 #   NoResult              — the control is in controls.json and NOTHING was
 #                           emitted for it. Worse than any of the above,
 #                           because even the NotApplicable row is missing: the
@@ -284,6 +291,9 @@ function Get-TPAssessmentScope {
     $notThisMode    = [System.Collections.Generic.List[object]]::new()
     $notSelected    = [System.Collections.Generic.List[object]]::new()
     $skippedByOp    = [System.Collections.Generic.List[object]]::new()
+    # The SkippedByOperator rows whose service the run's cloud does not read
+    # (a subset, for their own limitation line; the bucket counts them once).
+    $cloudSkipped   = [System.Collections.Generic.List[object]]::new()
     $noResult       = [System.Collections.Generic.List[object]]::new()
     $errored        = [System.Collections.Generic.List[object]]::new()
     $workload       = [ordered]@{}
@@ -422,10 +432,19 @@ function Get-TPAssessmentScope {
                 if ($null -ne $ok -and -not $ok) { $failedDep = $depKey; break }
             }
             if ($skippedDep) {
-                # An operator choice (-Skip flag), not a collection fault and
-                # not a quick-scan omission: its own bucket, worded as not
-                # assessed.
-                $row.Reason = "Not assessed: the '$skippedDep' collector was skipped for this run by the operator (a -Skip flag). Neither a pass nor a failure. $detail".Trim()
+                # Left out on purpose, not a collection fault and not a
+                # quick-scan omission: its own bucket, worded as not assessed.
+                # The coverage note says which purpose: the run's Microsoft
+                # cloud (-Environment), whose sentence the finding's detail
+                # already starts with, or an operator's -Skip flag.
+                $skipNote = [string](Get-TPObjectField -Item $cov[$skippedDep] -Key 'Note' -Default '')
+                if (Test-TPCloudUnavailableNote -Text $skipNote) {
+                    $rest = if ($detail.StartsWith($skipNote, [System.StringComparison]::Ordinal)) { $detail.Substring($skipNote.Length).Trim() } else { $detail }
+                    $row.Reason = "Not assessed: $skipNote Neither a pass nor a failure. $rest".Trim()
+                    $cloudSkipped.Add([pscustomobject]$row)
+                } else {
+                    $row.Reason = "Not assessed: the '$skippedDep' collector was skipped for this run by the operator (a -Skip flag). Neither a pass nor a failure. $detail".Trim()
+                }
                 $skippedByOp.Add([pscustomobject]$row)
                 continue
             }
@@ -511,8 +530,12 @@ function Get-TPAssessmentScope {
     if ($stdNotApproved.Count -gt 0) {
         $limitations.Add("$($stdNotApproved.Count) control(s) were verified in part only: the evidence was read, but an NRG standard they are judged against (an approved list or monitoring address) is not approved or configured, so that half is not assessed. These are NOT passes. Approve the standard in Config/tp-standards.json (or supply the monitoring address) and re-run.")
     }
-    if ($skippedByOp.Count -gt 0) {
-        $limitations.Add("$($skippedByOp.Count) control(s) were not assessed because the operator skipped their workload for this run (a -Skip flag such as -SkipPurview). They are neither passes nor failures. Run without the flag to assess them.")
+    $operatorSkipped = $skippedByOp.Count - $cloudSkipped.Count
+    if ($operatorSkipped -gt 0) {
+        $limitations.Add("$operatorSkipped control(s) were not assessed because the operator skipped their workload for this run (a -Skip flag such as -SkipPurview). They are neither passes nor failures. Run without the flag to assess them.")
+    }
+    if ($cloudSkipped.Count -gt 0) {
+        $limitations.Add("$($cloudSkipped.Count) control(s) were not assessed because this tool does not read their service in the Microsoft cloud this run was set to (-Environment); each finding names the service and the cloud. Not available in this Microsoft cloud is neither a pass nor a failure: review those settings in that cloud's own admin center.")
     }
     if ($notThisMode.Count -gt 0) {
         $limitations.Add("$($notThisMode.Count) control(s) were not evaluated because this was a quick scan. They are neither passes nor failures. Run a full assessment to cover them.")

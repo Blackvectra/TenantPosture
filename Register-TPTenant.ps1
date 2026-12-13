@@ -19,8 +19,9 @@
 #   .\Register-TPTenant.ps1 -TenantDomain contoso.com -GrantConsent
 #   .\Register-TPTenant.ps1 -TenantDomain contoso.com -WhatIf
 #
-# Exit codes: 0 done, 1 sign-in or module load failure, 4 a bad profile or an
-# unreadable -ClientsFile.
+# Exit codes: 0 done, 1 sign-in or module load failure, 4 a bad profile, an
+# unreadable -ClientsFile or an -Environment whose Microsoft Graph this onboarding
+# does not sign in to (GCC High, DoD).
 
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -50,7 +51,15 @@ param(
     # The practice profile (Config/profiles/<name>.psd1), which names the app registration;
     # same as TP_PROFILE.
     [ValidatePattern('\A(?:|[a-z0-9][a-z0-9-]{0,31})\z', Options = 'None')]
-    [string] $Profile
+    [string] $Profile,
+
+    # The Microsoft cloud the tenant lives in, as for an assessment (the names are
+    # Get-TPCloudEnvironmentName's; TP.CloudEnvironment.Tests.ps1 fails if this copy
+    # differs). Onboarding signs in to the worldwide Microsoft Graph only, which is
+    # commercial's and GCC's; GCC High and DoD are refused before any sign-in (exit 4)
+    # rather than onboarded in the worldwide cloud.
+    [ValidateSet('commercial','gcc','gcchigh','dod')]
+    [string] $Environment = 'commercial'
 )
 
 Set-StrictMode -Version Latest
@@ -83,6 +92,15 @@ $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile
 if ($entryImport.ExitCode -ne 0) {
     Write-Host "  [!] $($entryImport.Message)" -ForegroundColor Red
     exit $entryImport.ExitCode
+}
+
+# Connect-MgGraph below names no -Environment: it signs in to the worldwide Graph. A
+# cloud whose Graph is elsewhere is refused here, before any sign-in, never onboarded
+# in the wrong cloud.
+$cloud = Get-TPCloudEnvironment -Name $Environment
+if ([string]$cloud.GraphEnvironment -ne 'Global') {
+    Write-Host "  [!] Onboarding signs in to the worldwide Microsoft Graph only, and -Environment $($cloud.Name) is $($cloud.Label), whose Graph is not the worldwide one. Nothing was run. Register the app in that cloud's own Entra admin center, or run the assessment there interactively (Invoke-TPAssessment.ps1 -Environment $($cloud.Name))." -ForegroundColor Red
+    exit 4
 }
 
 Write-Host "[-] Connecting to Microsoft Graph with onboarding (write) scopes..." -ForegroundColor Cyan

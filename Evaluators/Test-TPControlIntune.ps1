@@ -5,6 +5,8 @@
 # Invoke-TPCollectIntuneEndpointSecurity / DeviceCompliance / AppProtection.
 # INT-2.1 also reads 'DefenderEndpoint-Devices' (Invoke-TPCollectDefenderEndpointDevices)
 # for one context sentence in its Detail; that read never changes its state.
+# When that read was not made because of the run's Microsoft cloud, the
+# sentence says so from the 'DefenderEndpoint-Devices' coverage note.
 #
 # Controls: INT-1.1 through INT-4.4.
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
@@ -410,16 +412,25 @@ function Get-TPIntuneBucketState {
 # (Invoke-TPCollectDefenderEndpointDevices). Context only: the verdict is the
 # Intune onboarding policy and never changes with these counts
 # (TP.DefenderEndpointDevices.Tests.ps1 pins that). '' when the read is not in
-# the raw data (an older results file, -SkipIntune), so nothing is claimed.
+# the raw data (an older results file, -SkipIntune), so nothing is claimed,
+# except when the run's Microsoft cloud is why it was not read (-Environment:
+# coverage 'Skipped' with Get-TPCloudUnavailableNote's sentence), which it says.
 # A read that did not complete says why; a 404 is "no device seen in the
 # retention period", never zero devices; a Truncated read gives lower bounds.
 function Get-TPDefenderEndpointContextNote {
     [CmdletBinding()]
     [OutputType([string])]
     param()
-    $raw = Get-TPRawData -Key 'DefenderEndpoint-Devices'
-    if ($null -eq $raw) { return '' }
     $lead = 'Defender for Endpoint device onboarding (context only, not scored):'
+    $raw = Get-TPRawData -Key 'DefenderEndpoint-Devices'
+    if ($null -eq $raw) {
+        $cov = (Get-TPCoverage)['DefenderEndpoint-Devices']
+        $covNote = [string](Get-TPObjectField -Item $cov -Key 'Note' -Default '')
+        if ([string](Get-TPObjectField -Item $cov -Key 'Status' -Default '') -ceq 'Skipped' -and (Test-TPCloudUnavailableNote -Text $covNote)) {
+            return " $lead not read. $covNote"
+        }
+        return ''
+    }
     $data = Get-TPObjectField -Item $raw -Key 'Data' -Default $null
     $state = [string](Get-TPNestedProperty -Object $data -Path 'SectionStatus.Machines' -Default '')
     $why = ([string](Get-TPNestedProperty -Object $data -Path 'SectionErrors.Machines' -Default '')).Trim()

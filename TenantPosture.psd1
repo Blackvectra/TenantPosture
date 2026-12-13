@@ -285,6 +285,8 @@
         'Get-TPConnectErrorText',
         'Get-TPExoConnectHint',
         'Get-TPCloudFileHint',
+        'Get-TPCloudEnvironment',
+        'Get-TPCloudUnreadService',
         'Get-TPMsalConflictHint',
         'Get-TPGapSummary',
         'Format-TPGapSummary',

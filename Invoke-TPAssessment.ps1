@@ -107,7 +107,15 @@ param(
     # MonitoringAddresses in the active profile.
     [string[]] $MonitoringAddress,
 
-    # Cloud environment
+    # The Microsoft cloud the tenant lives in. Every sign-in (Graph, Exchange
+    # Online, Security & Compliance, Teams, the SharePoint shell) and every
+    # Graph request uses that cloud's endpoints (Lib/Get-TPCloudEnvironment.ps1);
+    # commercial and GCC use the worldwide ones. A service this tool reads only
+    # from worldwide endpoints that the cloud does not use (Get-TPCloudUnreadService:
+    # Power Platform and Defender for Endpoint outside commercial; Azure Resource
+    # Manager, and Teams with a certificate sign-in, in GCC High and DoD) is not
+    # read, and its controls say "Not available in this Microsoft cloud". The
+    # results file records the cloud.
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial',
 
@@ -975,6 +983,7 @@ function Invoke-TPConnectPhase {
         [string] $CertificateThumbprint,
         [string] $OrganizationDomain,
         [switch] $ManagedIdentity,
+        [string] $Environment,
         [string] $BaselineTier,
         [string] $BaselineResults,
         [string] $ThirdPartyEDR,
@@ -1038,6 +1047,7 @@ function Invoke-TPConnectPhase {
         if ($targetTenantId)     { $connectParams['ExpectedTenantId']      = $targetTenantId }
         if ($targetDelegatedOrg) { $connectParams['DelegatedOrganization'] = $targetDelegatedOrg }
     }
+    if ($Environment) { $connectParams['Environment'] = $Environment }
     if ($SkipPurview) { $connectParams['SkipPurview'] = $true }
     if ($SkipTeams)   { $connectParams['SkipTeams']   = $true }
     # SharePoint tenant settings come from Graph; the Management Shell (a
@@ -1098,6 +1108,28 @@ function Invoke-TPConnectPhase {
         foreach ($k in $sf.Keys) { Register-TPCoverage -Family $k -Status 'Skipped' -Note "Skipped for this run with $($sf.Flag)." }
     }
 
+    # A service this tool does not read in the run's Microsoft cloud
+    # (Get-TPCloudUnreadService, Lib/Get-TPCloudEnvironment.ps1) is recorded the
+    # same way, under its raw-data keys, with the cloud's own sentence ("Not
+    # available in this Microsoft cloud: ...") as the note, and its collectors
+    # are not run (CloudUnreadKeys). Its controls then read that reason in the
+    # scope section and the finding, never a collection failure, and no
+    # exception is registered, so the run does not exit 3 for it. A -Skip flag
+    # on the same key keeps the operator's note. Teams counts only for a
+    # certificate sign-in, the one Connect-TPServices skips for the cloud (a
+    # managed identity skips Teams in every cloud, for its own reason).
+    $cloudUnreadKeys = [System.Collections.Generic.List[string]]::new()
+    $certAppOnly = [bool]($AppId -and $TenantId -and $CertificateThumbprint -and -not $ManagedIdentity)
+    $runCloud = if ($Environment) { $Environment } else { 'commercial' }
+    $operatorSkipped = @(foreach ($sf in $skipFlags) { if ($sf.On) { $sf.Keys } })
+    foreach ($svc in @(Get-TPCloudUnreadService -Environment $runCloud -AppOnly:$certAppOnly)) {
+        $newKeys = @($svc.Keys | Where-Object { $operatorSkipped -notcontains $_ })
+        foreach ($k in $svc.Keys) { $cloudUnreadKeys.Add([string]$k) }
+        if ($newKeys.Count -eq 0) { continue }
+        Write-Host "  [-] $($svc.Label): $($svc.Note)" -ForegroundColor DarkYellow
+        foreach ($k in $newKeys) { Register-TPCoverage -Family $k -Status 'Skipped' -Note $svc.Note }
+    }
+
     # Never write a report for a tenant other than the one requested.
     if ($TenantDomain) {
         $mismatch = $null
@@ -1115,7 +1147,7 @@ function Invoke-TPConnectPhase {
     }
 
 
-    return [ordered]@{ Connection = $conn; BaselinePlan = $baselinePlan }
+    return [ordered]@{ Connection = $conn; BaselinePlan = $baselinePlan; CloudUnreadKeys = [string[]]$cloudUnreadKeys.ToArray() }
 }
 
 function Invoke-TPCollectPhase {
@@ -1142,9 +1174,13 @@ function Invoke-TPCollectPhase {
         [switch] $SkipPowerPlatform,
         [switch] $SkipAzure,
         [switch] $SkipDNS,
-        [switch] $SkipSignInEvidence
+        [switch] $SkipSignInEvidence,
+        # The raw-data keys of services this tool does not read in the run's
+        # Microsoft cloud (Invoke-TPConnectPhase): their collectors are not run.
+        [AllowEmptyCollection()] [string[]] $CloudUnreadKeys = @()
     )
     $conn = $Connection
+    $notInCloud = [System.Collections.Generic.HashSet[string]]::new([string[]]@($CloudUnreadKeys), [System.StringComparer]::Ordinal)
     # ── Run collectors ───────────────────────────────────────────────────────
     Write-Host ""
     Write-Host "[-] Running collectors..." -ForegroundColor Cyan
@@ -1292,10 +1328,13 @@ function Invoke-TPCollectPhase {
             Invoke-TPCollectorStep 'Compliance, enrollment, WHfB, updates'  'Invoke-TPCollectIntuneDeviceCompliance'
             Invoke-TPCollectorStep 'App protection and configuration'       'Invoke-TPCollectIntuneAppProtection'
             # Context on INT-2.1: Defender for Endpoint device counts, read only
-            # by an app-only or managed-identity run (a user run records why not).
-            Invoke-TPCollectorStep 'Defender for Endpoint devices (counts)' 'Invoke-TPCollectDefenderEndpointDevices'
+            # by an app-only or managed-identity run (a user run records why not),
+            # and only in a cloud whose Defender for Endpoint API this tool reads.
+            if (-not $notInCloud.Contains('DefenderEndpoint-Devices')) {
+                Invoke-TPCollectorStep 'Defender for Endpoint devices (counts)' 'Invoke-TPCollectDefenderEndpointDevices'
+            }
         }
-        if (-not $SkipPowerPlatform -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectPowerPlatform', 'Invoke-TPCollectCopilotStudio')) {
+        if (-not $SkipPowerPlatform -and -not $notInCloud.Contains('PowerPlatform') -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectPowerPlatform', 'Invoke-TPCollectCopilotStudio')) {
             Write-TPCollectorGroup 'Power Platform'
             if (-not $ManagedIdentity -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
                 Write-Host "      A browser sign-in may open (same account). Use -SkipPowerPlatform to skip." -ForegroundColor DarkGray
@@ -1307,7 +1346,7 @@ function Invoke-TPCollectPhase {
         # After the identity collectors: the rule reads match the emergency
         # access accounts AAD-IdentityGovernance identified. Azure RBAC, not a
         # Graph permission (docs/prerequisites/permissions.md).
-        if (-not $SkipAzure -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectAzureMonitoring')) {
+        if (-not $SkipAzure -and -not $notInCloud.Contains('Azure-Monitoring') -and (Test-TPCollectorWanted -Function 'Invoke-TPCollectAzureMonitoring')) {
             Write-TPCollectorGroup 'Azure (Microsoft Sentinel and Azure Monitor)'
             if (-not $ManagedIdentity -and -not ($AppId -and $TenantId -and $CertificateThumbprint)) {
                 Write-Host "      A browser sign-in may open (same account). Use -SkipAzure to skip." -ForegroundColor DarkGray
@@ -1334,7 +1373,7 @@ function Invoke-TPCollectPhase {
         Invoke-TPCollectorStep 'SPF, DKIM, DMARC, MTA-STS, DNSSEC, CAA' 'Invoke-TPCollectDNSEmailRecords' -Params $dnsParams
     }
 
-    if ($conn.Teams -and -not $SkipTeams) {
+    if ($conn.Teams -and -not $SkipTeams -and -not $notInCloud.Contains('Teams')) {
         Write-TPCollectorGroup 'Teams' -Function 'Invoke-TPCollectTeams'
         Invoke-TPCollectorStep 'Meetings, external access, messaging'   'Invoke-TPCollectTeams'
     }
@@ -1484,6 +1523,9 @@ function Invoke-TPEvaluatePhase {
         ThirdPartyEDR  = [string]$ThirdPartyEDR
         ThirdPartyAwareness = [string]$ThirdPartyAwareness
     }
+    # The Microsoft cloud the run signed in to. A results file without it is
+    # from before the field existed: its cloud is unknown, never commercial.
+    if ($conn['Environment']) { $reportMetadata['Environment'] = [string]$conn['Environment'] }
     # The selection is part of the record: a partial run's results file says it
     # is partial, and a republish of it stays partial.
     if ($null -ne $controlSelection) {
@@ -2452,7 +2494,7 @@ if (-not $skipCollection) {
     Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'connect' })
     $connectPhase = Invoke-TPConnectPhase -ControlSelection $controlSelection -TargetTenantId $targetTenantId -TargetDelegatedOrg $targetDelegatedOrg `
         -TenantDomain $TenantDomain -UserPrincipalName $UserPrincipalName -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
-        -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
+        -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -Environment $Environment -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
         -ThirdPartyEDR $ThirdPartyEDR -IncludeSharePointShell:$IncludeSharePointShell -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
         -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
     $conn = $connectPhase.Connection
@@ -2483,7 +2525,8 @@ if (-not $skipCollection) {
     Invoke-TPCollectPhase -Connection $conn -ControlSelection $controlSelection -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
         -ManagedIdentity:$ManagedIdentity -GroupHygiene:$GroupHygiene -AllFiles:$AllFiles -SignInEvidenceBudgetMinutes $SignInEvidenceBudgetMinutes `
         -DnsDomains $DnsDomains -DeviceResults $DeviceResults -SkipCAWhatIf:$SkipCAWhatIf -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
-        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
+        -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence `
+        -CloudUnreadKeys $connectPhase.CloudUnreadKeys
 
     Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect'; exceptions = @(Get-TPExceptions).Count; graph = (Get-TPRunGraphCounts) })
     Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'evaluate' })

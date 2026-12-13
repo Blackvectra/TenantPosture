@@ -205,7 +205,8 @@ What to look for:
   - `ThirdPartyAttested`: a declared third-party product, not verified.
   - `StandardNotApproved`: an organizational standard is missing.
   - `NotApplicableToTenant`: the check ran, and the feature is off or not in use.
-  - `SkippedByOperator`: a `-Skip` flag.
+  - `SkippedByOperator`: a `-Skip` flag, or a service this tool does not read in the run's
+    Microsoft cloud (`-Environment`; its reason reads "Not assessed: Not available in this Microsoft cloud").
   - `NoResult`: the control produced no row at all. That is a tool fault, so file an issue.
 
 ### The four golden-report invariants (Blackvectra/TenantPosture#294)

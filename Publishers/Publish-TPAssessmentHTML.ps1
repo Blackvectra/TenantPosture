@@ -785,7 +785,7 @@ function Publish-TPAssessmentHTML {
                 @{ Label = 'Controls verified in part — an NRG standard is not approved or configured'; Items = @(Get-TPObjectField -Item $scope -Key 'StandardNotApproved' -Default @()) }
                 @{ Label = 'Controls not evaluated — quick-scan mode'; Items = $scope.NotEvaluatedThisMode }
                 @{ Label = 'Controls not assessed — not selected for this run (-ControlId)'; Items = @(Get-TPObjectField -Item $scope -Key 'NotSelected' -Default @()) }
-                @{ Label = 'Controls not assessed — workload skipped by the operator (a -Skip flag)'; Items = @(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()) }
+                @{ Label = 'Controls not assessed — workload skipped by the operator (a -Skip flag), or not available in this Microsoft cloud (-Environment)'; Items = @(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()) }
                 @{ Label = 'Controls that produced no result at all'; Items = $scope.NoResult }
                 @{ Label = 'Controls requiring manual review — no automated test, or no automated verdict'; Items = $scope.NoProgrammaticCheck }
                 @{ Label = 'Checks covered by a declared third-party product (EDR, security awareness) — not verified'; Items = @(Get-TPObjectField -Item $scope -Key 'ThirdPartyAttested' -Default @()) }

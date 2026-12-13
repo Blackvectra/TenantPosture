@@ -23,7 +23,8 @@
 #
 # Exit codes: the scan's own (Invoke-TPDistributionListScan), 1 for a sign-in, module or
 # prerequisite failure or a tenant that cannot be confirmed, 4 for a bad profile, an
-# unreadable -ClientsFile or an output folder that cannot hold owner-only files.
+# unreadable -ClientsFile, an output folder that cannot hold owner-only files or an
+# -Environment whose Exchange Online this scan does not sign in to (GCC High, DoD).
 
 [CmdletBinding()]
 param(
@@ -58,6 +59,14 @@ param(
     # The .onmicrosoft.com routing domain Exchange signs an app in to.
     [ValidatePattern('^$|^(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$')]
     [string] $OrganizationDomain,
+
+    # The Microsoft cloud the tenant lives in, as for an assessment (the names are
+    # Get-TPCloudEnvironmentName's; TP.CloudEnvironment.Tests.ps1 fails if this copy
+    # differs). This scan signs in to the worldwide Exchange Online only, which is
+    # commercial's and GCC's; GCC High and DoD are refused before any sign-in (exit 4)
+    # rather than sent to the worldwide cloud.
+    [ValidateSet('commercial','gcc','gcchigh','dod')]
+    [string] $Environment = 'commercial',
 
     # Where the worksheet is written. Default: output beside this script.
     [string] $OutputPath,
@@ -119,6 +128,14 @@ $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile
 if ($entryImport.ExitCode -ne 0) {
     Write-Host "  [!] $($entryImport.Message)" -ForegroundColor Red
     exit $entryImport.ExitCode
+}
+# The Exchange sign-in below (Connect-TPExchangeOnly) has no cloud parameter: it signs
+# in to the worldwide Exchange Online. A cloud whose Exchange is elsewhere is refused
+# here, before any sign-in, never scanned in the wrong cloud.
+$cloud = Get-TPCloudEnvironment -Name $Environment
+if ([string]$cloud.ExchangeEnvironmentName -ne 'O365Default') {
+    Write-Host "  [!] The distribution-list scan signs in to the worldwide Exchange Online only, and -Environment $($cloud.Name) is $($cloud.Label), whose Exchange Online is not the worldwide one. Nothing was run. Run the full assessment (Invoke-TPAssessment.ps1 -Environment $($cloud.Name)) for that tenant's Exchange settings." -ForegroundColor Red
+    exit 4
 }
 # The worksheet names members and settings; a folder that cannot hold owner-only files
 # (an exFAT or FAT32 drive, some shares) is refused before any sign-in.

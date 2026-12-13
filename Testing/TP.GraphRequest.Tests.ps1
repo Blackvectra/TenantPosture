@@ -16,6 +16,9 @@ Describe 'Invoke-TPGraphRequest' {
         $script:RepoRoot = if ($PSScriptRoot) {
             Split-Path -Parent $PSScriptRoot
         } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
     }
 
@@ -96,6 +99,8 @@ Describe 'Get-TPGraphAllPages' {
             Split-Path -Parent $PSScriptRoot
         } else { (Get-Location).Path }
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         $script:Pages   = @{}
         $script:Calls   = [System.Collections.Generic.List[string]]::new()
@@ -170,6 +175,8 @@ Describe 'Format-TPGraphError and the pagers on a failed request' {
             Split-Path -Parent $PSScriptRoot
         } else { (Get-Location).Path }
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         $script:Script = [System.Collections.Generic.List[object]]::new()   # one entry per call: an exception to throw, or a response
         $script:Calls  = 0
@@ -225,6 +232,8 @@ Describe 'Get-TPGraphErrorInfo' {
             Split-Path -Parent $PSScriptRoot
         } else { (Get-Location).Path }
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         function script:Rec([string] $Message, [string] $Details = '') {
             $er = [System.Management.Automation.ErrorRecord]::new([System.Exception]::new($Message), 'tp', 'NotSpecified', $null)
