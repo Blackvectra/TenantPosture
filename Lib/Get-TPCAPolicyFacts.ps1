@@ -126,6 +126,24 @@ function Get-TPCAGrantMfaRequirement {
     return 'NotRequired'
 }
 
+# The words a finding uses for policies the rule answered NotRead: which
+# policies, why (the strength's requirementsSatisfied was not returned) and
+# what to check. One sentence so every caller names the same cause.
+# -Offered words it for the part-way question ("asks for MFA").
+function Get-TPCAMfaNotReadText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object[]] $Policies, [switch] $Offered)
+    $named = @(@($Policies) | Where-Object { $null -ne $_ } | ForEach-Object {
+        $n = [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '')
+        $sn = [string](Get-TPNestedProperty -Object $_ -Path 'GrantControls.AuthStrengthName' -Default '')
+        "'$n'$(if ($sn) { " (authentication strength '$sn')" })"
+    })
+    $one = $named.Count -eq 1
+    $verb = if ($Offered) { if ($one) { 'asks for MFA' } else { 'ask for MFA' } } else { if ($one) { 'requires MFA' } else { 'require MFA' } }
+    "whether $($named -join ', ') $verb`: the requirementsSatisfied of $(if ($one) { 'its authentication strength' } else { 'their authentication strengths' }) was not returned, so whether $(if ($one) { 'it grants' } else { 'they grant' }) the MFA claim was not read. Check under Authentication methods > Authentication strengths in the Microsoft Entra admin center whether $(if ($one) { 'the strength allows' } else { 'each strength allows' }) only multifactor combinations; a results file written before the collector stored requirementsSatisfied lacks it, and a new assessment reads it."
+}
+
 function Test-TPCAAllUsers {
     [CmdletBinding()]
     [OutputType([bool])]

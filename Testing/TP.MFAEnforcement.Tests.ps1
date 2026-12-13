@@ -235,11 +235,11 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
             Test-TPControlAADMFA 3>$null | Out-Null
             @(Get-TPFindings | Where-Object ControlId -eq 'AAD-1.2')[0]
         }
-        function script:Set-RegisteredMembers {
+        function script:Set-RegisteredMembers([string[]] $Unregistered = @()) {
             Set-TPRawData -Key 'AAD-AuthPolicies' -Data (Bag @{ SecurityDefaults = @{ IsEnabled = $false } })
             $u = @(@{ Id = 'u-1'; UserPrincipalName = 'adele@contoso.com'; AccountEnabled = $true; UserType = 'Member' },
                    @{ Id = 'u-2'; UserPrincipalName = 'alex@contoso.com'; AccountEnabled = $true; UserType = 'Member' })
-            $reg = @($u | ForEach-Object { @{ UserPrincipalName = $_.UserPrincipalName; IsMfaRegistered = $true } })
+            $reg = @($u | ForEach-Object { @{ UserPrincipalName = $_.UserPrincipalName; IsMfaRegistered = ($_.UserPrincipalName -notin $Unregistered) } })
             Set-TPRawData -Key 'AAD-Users' -Data (Bag @{ Users = $u; MFARegistration = @{ RegistrationDetails = $reg }; SectionStatus = @{ MFARegistration = 'Collected' } })
         }
         # A stored policy for All users on All resources with the given grant.
@@ -249,10 +249,10 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
                                Applications = @{ Include = $Apps; Exclude = @(); UserActions = @() } }
                GrantControls = $GrantControls }
         }
-        function script:Aad12Stored([object[]] $Policies) {
+        function script:Aad12Stored([object[]] $Policies, [string[]] $Unregistered = @()) {
             Clear-TPState
             Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @($Policies) })
-            Set-RegisteredMembers
+            Set-RegisteredMembers -Unregistered $Unregistered
             Test-TPControlAADMFA 3>$null | Out-Null
             @(Get-TPFindings | Where-Object ControlId -eq 'AAD-1.2')[0]
         }
@@ -316,9 +316,31 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
 
         It 'a strength whose requirement was not returned is not assessed, never a Gap, and names the policy' {
             $f = Aad12Stored @(StoredPolicy 'strength-unread' (Grant -StrengthId $script:Custom).Policy.GrantControls)
-            $f.State | Should -Be 'NotApplicable' -Because "got: $($f.State): $($f.Detail)"
-            $f.Detail | Should -Match 'strength-unread'
+            $f.State | Should -Be 'NotApplicable' -Because "Satisfied is still possible: every member registered, the policy covers everyone (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match "Not assessed: whether 'strength-unread' requires MFA"
             $f.Detail | Should -Match 'requirementsSatisfied'
+            $f.Detail | Should -Match 'Authentication strengths' -Because 'the finding says where to check the strength'
+            $f.Detail | Should -Not -Match 'Re-run the assessment'
+        }
+        It 'an unread strength with a member not registered cannot be Satisfied: the registration shortfall is reported (Gap), the policy named' {
+            $f = Aad12Stored @(StoredPolicy 'strength-unread' (Grant -StrengthId $script:Custom).Policy.GrantControls) -Unregistered 'alex@contoso.com'
+            $f.State | Should -Be 'Gap' -Because "either reading of the strength leaves alex unregistered, and nothing else asks for MFA (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match 'Shortfall: 1 of 2 enabled member\(s\) have not registered'
+            $f.Detail | Should -Match "Not assessed: whether 'strength-unread' requires MFA"
+            $f.Detail | Should -Not -Match 'Verified: MFA is required' -Because 'the coverage hangs on the strength that was not read'
+        }
+        It 'the same, with MFA asked for part-way by another policy, is Partial' {
+            $f = Aad12Stored @((StoredPolicy 'strength-unread' (Grant -StrengthId $script:Custom).Policy.GrantControls),
+                               (StoredPolicy 'staged-mfa' (Grant -BuiltIn @('mfa')).Policy.GrantControls -State 'enabledForReportingButNotEnforced')) -Unregistered 'alex@contoso.com'
+            $f.State | Should -Be 'Partial' -Because "read either way the tenant is part-way (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match 'Verified: MFA is asked for part-way: staged-mfa \[report-only'
+            $f.Detail | Should -Match "Not assessed: whether 'strength-unread' requires MFA"
+        }
+        It 'with nothing else asking for MFA, an unread strength decides only Partial or Gap: the Gap is reported and the policy named' {
+            $f = Aad12Stored @(StoredPolicy 'staged-unread' (Grant -StrengthId $script:Custom).Policy.GrantControls -State 'enabledForReportingButNotEnforced')
+            $f.State | Should -Be 'Gap' -Because "no policy requires MFA of all users whatever the strength requires (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match 'Shortfall: No Conditional Access policy requires MFA for all users on all cloud apps'
+            $f.Detail | Should -Match "Not assessed: whether 'staged-unread' asks for MFA"
         }
         It 'a non-MFA strength in report-only is not "MFA requested": the tenant is a Gap, not Partial' {
             $f = Aad12Stored @(StoredPolicy 'staged-sf' (Grant -StrengthId $script:Custom -Requirement 'none').Policy.GrantControls -State 'enabledForReportingButNotEnforced')
