@@ -48,7 +48,9 @@ fill it:
 | Not checked by this tool: ... What you can do instead: ... | The tool does not read this; the client can check it another way. |
 
 Every section ends with one evidence line in four parts: **Based on** (the
-reads and their collection times), **Complete** (whether each read finished),
+reads and their collection times), **Complete** (whether each read finished:
+collected, partly read, truncated, failed, not collected for a read that did
+not run, or "completeness not recorded" when the results file does not say),
 **Not read** and **Declared** (anything a person declared rather than the tool
 read, with who and when). Appendix B is generated from these lines.
 

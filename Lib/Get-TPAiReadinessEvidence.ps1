@@ -61,7 +61,8 @@ function Get-TPAiReadinessEvidence {
         # Each read: @{ Label; CollectedAt } (CollectedAt an ISO 8601 string or '').
         [Parameter(Mandatory, ParameterSetName = 'Line')]
         [AllowEmptyCollection()] [object[]] $BasedOn,
-        # Each read: @{ Label; Status } with Status Collected / Partial / Truncated / Failed / NotRun / Unknown.
+        # Each read: @{ Label; Status } with Status Collected / Partial / Truncated / Failed / NotRun / Unknown
+        # (absent or any other value is Unknown).
         [Parameter(ParameterSetName = 'Line')]
         [AllowEmptyCollection()] [object[]] $Complete = @(),
         # What the section never checks, in catalog words.
@@ -204,8 +205,10 @@ function Get-TPAiReadinessEvidence {
         'SharePoint'             = 'SharePoint and OneDrive settings'
         'Teams'                  = 'Microsoft Teams settings'
     }
-    # The status of one read, as the Complete part prints it.
-    $statusWords = [ordered]@{ Collected = 'Collected'; Partial = 'Partly read'; Truncated = 'Truncated'; Failed = 'Failed'; NotRun = 'Not run'; Unknown = 'Completeness not recorded' }
+    # The status of one read, as the Complete part prints it. NotRun is never
+    # printed as "Not run": a client sees a read that did not run as not
+    # collected (GLOSSARY.md, "Not run").
+    $statusWords = [ordered]@{ Collected = 'Collected'; Partial = 'Partly read'; Truncated = 'Truncated'; Failed = 'Failed'; NotRun = 'Not collected'; Unknown = 'Completeness not recorded' }
 
     switch ($PSCmdlet.ParameterSetName) {
         'Vocabulary' {
@@ -263,8 +266,10 @@ function Get-TPAiReadinessEvidence {
                 [ordered]@{ Label = [string](Get-TPObjectField -Item $r -Key 'Label' -Default ''); CollectedAt = $when }
             })
             $comp = @(foreach ($r in @($Complete | Where-Object { $null -ne $_ })) {
-                $st = [string](Get-TPObjectField -Item $r -Key 'Status' -Default 'NotRun')
-                if (-not $statusWords.Contains($st)) { $st = 'NotRun' }
+                # An absent or unrecognized status is not known to be anything
+                # (principle 2): Unknown, never a guessed NotRun.
+                $st = [string](Get-TPObjectField -Item $r -Key 'Status' -Default 'Unknown')
+                if (-not $statusWords.Contains($st)) { $st = 'Unknown' }
                 [ordered]@{ Label = [string](Get-TPObjectField -Item $r -Key 'Label' -Default ''); Status = $st; Display = [string]$statusWords[$st] }
             })
             $notReadList = @($NotRead | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { ([string]$_).Trim() })

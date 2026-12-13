@@ -1208,6 +1208,13 @@ Describe 'AI readiness review: reason codes and gap phrases' {
         { & $script:Ev @{ Gap = 'NotChecked'; Subject = 'x' } } | Should -Throw '*names what the client can do*'
         (& $script:Ev @{ Gap = 'NotChecked'; Subject = 'Adoption'; Fix = 'read the usage report' }).Text | Should -Be 'Not checked by this tool: Adoption. What you can do instead: read the usage report.'
     }
+    It 'the evidence line says "Not collected" for a read that did not run and "Completeness not recorded" for a status it does not know' {
+        # GLOSSARY "Not run": not a reason a client sees directly; it surfaces as not collected.
+        $line = & $script:Ev @{ BasedOn = @(); Complete = @(@{ Label = 'a read' }, @{ Label = 'b read'; Status = 'Bogus' }, @{ Label = 'c read'; Status = 'NotRun' }) }
+        @($line.Complete | ForEach-Object { $_.Status }) | Should -Be @('Unknown', 'Unknown', 'NotRun') -Because 'an absent or unknown status is not known to be NotRun'
+        @($line.Complete | ForEach-Object { $_.Display }) | Should -Be @('Completeness not recorded', 'Completeness not recorded', 'Not collected')
+        $line.Text | Should -Not -Match 'Not run'
+    }
     It '"Not licensed" appears only when licensing was read and the license is absent' {
         $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results (New-TPAiReadinessFixture -RepoRoot $script:RepoRoot) -Directory (Join-Path $script:Tmp 'fx-gap') -Name 'lic-results.json')
         $tc = @($m.Sections | Where-Object Id -eq 'tenant-controls')[0]
@@ -1356,6 +1363,20 @@ Describe 'AI readiness review: the page' {
     }
     It 'names no account until Appendix A lists them' {
         $script:PHtml | Should -Not -Match '@contoso\.com'
+    }
+    It 'prints the glossary words for a read that did not run, never the internal status name' {
+        $script:PHtml | Should -Match 'SharePoint and OneDrive settings Not collected' -Because 'the fixture skipped SharePoint'
+        $script:PHtml | Should -Not -Match '\bNot run\b'
+        $script:PHtml | Should -Not -Match '\bNotRun\b|\bNotRecorded\b'
+    }
+    It 'an environment list with no recorded status says so in words, not with a status code' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SectionStatus @{ 'CopilotStudio' = @{ Environments = 'Unrecognized' } }
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory (Join-Path $script:Tmp 'fx-page') -Name 'cs-norecord-results.json')
+        $s7 = @($m.Sections | Where-Object Id -eq 'agents')[0]
+        $s7.Content.CopilotStudio.ListStatus | Should -Be 'NotRecorded'
+        $html = Get-Content -LiteralPath (Publish-TPAiReadinessReview -Model $m -OutputPath (Join-Path $script:Tmp 'page-cs-norecord.html')).Html -Raw
+        $html | Should -Match 'Environment list: Completeness not recorded\.'
+        $html | Should -Not -Match '\bNotRecorded\b'
     }
 }
 

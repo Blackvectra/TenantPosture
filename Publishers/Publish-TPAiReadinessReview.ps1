@@ -173,11 +173,15 @@ function Publish-TPAiReadinessReview {
             'agents' {
                 if ($s.Assessed) {
                     $cs = $c.CopilotStudio
+                    # The list status in the evidence line's words, never a status
+                    # code: NotRecorded (an older file) reads as not recorded.
+                    $statusWords = (Get-TPAiReadinessEvidence).StatusWords
+                    $listWord = [string]$(if ($statusWords.Contains([string]$cs.ListStatus)) { $statusWords[[string]$cs.ListStatus] } else { $statusWords['Unknown'] })
                     $body += '<p class="tp-small">' + (Esc $cs.Summary) + '</p>'
                     $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Measurement</th><th class="tp-num">Value</th><th>Status</th></tr></thead><tbody>'
                     $body += & $countRow $cs.Agents
                     $body += & $countRow $cs.ManagedAgents
-                    $body += '<tr><td>Environments listed<div class="tp-small tp-muted">' + (Esc "Environment list: $($cs.ListStatus). Dataverse environments: $($cs.DataverseEnvironments).") + '</div></td><td class="tp-num">' + (Esc $cs.EnvironmentsListed) + '</td><td>' + (& $pill $(if ($cs.ListStatus -eq 'Collected') { 'Good' } else { 'Neutral' }) $cs.ListStatus) + '</td></tr>'
+                    $body += '<tr><td>Environments listed<div class="tp-small tp-muted">' + (Esc "Environment list: $listWord. Dataverse environments: $($cs.DataverseEnvironments).") + '</div></td><td class="tp-num">' + (Esc $cs.EnvironmentsListed) + '</td><td>' + (& $pill $(if ($cs.ListStatus -eq 'Collected') { 'Good' } else { 'Neutral' }) $listWord) + '</td></tr>'
                     $whole = ($cs.EnvironmentsTruncated -eq 0 -and $cs.EnvironmentsNotRead -eq 0)
                     $body += '<tr><td>Environments read in full / in part / not at all</td><td class="tp-num">' + (Esc "$($cs.EnvironmentsRead) / $($cs.EnvironmentsTruncated) / $($cs.EnvironmentsNotRead)") + '</td><td>' + (& $pill $(if ($whole) { 'Good' } else { 'Warn' }) $(if ($whole) { 'Complete' } else { 'Partial' })) + '</td></tr>'
                     $body += '</tbody></table></div>'
