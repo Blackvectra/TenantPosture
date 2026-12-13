@@ -129,6 +129,41 @@ Describe 'Report framework default' {
         }
     }
 
+    It 'each framework card names the edition Config/frameworks.json encodes' {
+        # The SCuBA card named ScubaGear v1.7.1 while the catalog and its ID
+        # list are 2.0.0 (Blackvectra/TenantPosture#412). A card must name the
+        # edition the citations were written against.
+        $defs = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/frameworks.json') -Raw -Encoding utf8 | ConvertFrom-Json).frameworks)
+        Clear-TPState
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("fwcard-" + [Guid]::NewGuid().ToString('N').Substring(0,8))
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        try {
+            foreach ($c in (Get-TPControlDefinitions)) {
+                Add-TPFinding -ControlId $c.ControlId -State 'Satisfied' -Severity $c.Severity `
+                    -Category $c.Category -Title $c.Title -Detail 'synthetic' `
+                    -FrameworkIds (Get-TPFrameworkCitations -ControlId $c.ControlId)
+            }
+            $meta = @{ TenantDomain='contoso.onmicrosoft.com'; TenantId='0'; Operator='a@b.com'
+                       AssessmentDate='August 26, 2026'; AssessmentTime='2026-08-26T00:00:00Z'
+                       ToolVersion='4.12.1'; QuickScan=$false }
+            $conn = @{ Graph=$true; EXO=$true; IPPSSession=$true; Teams=$true; SharePoint=$true }
+            $out = Join-Path $tmp 'cards.html'
+            Publish-TPAssessmentHTML -Metadata $meta -Findings (Get-TPFindings) -Connections $conn `
+                -OutputPath $out -Frameworks @('CIS','SCuBA','NIST','CMMC')
+            $html = Get-Content -LiteralPath $out -Raw
+            foreach ($fw in 'CIS','SCuBA','NIST','CMMC') {
+                $m = [regex]::Match($html, "<div class='fw-hd'[^>]*>$fw</div>.*?<div class='fw-name'>([^<]*)</div>")
+                $m.Success | Should -BeTrue -Because "the $fw card must render"
+                $version = [string]($defs | Where-Object { $_.Id -eq $fw }).Version
+                $version | Should -Not -BeNullOrEmpty
+                $m.Groups[1].Value | Should -BeLike "*$version*" -Because "the $fw card must name edition $version"
+            }
+        } finally {
+            Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            Clear-TPState
+        }
+    }
+
     It 'every control still carries every framework citation' {
         # A "NIST focus" that stripped the other citations from controls.json
         # would make the default irreversible. This is the guard against that.

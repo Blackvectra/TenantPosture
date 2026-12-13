@@ -23,9 +23,14 @@
 #          -Workload           optional ControlId prefix filter (e.g. 'AAD').
 #                              Matches "$Workload-*" via the standard
 #                              ControlId-prefix convention.
-#          -FrameworkId        optional FrameworkIds prefix filter (e.g. 'CIS').
-#                              Matches via regex "^$FrameworkId" against each
-#                              entry in the finding's FrameworkIds collection.
+#          -FrameworkId        optional citation filter (e.g. 'CIS').
+#                              A finding counts when one of its FrameworkIds
+#                              is "<FrameworkId>:<id>" (the Key:value shape of
+#                              Get-TPFrameworkCitations). The colon is part of
+#                              the match: 'CIS' and 'CISControls' share a
+#                              prefix and are different frameworks. The XLSX
+#                              matrix (Publish-TPComplianceMatrix) applies the
+#                              same rule in Python (startswith(fw + ':')).
 #                              Findings without FrameworkIds are excluded when
 #                              this filter is active.
 #          -ErrorHandling      'Exclude' (default) drops Error findings from
@@ -97,7 +102,9 @@ function Get-TPCoverageScore {
             # future caller wiring this from operator input or a
             # controls.json field silently change matching semantics via
             # regex metacharacters (. + * [). Defense in depth.
-            $fwPattern = '^' + [regex]::Escape($FrameworkId)
+            # The trailing colon keeps 'CIS' from matching 'CISControls:'
+            # citations (Blackvectra/TenantPosture#411).
+            $fwPattern = '^' + [regex]::Escape($FrameworkId) + ':'
             if (-not $fwIds) { continue }
             $match = $false
             foreach ($id in @($fwIds)) {
