@@ -59,6 +59,8 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $repoRoot 'TenantPosture.psm1') -Force -WarningAction SilentlyContinue
+# Test-TPFieldPresent is not exported; the contract check below needs it.
+. (Join-Path $repoRoot 'Lib' 'Get-TPObjectField.ps1')
 
 # Absolute paths from here on. The hardened file writer uses .NET, which
 # resolves a relative path against the PROCESS working directory
@@ -143,10 +145,10 @@ foreach ($r in $asRun.Controls) {
     $fDetail = if ($fl.Count -gt 0) { [string](Get-TPObjectField -Item $fl[0] -Key 'Detail' -Default '') } else { '' }
     $keys = @((Get-TPBaselineDefinition).Controls[$cid].RawDataKeys)
     $collectors = @(foreach ($k in $keys) {
-        $entry = if ($raw -is [System.Collections.IDictionary] -and $raw.Contains($k)) { $raw[$k] } else { $null }
+        $entry = Get-TPObjectField -Item $raw -Key $k -Default $null
         $ok = if ($null -ne $entry) { Get-TPObjectField -Item $entry -Key 'Success' -Default $null } else { $null }
         $at = if ($null -ne $entry) { [string](Get-TPObjectField -Item $entry -Key 'CollectedAt' -Default '') } else { '' }
-        $cv = if ($cov.Contains($k)) { [string]$cov[$k].Status } else { '' }
+        $cv = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $cov -Key $k -Default $null) -Key 'Status' -Default '')
         "$k=$(if ($null -eq $entry) { 'absent' } elseif ($null -eq $ok) { 'no Success field' } elseif ($ok) { 'ok' } else { 'FAILED' })$(if ($cv) { "/cov:$cv" })$(if ($at) { " @$at" })"
     })
     $anyCollectorFailed = @($collectors | Where-Object { $_ -match '=FAILED|=absent|cov:(Failed|Skipped|NotCollected)' }).Count -gt 0
@@ -154,7 +156,7 @@ foreach ($r in $asRun.Controls) {
     # evaluator that did not consult SectionStatus then scores an empty list
     # as clean (EXO-2.6 on the first Exchange-connected run).
     $failedSections = @(foreach ($k in $keys) {
-        $entry = if ($raw -is [System.Collections.IDictionary] -and $raw.Contains($k)) { $raw[$k] } else { $null }
+        $entry = Get-TPObjectField -Item $raw -Key $k -Default $null
         $ss = if ($null -ne $entry) { Get-TPNestedProperty -Object $entry -Path 'Data.SectionStatus' -Default $null } else { $null }
         if ($ss -is [System.Collections.IDictionary]) { foreach ($name in @($ss.Keys)) { if ([string]$ss[$name] -eq 'Failed') { "$k/$name" } } }
         elseif ($null -ne $ss) { foreach ($p in $ss.PSObject.Properties) { if ([string]$p.Value -eq 'Failed') { "$k/$($p.Name)" } } }
@@ -232,7 +234,7 @@ else {
     $sample = @(Get-TPObjectField -Item $embedded -Key 'Controls' -Default @())
     $contractNotes.Add("BaselineCompliance present: version $(Get-TPObjectField -Item $embedded -Key 'BaselineVersion' -Default '?'), tier $(Get-TPObjectField -Item $embedded -Key 'TargetTier' -Default '?'), $($sample.Count) control rows.")
     if ($sample.Count -gt 0) {
-        $missing = @($expectedFields | Where-Object { $null -eq (Get-TPObjectField -Item $sample[0] -Key $_ -Default $null) -and -not ($sample[0] -is [System.Collections.IDictionary] -and $sample[0].Contains($_)) })
+        $missing = @($expectedFields | Where-Object { -not (Test-TPFieldPresent -Item $sample[0] -Key $_) })
         if ($missing.Count -gt 0) { $contractNotes.Add("Control rows lack fields: $($missing -join ', ').") } else { $contractNotes.Add('Every contract field is present on the control rows.') }
         $emptyTs = @($sample | Where-Object { -not [string](Get-TPObjectField -Item $_ -Key 'EvidenceTimestamp' -Default '') -and [string](Get-TPObjectField -Item $_ -Key 'ObservedState' -Default '') -ne 'NotVerified' }).Count
         if ($emptyTs -gt 0) { $contractNotes.Add("$emptyTs verified rows carry no EvidenceTimestamp (a consumer cannot age them).") }

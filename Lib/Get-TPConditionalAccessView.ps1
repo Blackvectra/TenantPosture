@@ -391,8 +391,7 @@ function Get-TPConditionalAccessView {
     }
 
     $rd = if ($null -ne $RawData) { $RawData } elseif (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) { Get-TPRawData } else { $null }
-    $ca = if ($rd -and $rd -is [System.Collections.IDictionary] -and $rd.Contains('AAD-CAPolicies')) { $rd['AAD-CAPolicies'] }
-          elseif ($rd -and (Get-TPObjectField -Item $rd -Key 'AAD-CAPolicies' -Default $null)) { Get-TPObjectField -Item $rd -Key 'AAD-CAPolicies' -Default $null }
+    $ca = if ($rd -and (Test-TPFieldPresent -Item $rd -Key 'AAD-CAPolicies')) { Get-TPObjectField -Item $rd -Key 'AAD-CAPolicies' -Default $null }
           elseif ($null -eq $RawData -and (Get-Command Get-TPRawData -ErrorAction SilentlyContinue)) { Get-TPRawData -Key 'AAD-CAPolicies' }
           else { $null }
 
