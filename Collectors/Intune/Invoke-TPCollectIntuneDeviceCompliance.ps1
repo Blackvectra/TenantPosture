@@ -534,13 +534,15 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-CleanupRules' -Message $_.Exception.Message }
         }
         try {
-            # Graph returns mobileDeviceManagementAuthority only from the one
-            # organization read with $select: the list and the single read
-            # without $select answer without it in v1.0 and beta (live probe,
-            # 2026-12-12), and $select on the list is refused with HTTP 400
-            # (2026-10-30 live run). So: the list (no $select) for the id, then
-            # organization/{id} with $select, v1.0 first, then beta. An answer
-            # without the property stays Failed, never a value.
+            # What was observed, no more: on a read-only probe of one tenant
+            # (2026-12-12) mobileDeviceManagementAuthority came back only from
+            # v1.0 organization/{id}?$select=id,mobileDeviceManagementAuthority;
+            # the list and organization/{id} without $select answered without
+            # it, in v1.0 and beta. On the 2026-10-30 live run the beta list
+            # with $select=id,mobileDeviceManagementAuthority answered HTTP 400.
+            # So: the list for the id, then that one organization with $select,
+            # v1.0 first, then beta. An answer without the property stays
+            # Failed, never a value.
             # Each read that runs adds what it answered to $tried, so the reason
             # names only the reads that ran, and a failed v1.0 read still lets
             # beta answer. Errors are kept as Format-TPGraphError text (status
