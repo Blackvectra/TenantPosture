@@ -116,3 +116,7 @@ _Avoid_: history, issue log, database
 **Fingerprint**:
 The identity of one kind of problem a run met (a read that failed, a section left partial, a run that stopped), named so that the same problem in different runs counts as one entry in the run ledger.
 _Avoid_: error ID, signature, hash
+
+**Proposal**:
+AI commentary about one fingerprint: the likely cause, from a closed list, a hypothesis and the next check that would confirm it, citing the fingerprint and run events it relies on. It is kept in the run ledger until the operator accepts or rejects it, and it never changes a verdict or the code.
+_Avoid_: fix, recommendation (that reads as advice to a client), finding (that is a verdict)

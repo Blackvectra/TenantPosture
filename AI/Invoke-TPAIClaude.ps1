@@ -101,22 +101,37 @@ function Get-TPAIResponseSchema {
 }
 
 function New-TPAIRequestBody {
+    <#
+    .SYNOPSIS
+        The one request shape every AI pass sends: model, output cap, a fixed
+        system prompt, effort and a JSON-schema output format, and the data in
+        one user message between tags. The commentary categories use the
+        defaults; the run-ledger proposal pass (AI/ConvertTo-TPAIProposalPayload.ps1)
+        passes its own -System, -Schema, -Instruction and -DataTag.
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Config,
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Payload,
-        [Parameter(Mandatory)] [string[]] $Categories
+        [Parameter(Mandatory)] [string[]] $Categories,
+        [string] $System = '',
+        [System.Collections.IDictionary] $Schema = $null,
+        [string] $Instruction = '',
+        [ValidatePattern('\A[a-z_]{1,40}\z')] [string] $DataTag = 'assessment_data'
     )
+    if (-not $System) { $System = Get-TPAISystemPrompt -Categories $Categories }
+    if ($null -eq $Schema) { $Schema = Get-TPAIResponseSchema -Categories $Categories }
+    if (-not $Instruction) { $Instruction = "Write commentary for categories: $($Categories -join ', ')." }
     $data = ConvertTo-Json -InputObject $Payload -Depth 12 -Compress
     $body = [ordered]@{
         model         = $Config.Model
         max_tokens    = $Config.MaxOutputTokens
-        system        = (Get-TPAISystemPrompt -Categories $Categories)
+        system        = $System
         output_config = [ordered]@{
             effort = $Config.Effort
-            format = [ordered]@{ type = 'json_schema'; schema = (Get-TPAIResponseSchema -Categories $Categories) }
+            format = [ordered]@{ type = 'json_schema'; schema = $Schema }
         }
-        messages      = @([ordered]@{ role = 'user'; content = "Write commentary for categories: $($Categories -join ', ').`n<assessment_data>`n$data`n</assessment_data>" })
+        messages      = @([ordered]@{ role = 'user'; content = "$Instruction`n<$DataTag>`n$data`n</$DataTag>" })
     }
     if ($Config.UseRefusalFallback) { $body.fallbacks = 'default' }
     return $body
