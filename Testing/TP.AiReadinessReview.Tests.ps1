@@ -10,8 +10,9 @@
 #     are errors, never dropped
 #   - every catalog control lands in exactly one group; PPL-3.3 is only ever
 #     an observation; a control with no finding is named as such
-#   - a partial, quick or incident-response file is refused (model and script)
-#     while a full run with failed reads is rendered with its gaps visible
+#   - a partial run that does not cover the review, a quick scan and an
+#     incident-response file are refused (model and script), while a full run
+#     with failed reads is rendered with its gaps visible
 #   - counts: collected zero, complete count, lower bound, not established and
 #     not read are five different renderings; missing inventory never reads
 #     as zero; the Copilot Studio contract (list status, truncation, cap)
@@ -375,7 +376,7 @@ Describe 'AI readiness review model: placement' {
         $script:M.Counts.Verified | Should -Be 28
         $script:M.EvidenceGaps.NotCollected | Should -Be 6
     }
-    It 'refuses a partial run, a quick scan and an incident-response file with a reason' {
+    It 'refuses a partial run that does not cover the review, a quick scan and an incident-response file with a reason' {
         foreach ($meta in @(
             @{ TenantDomain = 'x.com'; ControlSelection = @{ Partial = $true; SelectedCount = 1; TotalControls = 253 } },
             @{ TenantDomain = 'x.com'; QuickScan = $true })) {
@@ -778,7 +779,7 @@ Describe 'AI readiness review model: the standalone script' {
         $r.Log | Should -Match 'connected to nothing and did not modify the results file'
         (& $script:Hash $script:MainPath) | Should -Be $script:MainHashBefore
     }
-    It 'refuses a partial run (exit 4) and writes nothing' {
+    It 'refuses a partial run that does not cover the review (exit 4) and writes nothing' {
         $meta = & $script:FullMeta
         $meta.ControlSelection = @{ Partial = $true; SelectedCount = 3; TotalControls = 253; SelectedControlIds = @('SPO-1.1') }
         $p = & $script:WriteRun (& $script:NewRun $meta (& $script:MainFindings) (& $script:MainCopilotData) (& $script:MainStudioData) $script:Skus) 'partial-results.json'
@@ -1051,8 +1052,8 @@ Describe 'AI readiness review: accepted and refused runs' {
         $f.Available | Should -BeTrue -Because $f.Note
     }
     It 'refuses an oversized or non-results file with a fixed sentence' {
-        $notJson = Join-Path $script:Tmp 'not-json-results.json'; Set-Content -LiteralPath $notJson -Value 'not json {'
-        $array = Join-Path $script:Tmp 'array-results.json'; Set-Content -LiteralPath $array -Value '[1,2,3]'
+        $notJson = Join-Path $script:Tmp 'not-json-results.json'; Set-Content -LiteralPath $notJson -Value 'not json {' -Encoding utf8
+        $array = Join-Path $script:Tmp 'array-results.json'; Set-Content -LiteralPath $array -Value '[1,2,3]' -Encoding utf8
         foreach ($p in $notJson, $array) {
             $m = Get-TPAiReadinessReview -ResultsPath $p
             $m.Refused | Should -BeTrue

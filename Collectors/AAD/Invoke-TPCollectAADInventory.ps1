@@ -293,7 +293,7 @@ function Invoke-TPCollectAADInventory {
                 -ErrorAction Stop
             $latest = @($ss.value ?? @()) | Select-Object -First 1
             if ($latest) {
-                $result.Data.SecureScore = @{
+                $result.Data.SecureScore = [ordered]@{
                     CurrentScore   = [double]($latest.currentScore ?? 0)
                     MaxScore       = [double](Get-TPObjectField -Item $latest -Key 'maxScore' -Default 0)
                     Percentage     = if ($latest.maxScore -gt 0) { [int](($latest.currentScore / $latest.maxScore) * 100) } else { 0 }
@@ -304,7 +304,7 @@ function Invoke-TPCollectAADInventory {
                     # instead of an arbitrary threshold. Field names per the
                     # secureScore / averageComparativeScore Graph resource types.
                     AverageComparativeScores = @(($latest.averageComparativeScores ?? @()) | ForEach-Object {
-                        @{
+                        [ordered]@{
                             Basis        = [string]($_.basis ?? '')
                             AverageScore = [double]($_.averageScore ?? 0)
                         }
@@ -318,7 +318,7 @@ function Invoke-TPCollectAADInventory {
                     # incomplete.
                     ControlScoresComplete = ($null -ne (Get-TPObjectField -Item $latest -Key 'controlScores' -Default $null))
                     ControlScores  = @(@(Get-TPObjectField -Item $latest -Key 'controlScores' -Default @()) | Where-Object { $null -ne $_ } | ForEach-Object {
-                        @{
+                        [ordered]@{
                             ControlName  = [string]$_.controlName
                             Score        = [double]($_.score ?? 0)
                             # v4.6.4 EMERGENCY FIX (Critical #2): previously this

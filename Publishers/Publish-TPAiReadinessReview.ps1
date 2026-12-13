@@ -54,7 +54,7 @@ function Publish-TPAiReadinessReview {
     if ((Get-TPObjectField -Item $Model -Key 'Available' -Default $false) -ne $true) {
         throw "AI readiness review not generated: $([string](Get-TPObjectField -Item $Model -Key 'Note' -Default 'not available'))"
     }
-    function Esc { param([object] $value) ConvertTo-TPHtmlSafe $value }
+    function Esc { [CmdletBinding()] param([object] $value) ConvertTo-TPHtmlSafe $value }
 
     if (-not $PSBoundParameters.ContainsKey('Brand')) {
         $Brand = if ((Get-Variable -Name TPBrand -Scope Script -ErrorAction SilentlyContinue)) { $script:TPBrand } else { $null }
