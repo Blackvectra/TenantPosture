@@ -470,8 +470,8 @@ function Publish-TPAssessmentHTML {
     $hdrFw = [System.Collections.Generic.List[string]]::new()
     foreach ($fw in $fwShow) { $hdrFw.Add([string]$fwMeta[$fw].Full) }
     if ($showE8) {
-        $e8Def  = @(Get-TPFrameworkDefinitions) | Where-Object { $_.Id -eq 'EssentialEight' } | Select-Object -First 1
-        $e8Name = if ($e8Def) { [string]$e8Def.FullName } else { '' }
+        $e8Def  = @(Get-TPFrameworkDefinitions) | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') -eq 'EssentialEight' } | Select-Object -First 1
+        $e8Name = if ($e8Def) { [string](Get-TPObjectField -Item $e8Def -Key 'FullName' -Default '') } else { '' }
         if ([string]::IsNullOrWhiteSpace($e8Name)) {
             Write-Warning 'Publish-TPAssessmentHTML: Config/frameworks.json gives no name for EssentialEight; the report header shows its Id instead.'
             $e8Name = 'EssentialEight'

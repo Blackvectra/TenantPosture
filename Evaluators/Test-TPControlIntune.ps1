@@ -323,8 +323,6 @@ function Test-TPControlIntune {
     }
 }
 
-# Policies that are assigned to someone. IsAssigned $false is an unassigned
-# draft; $null (not reported, e.g. replayed older results) is kept.
 # Enrolled devices of a platform, from the managed-device inventory. $null
 # when the inventory was not read (unknown is not zero). Microsoft's
 # operatingSystem values: Windows, iOS, iPadOS, Android, AndroidEnterprise,
@@ -390,6 +388,9 @@ function Get-TPComplianceActionVerdict {
     return @{ Acting = @($acting.ToArray()); Lacking = @($lacking.ToArray()); Unread = @($unread.ToArray()) }
 }
 
+# Policies that are assigned to someone. IsAssigned $false is an unassigned
+# draft; $null (not reported, e.g. replayed older results) is kept (a known
+# limit: a pass resting on such a policy is not yet set aside as not assessed).
 function Select-TPAssignedPolicies {
     [CmdletBinding()]
     param([AllowNull()] [object[]] $Policies)
