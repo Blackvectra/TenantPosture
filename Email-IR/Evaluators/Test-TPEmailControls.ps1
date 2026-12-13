@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPEmailControls.ps1  (v4.12.0)
 #

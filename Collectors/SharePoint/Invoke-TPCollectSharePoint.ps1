@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectSharePoint.ps1
 # Collects SharePoint Online tenant configuration via Graph API.
@@ -145,6 +145,11 @@ function Invoke-TPCollectSharePoint {
                         # SPO-1.2 / SPO-1.5. Read through Get-TPObjectField: absent
                         # means "not read" ($null), never a default verdict.
                         DefaultSharingLinkType            = [string](Get-TPObjectField -Item $t -Key 'DefaultSharingLinkType' -Default '')
+                        # SPO-1.2: Set-SPOTenant documents these two as replacing
+                        # DefaultSharingLinkType for SharePoint sites and OneDrive
+                        # (Anyone / Organization / SpecificPeople / Uninitialized).
+                        CoreDefaultShareLinkScope         = (& $shellStr 'CoreDefaultShareLinkScope')
+                        OneDriveDefaultShareLinkScope     = (& $shellStr 'OneDriveDefaultShareLinkScope')
                         ConditionalAccessPolicy           = [string](Get-TPObjectField -Item $t -Key 'ConditionalAccessPolicy' -Default '')
                         EnableAutoExpirationVersionTrim   = (& $shellBool 'EnableAutoExpirationVersionTrim')
                         MajorVersionLimit                 = (& $shellInt 'MajorVersionLimit')

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -353,7 +353,7 @@ Describe 'Control selection (-ControlId / -ExcludeControlId)' {
                         @{ ControlId = 'AAD-1.2'; State = 'Gap'; Severity = 'High'; Title = 'two' }
                         @{ ControlId = 'EXO-1.6'; State = 'Satisfied'; Severity = 'High'; Title = 'three' })
                     RawData = @{
-                        'AAD-CAPolicies' = @{ Success = $true; Data = @{ CAPolicies = @(@{ Id = 'p1'; DisplayName = 'Require MFA'; State = 'enabled' }) } }
+                        'AAD-CAPolicies' = @{ Success = $true; Data = @{ Policies = @(@{ Id = 'p1'; DisplayName = 'Require MFA'; State = 'enabled' }) } }
                     }
                 }
                 $basePath = Join-Path $dir 'base.json'

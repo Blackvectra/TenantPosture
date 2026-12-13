@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.ObjectField.Tests.ps1
 #
@@ -112,6 +112,49 @@ Describe 'Get-TPObjectField' {
             { Get-TPObjectField -Item $p -Key 'Missing' } | Should -Not -Throw
         }
     }
+
+    # -NoEnumerate replaced the AI payload's Get-TPAIFieldValue and the MCP
+    # server's Get-TPMcpField, which returned a field whole: an empty or
+    # one-element array stays an array (FrameworkIds of one citation became a
+    # string through the pipeline). Absent and null are $null, as before.
+    Context '-NoEnumerate returns a found value as stored, in every shape' {
+        BeforeAll {
+            function script:Shaped([string] $Kind, [System.Collections.IDictionary] $Fields) {
+                switch ($Kind) {
+                    'Hashtable' { $o = @{}; foreach ($k in $Fields.Keys) { $o[$k] = $Fields[$k] }; return $o }
+                    'PSCustomObject' { return [pscustomobject]$Fields }
+                    'GenericDictionary' { $o = [System.Collections.Generic.Dictionary[string, object]]::new(); foreach ($k in $Fields.Keys) { $o[$k] = $Fields[$k] }; return $o }
+                }
+            }
+        }
+        It 'keeps a one-element array an array (<Kind>)' -TestCases @(@{ Kind = 'Hashtable' }, @{ Kind = 'PSCustomObject' }, @{ Kind = 'GenericDictionary' }) {
+            param($Kind)
+            $v = Get-TPObjectField -NoEnumerate -Item (Shaped $Kind ([ordered]@{ A = @('only') })) -Key 'A'
+            $v -is [array] | Should -BeTrue
+            $v.Count | Should -Be 1
+            $v[0] | Should -Be 'only'
+        }
+        It 'keeps an empty array an empty array, not $null (<Kind>)' -TestCases @(@{ Kind = 'Hashtable' }, @{ Kind = 'PSCustomObject' }, @{ Kind = 'GenericDictionary' }) {
+            param($Kind)
+            $v = Get-TPObjectField -NoEnumerate -Item (Shaped $Kind ([ordered]@{ A = @() })) -Key 'A'
+            $null -eq $v | Should -BeFalse
+            $v.Count | Should -Be 0
+        }
+        It 'returns a scalar, a present $null and an absent field as before (<Kind>)' -TestCases @(@{ Kind = 'Hashtable' }, @{ Kind = 'PSCustomObject' }, @{ Kind = 'GenericDictionary' }) {
+            param($Kind)
+            $item = Shaped $Kind ([ordered]@{ S = 'x'; N = $null })
+            Get-TPObjectField -NoEnumerate -Item $item -Key 'S' | Should -Be 'x'
+            $null -eq (Get-TPObjectField -NoEnumerate -Item $item -Key 'N') | Should -BeTrue
+            $null -eq (Get-TPObjectField -NoEnumerate -Item $item -Key 'Missing') | Should -BeTrue
+        }
+        It 'returns $null for a $null item' {
+            $null -eq (Get-TPObjectField -NoEnumerate -Item $null -Key 'A') | Should -BeTrue
+        }
+        It 'leaves the default behavior unchanged: without the switch a one-element array unrolls and an empty one reads as $null' {
+            Get-TPObjectField -Item @{ A = @('only') } -Key 'A' | Should -BeExactly 'only'
+            $null -eq (Get-TPObjectField -Item @{ A = @() } -Key 'A') | Should -BeTrue
+        }
+    }
 }
 
 # One definition of "is this field present" (CLAUDE.md principle 10):
@@ -123,9 +166,12 @@ Describe 'Get-TPObjectField' {
 # keeps new ones out.
 #
 # The detector parses each script and flags the smallest if statement or
-# -and/-or expression that tests IDictionary, calls .Contains( and reads
-# PSObject.Properties[ anywhere inside it, so a copy is caught on one line, on
-# an if/elseif pair or spread over a block. A known site is listed below by
+# -and/-or expression in which a value is tested as IDictionary and
+# .Contains( is called on that same value (directly or through an inline
+# [IDictionary] cast), so a copy is caught on one line, on an if/elseif pair
+# or spread over a block, with or without the PSObject.Properties[ half: the
+# single-line form "$x -is [IDictionary] -and $x.Contains($k)" reads one shape
+# and threw on a generic Dictionary just the same. A known site is listed below by
 # file and the argument of its first Contains call (line numbers move), with
 # how many times it appears and why it is not folded. The test fails on any
 # site not listed, on more occurrences than listed, and on a listed site that
@@ -138,48 +184,90 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
         $script:Known = @{
             "Lib/Add-TPFinding.ps1|`$segment"             = @{ Count = 1; Reason = 'Get-TPNestedProperty: the one definition of the dotted-path reader, a sibling of Get-TPObjectField (it returns the default on a failed read, which Test-TPFieldPresent does not).' }
             "Lib/Test-TPSectionCollected.ps1|`$Section"   = @{ Count = 1; Reason = 'Test-TPSectionCollected: the one definition of "this section was read" (present and not $null). Get-TPRuleList would answer it but copies the whole section list on every call, and this runs once per section per evaluator.' }
+            "Lib/Get-TPAppPermissionList.ps1|`$k"         = @{ Count = 1; Reason = 'Select-TPFirstPartyServicePrincipal: both onboarding scripts (Onboard/) dot-source this file on its own, outside the module and without Lib/Get-TPObjectField.ps1. Its inputs are Graph service-principal objects.' }
+            "Lib/Get-TPRemediationRoadmap.ps1|`$key"      = @{ Count = 1; Reason = 'The fallback taken only when Get-TPObjectField is not loaded (the file is dot-sourced alone); with the helper loaded, the shared reader answers.' }
+            "TenantPosture.psm1|'ProfileName'"           = @{ Count = 1; Reason = 'The brand ProfileName default runs in the loader before Lib/ is dot-sourced, so Test-TPFieldPresent does not exist yet; TPBrand is the hashtable Import-PowerShellDataFile returned or the literal default.' }
+            "tools/Invoke-TPTestGate.ps1|`$Name"          = @{ Count = 1; Reason = 'The test gate judges the module without loading it, so it keeps its own reader over Pester result objects.' }
         }
 
-        # The smallest if statement or binary expression holding all three parts.
+        # The smallest if statement or binary expression in which a value is
+        # tested as IDictionary and .Contains( is called on that same value
+        # (directly, or through an inline [IDictionary] cast). The PSObject
+        # half is not required: the single-line form
+        #   if ($x -is [IDictionary] -and $x.Contains($k)) { $x[$k] } else { $null }
+        # is the same check for one shape. Requiring the same value keeps a
+        # $list.Contains($y) inside a dictionary branch from being flagged.
         $script:FindCopies = {
             param([System.Management.Automation.Language.Ast] $Ast)
             $dict = '-is(not)?\s+\[(System\.Collections\.)?IDictionary\]'
-            $cands = @($Ast.FindAll({
-                        param($n)
-                        ($n -is [System.Management.Automation.Language.IfStatementAst] -or
-                            $n -is [System.Management.Automation.Language.BinaryExpressionAst]) -and
-                        $n.Extent.Text -match $dict -and
-                        $n.Extent.Text -match '\.Contains\(' -and
-                        $n.Extent.Text -match 'PSObject\.Properties\['
-                    }, $true))
+            $target = {
+                param([System.Management.Automation.Language.Ast] $E)
+                # ([System.Collections.IDictionary]$x) is the value $x.
+                while ($E -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                    $inner = $E.Pipeline
+                    if ($inner -is [System.Management.Automation.Language.PipelineAst] -and $inner.PipelineElements.Count -eq 1 -and
+                        $inner.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                        $E = $inner.PipelineElements[0].Expression
+                    } else { break }
+                }
+                if ($E -is [System.Management.Automation.Language.ConvertExpressionAst] -and $E.Type.TypeName.Name -match 'IDictionary$') { $E = $E.Child }
+                return $E.Extent.Text
+            }
+            $match = {
+                param([System.Management.Automation.Language.Ast] $N)
+                $tested = @($N.FindAll({
+                            param($b)
+                            $b -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                            $b.Operator -in @([System.Management.Automation.Language.TokenKind]::Is, [System.Management.Automation.Language.TokenKind]::IsNot) -and
+                            $b.Right.Extent.Text -match '^\[(System\.Collections\.)?IDictionary\]$'
+                        }, $true) | ForEach-Object { $_.Left.Extent.Text })
+                if ($tested.Count -eq 0) { return $null }
+                return ($N.Find({
+                            param($m)
+                            $m -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                            $m.Member.Extent.Text -eq 'Contains' -and @($m.Arguments).Count -eq 1 -and
+                            (& $target $m.Expression) -in $tested
+                        }, $true))
+            }
+            $cands = @(foreach ($n in $Ast.FindAll({
+                            param($n)
+                            ($n -is [System.Management.Automation.Language.IfStatementAst] -or
+                                $n -is [System.Management.Automation.Language.BinaryExpressionAst]) -and
+                            $n.Extent.Text -match $dict -and
+                            $n.Extent.Text -match '\.Contains\('
+                        }, $true)) {
+                    $call = & $match $n
+                    if ($call) { [pscustomobject]@{ Node = $n; Call = $call } }
+                })
             foreach ($c in $cands) {
                 $inner = @($cands | Where-Object {
-                        -not [object]::ReferenceEquals($_, $c) -and
-                        $_.Extent.StartOffset -ge $c.Extent.StartOffset -and $_.Extent.EndOffset -le $c.Extent.EndOffset })
+                        -not [object]::ReferenceEquals($_.Node, $c.Node) -and
+                        $_.Node.Extent.StartOffset -ge $c.Node.Extent.StartOffset -and $_.Node.Extent.EndOffset -le $c.Node.Extent.EndOffset })
                 if ($inner.Count -gt 0) { continue }
-                $call = $c.Find({
-                        param($n)
-                        $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                        $n.Member.Extent.Text -eq 'Contains' -and @($n.Arguments).Count -gt 0
-                    }, $true)
                 [pscustomobject]@{
-                    Arg  = $(if ($call) { $call.Arguments[0].Extent.Text } else { '' })
-                    Line = $c.Extent.StartLineNumber
+                    Arg  = $c.Call.Arguments[0].Extent.Text
+                    Line = $c.Node.Extent.StartLineNumber
                 }
             }
         }
 
         # Every tracked PowerShell file outside the tests, except the one definition.
+        # Tracked files only (git ls-files, as the one-line guard below reads them):
+        # walking the checkout also reached ./.modules, where CONTRIBUTING.md
+        # installs Pester, and Pester's own single-line dictionary form failed the
+        # scan wherever the folder is not hidden (Windows).
         $script:Found = @{}
         $script:ParseErrors = [System.Collections.Generic.List[string]]::new()
-        $files = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include '*.ps1', '*.psm1' |
-            Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|node_modules)[\\/]' })
+        $script:LsFilesExit = $null
+        $files = @(& git -C $script:Root ls-files -- '*.ps1' '*.psm1' 2>$null |
+            Where-Object { $_ -notmatch '^Testing/' })
+        $script:LsFilesExit = $LASTEXITCODE
         $script:FileCount = $files.Count
-        foreach ($file in $files) {
-            $rel = [System.IO.Path]::GetRelativePath($script:Root, $file.FullName) -replace '\\', '/'
+        foreach ($rel in $files) {
             if ($rel -eq 'Lib/Get-TPObjectField.ps1') { continue }
+            $full = Join-Path $script:Root $rel
             $tokens = $null; $errors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
             if (@($errors).Count -gt 0) { $script:ParseErrors.Add($rel) }
             foreach ($hit in @(& $script:FindCopies $ast)) {
                 $key = "$rel|$($hit.Arg)"
@@ -190,6 +278,7 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
     }
 
     It 'parses the production scripts it searches (a scan of nothing would pass)' {
+        $script:LsFilesExit | Should -Be 0 -Because 'the scan reads the tracked files from git ls-files'
         $script:FileCount | Should -BeGreaterThan 50
         ($script:ParseErrors -join ', ') | Should -BeNullOrEmpty
     }
@@ -214,12 +303,21 @@ Describe 'Field presence has one definition (Test-TPFieldPresent)' {
         @{ Name = 'block'; Code = "if (`$x -is [System.Collections.IDictionary]) {`n    if (-not `$x.Contains('k')) { return `$null }`n    `$v = `$x['k']`n} else {`n    `$p = `$x.PSObject.Properties['k']`n    if (`$null -eq `$p) { return `$null }`n    `$v = `$p.Value`n}" }
         @{ Name = '-or across lines'; Code = "`$h = (`$x -is [System.Collections.IDictionary] -and `$x.Contains('k')) -or`n     (`$x -isnot [System.Collections.IDictionary] -and `$null -ne `$x.PSObject.Properties['k'])" }
         @{ Name = 'inside a Where-Object block'; Code = "`$u = @(`$xs | Where-Object {`n    if (`$_ -is [System.Collections.IDictionary]) { -not `$_.Contains('k') }`n    else { -not `$_.PSObject.Properties['k'] } })" }
+        @{ Name = 'single line, dictionary only'; Code = "`$v = if (`$x -is [System.Collections.IDictionary] -and `$x.Contains('k')) { `$x['k'] } else { `$null }" }
+        @{ Name = 'nested if, dictionary only'; Code = "if (`$x -is [System.Collections.IDictionary]) { if (`$x.Contains('k')) { return `$x['k'] } else { return `$null } }" }
+        @{ Name = '-isnot guard'; Code = "if (`$doc -isnot [System.Collections.IDictionary] -or -not `$doc.Contains('k')) { return }" }
+        @{ Name = 'inline cast'; Code = "if (`$x -is [System.Collections.IDictionary]) { if (([System.Collections.IDictionary]`$x).Contains('k')) { return 1 } }" }
     ) {
         param($Name, $Code)
         $ast = [System.Management.Automation.Language.Parser]::ParseInput($Code, [ref]$null, [ref]$null)
         $hits = @(& $script:FindCopies $ast)
         $hits.Count | Should -Be 1 -Because "the $Name form is a copy"
         $hits[0].Arg | Should -Be "'k'"
+    }
+    It 'does not flag .Contains on another value inside a dictionary branch' {
+        $code = "if (`$x -is [System.Collections.IDictionary]) { if (`$list.Contains(`$y)) { `$n = 1 } }`n`$s = 'abc'.Contains('b')"
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$null)
+        @(& $script:FindCopies $ast).Count | Should -Be 0
     }
     It 'does not flag a call to the shared functions' {
         $code = "if (`$x -is [System.Collections.IDictionary]) { `$n = `$x.Count }`n`$h = Test-TPFieldPresent -Item `$x -Key 'k'`n`$v = Get-TPRuleList -Item `$x -Key 'k'"
@@ -262,5 +360,38 @@ Describe 'Test-TPFieldPresent has no inline copy' {
                 ForEach-Object { "${rel}:$($_.LineNumber): $($_.Line.Trim())" }
         })
         $hits | Should -BeNullOrEmpty -Because 'call Test-TPFieldPresent (Lib/Get-TPObjectField.ps1) instead of an inline IDictionary/PSObject presence check'
+    }
+}
+
+# The raw-data lookups that called .Contains on a value tested as IDictionary
+# now go through Get-TPObjectField. A generic Dictionary implements
+# IDictionary.Contains only explicitly, so the old inline call threw on one.
+# Get-TPChangeImpactRaw is the change-impact view's lookup into module raw
+# data or a restored results file.
+Describe 'Raw-data lookups read every map shape through the shared reader' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+        $script:Mod = Get-Module 'TenantPosture'
+        $script:Entry = [ordered]@{ CollectorId = 'x'; Success = $true; Data = @{} }
+    }
+    It 'Get-TPChangeImpactRaw reads a <Kind>' -TestCases @(
+        @{ Kind = 'Hashtable' }
+        @{ Kind = 'PSCustomObject' }
+        @{ Kind = 'GenericDictionary' }
+    ) {
+        param($Kind)
+        $map = switch ($Kind) {
+            'Hashtable' { @{ 'AAD-CAPolicies' = $script:Entry } }
+            'PSCustomObject' { [pscustomobject]@{ 'AAD-CAPolicies' = $script:Entry } }
+            'GenericDictionary' { $d = [System.Collections.Generic.Dictionary[string, object]]::new(); $d['AAD-CAPolicies'] = $script:Entry; $d }
+        }
+        $got = & $script:Mod { param($m) Get-TPChangeImpactRaw -RawData $m -Key 'AAD-CAPolicies' } $map
+        $got.CollectorId | Should -Be 'x'
+        $missing = & $script:Mod { param($m) Get-TPChangeImpactRaw -RawData $m -Key 'EXO-MailboxConfig' } $map
+        $null -eq $missing | Should -BeTrue -Because 'an absent key is not read, never an entry'
+    }
+    It 'Get-TPChangeImpactRaw returns $null for no map' {
+        $null -eq (& $script:Mod { Get-TPChangeImpactRaw -RawData $null -Key 'AAD-CAPolicies' }) | Should -BeTrue
     }
 }

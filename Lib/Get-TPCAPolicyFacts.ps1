@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPCAPolicyFacts.ps1
 #
@@ -36,7 +36,22 @@ function Get-TPCAGrantAlternatives {
     foreach ($t in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.TermsOfUse' -Default @() | Where-Object { $_ })) { $alts.Add('termsOfUse') }
     foreach ($c in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.CustomControls' -Default @() | Where-Object { $_ })) { $alts.Add('customControl') }
     $op = [string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.Operator' -Default '')
-    [pscustomobject]@{ Operator = $(if ($alts.Count -le 1) { 'AND' } else { $op.ToUpperInvariant() }); Controls = @($alts) }
+    [pscustomobject]@{ Operator = (Get-TPCAGrantOperator -Operator $op -ControlCount $alts.Count); Controls = @($alts) }
+}
+
+# The grant operator, read one way for every caller (Get-TPCAGrantAlternatives,
+# the MFA rule below and What If): 'OR' when the grant combines several
+# controls with OR, in any letter case, otherwise 'AND'. One control needs no
+# operator. With several, a missing operator is AND, the default Microsoft
+# Learn documents (Conditional Access: Grant: "By default, Conditional Access
+# requires all selected controls"); Graph documents no other value than AND
+# and OR (conditionalAccessGrantControls resource type).
+function Get-TPCAGrantOperator {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Operator, [int] $ControlCount)
+    if ($ControlCount -gt 1 -and ([string]$Operator).Trim() -eq 'OR') { return 'OR' }
+    return 'AND'
 }
 
 function Test-TPCAGrantRequires {
@@ -48,6 +63,85 @@ function Test-TPCAGrantRequires {
     if ($g.Controls.Count -eq 0) { return $false }
     if ($g.Operator -eq 'OR') { return (@($g.Controls | Where-Object { $_ -notin $Any }).Count -eq 0) }
     return (@($g.Controls | Where-Object { $_ -in $Any }).Count -gt 0)
+}
+
+# ── The one rule for "this grant requires MFA" (issue #441) ─────────────────
+# AAD-1.2, What If (Invoke-TPCAWhatIfEvaluation) and the AI readiness review's
+# MFA condition read this function; none keeps a copy. An alternative is MFA
+# when it is the 'mfa' built-in control, or an authentication strength whose
+# requirementsSatisfied is 'mfa'. Microsoft Learn: an authentication strength
+# "may or may not fulfill the requirements to grant an MFA claim", and
+# requirementsSatisfied ("whether this authentication strength grants the MFA
+# claim") is 'none' or 'mfa' (authenticationStrengthPolicy resource type); a
+# custom strength can allow single-factor combinations such as a password, SMS
+# sign-in or a QR code (Conditional Access authentication strengths; Create and
+# manage custom authentication strengths). So a strength's id alone says
+# nothing about MFA. Under AND one MFA alternative makes MFA required; under
+# OR every alternative must be MFA, so a device, terms of use, a custom control
+# or a non-MFA strength beside it lets a sign-in through without MFA.
+#
+# A strength whose requirementsSatisfied was not returned (a results file from
+# before the collector stored it, or a response without it) is not read: it is
+# never counted as MFA and never as a non-MFA alternative, so the result is
+# 'NotRead' when it decides the answer. -Offered asks the weaker question
+# "is MFA one of the ways to satisfy the grant" (AAD-1.2's part-way finding).
+#
+# Returns 'Required', 'NotRequired' or 'NotRead'. -Policy takes the shape the
+# collector stores; -Grant takes Get-TPCAGrantAlternatives' shape (Operator,
+# Controls) with -StrengthRequirement, for a caller that reads Graph's own
+# shape (What If), and the operator as Graph returned it: the rule reads it
+# through Get-TPCAGrantOperator.
+function Get-TPCAGrantMfaRequirement {
+    [CmdletBinding(DefaultParameterSetName = 'Policy')]
+    [OutputType([string])]
+    param(
+        [Parameter(ParameterSetName = 'Policy', Position = 0)] [AllowNull()] $Policy,
+        [Parameter(Mandatory, ParameterSetName = 'Grant')] [AllowNull()] $Grant,
+        [Parameter(ParameterSetName = 'Grant')] [AllowNull()] [AllowEmptyString()] [string] $StrengthRequirement = '',
+        [switch] $Offered
+    )
+    if ($PSCmdlet.ParameterSetName -eq 'Policy') {
+        $Grant = Get-TPCAGrantAlternatives -Policy $Policy
+        $StrengthRequirement = [string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.AuthStrengthRequirementsSatisfied' -Default '')
+    }
+    $controls = @(Get-TPObjectField -Item $Grant -Key 'Controls' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    if ($controls.Count -eq 0) { return 'NotRequired' }
+    $kinds = @(foreach ($c in $controls) {
+        if ($c -eq 'mfa') { 'Mfa' }
+        elseif ($c -eq 'authStrength') {
+            if ([string]::IsNullOrEmpty($StrengthRequirement)) { 'NotRead' } elseif ($StrengthRequirement -eq 'mfa') { 'Mfa' } else { 'Other' }
+        }
+        else { 'Other' }
+    })
+    $isOr = ((Get-TPCAGrantOperator -Operator ([string](Get-TPObjectField -Item $Grant -Key 'Operator' -Default '')) -ControlCount $controls.Count) -eq 'OR')
+    # "Some alternative must be satisfied" (OR, or -Offered) asks for every
+    # alternative to be MFA; "every control must be satisfied" (AND) for one.
+    if ($isOr -and -not $Offered) {
+        if ($kinds -contains 'Other') { return 'NotRequired' }
+        if ($kinds -contains 'NotRead') { return 'NotRead' }
+        return 'Required'
+    }
+    if ($kinds -contains 'Mfa') { return 'Required' }
+    if ($kinds -contains 'NotRead') { return 'NotRead' }
+    return 'NotRequired'
+}
+
+# The words a finding uses for policies the rule answered NotRead: which
+# policies, why (the strength's requirementsSatisfied was not returned) and
+# what to check. One sentence so every caller names the same cause.
+# -Offered words it for the part-way question ("asks for MFA").
+function Get-TPCAMfaNotReadText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object[]] $Policies, [switch] $Offered)
+    $named = @(@($Policies) | Where-Object { $null -ne $_ } | ForEach-Object {
+        $n = [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '')
+        $sn = [string](Get-TPNestedProperty -Object $_ -Path 'GrantControls.AuthStrengthName' -Default '')
+        "'$n'$(if ($sn) { " (authentication strength '$sn')" })"
+    })
+    $one = $named.Count -eq 1
+    $verb = if ($Offered) { if ($one) { 'asks for MFA' } else { 'ask for MFA' } } else { if ($one) { 'requires MFA' } else { 'require MFA' } }
+    "whether $($named -join ', ') $verb`: the requirementsSatisfied of $(if ($one) { 'its authentication strength' } else { 'their authentication strengths' }) was not returned, so whether $(if ($one) { 'it grants' } else { 'they grant' }) the MFA claim was not read. Check under Authentication methods > Authentication strengths in the Microsoft Entra admin center whether $(if ($one) { 'the strength allows' } else { 'each strength allows' }) only multifactor combinations; a results file written before the collector stored requirementsSatisfied lacks it, and a new assessment reads it."
 }
 
 function Test-TPCAAllUsers {

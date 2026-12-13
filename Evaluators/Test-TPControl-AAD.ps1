@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 
 # Safe property accessor — prevents throw on null nested object access
 
@@ -48,12 +48,13 @@ function Test-TPRoleSectionCollected {
 #
 # Invoke-TPCollectAADRoles builds $roleMap from a SEPARATE roleDefinitions
 # sub-query; when that query fails, the catch only registers an exception (no
-# SectionStatus flag for it), RoleDefinitionName falls back to the bare GUID
-# for every assignment, and IsPriv is computed against that GUID so it never
-# matches a role name — every name-based privileged-role filter then matches
-# nothing while RoleAssignments itself still reports 'Collected', because the
-# assignments read succeeded. The GUID-shaped name is the only evaluator-side
-# signal of that failure without a collector change.
+# SectionStatus flag for it) and RoleDefinitionName falls back to the bare GUID
+# for every assignment, while RoleAssignments itself still reports 'Collected',
+# because the assignments read succeeded. IsPriv does not depend on the name
+# (the collector keys it on the role template id), but every filter that
+# matches a role by display name (AAD-11.2's name list, AAD-3.6, the
+# 'Global Administrator' checks) then matches nothing. The GUID-shaped name is
+# the only evaluator-side signal of that failure without a collector change.
 function Test-TPRoleNamesResolved {
     [CmdletBinding()]
     param([AllowNull()] $Assignments)
@@ -178,6 +179,58 @@ function Get-TPPIMScopedPolicies {
         }
     }
     return [pscustomobject]@{ Scoped = $true; Policies = @($priv) }
+}
+
+# The one finding for a PIM control on a tenant Graph says holds no PIM
+# license (Get-TPPIMNotLicensedDetail): not scored, a licensing upgrade
+# opportunity. AAD-3.2, AAD-8.1 and AAD-8.2 read that evidence from the PIM
+# probe (AAD-PIMSchedules, section Probe); AAD-3.3 to AAD-3.6 from their own
+# role policy read (AAD-IdentityGovernance, section PIMRolePolicies). Emits the
+# finding and returns $true when the record says so; otherwise emits nothing
+# and returns $false.
+function Add-TPPIMNotLicensedFinding {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] [object] $Control,
+        [AllowNull()] [object] $FrameworkIds,
+        [AllowNull()] [object] $Raw,
+        [Parameter(Mandatory)] [string] $Feature,
+        [ValidateNotNullOrEmpty()] [string] $Section = 'Probe'
+    )
+    $detail = Get-TPPIMNotLicensedDetail -Raw $Raw -Feature $Feature -Section $Section
+    if (-not $detail) { return $false }
+    Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $FrameworkIds `
+        -Detail $detail -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
+    return $true
+}
+
+# AAD-3.3 to AAD-3.6 judge the PIM role management policies the identity
+# governance collector read. When there is none to judge, one finding says
+# why: not licensed when Graph answered the read with its license code
+# (Add-TPPIMNotLicensedFinding), otherwise the reason the collector recorded
+# for the section. Emits the finding and returns $true, or returns $false when
+# there are policies to judge.
+function Add-TPPIMPolicyUnreadFinding {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] [object] $Control,
+        [AllowNull()] [object] $FrameworkIds,
+        [AllowNull()] [object] $Raw,
+        [Parameter(Mandatory)] [string] $Feature
+    )
+    if (Add-TPPIMNotLicensedFinding -ControlId $ControlId -Control $Control -FrameworkIds $FrameworkIds -Raw $Raw -Feature $Feature -Section 'PIMRolePolicies') { return $true }
+    $ok = (Get-TPObjectField -Item $Raw -Key 'Success' -Default $null) -eq $true
+    $policies = @(Get-TPNestedProperty -Object $Raw -Path 'Data.PIMRolePolicies' -Default @() | Where-Object { $null -ne $_ })
+    if ($ok -and $policies.Count -gt 0) { return $false }
+    $detail = if (-not $ok) { 'PIM role management policies were not collected (the AAD-IdentityGovernance collection is missing or failed); not assessed.' }
+              elseif (Test-TPSectionCollected $Raw 'PIMRolePolicies') { 'Microsoft Graph returned no PIM role management policy for directory roles; not assessed.' }
+              else { Get-TPSectionNotCollectedDetail -Raw $Raw -Section 'PIMRolePolicies' -CollectorSource 'AAD-PIMPolicies' }
+    Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $FrameworkIds -Detail $detail
+    return $true
 }
 
 # The Conditional Access policy facts (grant alternatives, all users / all apps,
@@ -446,20 +499,28 @@ function Test-TPControlAADPhishResistantMFA {
     # role-targeted policies used to count, so a tenant enforcing
     # phishing-resistant MFA for everyone read "no MFA for admins".
     $coversAdmins = { param($p) @($p.Conditions.Users.IncludeRoles).Count -gt 0 -or (Test-TPCAAllUsers $p) }
+    # Whether the grant's strength is phishing-resistant is its own question
+    # (Test-TPAuthStrengthPhishResistant), so this list reads the strength the
+    # grant requires, not the MFA rule.
     $roleStrengthPolicies = @($caData.Data['Policies'] | Where-Object {
         $_.State -eq 'enabled' -and (& $coversAdmins $_) -and
         (-not [string]::IsNullOrEmpty($_.GrantControls.AuthStrengthId)) -and
         (Test-TPCAGrantRequires -Policy $_ -Any @('authStrength'))
     })
     $phishResistantPolicies = @($roleStrengthPolicies | Where-Object { (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) -eq $true })
-    $weakStrengthPolicies   = @($roleStrengthPolicies | Where-Object { (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) -eq $false })
+    # A strength that is not phishing-resistant earns the Partial below only when
+    # it requires MFA by the one rule (Get-TPCAGrantMfaRequirement): a strength
+    # that does not grant the MFA claim (a password or SMS sign-in alone) is not MFA.
+    $weakStrengthPolicies   = @($roleStrengthPolicies | Where-Object { (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) -eq $false -and (Get-TPCAGrantMfaRequirement -Policy $_) -eq 'Required' })
     $unknownStrengthPolicies = @($roleStrengthPolicies | Where-Object { $null -eq (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) })
 
-    # Also check for policies targeting roles with MFA (lower bar — Partial)
-    $mfaForRolePolicies = @($caData.Data['Policies'] | Where-Object {
-        $_.State -eq 'enabled' -and (& $coversAdmins $_) -and
-        (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength'))
-    })
+    # Also check for policies targeting roles with MFA (lower bar — Partial).
+    # "Requires MFA" is the one rule; a policy whose strength requirement was not
+    # returned is named in the Gap, never credited.
+    $adminPolicies = @($caData.Data['Policies'] | Where-Object { $_.State -eq 'enabled' -and (& $coversAdmins $_) } |
+        ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
+    $mfaForRolePolicies = @($adminPolicies | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
+    $mfaRoleNotRead     = @($adminPolicies | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
 
     if ($phishResistantPolicies.Count -gt 0) {
         # Coverage of the administrator population, not just "a policy exists": an
@@ -539,7 +600,7 @@ function Test-TPControlAADPhishResistantMFA {
     } else {
         Add-TPFinding -ControlId $controlId -State 'Gap' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
-            -Detail 'No CA policy found that requires MFA for privileged directory roles.' `
+            -Detail "No CA policy found that requires MFA for privileged directory roles.$(if ($mfaRoleNotRead.Count) { " Not assessed: $(Get-TPCAMfaNotReadText -Policies $mfaRoleNotRead) If $(if ($mfaRoleNotRead.Count -eq 1) { 'it does' } else { 'any does' }), administrators have MFA that is not phishing-resistant, which is Partial." })" `
             -CurrentValue 'No phishing-resistant MFA for admins' `
             -RequiredValue 'CA policy with Authentication Strength targeting admin roles' `
             -Remediation $control.Remediation
@@ -565,6 +626,10 @@ function Test-TPControlAADSignInRisk {
     }
     $riskPolicies = @($ca.Data['Policies'] | Where-Object {
         # Block is the strongest response to a risky sign-in, not a miss.
+        # This asks whether the grant RESPONDS to the risk (MFA, a strength or
+        # block), not the MFA rule's question, so it still credits any
+        # authentication strength (Get-TPCAGrantMfaRequirement has no "or block"
+        # form yet; docs/agent/identity-conditional-access.md lists it).
         $_.State -eq 'enabled' -and @($_.Conditions.SignInRiskLevels).Count -gt 0 -and
         (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength','block'))
     })
@@ -834,7 +899,9 @@ function Test-TPControlAADUserRisk {
     $riskPolicies = @($ca.Data['Policies'] | Where-Object {
         # riskRemediation ("require risk remediation", Microsoft's current
         # template) arrives as unknownFutureValue from data collected without
-        # the Prefer header; block and auth strengths are responses too.
+        # the Prefer header; block and auth strengths are responses too. As for
+        # AAD-1.4 this asks whether the grant responds to the risk, not the MFA
+        # rule's question, so any authentication strength still counts.
         $_.State -eq 'enabled' -and @($_.Conditions.UserRiskLevels).Count -gt 0 -and
         (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength','passwordChange','riskRemediation','unknownFutureValue','block'))
     })
@@ -981,13 +1048,19 @@ function Test-TPControlAADNoPermanentAdmins {
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
     $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
-    if (-not $pim -or -not $pim.Success) {
-        # A failed probe also leaves PIMAvailable $false; only a probe that
-        # answered 403 or 404 means no P2 (Get-TPPIMAvailability).
-        if ((Get-TPPIMAvailability -Raw $pim) -eq 'NotAvailable') {
-            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM not available (requires Entra P2 license)'; return
-        }
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM data not collected'; return
+    # Graph said the tenant holds no PIM license: not scored, before any other read.
+    if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'Replacing permanent admin role assignments with eligible ones') { return }
+    # Availability next, the same reading as AAD-8.1 and AAD-8.2. A probe that
+    # answered 401, 403 or 404 returns with Success $true, so this used to sit
+    # inside the "not Success" branch, where it could never run: AAD-3.2 went
+    # on to the role checks and reported a standing admin as a Gap for the
+    # probe the other two called "PIM not available". A failed collection is
+    # unknown, never "PIM not available".
+    $pimAvailability = Get-TPPIMAvailability -Raw $pim
+    if ($pimAvailability -eq 'NotAvailable' -or -not $pim -or -not $pim.Success) {
+        $why = if ($pimAvailability -eq 'Available') { 'The PIM probe answered, but the AAD-PIMSchedules collection then failed, so PIM eligibility was not read; not assessed.' }
+               else { Get-TPPIMAvailabilityDetail -Availability $pimAvailability }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
     }
     # "No permanent privileged role assignments" is a claim about the ROLE data,
     # so it cannot be made without it. Previously $permanentPriv simply stayed
@@ -1098,8 +1171,14 @@ function Test-TPControlAADNoPermanentAdmins {
             -Detail 'No permanent privileged assignments were found, but the PIM eligible-schedule query did not complete, so PIM adoption could not be confirmed. Not assessed.'
     } elseif ($eligibleCount -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No permanent privileged role assignments. $eligibleCount eligible (PIM) assignment(s) configured.$bgNote" -CurrentValue "0 permanent privileged assignments; $eligibleCount eligible (PIM) assignment(s)"
+    } elseif ($pimAvailability -ne 'Available') {
+        # An empty eligibility list says "PIM is in use for no role" only when
+        # the probe answered; a results file that did not record availability
+        # cannot tell that from a tenant where PIM never answered.
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "No permanent privileged assignments and no PIM-eligible assignments were found. $(Get-TPPIMAvailabilityDetail -Availability $pimAvailability)"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM is available but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -CurrentValue '0 eligible (PIM) role assignments' -RequiredValue 'Privileged roles assigned as eligible through PIM' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM answered the eligibility read, but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -CurrentValue '0 eligible (PIM) role assignments' -RequiredValue 'Privileged roles assigned as eligible through PIM' -Remediation $ctrl.Remediation
     }
 }
 
@@ -1109,12 +1188,13 @@ function Test-TPControlAADNoPermanentAdmins {
 # is only a label; what it requires is whatever the Conditional Access policy
 # targeting its claim value grants, which may be terms of use or a compliant
 # device. So the context route counts as MFA only when an enabled policy that
-# targets the claim value requires MFA (every grant alternative MFA or an
-# authentication strength) and reaches everyone (Get-TPCAEffectiveCoverage; an
-# authentication-context policy names no application, so that reason is
-# expected). A policy with neither route is a Gap; a context whose backing
-# policy could not be judged, or a results file from before the two routes
-# were recorded apart, is not assessed.
+# targets the claim value requires MFA by the one rule (Get-TPCAGrantMfaRequirement:
+# the mfa control, or a strength whose requirementsSatisfied is 'mfa') and reaches
+# everyone (Get-TPCAEffectiveCoverage; an authentication-context policy names no
+# application, so that reason is expected). A policy with neither route is a
+# Gap; a context whose backing policy could not be judged (its strength's
+# requirement not returned included), or a results file from before the two
+# routes were recorded apart, is not assessed.
 function Get-TPPIMAuthContextMfa {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $ClaimValue)
@@ -1130,12 +1210,19 @@ function Get-TPPIMAuthContextMfa {
     $targeting = @($pols | Where-Object {
         [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
         @(Get-TPNestedProperty -Object $_ -Path 'Conditions.Applications.AuthenticationContext' -Default @()) -contains $ClaimValue })
-    $mfa = @($targeting | Where-Object { Test-TPCAGrantRequires -Policy $_ -Any @('mfa', 'authStrength') })
+    $byRule = @($targeting | ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
+    $mfa = @($byRule | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
+    $mfaNotRead = @($byRule | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
     $cov = Get-TPCAEffectiveCoverage -Policies $mfa -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -Ignore @('applies to no application')
     switch ($cov.Kind) {
         'Full' { return [pscustomobject]@{ State = 'Mfa'; Why = "authentication context '$ClaimValue' requires MFA for all users through $(@($cov.FullNames) -join ', ')" } }
         'Exceptions' { return [pscustomobject]@{ State = 'Unknown'; Why = "the policy requiring MFA for authentication context '$ClaimValue' excludes $(@($cov.Exceptions).Count) principal(s) ($(@($cov.Exceptions) -join ', ')); whether any of them is eligible for the role was not read" } }
         'Unproven' { return [pscustomobject]@{ State = 'Unknown'; Why = "the policies requiring MFA for authentication context '$ClaimValue' exclude different users or groups and group membership was not resolved" } }
+    }
+    # A targeting policy whose strength requirement was not returned could give
+    # what the counted ones do not: not assessed, never "does not require MFA".
+    if ($mfaNotRead.Count -gt 0) {
+        return [pscustomobject]@{ State = 'Unknown'; Why = "for authentication context '$ClaimValue', $(Get-TPCAMfaNotReadText -Policies $mfaNotRead)" }
     }
     $complete = Test-TPSectionCollected $ca 'PolicyCompleteness'
     $narrow = @($cov.Narrowed | ForEach-Object { "'$($_.Name)' $($_.Why)" })
@@ -1153,9 +1240,8 @@ function Test-TPControlAADPIMMFA {
     $cid = 'AAD-3.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'PIM policy data not collected or PIM not licensed'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Requiring MFA to activate a privileged role') { return }
     $sc = Get-TPPIMScopedPolicies -Policies $gov.Data['PIMRolePolicies']
     $scope = if ($sc.Scoped) { 'privileged-role' } else { 'PIM role' }
     $note  = if ($sc.Scoped) { '' } else { ' (Policy-to-role mapping was unavailable, so every role was scored, not only privileged ones.)' }
@@ -1203,9 +1289,8 @@ function Test-TPControlAADPIMJustification {
     $cid = 'AAD-3.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM policy data not collected'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Requiring a justification to activate a privileged role') { return }
     $sc = Get-TPPIMScopedPolicies -Policies $gov.Data['PIMRolePolicies']
     $scope = if ($sc.Scoped) { 'privileged-role' } else { 'PIM role' }
     $note  = if ($sc.Scoped) { '' } else { ' (Policy-to-role mapping was unavailable, so every role was scored, not only privileged ones.)' }
@@ -1228,9 +1313,8 @@ function Test-TPControlAADPIMApproval {
     $cid = 'AAD-3.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM policy data not collected'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Requiring approval to activate Global Administrator') { return }
     # Graph names every directory-role policy "DirectoryRole", so the GA policy
     # is found by its role, via the collector's policy->role map. The Global
     # Administrator built-in role template ID is a Microsoft constant, identical
@@ -1268,9 +1352,8 @@ function Test-TPControlAADPIMDuration {
     $cid = 'AAD-3.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'PIM policy data not collected'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Limiting how long a privileged role activation lasts') { return }
     $highImpact = @('Global Administrator', 'Privileged Role Administrator', 'Security Administrator', 'Exchange Administrator', 'SharePoint Administrator')
     $required = "Maximum activation duration 4 hours or less for $($highImpact -join ', '); 8 hours or less for the other privileged roles"
     $sc = Get-TPPIMScopedPolicies -Policies $gov.Data['PIMRolePolicies']
@@ -2128,14 +2211,14 @@ function Test-TPControlAADPIMAlerts {
     $cid = 'AAD-8.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
+    # Graph said the tenant holds no PIM license: not scored, before any other read.
+    if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'PIM security alerts') { return }
     # Absent, unread or a failed probe means unknown, never "PIM not
     # available" (Get-TPPIMAvailability).
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
     if ($pimAvailability -ne 'Available') {
-        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available (requires Entra P2)' }
-               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail (Get-TPPIMAvailabilityDetail -Availability $pimAvailability); return
     }
     $perm   = 'RoleManagementAlert.Read.Directory'
     $common = @{ Category = $ctrl.Category; Title = $ctrl.Title; FrameworkIds = $cit }
@@ -2242,12 +2325,12 @@ function Test-TPControlAADAccessReviews {
     $cid = 'AAD-8.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
+    # Graph said the tenant holds no PIM license: not scored, before any other read.
+    if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'Access reviews of privileged roles') { return }
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
     if ($pimAvailability -ne 'Available') {
-        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available — access reviews require Entra P2' }
-               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -Detail $why; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail (Get-TPPIMAvailabilityDetail -Availability $pimAvailability); return
     }
     # Access review definitions need the AccessReview.Read.All scope, which is a
     # re-consent scope (like AAD-11.3 / DEF-4.6). Until the enterprise app is

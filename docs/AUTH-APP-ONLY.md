@@ -32,6 +32,8 @@ App-only mode is used when `-AppId`, `-TenantId` and `-CertificateThumbprint` ar
 
 `Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain contoso.com` still works for one release: it warns that the switch is deprecated and forwards to this script.
 
+It signs in to the worldwide Microsoft Graph, which serves commercial and GCC tenants. A GCC High or DoD tenant is not onboarded here: `-Environment gcchigh` or `-Environment dod` stops the script with exit 4 before any sign-in. Register that tenant's app in its own cloud's Entra admin center, or assess it interactively with `Invoke-TPAssessment.ps1 -Environment <cloud>`.
+
 Run it on Windows (it uses `New-SelfSignedCertificate` and the `Cert:\` provider; `-WhatIf` previews it anywhere) with an account that can create app registrations. You sign in interactively with write scopes for this one operation. It then:
 
 1. creates a self-signed client-authentication certificate in `Cert:\CurrentUser\My` with a non-exportable private key;

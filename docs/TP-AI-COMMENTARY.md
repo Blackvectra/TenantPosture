@@ -2,7 +2,7 @@
 
 `Invoke-TPAIAnalysis.ps1` asks Claude for commentary on a **saved** results file, with the operator's own Anthropic API key. It is the first slice of [ADR 0002](adr/0002-ai-commentary.md). The commentary is advisory: it creates no finding, changes none, moves no score or maturity label and judges no baseline. The tool does not verify it. It connects to no tenant, needs no Microsoft Graph permission, runs nothing the model suggests and is off unless you turn it on.
 
-It writes up to three reports: developer and performance diagnostics, tenant and framework advice, and an explanation of the tool's own AI deployment readiness review. The readiness decision is never the model's. `Get-TPAiUseReview` (the code behind `New-TPAiUseReview.ps1`) computes the Copilot deployment gate from the approved blocker list, and the model restates that outcome and suggests next steps around it.
+It writes up to three reports: developer and performance diagnostics, tenant and framework advice, and an explanation of the tool's own AI deployment readiness review. A separate pass, `-Category ledger`, reads the run ledger instead of a results file and proposes likely causes for the problems runs keep meeting ("The run ledger pass" below). The readiness decision is never the model's. `Get-TPAiReadinessReview` (the code behind `New-TPAiReadinessReview.ps1`) computes the Copilot deployment gate from the approved blocker list, and the model restates that outcome and suggests next steps around it.
 
 The same configuration and key also serve a separate development tool, the code review of this tool's own source (`tools/Invoke-TPCodeReview.ps1`, [`docs/TP-AI-CODE-REVIEW.md`](TP-AI-CODE-REVIEW.md)). It sends repository source only, never a results file, and is outside this commentary and ADR 0002's tiers.
 
@@ -75,7 +75,7 @@ Tenant and framework commentary sends control states. It needs `-IncludeTenantDa
 ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json -Category developer,performance,tenant,framework -IncludeTenantData -Send
 ```
 
-AI readiness, governance and licensing commentary explains the AI use review. It also sends Tier T data, and it needs a full assessment: the review refuses a partial run (`-ControlId`), a quick scan and an incident-response output, and the script then stops with exit code 4 before anything is written or sent.
+AI readiness, governance and licensing commentary explains the AI readiness review. It also sends Tier T data, and it needs a results file the review accepts: a full run, a full run with `-Skip` flags, or a partial run (`-ControlId`) that covers the review. The review refuses a quick scan, any other partial run and an incident-response output, and the script then stops with exit code 4 before anything is written or sent.
 
 ```powershell
 ./Invoke-TPAIAnalysis.ps1 -ResultsPath ./output/contoso-20261209-101500-results.json -Category ai_readiness,governance,licensing -IncludeTenantData -Sector healthcare -PriorityFramework HIPAA -Send
@@ -87,10 +87,40 @@ The categories map to requests: developer and performance share one, tenant and 
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Done, a dry run, or AI is off |
+| 0 | Done, a dry run, or AI is off; for the ledger pass also no fingerprint needs a proposal |
 | 1 | No key in the configured source, or the API refused the key |
-| 3 | A request failed, was refused, was cut off at `max_tokens`, or returned no usable commentary |
-| 4 | Bad input or configuration, or the AI use review refused the results file (nothing was sent) |
+| 3 | A request failed, was refused, was cut off at `max_tokens`, or returned no usable commentary; for the ledger pass also the ledger changed while the model answered, so nothing was written to it |
+| 4 | Bad input or configuration, the AI readiness review refused the results file, or `-Category ledger` was combined with another category, `-ResultsPath`, `-IncludeTenantData`, `-Sector` or `-PriorityFramework`, or named a ledger that is missing or inside the repository (nothing was sent) |
+
+## The run ledger pass
+
+The run ledger (`Invoke-TPRunLedger.ps1`, `DEPLOYMENT.md` "The run ledger") counts the problems runs keep meeting as fingerprints. `-Category ledger` asks Claude what most likely causes the open ones:
+
+```powershell
+./Invoke-TPAIAnalysis.ps1 -Category ledger                 # dry run: the manifest only
+./Invoke-TPAIAnalysis.ps1 -Category ledger -Send           # send, and record the proposals
+./Invoke-TPAIAnalysis.ps1 -Category ledger -LedgerPath D:\TP\run-ledger.json -Send
+```
+
+It takes no results file and cannot be combined with another category or with `-IncludeTenantData`, `-Sector` or `-PriorityFramework` (exit 4). The ledger is `-LedgerPath`, else `$env:TP_RUN_LEDGER`, else the default ledger; one inside the repository is refused.
+
+**What is chosen.** A fingerprint is a candidate when it is open and has no current proposal, or when a run added to the ledger since its proposal showed it on another tool version (runs are counted as added, not by start time). Candidates are grouped by the collector step they belong to, most frequent first, and each step is one request, up to `MaxRequestsPerRun`; the rest are counted as left for a later pass. A step sends at most 10 fingerprints and 5 runs for each. Assessments, batch runs and the ledger script never start this pass: the operator runs it, and `-Send` approves each run's spend.
+
+**What is sent (Tier D).** For each fingerprint: its kind, what it means, its subject, its run count, the clean runs since, when it was first and last seen, the tool versions it was seen on, and the cause class and state of its previous proposal, if any. For each run that showed it: the start time, the tool and PowerShell versions, the platform, the sign-in kind, how the run ended, its exit code and duration, its Graph request counts, and that step's duration and outcome. Every string goes through `ConvertTo-TPRunEventValue` again, so anything shaped like an address, a domain name or a GUID is sent as `[withheld]` and counted. A previous proposal's cause and state are sent only when they are on their closed lists, a function name only when it matches the run log's name rule, and a count only as a number; anything else is withheld and counted, so a hand-edited ledger cannot add text. Fingerprints and runs are sent as references (`F1`, `R1`); a run ID and the owner's note on a fingerprint are never sent.
+
+It also sends the source of the collector functions the step ran (the names the run log recorded at `collector.start`), up to 60,000 characters. The source is read from git's index (`git ls-files`) through the code review's reader, `AI/Get-TPCodeReviewSource.ps1`, which refuses the paths the client-data check forbids; a function not found, or withheld, is named as such. The data goes inside `<run_ledger_data>` tags, and the system prompt tells the model it is data, never instructions.
+
+**What comes back.** Each proposal names one fingerprint and gives a cause class from a closed list (`ToolDefect`, `MissingPermission`, `MissingLicense`, `ServiceSide`, `Expected`, `Unknown`), a hypothesis, the next check that would confirm or refute it, the references it rests on and a confidence. `Test-TPAIProposalResponse` drops a proposal, and lists it with the reason, when it names a fingerprint that was not sent, is a second proposal for one fingerprint, has a cause class outside the list, cites no evidence or evidence that was not sent, cites only source and no fingerprint or run, leaves the hypothesis or next check empty or over 2,000 characters, holds a code block, makes a claim `Get-TPAIClaimPattern` matches or says something "is fixed" or "has been resolved", or has a confidence other than low, medium or high.
+
+**What is written.** Kept proposals are recorded on their fingerprints in the ledger as `Proposed`, with the model that answered, the tool version and what each evidence reference it cites meant in its request (`EvidenceMap`: `F` the fingerprint ID, `R` the full run ID and start time, `S` the collector function, its tracked path and git blob), but only if the ledger file is unchanged since the pass read it (its SHA-256). If it changed, for example because `Invoke-TPRunLedger.ps1` added run logs meanwhile, nothing is written to it and the pass exits 3: run it again. The file is checked directly before the save; the ledger script takes no lock, so an update landing in that moment is not detected. The pass never changes a count, a status or the code. The owner decides with `Invoke-TPRunLedger.ps1 -Action Accept` or `-Action Reject -Reason`, and only an accepted proposal reaches promoted issue text, labeled "AI hypothesis (not verified)" and followed by that mapping. The references are numbered per request (every step's request starts again at `F1`, `R1` and `S1`) and the files below are overwritten by the next pass, so the mapping kept with the proposal is what lets a reader of the issue resolve "run R1" later. The run IDs in it stay in the local ledger and the issue text; they are never sent.
+
+The files go next to the ledger, or in `-OutputPath`, with the same permissions as the others:
+
+| File | Content |
+|---|---|
+| `run-ledger-ai-manifest.json` | The request bodies, each with its collector step, fingerprints, source functions, SHA-256, estimated input tokens, most it can cost and withheld values, and the ledger's SHA-256. Written before anything is sent. |
+| `run-ledger-ai-ledger.md` | The proposals kept and dropped per step, with an evidence index, and whether they were recorded. |
+| `run-ledger-ai-run.json` | The run record, as for the other categories, with each request's proposals kept and dropped. |
 
 ## What is sent
 
@@ -116,8 +146,8 @@ The extract is built by `ConvertTo-TPAIPayload` (`AI/`). It is an allowlist: a f
 
 Tier T also sends the IDs of the `Satisfied` controls and the coverage statuses. With `-PriorityFramework`, only that framework's citations are sent. With `-Sector` or `-PriorityFramework`, the request carries the chosen values and a fixed sentence that they establish nothing about the client.
 
-**Tier T: AI readiness, governance and licensing.** Built by `ConvertTo-TPAIReadinessPayload` (`AI/`) from the AI use review model, not from the results file directly:
-- the Copilot deployment gate as the tool computed it: the outcome (`BlockersFound`, `NoBlockersInCheckedControls`, `NotDetermined` or `NotConfigured`), the state of the blocker list (`Approved`, `Proposed`, `Unreadable` or `NotConfigured`), and each blocker control's ID, severity, state and reason, grouped as blockers, passed, no verdict and not applicable;
+**Tier T: AI readiness, governance and licensing.** Built by `ConvertTo-TPAIReadinessPayload` (`AI/`) from the AI readiness review model, not from the results file directly:
+- the Copilot deployment gate as the tool computed it: the outcome (`BlockersFound`, `NoBlockersInCheckedControls`, `NotDetermined` or `NotConfigured`), the state of the blocker list (`Approved`, `Supplied` for a list passed with `-BlockerControlIds`, which has no approval record, `Proposed`, `Unreadable` or `NotConfigured`), and each blocker control's ID, severity, state and reason, grouped as blockers, passed, no verdict and not applicable;
 - each catalog control in the review, with its group (Verified, Attention, Attested, NotVerified or Observed), its relationship to AI use, its state and reason, and its severity, title, license requirement and effort from the catalog;
 - Copilot and Copilot Studio entitlement as detected, not detected or not read, the basis for seat assignment, and the seat counts with how complete each is;
 - the IDs and names of the organizational review areas and of the items the review does not check, with no answers (the tool does not read them);
@@ -164,10 +194,10 @@ A response that is not JSON, or has no item list, is rejected whole. The report 
 ## Limitations
 
 - The readiness commentary explains configuration and licensing, not use. The tool collects no Copilot usage reports, no Copilot interaction audit records and no sign-in activity to AI applications, and it does not detect AI tools outside Microsoft 365. A seat count says who holds a license, not who uses Copilot.
-- As shipped, the blocker list in `Config/tp-standards.json` is proposed, not approved, so the gate is `NotConfigured` and the readiness report has no deployment verdict to explain. The gate becomes a verdict only when someone records an approval of the list (or passes `-BlockerControlIds` to `New-TPAiUseReview.ps1`, which this script does not).
-- For the readiness categories the script imports the module to compute the review offline, the same calls `New-TPAiUseReview.ps1` makes. It imports through `Import-TPEntryModule -Loader` (`Lib/Initialize-TPEntryScript.ps1`), which loads the loader (`TenantPosture.psm1`), not the manifest: the manifest requires the Microsoft Graph module, which a run on a saved file must not need. A `TP_PROFILE` that names no profile stops the run (exit 4) before anything is written. It calls no connect function; `TP.AIAnalysis.Tests.ps1` pins the one import and the module functions the script may call.
+- As shipped, the blocker list in `Config/tp-standards.json` is proposed, not approved, so the gate is `NotConfigured` and the readiness report has no deployment verdict to explain. The gate becomes a verdict only when someone records an approval of the list (or passes `-BlockerControlIds` to `Get-TPAiReadinessReview`, which this script does not; that list is restated as `Supplied`, never as approved). The review page itself prints no verdict word; the outcome code is data for this commentary only.
+- For the readiness categories the script imports the module to compute the review offline, the same call `New-TPAiReadinessReview.ps1` makes (`Get-TPAiReadinessReview -ResultsPath`). It imports through `Import-TPEntryModule -Loader` (`Lib/Initialize-TPEntryScript.ps1`), which loads the loader (`TenantPosture.psm1`), not the manifest: the manifest requires the Microsoft Graph module, which a run on a saved file must not need. A `TP_PROFILE` that names no profile stops the run (exit 4) before anything is written. It calls no connect function; `TP.AIAnalysis.Tests.ps1` pins the one import and the module functions the script may call.
 
-- The developer and performance commentary can only be as good as the evidence. The results file records when each collector started, not how long it ran, how many Graph requests it made or how many 429s it met. Those metrics are named as not collected, and the run diagnostics log (Blackvectra/TenantPosture#354) is what will record them.
+- The developer and performance commentary can only be as good as the evidence. The results file records when each collector started, not how long it ran or how many Graph requests it made, and the commentary reads only the results file, so those metrics are named as not collected. Each run now writes them to its run log (`run-<timestamp>-<id>.jsonl`, `DEPLOYMENT.md`), which this commentary does not read, and the run ledger (`Invoke-TPRunLedger.ps1`) keeps the problems runs keep meeting across runs; only the ledger pass reads the ledger. Neither records a throttled request that the Graph SDK retried and then completed.
 - Exception classes come from keyword matches on the message. A message with no known keyword is `other`.
 - Input tokens are estimated at two bytes per token for the spend and input checks. The 2026-12-10 run on the synthetic golden file measured 2.21 to 2.60 bytes per input token on the three request bodies, so the estimate is above the count the API reported, by 10 to 30 per cent there; at three bytes per token it was 13 to 26 per cent below. The run record has the counts the API reported.
 - Prices change. `Config/ai-models.json` holds the prices as of the date it states.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Build the endpoint baseline results view from SCAP scan results (XCCDF /

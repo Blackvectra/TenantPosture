@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Resolve-TPReportView.ps1
 # TenantPosture

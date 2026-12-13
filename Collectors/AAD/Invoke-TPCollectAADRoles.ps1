@@ -1,9 +1,14 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADRoles.ps1  (v4.5.5)
 # Collects directory role assignments (active, permanent, and service principals).
 # READ-ONLY.
 #
+# Data keys set: AAD-DirectoryRoles (RoleDefinitions, RoleAssignments, PrivRoles,
+#   RoleEligibilitySchedules, AllPrivilegedAssignments, RoleGroupMembers: the
+#   assigned members of each group holding Global Administrator (AAD-3.1),
+#   keyed by group id, each with Status Collected/Failed and Error;
+#   SectionStatus, RoleGroupMembers NotRun until a role list was read).
 # Required Graph scopes: RoleManagement.Read.All, Directory.Read.All
 #
 # NIST SP 800-53: AC-6 (least privilege), AC-6(5) (privileged accounts)
@@ -43,6 +48,10 @@ function Invoke-TPCollectAADRoles {
                 # only; v1.0 unifiedRoleDefinition does not define it). Read on
                 # its own so a failure never costs the v1.0 role catalog.
                 PrivilegedRoleFlags      = 'NotRun'
+                # The members of each group holding Global Administrator.
+                # NotRun until a role list was read: with neither read, no
+                # group holding the role can be known.
+                RoleGroupMembers         = 'NotRun'
             }
         }
     }
@@ -256,7 +265,7 @@ function Invoke-TPCollectAADRoles {
         } catch {
             $result.Data.SectionStatus.RoleAssignments = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-RoleAssignments' -Message $_.Exception.Message
+                Register-TPException -Source 'AAD-RoleAssignments' -Message "Directory role assignments not read: $(Format-TPGraphError $_)"
             }
         }
 
@@ -329,7 +338,7 @@ function Invoke-TPCollectAADRoles {
             # AAD-Roles consumers see a unified view without cross-collector
             # ordering dependencies.
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-RoleEligibility' -Message $_.Exception.Message
+                Register-TPException -Source 'AAD-RoleEligibility' -Message "Directory role eligibility schedules not read: $(Format-TPGraphError $_)"
             }
         }
 
@@ -346,6 +355,73 @@ function Invoke-TPCollectAADRoles {
             $combined.Add($copy)
         }
         $result.Data.AllPrivilegedAssignments = @($combined.ToArray() | Where-Object { $_.IsPriv })
+
+        # ── Assigned members of each group holding Global Administrator ──────
+        # A role-assignable group holding Global Administrator stands for all its
+        # members; counting the group as one admin is no answer (client run
+        # 2026-12-12: three users and two groups). Only AAD-3.1 reads them and it
+        # counts Global Administrators only, so only those groups are read: a
+        # group holding another privileged role would cost a request and could
+        # mark the section Failed over a group nothing counts. Only when a role
+        # list was read: with neither, no holder is known and the section stays
+        # NotRun, never an empty Collected. transitiveMembers on beta,
+        # because v1.0 omits service principals (Get-TPGroupMembersEndpoint),
+        # under the Directory.Read.All this collector already holds. It lists who
+        # is assigned or active in the group now; who is only ELIGIBLE for the
+        # group through PIM for Groups is not read (that needs
+        # PrivilegedEligibilitySchedule.Read.AzureADGroup, which the owner chose
+        # not to add, 2026-12-12), so AAD-3.1 treats a count through a group as
+        # a minimum unless the tenant has no PIM. Each group is read on its own;
+        # a failure records the status only (Format-TPGraphError), never the
+        # exception text.
+        $gaTemplateId = '62e90394-69f5-4237-9190-012177145e10'
+        $groupIds = [System.Collections.Generic.List[string]]::new()
+        foreach ($p in @($result.Data.AllPrivilegedAssignments)) {
+            if ([string](Get-TPObjectField -Item $p -Key 'RoleDefinitionId' -Default '') -ne $gaTemplateId) { continue }
+            $holderId = [string](Get-TPObjectField -Item $p -Key 'PrincipalId' -Default '')
+            if ($holderId -and [string](Get-TPObjectField -Item $p -Key 'PrincipalType' -Default '') -match 'group' -and -not $groupIds.Contains($holderId)) { $groupIds.Add($holderId) }
+        }
+        $maxGroups = 50
+        $groupMembers = [ordered]@{}
+        $groupsFailed = $false
+        $rolesRead = ($assignmentsOk -or $eligibilityOk)
+        $endpoint = Get-TPGroupMembersEndpoint
+        foreach ($gid in @($groupIds | Select-Object -First $maxGroups)) {
+            try {
+                $uri = "https://graph.microsoft.com/$endpoint/groups/$([uri]::EscapeDataString($gid))/transitiveMembers?`$select=id,displayName,userPrincipalName,onPremisesSyncEnabled&`$top=999"
+                $rows = @(Get-TPGraphAllPages -Uri $uri -MaxPages 20)
+                $groupMembers[$gid] = [ordered]@{
+                    Status  = 'Collected'
+                    Error   = ''
+                    Members = @($rows | ForEach-Object {
+                        [ordered]@{
+                            Id                    = [string](Get-TPObjectField -Item $_ -Key 'id' -Default '')
+                            Type                  = [string](Get-TPObjectField -Item $_ -Key '@odata.type' -Default 'unknown')
+                            DisplayName           = [string](Get-TPObjectField -Item $_ -Key 'displayName' -Default '')
+                            UserPrincipalName     = [string](Get-TPObjectField -Item $_ -Key 'userPrincipalName' -Default '')
+                            OnPremisesSyncEnabled = (Get-TPObjectField -Item $_ -Key 'onPremisesSyncEnabled' -Default $null)
+                        }
+                    })
+                }
+            } catch {
+                $groupsFailed = $true
+                $why = Format-TPGraphError $_
+                $groupMembers[$gid] = [ordered]@{ Status = 'Failed'; Error = $why; Members = @() }
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                    Register-TPException -Source 'AAD-RoleGroupMembers' -Message "The members of a group holding Global Administrator were not read: $why."
+                }
+            }
+        }
+        if ($rolesRead) {
+            $result.Data.RoleGroupMembers = $groupMembers
+            $result.Data.SectionStatus.RoleGroupMembers =
+                if ($groupsFailed) { 'Failed' }
+                elseif ($groupIds.Count -gt $maxGroups) { 'Truncated' }
+                else { 'Collected' }
+            if ($groupIds.Count -gt $maxGroups -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
+                Register-TPException -Source 'AAD-RoleGroupMembers' -Message "$($groupIds.Count) groups hold Global Administrator; the members of the first $maxGroups were read."
+            }
+        }
 
         # Success only if at least one privileged-assignment source collected.
         $result.Success = ($assignmentsOk -or $eligibilityOk)

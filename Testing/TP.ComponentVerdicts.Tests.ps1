@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -373,6 +373,35 @@ Describe 'Baseline controls judge every component of the expected state' {
         It 'an unknown template id is not assessed, never satisfied' {
             & $script:Approve @{ RequiredConditionalAccessTemplates = @('no-such-template') }
             & $script:SetCa $script:Three
+            (& $script:V21).State | Should -Be 'NotApplicable'
+        }
+        # The MFA tracks hang on a strength whose requirementsSatisfied was not
+        # returned (#441). A known shortfall in the approved set holds whichever
+        # way the strength reads, so it is reported (Partial); with the set fully
+        # enforced, Satisfied is still possible and the unread tracks leave the
+        # control not assessed.
+        It 'unread MFA tracks: an approved template known to be missing is still the Partial' {
+            $unread = & $script:Mk 'everyone' 'enabled' @('all') @()
+            $unread.GrantControls.AuthStrengthId = 'd6c840e6-b1ff-4cc2-8253-10409d809f22'; $unread.GrantControls.AuthStrengthName = 'Custom'
+            $unread.GrantControls.AuthStrengthRequirementsSatisfied = ''
+            $pols = @((& $script:Mk 'legacy' 'enabled' @('other') @('block')), $unread)
+            & $script:Approve @{ RequiredConditionalAccessTemplates = @('block-legacy-auth', 'block-device-code') }
+            & $script:SetCa $pols
+            $v = & $script:V21
+            $v.State | Should -Be 'Partial' -Because "block-device-code is missing whichever way the strength reads (got: $($v.State): $($v.Detail))"
+            $v.Detail | Should -Match 'Required NRG policies not enforced: block-device-code'
+            $v.Detail | Should -Match 'Not assessed: whether mfa-all-users and mfa-admin-roles are covered'
+            Clear-TPState
+            # An approved MFA template that hangs on the same strength is listed once,
+            # pointing at the strength the tracks already name.
+            & $script:Approve @{ RequiredConditionalAccessTemplates = @('block-legacy-auth', 'mfa-all-users', 'mfa-admins') }
+            & $script:SetCa $pols
+            $v = & $script:V21
+            $v.Detail | Should -Match 'could not be evaluated: mfa-all-users, mfa-admins \(the authentication strength named above\)'
+            ([regex]::Matches($v.Detail, 'whether it grants the MFA claim')).Count | Should -Be 1 -Because 'the cause is stated once'
+            Clear-TPState
+            & $script:Approve @{ RequiredConditionalAccessTemplates = @('block-legacy-auth') }
+            & $script:SetCa $pols
             (& $script:V21).State | Should -Be 'NotApplicable'
         }
         It 'a policy scoped to one application is not the approved all-apps template' {

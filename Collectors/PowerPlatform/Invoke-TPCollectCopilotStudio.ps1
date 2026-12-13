@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectCopilotStudio.ps1
 #
@@ -561,9 +561,9 @@ function Invoke-TPCollectCopilotStudio {
         } else {
             try {
                 $bapToken = Get-TPPowerPlatformToken -TenantId $tenantId -LoginHint $account
-                $rows = @(Invoke-TPPowerPlatformApi -Token $bapToken -Paged `
-                    -Uri 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01')
-                $envRows = @($rows | Where-Object { $_ } | ForEach-Object {
+                $page = Invoke-TPPowerPlatformApi -Token $bapToken -Paged `
+                    -Uri 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01'
+                $envRows = @(@($page.Rows) | Where-Object { $_ } | ForEach-Object {
                     $iu = [string](Get-TPNestedProperty -Object $_ -Path 'properties.linkedEnvironmentMetadata.instanceUrl' -Default '')
                     if (-not $iu) { $iu = [string](Get-TPNestedProperty -Object $_ -Path 'properties.linkedEnvironmentMetadata.instanceApiUrl' -Default '') }
                     [ordered]@{
@@ -573,7 +573,15 @@ function Invoke-TPCollectCopilotStudio {
                     }
                 })
                 $result.Data.EnvironmentListSource = 'bap-api'
-                $result.Data.SectionStatus.Environments = 'Collected'
+                if ($page.Truncated) {
+                    # Cut off at the page cap: read in part, never Collected
+                    # (principle 9), so no PPL-4 control passes on it.
+                    $why = "Copilot Studio agents not collected in full: the Power Platform environment list stopped at the page cap after $($envRows.Count) environment(s), so environments beyond it and their agents were not read."
+                    $result.Data.SectionStatus.Environments = 'Truncated'; $result.Data.SectionErrors['Environments'] = $why
+                    & $note 'CopilotStudio-Collector' $why
+                } else {
+                    $result.Data.SectionStatus.Environments = 'Collected'
+                }
             } catch {
                 $why = "Copilot Studio agents not collected: the Power Platform environment list could not be read ($((($_.Exception.Message) -split "`n")[0].Trim())). The account needs the Power Platform Administrator (or Global Administrator) role."
                 $result.Data.SectionStatus.Environments = 'Failed'; $result.Data.SectionErrors['Environments'] = $why
@@ -817,12 +825,16 @@ function Invoke-TPCollectCopilotStudio {
         $dv = @($envRecords | Where-Object { $_.HasDataverse })
         $bad = @($dv | Where-Object { $_.AgentsStatus -ne 'Collected' -or $_.ComponentsStatus -ne 'Collected' -or $_.OwnersStatus -ne 'Collected' })
         $covNote = "Environments=$($envRecords.Count) Dataverse=$($dv.Count) Agents=$($agents.Count)"
+        $listCut = ([string]$result.Data.SectionStatus.Environments) -eq 'Truncated'
         if (-not $result.Success) {
             Register-TPCoverage -Family 'CopilotStudio' -Status 'Failed' -Note ($result.Errors -join '; ')
         } elseif ($dv.Count -gt 0 -and $bad.Count -eq $dv.Count) {
             Register-TPCoverage -Family 'CopilotStudio' -Status 'Failed' -Note "$covNote; no Dataverse environment was read in full (see Exceptions)"
-        } elseif ($bad.Count -gt 0) {
-            Register-TPCoverage -Family 'CopilotStudio' -Status 'Partial' -Note "$covNote; $($bad.Count) environment(s) read in part or not at all (see Exceptions)"
+        } elseif ($bad.Count -gt 0 -or $listCut) {
+            $parts = @($covNote)
+            if ($listCut) { $parts += 'the environment list stopped at the page cap' }
+            if ($bad.Count -gt 0) { $parts += "$($bad.Count) environment(s) read in part or not at all" }
+            Register-TPCoverage -Family 'CopilotStudio' -Status 'Partial' -Note "$($parts -join '; ') (see Exceptions)"
         } else {
             Register-TPCoverage -Family 'CopilotStudio' -Status 'Collected' -Note $covNote
         }

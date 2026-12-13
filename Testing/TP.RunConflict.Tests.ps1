@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
     TP.RunConflict.Tests.ps1
     Purpose: Invoke-TPAssessment.ps1 refuses every conflicting parameter combination from

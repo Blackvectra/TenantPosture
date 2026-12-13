@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -16,6 +16,10 @@
                3. no Satisfied / Partial / Gap finding has a blank CurrentValue (#297)
                4. with a failed and a partial collector, EvidenceComplete is
                   false and the maturity label is provisional (#298)
+             and one review check: every warning the run writes and every
+             exception it records is listed, with a reason, in
+             tools/warnings-baseline.json (exact count; an entry nothing
+             matches fails as stale).
     Fixture: tenant golden.example (fictional). One Business Premium SKU; an
              authorizationPolicy that lets users consent to any app (a Critical
              Gap, AAD-6.2); weak smart-lockout settings; the Conditional Access
@@ -144,11 +148,21 @@ function Get-ConnectionInformation {
         try {
             $env:PSModulePath = $script:Mods + [System.IO.Path]::PathSeparator + $env:PSModulePath
             $skips = '-SkipPurview -SkipTeams -SkipSharePoint -SkipIntune -SkipPowerPlatform -SkipDNS'
-            $cmd = "& '$(Join-Path $script:Root 'Invoke-TPAssessment.ps1')' -NonInteractive $skips -AllFiles -OutputPath '$script:Out'; exit `$LASTEXITCODE"
+            # Warnings go to a file of their own, one message per entry, so the
+            # review check below reads exactly what the run warned about. A
+            # missing file means the capture failed, never "no warnings".
+            $script:WarnFile = Join-Path $script:Tmp 'warnings.json'
+            $cmd = "`$w = [System.Collections.Generic.List[string]]::new(); " +
+                   "& '$(Join-Path $script:Root 'Invoke-TPAssessment.ps1')' -NonInteractive $skips -AllFiles -OutputPath '$script:Out' 3>&1 | " +
+                   "ForEach-Object { if (`$_ -is [System.Management.Automation.WarningRecord]) { `$w.Add(`$_.Message) } else { `$_ } }; " +
+                   "`$c = `$LASTEXITCODE; ConvertTo-Json -InputObject @(`$w) -AsArray | Set-Content -LiteralPath '$script:WarnFile' -Encoding utf8; exit `$c"
             $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
             $script:ExitCode = $LASTEXITCODE
         } finally { $env:PSModulePath = $old }
         $script:Console = $text -replace "\e\[[0-9;]*m", ''
+        $script:Warnings = if (Test-Path -LiteralPath $script:WarnFile) {
+            @(Get-Content -LiteralPath $script:WarnFile -Raw | ConvertFrom-Json)
+        } else { $null }
 
         $resultsFile = Get-ChildItem -LiteralPath $script:Out -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
         $htmlFile    = Get-ChildItem -LiteralPath $script:Out -Filter '*-assessment.html' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -218,6 +232,66 @@ function Get-ConnectionInformation {
         }
     }
 
+    Context 'The run log (Lib/Write-TPRunEvent.ps1): how the run went, and nothing of the tenant' {
+        BeforeAll {
+            $script:RunLogFiles = @(Get-ChildItem -LiteralPath $script:Out -Filter 'run-*.jsonl' -ErrorAction SilentlyContinue)
+            $script:RunLogText = if ($script:RunLogFiles.Count -eq 1) { Get-Content -LiteralPath $script:RunLogFiles[0].FullName -Raw } else { '' }
+            $script:RunEvents = @($script:RunLogText -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable })
+        }
+        It 'writes one run log next to the results, opening with run.start and closing with run.end' {
+            $script:RunLogFiles.Count | Should -Be 1
+            $script:RunEvents[0].event  | Should -Be 'run.start'
+            $script:RunEvents[-1].event | Should -Be 'run.end'
+            $script:RunEvents[0].data.settings.NonInteractive | Should -BeTrue
+            @($script:RunEvents[0].data.settings.Skipped) | Should -Contain 'SkipDNS'
+        }
+        It 'run.end records the exit code the process ended with, and a completed run' {
+            $end = $script:RunEvents[-1].data
+            $end.exitCode | Should -Be $script:ExitCode
+            $end.outcome  | Should -Be 'Completed'
+            $end.findings | Should -Be @($script:Results.Findings).Count
+        }
+        It 'pairs every collector.start with a collector.end, and every phase.start with a phase.end' {
+            $starts = @($script:RunEvents | Where-Object { $_.event -eq 'collector.start' } | ForEach-Object { $_.data.label })
+            $ends   = @($script:RunEvents | Where-Object { $_.event -eq 'collector.end' } | ForEach-Object { $_.data.label })
+            $starts.Count | Should -BeGreaterThan 0
+            $ends | Should -Be $starts
+            @($script:RunEvents | Where-Object { $_.event -eq 'phase.end' } | ForEach-Object { $_.data.phase }) | Should -Be @('connect', 'collect', 'evaluate', 'publish')
+        }
+        It 'records the refused Conditional Access read as a failed collector with its 403' {
+            $ca = @($script:RunEvents | Where-Object { $_.event -eq 'collector.end' -and $_.data.label -eq 'Conditional Access policies' })
+            $ca.Count | Should -Be 1
+            $ca[0].data.outcome | Should -Be 'Failed'
+            @($ca[0].data.coverage | Where-Object { $_.family -eq 'AAD-CAPolicies' -and $_.status -eq 'Failed' }).Count | Should -Be 1
+            $ca[0].data.graph.failedByStatus['403'] | Should -BeGreaterThan 0
+            # Where the failure was registered, by source name only.
+            @($ca[0].data.exceptionSources.Keys).Count | Should -BeGreaterThan 0
+            $ca[0].data.Keys | Should -Not -Contain 'message'
+        }
+        It 'counts every Graph request the run sent and names the loaded service modules' {
+            $end = $script:RunEvents[-1].data
+            $end.graph.requests | Should -BeGreaterThan 0
+            $collectorRequests = (@($script:RunEvents | Where-Object { $_.event -eq 'collector.end' } | ForEach-Object { [int]$_.data.graph.requests }) | Measure-Object -Sum).Sum
+            $collectorRequests | Should -BeLessOrEqual $end.graph.requests
+            $connect = @($script:RunEvents | Where-Object { $_.event -eq 'phase.end' -and $_.data.phase -eq 'connect' })[0].data
+            $connect.services.Graph | Should -BeTrue
+            $connect.modules.Keys | Should -Contain 'Microsoft_Graph_Authentication'
+        }
+        It 'the results file names its run log and run ID, so each is found from the other' {
+            $script:Results.Metadata.RunLog | Should -Be $script:RunLogFiles[0].Name
+            $script:Results.Metadata.RunId  | Should -Be $script:RunEvents[0].runId
+        }
+        It 'carries no tenant name, tenant ID, account or exception text' {
+            $script:RunLogText | Should -Not -Match 'golden|example|60d1|@'
+            # No token or credential shape: a JWT, a bearer header, a thumbprint.
+            $script:RunLogText | Should -Not -Match 'eyJ[A-Za-z0-9_-]{10,}|Bearer\s|Authorization\s*:|\b[0-9A-Fa-f]{40}\b'
+            foreach ($e in @($script:Results.Exceptions)) {
+                $msg = [string]$e['Message']
+                if ($msg.Length -ge 12) { $script:RunLogText.Contains($msg) | Should -BeFalse }
+            }
+        }
+    }
+
     Context 'Invariant 1: the Critical count is Critical-severity Gaps only (#295)' {
         It 'every number the HTML summary labels Critical equals the Critical Gap control count' {
             & $script:Invariant 'CriticalTile' {
@@ -284,6 +358,83 @@ function Get-ConnectionInformation {
                 [string]$mat.Label | Should -Match 'provisional'
                 $script:Console | Should -Match '(?m)^\s*Maturity\s+.*provisional'
             }
+        }
+    }
+
+    # Every warning and recorded exception is reviewed. A warning that scrolls
+    # past in a console is how a silent failure ships: this check turns each new
+    # one into a test failure until it is fixed or listed, with a reason, in
+    # tools/warnings-baseline.json. Counts are exact, so a warning that starts
+    # firing more often fails too, and an entry nothing matches fails as stale,
+    # so a fixed warning leaves the baseline in the same change. The run's temp
+    # folder is written <tmp> in messages so entries do not depend on it.
+    Context 'Review: every warning and recorded exception is in tools/warnings-baseline.json' {
+        BeforeAll {
+            $script:WarnBaseline = Get-Content -LiteralPath (Join-Path $script:Root 'tools/warnings-baseline.json') -Raw | ConvertFrom-Json
+            $tmpPattern = [regex]::Escape($script:Tmp)
+            $script:Normalize = { param([string] $m) ($m -replace $tmpPattern, '<tmp>') }
+
+            # Matches each observed item to the first entry whose Source (when the
+            # entry has one) is equal and whose Match regex matches the message.
+            # Returns the items no entry matches and the entries whose observed
+            # count differs from their Count.
+            $script:Tally = {
+                param([object[]] $Observed, [object[]] $Entries)
+                $seen = @{}
+                $unlisted = [System.Collections.Generic.List[string]]::new()
+                foreach ($o in $Observed) {
+                    $hit = -1
+                    for ($i = 0; $i -lt $Entries.Count; $i++) {
+                        $e = $Entries[$i]
+                        if ($e.PSObject.Properties['Source'] -and [string]$e.Source -ne [string]$o.Source) { continue }
+                        if ([string]$o.Message -match [string]$e.Match) { $hit = $i; break }
+                    }
+                    if ($hit -lt 0) {
+                        $unlisted.Add($(if ($o.Source) { "[$($o.Source)] $($o.Message)" } else { [string]$o.Message }))
+                    } else { $seen[$hit] = 1 + [int]$seen[$hit] }
+                }
+                $drift = [System.Collections.Generic.List[string]]::new()
+                for ($i = 0; $i -lt $Entries.Count; $i++) {
+                    $n = [int]$seen[$i]
+                    if ($n -ne [int]$Entries[$i].Count) { $drift.Add("$($Entries[$i].Match): listed $($Entries[$i].Count), seen $n") }
+                }
+                [pscustomobject]@{ Unlisted = $unlisted.ToArray(); Drift = $drift.ToArray() }
+            }
+
+            $script:WarnObserved = @($script:Warnings | ForEach-Object { [pscustomobject]@{ Source = $null; Message = (& $script:Normalize $_) } })
+            $script:ExcObserved  = @($script:Results.Exceptions | ForEach-Object {
+                    [pscustomobject]@{ Source = [string]$_['Source']; Message = (& $script:Normalize ([string]$_['Message'])) } })
+            $script:WarnTally = & $script:Tally $script:WarnObserved @($script:WarnBaseline.warnings)
+            $script:ExcTally  = & $script:Tally $script:ExcObserved  @($script:WarnBaseline.exceptions)
+        }
+
+        It 'the warning stream was captured (a missing file is unknown, never "no warnings")' {
+            Test-Path -LiteralPath $script:WarnFile | Should -BeTrue -Because 'the run must finish writing its captured warnings, even when there are none'
+        }
+
+        It 'every baseline entry is anchored, counted and has a reason' {
+            $bad = foreach ($e in @($script:WarnBaseline.warnings) + @($script:WarnBaseline.exceptions)) {
+                if (-not ([string]$e.Match).StartsWith('^')) { "not anchored with ^: $($e.Match)" }
+                if ([int]$e.Count -lt 1) { "count below 1: $($e.Match)" }
+                if ([string]::IsNullOrWhiteSpace([string]$e.Reason)) { "no reason: $($e.Match)" }
+            }
+            @($bad) | Should -BeNullOrEmpty -Because (@($bad) -join '; ')
+        }
+
+        It 'every warning the run writes is listed' {
+            $script:WarnTally.Unlisted | Should -BeNullOrEmpty -Because ("unlisted warnings:`n" + ($script:WarnTally.Unlisted -join "`n"))
+        }
+
+        It 'every warning entry is seen exactly its Count times (none drifted or stale)' {
+            $script:WarnTally.Drift | Should -BeNullOrEmpty -Because ($script:WarnTally.Drift -join "`n")
+        }
+
+        It 'every exception the run records is listed' {
+            $script:ExcTally.Unlisted | Should -BeNullOrEmpty -Because ("unlisted exceptions:`n" + ($script:ExcTally.Unlisted -join "`n"))
+        }
+
+        It 'every exception entry is seen exactly its Count times (none drifted or stale)' {
+            $script:ExcTally.Drift | Should -BeNullOrEmpty -Because ($script:ExcTally.Drift -join "`n")
         }
     }
 }

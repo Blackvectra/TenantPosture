@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectEXOMailboxConfig.ps1  (v4.5.5)
 # Collects Exchange Online transport, mailbox audit, SMTP AUTH, and accepted domain data,
@@ -83,7 +83,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.TransportConfig = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-TransportConfig' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-TransportConfig' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -136,14 +136,14 @@ function Invoke-TPCollectEXOMailboxConfig {
             } catch {
                 $result.Data.OutboundSpamRules = $null
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'EXO-OutboundSpamRules' -Message $_.Exception.Message
+                    Register-TPException -Source 'EXO-OutboundSpamRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 }
             }
             $result.Data.SectionStatus.OutboundSpamPolicies = 'Collected'
         } catch {
             $result.Data.SectionStatus.OutboundSpamPolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-OutboundSpam' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-OutboundSpam' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -165,7 +165,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.CASMailboxPlans = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-CASMailboxPlans' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-CASMailboxPlans' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -184,7 +184,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.RemoteDomains = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-RemoteDomains' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-RemoteDomains' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -203,7 +203,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.AcceptedDomains = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-AcceptedDomains' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-AcceptedDomains' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -226,7 +226,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.OrganizationConfig = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-OrgConfig' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-OrgConfig' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -260,7 +260,7 @@ function Invoke-TPCollectEXOMailboxConfig {
             }
         } catch {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-MailboxAudit' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-MailboxAudit' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -307,7 +307,7 @@ function Invoke-TPCollectEXOMailboxConfig {
             $result.Data.SectionStatus.SmtpAuthConfig = 'Failed'
             $result.Data.SectionStatus.CASMailboxProtocols = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-SmtpAuth' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-SmtpAuth' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -343,7 +343,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.DkimSigningConfigs = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-DKIM' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-DKIM' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -369,7 +369,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.AntiPhishPolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-AntiPhish' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-AntiPhish' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -415,14 +415,14 @@ function Invoke-TPCollectEXOMailboxConfig {
             } catch {
                 $result.Data.AntiSpamRules = $null
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'EXO-AntiSpamRules' -Message $_.Exception.Message
+                    Register-TPException -Source 'EXO-AntiSpamRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 }
             }
             $result.Data.SectionStatus.AntiSpamPolicies = 'Collected'
         } catch {
             $result.Data.SectionStatus.AntiSpamPolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-AntiSpam' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-AntiSpam' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -434,7 +434,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         # is not recorded.
         try {
             $auditCmd = Get-TPExoCommand -Name 'Get-AdminAuditLogConfig' -Session ExchangeOnline
-            if (-not $auditCmd.Command) { throw 'Get-AdminAuditLogConfig is not available from the Exchange Online session.' }
+            if (-not $auditCmd.Command) { throw (Format-TPMissingCmdletMessage -Name 'Get-AdminAuditLogConfig' -Session ExchangeOnline) }
             $aal = & $auditCmd.Command -ErrorAction Stop
             $fromExo = [string]$auditCmd.Source -eq 'ExchangeOnline'
             $result.Data.AdminAuditLogConfig = @{
@@ -446,7 +446,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.AdminAuditLogConfig = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-AdminAuditLogConfig' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-AdminAuditLogConfig' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -459,7 +459,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.ExternalInOutlook = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-ExternalInOutlook' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-ExternalInOutlook' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -481,7 +481,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.SharingPolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-SharingPolicies' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-SharingPolicies' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -500,7 +500,7 @@ function Invoke-TPCollectEXOMailboxConfig {
         } catch {
             $result.Data.SectionStatus.OwaMailboxPolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-OwaMailboxPolicies' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-OwaMailboxPolicies' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -514,10 +514,10 @@ function Invoke-TPCollectEXOMailboxConfig {
 
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            Register-TPException -Source 'EXO-MailboxConfig' -Message $_.Exception.Message
+            Register-TPException -Source 'EXO-MailboxConfig' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'EXO-MailboxConfig' -Status 'Failed' -Note $_.Exception.Message
+            Register-TPCoverage -Family 'EXO-MailboxConfig' -Status 'Failed' -Note (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
     }
 
@@ -535,7 +535,7 @@ function Invoke-TPCollectEXOConnectionFilter {
     $result = @{ CollectorId = 'EXO-ConnectionFilter'; CollectedAt = (Get-Date).ToString('o'); Success = $false; Data = @{} }
     try {
         $cmd = Get-TPExoCommand -Name 'Get-HostedConnectionFilterPolicy'
-        if (-not $cmd.Command) { throw 'Get-HostedConnectionFilterPolicy is not available in the Exchange Online session.' }
+        if (-not $cmd.Command) { throw (Format-TPMissingCmdletMessage -Name 'Get-HostedConnectionFilterPolicy' -Session ExchangeOnline) }
         $cf = @(& $cmd.Command -ErrorAction Stop)
         $result.Data['ConnectionFilter'] = @($cf | ForEach-Object {
             @{
@@ -544,7 +544,7 @@ function Invoke-TPCollectEXOConnectionFilter {
                 IPAllowList     = @(@(Get-TPObjectField -Item $_ -Key 'IPAllowList' -Default @()) | ForEach-Object { [string]$_ })
                 # EXO-10.3 (CIS 2.1.12): an empty list above is also what an
                 # omitted property reads as, so record whether it was returned.
-                IPAllowListReturned = ($null -ne $_ -and $_.PSObject.Properties.Name -contains 'IPAllowList') -or ($_ -is [System.Collections.IDictionary] -and $_.Contains('IPAllowList'))
+                IPAllowListReturned = Test-TPFieldPresent -Item $_ -Key 'IPAllowList'
                 IPBlockList     = @(@(Get-TPObjectField -Item $_ -Key 'IPBlockList' -Default @()) | ForEach-Object { [string]$_ })
                 EnableSafeList  = Get-TPObjectField -Item $_ -Key 'EnableSafeList' -Default $null
             }
@@ -555,10 +555,10 @@ function Invoke-TPCollectEXOConnectionFilter {
         }
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            Register-TPException -Source 'EXO-ConnectionFilter' -Message $_.Exception.Message
+            Register-TPException -Source 'EXO-ConnectionFilter' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'EXO-ConnectionFilter' -Status 'Failed' -Note $_.Exception.Message
+            Register-TPCoverage -Family 'EXO-ConnectionFilter' -Status 'Failed' -Note (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
     }
     if (Get-Command Set-TPRawData -ErrorAction SilentlyContinue) {

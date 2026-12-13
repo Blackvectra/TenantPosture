@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPDistributionListBaseline.ps1
 # TenantPosture

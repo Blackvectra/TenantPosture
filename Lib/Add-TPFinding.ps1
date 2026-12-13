@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Add-TPFinding.ps1  (v4.5.5)
 # Module-state helpers: findings, exceptions, coverage, raw data.
@@ -158,6 +158,9 @@ function Clear-TPState {
     # A partial run's control selection (Lib/Resolve-TPControlSelection.ps1) is
     # run state too: the next client or run in this session starts unselected.
     $script:TPControlSelection = $null
+    # So is the Microsoft cloud the run was set to (Lib/Get-TPCloudEnvironment.ps1):
+    # the next client's sign-in records its own.
+    $script:TPRunCloudEnvironment = ''
 }
 
 # ── Exception state ───────────────────────────────────────────────────────────
@@ -209,8 +212,10 @@ function Register-TPCoverage {
         [string] $Family,
 
         [Parameter(Mandatory)]
-        # 'Skipped' records an operator's -Skip flag, so the scope section can
-        # tell a workload left out on purpose from one that failed to collect.
+        # 'Skipped' records an operator's -Skip flag, or a service this tool
+        # does not read in the run's Microsoft cloud (the note then starts "Not
+        # available in this Microsoft cloud:"), so the scope section can tell a
+        # workload left out on purpose from one that failed to collect.
         [ValidateSet('Collected','Partial','NotCollected','Failed','Skipped')]
         [string] $Status,
 
@@ -350,8 +355,11 @@ function Get-TPNestedProperty {
         if ($null -eq $cur) { return $Default }
         try {
             if ($cur -is [System.Collections.IDictionary]) {
-                if (-not $cur.Contains($segment)) { return $Default }
-                $cur = $cur[$segment]
+                # Cast inline: a generic Dictionary implements IDictionary.Contains
+                # explicitly, so $cur.Contains($segment) threw, the catch below
+                # returned $Default, and a present value read as the default.
+                if (-not ([System.Collections.IDictionary]$cur).Contains($segment)) { return $Default }
+                $cur = ([System.Collections.IDictionary]$cur)[$segment]
             } else {
                 $prop = $cur.PSObject.Properties[$segment]
                 if ($null -eq $prop) { return $Default }

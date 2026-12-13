@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # ConvertTo-TPAIPayload.ps1
 #
@@ -89,7 +89,10 @@ function Get-TPAIErrorClass {
     param([AllowNull()] [AllowEmptyString()] [string] $Message)
     $m = [string]$Message
     switch -Regex ($m) {
-        # A missing cmdlet, in PowerShell 7's wording ("as a name of a cmdlet"),
+        # A missing cmdlet. Collectors now word it through Format-TPMissingCmdletMessage
+        # ("<cmdlet> is not available in the <session> session."); the other
+        # wordings below are kept for results files written before that.
+        # In PowerShell 7's wording ("as a name of a cmdlet"),
         # Windows PowerShell 5.1's ("as the name of a cmdlet") or the collectors'
         # own guard when Get-Command finds nothing ("<cmdlet> is not available in
         # the Exchange Online session.", "... from the Exchange Online session.",
@@ -130,30 +133,17 @@ function Format-TPAISectionState {
     return "$Name=$State"
 }
 
-function Get-TPAIFieldValue {
-    <# Shape-agnostic read (hashtable or PSCustomObject) without unrolling. #>
-    [CmdletBinding()]
-    param([AllowNull()] [object] $Item, [Parameter(Mandatory)] [string] $Key)
-    if ($null -eq $Item) { return $null }
-    if ($Item -is [System.Collections.IDictionary]) {
-        if ($Item.Contains($Key)) { return , $Item[$Key] }
-        return $null
-    }
-    $p = $Item.PSObject.Properties[$Key]
-    if ($null -eq $p) { return $null }
-    return , $p.Value
-}
-
 function Get-TPAIList {
     <#
     .SYNOPSIS
-        A field as a flat list without null entries. Get-TPAIFieldValue returns
-        its value wrapped, so @(Get-TPAIFieldValue ...) would iterate once over
-        the whole list; this is the one place that unwraps it.
+        A field as a flat list without null entries. Get-TPObjectField
+        -NoEnumerate returns its value whole, so @(Get-TPObjectField -NoEnumerate ...)
+        would iterate once over the whole list; this is the one place that
+        unwraps it.
     #>
     [CmdletBinding()]
     param([AllowNull()] [object] $Item, [Parameter(Mandatory)] [string] $Key)
-    $v = Get-TPAIFieldValue -Item $Item -Key $Key
+    $v = Get-TPObjectField -NoEnumerate -Item $Item -Key $Key
     if ($null -eq $v) { return @() }
     return @(@($v) | Where-Object { $null -ne $_ })
 }
@@ -237,7 +227,7 @@ function Read-TPAICatalog {
     foreach ($name in 'controls.json', 'device-controls.json') {
         $doc = Get-Content -LiteralPath (Join-Path $RepoRoot 'Config' $name) -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         foreach ($c in (Get-TPAIList -Item $doc -Key 'controls')) {
-            $cid = [string](Get-TPAIFieldValue -Item $c -Key 'ControlId')
+            $cid = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'ControlId')
             if (-not $seen.Add($cid)) { throw "Control $cid is defined in more than one catalog file." }
             $out.Add($c)
         }
@@ -256,8 +246,8 @@ function Get-TPAICatalogCitation {
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowNull()] [object] $Control, [Parameter(Mandatory)] [string] $Key)
-    $refs = Get-TPAIFieldValue -Item $Control -Key 'References'
-    $v = [string](Get-TPAIFieldValue -Item $refs -Key $Key)
+    $refs = Get-TPObjectField -NoEnumerate -Item $Control -Key 'References'
+    $v = [string](Get-TPObjectField -NoEnumerate -Item $refs -Key $Key)
     if (-not $v -and $null -eq $refs -and $Key -ceq 'NIST') { $v = @(Get-TPAIList -Item $Control -Key 'Nist' | ForEach-Object { [string]$_ }) -join ', ' }
     if ($v -and $v -cmatch '\A[\w .,()§:/-]{1,120}\z') { return $v }
     return ''
@@ -303,12 +293,12 @@ function ConvertTo-TPAIPayload {
     $evidence = [ordered]@{}
     $catalog = @{}
     foreach ($c in $Controls) {
-        $cid = [string](Get-TPAIFieldValue -Item $c -Key 'ControlId')
+        $cid = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'ControlId')
         if (Test-TPAIToken -Value $cid -Pattern '\A[A-Z]{2,6}-\d{1,3}(\.\d{1,3}){1,3}\z') { $catalog[$cid] = $c }
     }
 
-    $meta = Get-TPAIFieldValue -Item $Results -Key 'Metadata'
-    $toolVersion = [string](Get-TPAIFieldValue -Item $meta -Key 'ToolVersion')
+    $meta = Get-TPObjectField -NoEnumerate -Item $Results -Key 'Metadata'
+    $toolVersion = [string](Get-TPObjectField -NoEnumerate -Item $meta -Key 'ToolVersion')
     if (-not (Test-TPAIToken -Value $toolVersion -Pattern '\A\d{1,3}(\.\d{1,4}){1,3}\z')) { if ($toolVersion) { $dropped++ }; $toolVersion = '' }
 
     # Only findings for IDs the catalog knows, with a state in the closed set,
@@ -317,14 +307,14 @@ function ConvertTo-TPAIPayload {
     $blankCurrent = [System.Collections.Generic.List[string]]::new()
     # Assign first: the helper returns its value wrapped (`, $v`), and only an
     # assignment unwraps it; @() around the call would iterate once over the list.
-    $findingList = Get-TPAIFieldValue -Item $Results -Key 'Findings'
+    $findingList = Get-TPObjectField -NoEnumerate -Item $Results -Key 'Findings'
     foreach ($f in @($findingList)) {
         if ($null -eq $f) { continue }
-        $cid = [string](Get-TPAIFieldValue -Item $f -Key 'ControlId')
-        $state = [string](Get-TPAIFieldValue -Item $f -Key 'State')
+        $cid = [string](Get-TPObjectField -NoEnumerate -Item $f -Key 'ControlId')
+        $state = [string](Get-TPObjectField -NoEnumerate -Item $f -Key 'State')
         if (-not $catalog.ContainsKey($cid) -or $state -cnotin $script:TPAIStates) { $dropped++; continue }
         $valid.Add($f)
-        $cv = Get-TPAIFieldValue -Item $f -Key 'CurrentValue'
+        $cv = Get-TPObjectField -NoEnumerate -Item $f -Key 'CurrentValue'
         if ($state -in 'Satisfied', 'Partial', 'Gap' -and [string]::IsNullOrWhiteSpace([string]$cv)) { $blankCurrent.Add($cid) }
     }
     # Worst states by the report's own definitions (Lib/Get-TPCoverageScore.ps1),
@@ -335,12 +325,12 @@ function ConvertTo-TPAIPayload {
     # it with, the other members in Linked.
     $worst = @{}
     $perControl = Get-TPControlWorstFindings -Findings @($valid)
-    foreach ($k in @($perControl.Keys)) { $worst[[string]$k] = [string](Get-TPAIFieldValue -Item $perControl[$k] -Key 'State') }
+    foreach ($k in @($perControl.Keys)) { $worst[[string]$k] = [string](Get-TPObjectField -NoEnumerate -Item $perControl[$k] -Key 'State') }
     $scored = [ordered]@{}
     foreach ($s in @(Get-TPScoringFindings -Findings @($valid))) {
-        $sid = [string](Get-TPAIFieldValue -Item $s -Key 'ControlId')
+        $sid = [string](Get-TPObjectField -NoEnumerate -Item $s -Key 'ControlId')
         $linked = @(Get-TPAIList -Item $s -Key 'LinkedControls' | ForEach-Object { [string]$_ } | Where-Object { $_ -cne $sid -and $catalog.ContainsKey($_) })
-        $scored[$sid] = [ordered]@{ State = [string](Get-TPAIFieldValue -Item $s -Key 'State'); Linked = $linked }
+        $scored[$sid] = [ordered]@{ State = [string](Get-TPObjectField -NoEnumerate -Item $s -Key 'State'); Linked = $linked }
     }
     # The collector status of a dependency list: $false when any key did not
     # succeed, $true when every key succeeded, $null when unknown (no keys, or
@@ -361,7 +351,7 @@ function ConvertTo-TPAIPayload {
     }
 
     # Collectors: raw-data keys with their success and section statuses.
-    $raw = Get-TPAIFieldValue -Item $Results -Key 'RawData'
+    $raw = Get-TPObjectField -NoEnumerate -Item $Results -Key 'RawData'
     $collectors = [System.Collections.Generic.List[object]]::new()
     $collectorByKey = @{}
     $starts = @{}
@@ -371,7 +361,7 @@ function ConvertTo-TPAIPayload {
     # file holds, each matched as a row key is. Any other value is dropped.
     $prereqKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($c in $catalog.Values) {
-        foreach ($k in @(Split-TPCollectorDependency ([string](Get-TPAIFieldValue -Item $c -Key 'CollectorDependency')))) {
+        foreach ($k in @(Split-TPCollectorDependency ([string](Get-TPObjectField -NoEnumerate -Item $c -Key 'CollectorDependency')))) {
             if (Test-TPAIToken -Value $k -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,59}\z') { [void]$prereqKeys.Add([string]$k) }
         }
     }
@@ -382,26 +372,26 @@ function ConvertTo-TPAIPayload {
         if (-not (Test-TPAIToken -Value $e.Name -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,59}\z')) { $dropped++; continue }
         $n++
         $ref = "C$n"
-        $successRaw = Get-TPAIFieldValue -Item $e.Value -Key 'Success'
+        $successRaw = Get-TPObjectField -NoEnumerate -Item $e.Value -Key 'Success'
         $success = if ($successRaw -is [bool]) { $successRaw } elseif ("$successRaw" -eq 'True') { $true } elseif ("$successRaw" -eq 'False') { $false } else { $null }
         $sections = [ordered]@{}
         $withheld = [ordered]@{}
         $notRun = [ordered]@{}
         $notRunPre = [ordered]@{}
         $unrecognized = 0
-        $data = Get-TPAIFieldValue -Item $e.Value -Key 'Data'
-        $reasons = Get-TPAIFieldValue -Item $data -Key 'SectionNotRunReason'
-        $prereqs = Get-TPAIFieldValue -Item $data -Key 'SectionPrerequisite'
-        foreach ($s in (Get-TPAIEntries -Item (Get-TPAIFieldValue -Item $data -Key 'SectionStatus') | Sort-Object Name)) {
+        $data = Get-TPObjectField -NoEnumerate -Item $e.Value -Key 'Data'
+        $reasons = Get-TPObjectField -NoEnumerate -Item $data -Key 'SectionNotRunReason'
+        $prereqs = Get-TPObjectField -NoEnumerate -Item $data -Key 'SectionPrerequisite'
+        foreach ($s in (Get-TPAIEntries -Item (Get-TPObjectField -NoEnumerate -Item $data -Key 'SectionStatus') | Sort-Object Name)) {
             $st = [string]$s.Value
             if ($st -cnotin $script:TPAISectionStates) { $unrecognized++; $dropped++; continue }
             if (Test-TPAIToken -Value $s.Name -Pattern '\A[A-Za-z][A-Za-z0-9]{0,59}\z') {
                 $sections[$s.Name] = $st
                 if ($st -ceq 'NotRun') {
-                    $why = [string](Get-TPAIFieldValue -Item $reasons -Key $s.Name)
+                    $why = [string](Get-TPObjectField -NoEnumerate -Item $reasons -Key $s.Name)
                     $notRun[$s.Name] = if ($why -cin $script:TPAISectionNotRunReasons) { $why } else { 'NotRecorded' }
                     if ($notRun[$s.Name] -cin @('PrerequisiteFailed', 'PrerequisiteNotRun')) {
-                        $pre = [string](Get-TPAIFieldValue -Item $prereqs -Key $s.Name)
+                        $pre = [string](Get-TPObjectField -NoEnumerate -Item $prereqs -Key $s.Name)
                         if ($pre -and -not $prereqKeys.Contains($pre)) { $dropped++ }
                         $notRunPre[$s.Name] = if ($pre -and $prereqKeys.Contains($pre)) { $pre } else { 'NotRecorded' }
                     }
@@ -415,7 +405,7 @@ function ConvertTo-TPAIPayload {
                 $withheld[$st] = 1 + [int]$withheld[$st]
             }
         }
-        $at = ConvertTo-TPAIUtc (Get-TPAIFieldValue -Item $e.Value -Key 'CollectedAt')
+        $at = ConvertTo-TPAIUtc (Get-TPObjectField -NoEnumerate -Item $e.Value -Key 'CollectedAt')
         if ($at) { $starts[$ref] = $at }
         $bytes = 0
         try { $bytes = [System.Text.Encoding]::UTF8.GetByteCount((ConvertTo-Json -InputObject $data -Depth 12 -Compress)) } catch { $bytes = -1 }
@@ -438,8 +428,8 @@ function ConvertTo-TPAIPayload {
 
     # Coverage: family -> status, the note (free text) never.
     $coverage = [System.Collections.Generic.List[object]]::new()
-    foreach ($e in (Get-TPAIEntries -Item (Get-TPAIFieldValue -Item $Results -Key 'Coverage') | Sort-Object Name)) {
-        $status = if ($e.Value -is [string]) { ([string]$e.Value).Split('|')[0] } else { [string](Get-TPAIFieldValue -Item $e.Value -Key 'Status') }
+    foreach ($e in (Get-TPAIEntries -Item (Get-TPObjectField -NoEnumerate -Item $Results -Key 'Coverage') | Sort-Object Name)) {
+        $status = if ($e.Value -is [string]) { ([string]$e.Value).Split('|')[0] } else { [string](Get-TPObjectField -NoEnumerate -Item $e.Value -Key 'Status') }
         if ((Test-TPAIToken -Value $e.Name -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,59}\z') -and $status -cin $script:TPAICoverageStates) {
             $coverage.Add([ordered]@{ family = $e.Name; status = $status })
         } else { $dropped++ }
@@ -448,14 +438,14 @@ function ConvertTo-TPAIPayload {
     # Exceptions: source (a pattern-checked label) and a derived class, never the message.
     $exceptions = [System.Collections.Generic.List[object]]::new()
     $i = 0
-    $exceptionList = Get-TPAIFieldValue -Item $Results -Key 'Exceptions'
+    $exceptionList = Get-TPObjectField -NoEnumerate -Item $Results -Key 'Exceptions'
     foreach ($x in @($exceptionList)) {
         if ($null -eq $x) { continue }
         $i++
-        $src = [string](Get-TPAIFieldValue -Item $x -Key 'Source')
+        $src = [string](Get-TPObjectField -NoEnumerate -Item $x -Key 'Source')
         if (-not (Test-TPAIToken -Value $src -Pattern '\A[A-Za-z][A-Za-z0-9_-]{0,79}\z')) { $src = 'unlabeled'; $dropped++ }
-        $class = Get-TPAIErrorClass -Message ([string](Get-TPAIFieldValue -Item $x -Key 'Message'))
-        $at = ConvertTo-TPAIUtc (Get-TPAIFieldValue -Item $x -Key 'Timestamp')
+        $class = Get-TPAIErrorClass -Message ([string](Get-TPObjectField -NoEnumerate -Item $x -Key 'Message'))
+        $at = ConvertTo-TPAIUtc (Get-TPObjectField -NoEnumerate -Item $x -Key 'Timestamp')
         $ref = "X$i"
         $exceptions.Add([ordered]@{ ref = $ref; source = $src; errorClass = $class; offsetSec = $(if ($at -and $t0) { [math]::Round(($at - $t0).TotalSeconds, 1) } else { $null }) })
         $evidence[$ref] = "Exception $i from $src, class $class (message kept local)"
@@ -491,12 +481,12 @@ function ConvertTo-TPAIPayload {
     # through the same helper; the Detail is read here and never sent.
     $sdVerdict = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($k in @($perControl.Keys)) {
-        if (Test-TPSecurityDefaultsVerdictDetail -Detail ([string](Get-TPAIFieldValue -Item $perControl[$k] -Key 'Detail'))) { [void]$sdVerdict.Add([string]$k) }
+        if (Test-TPSecurityDefaultsVerdictDetail -Detail ([string](Get-TPObjectField -NoEnumerate -Item $perControl[$k] -Key 'Detail'))) { [void]$sdVerdict.Add([string]$k) }
     }
     $verdictWithoutEvidence = @{}
     $unreadDependency = @{}
     foreach ($cid in ($worst.Keys | Sort-Object)) {
-        foreach ($dep in @(Split-TPCollectorDependency ([string](Get-TPAIFieldValue -Item $catalog[$cid] -Key 'CollectorDependency')))) {
+        foreach ($dep in @(Split-TPCollectorDependency ([string](Get-TPObjectField -NoEnumerate -Item $catalog[$cid] -Key 'CollectorDependency')))) {
             if ($dep -ceq 'AAD-CAPolicies' -and $sdVerdict.Contains($cid)) { continue }
             $row = $collectorByKey[$dep]
             if ($null -ne $row -and $row.success -eq $true) { continue }
@@ -575,7 +565,7 @@ function ConvertTo-TPAIPayload {
             [void]$citable.Add($sid)
             foreach ($m in $linked) {
                 [void]$citable.Add($m)
-                $evidence[$m] = "$m $([string](Get-TPAIFieldValue -Item $catalog[$m] -Key 'Title')): reads the same setting as $sid and is counted once with it, as $st"
+                $evidence[$m] = "$m $([string](Get-TPObjectField -NoEnumerate -Item $catalog[$m] -Key 'Title')): reads the same setting as $sid and is counted once with it, as $st"
             }
             if ($st -eq 'Satisfied') { $satisfied.Add($sid); continue }
             $c = $catalog[$sid]
@@ -586,21 +576,21 @@ function ConvertTo-TPAIPayload {
                 $vals = @(@($sid) + $linked | ForEach-Object { Get-TPAICatalogCitation -Control $catalog[$_] -Key $k } | Where-Object { $_ } | Select-Object -Unique)
                 if ($vals.Count) { $fw[$k] = $vals -join ', ' }
             }
-            $sev = [string](Get-TPAIFieldValue -Item $c -Key 'Severity')
+            $sev = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Severity')
             $row = [ordered]@{
                 id = $sid
                 state = $st
                 severity = $(if ($sev -cin $script:TPAISeverities) { $sev } else { '' })
-                workload = [string](Get-TPAIFieldValue -Item $c -Key 'Workload')
-                category = [string](Get-TPAIFieldValue -Item $c -Key 'Category')
-                title = [string](Get-TPAIFieldValue -Item $c -Key 'Title')
-                licenseRequirement = [string](Get-TPAIFieldValue -Item $c -Key 'LicenseRequirement')
-                evidenceCollected = (& $dependencyStatus ([string](Get-TPAIFieldValue -Item $c -Key 'CollectorDependency')))
+                workload = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Workload')
+                category = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Category')
+                title = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Title')
+                licenseRequirement = [string](Get-TPObjectField -NoEnumerate -Item $c -Key 'LicenseRequirement')
+                evidenceCollected = (& $dependencyStatus ([string](Get-TPObjectField -NoEnumerate -Item $c -Key 'CollectorDependency')))
                 frameworks = $fw
             }
             if ($linked.Count) { $row.linkedControls = $linked; $anyLinked = $true }
             $rows.Add($row)
-            $evidence[$sid] = "$sid $([string](Get-TPAIFieldValue -Item $c -Key 'Title')): $st"
+            $evidence[$sid] = "$sid $([string](Get-TPObjectField -NoEnumerate -Item $c -Key 'Title')): $st"
         }
         $counts = [ordered]@{}
         foreach ($s in $script:TPAIStates) { $counts[$s] = @($scored.Values | Where-Object { $_.State -ceq $s }).Count }

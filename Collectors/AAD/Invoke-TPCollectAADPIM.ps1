@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADPIM.ps1  (v4.5.5)
 # Collects PIM eligible/active role schedules, privileged-role access reviews
@@ -8,7 +8,10 @@
 #
 # Sets:     AAD-PIMSchedules (Data.EligibleSchedules, ActiveSchedules,
 #           AccessReviews, PIMAlertConfigurations, PIMAlerts, SectionStatus,
-#           SectionErrors)
+#           SectionErrors: Probe, EligibleSchedules, ActiveSchedules,
+#           AccessReviews, PIMAlertConfigurations, PIMAlerts;
+#           PimLicense: 'Absent' only when Graph answered the probe with its
+#           license code AadPremiumLicenseRequired, otherwise not set)
 # Required Graph scopes: RoleManagement.Read.All, PrivilegedEligibilitySchedule.Read.AzureADGroup,
 #   AccessReview.Read.All (AAD-8.2), RoleManagementAlert.Read.Directory (AAD-8.1;
 #   beta GET /identityGovernance/roleManagementAlerts/alertConfigurations and /alerts)
@@ -57,20 +60,35 @@ function Invoke-TPCollectAADPIM {
     }
 
     try {
-        # Probe whether PIM is available (P2 license check). The response body
-        # is intentionally discarded — only the fact that the call didn't
-        # throw matters (P2 licensing gates this endpoint with a 403).
+        # Probe whether PIM is available. The response body is intentionally
+        # discarded: only whether the call answered matters. How a refusal is
+        # read is in the catch below and in Get-TPPIMAvailability.
         try {
             $null = Invoke-TPGraphRequest -Method GET `
                 -Uri 'https://graph.microsoft.com/v1.0/roleManagement/directory/roleEligibilitySchedules?$top=1' `
                 -ErrorAction Stop
             $result.PIMAvailable = $true
         } catch {
-            # 403 = no P2 license, 404 = not applicable — both are non-fatal
-            if ($_.Exception.Message -match '403|Forbidden|Unauthorized|NotFound') {
+            # The reason is the status and Graph's error code, never the
+            # exception text alone: a client run (2026-12-12) kept only
+            # "BadRequest (Bad Request)" for every PIM read, which names no cause.
+            $result.Data.SectionErrors['Probe'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
+            # The one reading of a failed PIM read (Get-TPPIMReadFailure), shared
+            # with the directory roles and identity governance collectors: Graph's
+            # license code AadPremiumLicenseRequired is a tenant without P2 or
+            # Entra ID Governance, the only positive evidence of no license, so
+            # only it sets PimLicense, and it is reported as not licensed
+            # (Get-TPPIMNotLicensedDetail). A 401, 403 or 404 is reported as
+            # "PIM not available" by AAD-3.2, AAD-8.1 and AAD-8.2 (the owner's
+            # decision, 2026-12-13), although a 403 can also be a missing
+            # permission or delegated reader role (Microsoft Learn, "List
+            # roleEligibilitySchedules"). Both are non-fatal.
+            $probe = Get-TPPIMReadFailure -ErrorRecord $_
+            if ($probe.Kind -eq 'NotLicensed') { $result.Data.PimLicense = 'Absent' }
+            if ($probe.Kind -ne 'Failed') {
                 if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
                     Register-TPCoverage -Family 'AAD-PIM' -Status 'NotCollected' `
-                        -Note 'PIM not available (requires Entra P2 license)'
+                        -Note $(if ($probe.Kind -eq 'NotLicensed') { 'PIM not available (Graph: AadPremiumLicenseRequired; requires Entra ID P2 or ID Governance)' } else { 'PIM not available (probe answered 401, 403 or 404: no P2, or a missing permission or reader role)' })
                 }
                 $result.Success = $true  # Not a failure — expected on E3 tenants
                 if (Get-Command Set-TPRawData -ErrorAction SilentlyContinue) {
@@ -78,7 +96,18 @@ function Invoke-TPCollectAADPIM {
                 }
                 return $result
             }
-            throw  # Re-throw unexpected errors
+            # Any other answer: whether PIM is available is unknown (Success
+            # stays $false, so Get-TPPIMAvailability says 'Unknown').
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'AAD-PIM' -Message "Whether PIM is available was not read: $($result.Data.SectionErrors['Probe'])."
+            }
+            if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
+                Register-TPCoverage -Family 'AAD-PIM' -Status 'Failed' -Note "PIM availability not read: $($result.Data.SectionErrors['Probe'])"
+            }
+            if (Get-Command Set-TPRawData -ErrorAction SilentlyContinue) {
+                Set-TPRawData -Key 'AAD-PIMSchedules' -Data $result
+            }
+            return $result
         }
 
         # Eligible schedules (PIM configured but not active)
@@ -129,8 +158,9 @@ function Invoke-TPCollectAADPIM {
             $result.Data.SectionStatus.EligibleSchedules = 'Collected'
         } catch {
             $result.Data.SectionStatus.EligibleSchedules = 'Failed'
+            $result.Data.SectionErrors['EligibleSchedules'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-PIM-Eligible' -Message $_.Exception.Message
+                Register-TPException -Source 'AAD-PIM-Eligible' -Message "PIM eligible schedules not read: $($result.Data.SectionErrors['EligibleSchedules'])"
             }
         }
 
@@ -178,8 +208,9 @@ function Invoke-TPCollectAADPIM {
             $result.Data.SectionStatus.ActiveSchedules = 'Collected'
         } catch {
             $result.Data.SectionStatus.ActiveSchedules = 'Failed'
+            $result.Data.SectionErrors['ActiveSchedules'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-PIM-Active' -Message $_.Exception.Message
+                Register-TPException -Source 'AAD-PIM-Active' -Message "PIM active schedules not read: $($result.Data.SectionErrors['ActiveSchedules'])"
             }
         }
 
@@ -302,15 +333,17 @@ function Invoke-TPCollectAADPIM {
             $result.Data.SectionStatus.AccessReviews = 'Collected'
             $result.AccessReviewsCollected = $true
         } catch {
-            if ($_.Exception.Message -match '403|Forbidden|Unauthorized|Authorization_RequestDenied|Accepted') {
+            $arStatus = (Get-TPGraphErrorInfo -ErrorRecord $_).StatusCode
+            if ($arStatus -in 401, 403 -or ($null -eq $arStatus -and $_.Exception.Message -match '403|Forbidden|Unauthorized|Authorization_RequestDenied|Accepted')) {
                 if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
                     Register-TPCoverage -Family 'AAD-AccessReviews' -Status 'NotCollected' `
                         -Note 'AccessReview.Read.All not consented (re-consent required for AAD-8.2)'
                 }
             } else {
                 $result.Data.SectionStatus.AccessReviews = 'Failed'
+                $result.Data.SectionErrors['AccessReviews'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'AccessReview.Read.All'
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'AAD-AccessReviews' -Message $_.Exception.Message
+                    Register-TPException -Source 'AAD-AccessReviews' -Message "Access review definitions not read: $($result.Data.SectionErrors['AccessReviews'])"
                 }
             }
         }

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectIntuneDeviceCompliance.ps1
 # Collects Intune device compliance, configuration, update rings, WHfB, enrollment
@@ -12,6 +12,13 @@
 #          for the priority-0 default platform restriction (DefaultPlatformRestriction, INT-3.1),
 #          because v1.0 does not return its Android Enterprise work profile row.
 #          Scope: DeviceManagementServiceConfig.Read.All (already requested).
+#          Tenant-wide settings for the Intune checklist (MT.1054, MT.1053, MT.1105):
+#          beta deviceManagement/settings, beta deviceManagement/managedDeviceCleanupRules,
+#          v1.0 organization (the list, for the organization id) and
+#          organization/{id}?$select=id,mobileDeviceManagementAuthority (v1.0, then beta).
+#          Scopes: DeviceManagementConfiguration.Read.All, DeviceManagementManagedDevices.Read.All,
+#          Organization.Read.All (all already requested).
+#          Data.SectionErrors.MdmAuthority: why the MDM authority was not read.
 #
 # NIST SP 800-53: CM-2 (baseline configuration), CM-6 (configuration settings),
 #                 CM-8 (component inventory), SI-2 (flaw remediation),
@@ -47,11 +54,14 @@ function Get-TPComplianceActionList {
     return @{ Read = $true; Actions = @($list.ToArray()) }
 }
 
-# Whether a policy read with $expand=assignments is assigned: $true / $false from the
-# expanded list, $null when the list was not returned. The list is read off the object
-# directly, because Get-TPObjectField hands an empty array back as $null, which made a
-# policy with no assignment "not read" and so counted as assigned. Shared by the
-# Intune collectors (the endpoint-security collector calls it as -Item).
+# Whether a policy read with $expand=assignments is assigned to anyone: $true when an
+# assignment includes someone, $false when there is none or every one is an exclusion
+# (an exclusionGroupAssignmentTarget names a group the policy is excluded from, Learn
+# "Assign policies in Microsoft Intune", so exclusions alone include nobody), $null when the list was not
+# returned or a target's type was not returned (unknown, never "unassigned"). The list is
+# read off the object directly, because Get-TPObjectField hands an empty array back as
+# $null, which made a policy with no assignment "not read" and so counted as assigned.
+# Shared by the Intune collectors (the endpoint-security collector calls it as -Item).
 function Get-TPExpandedAssignmentState {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [Alias('Item')] [AllowNull()] $Policy)
@@ -59,7 +69,16 @@ function Get-TPExpandedAssignmentState {
     if (-not (Test-TPFieldPresent -Item $Policy -Key 'assignments')) { return $null }
     $list = Get-TPRuleList -Item $Policy -Key 'assignments'
     if ($null -eq $list) { return $null }
-    return (@($list | Where-Object { $_ }).Count -gt 0)
+    $typeUnread = $false
+    foreach ($a in @($list)) {
+        if ($null -eq $a) { continue }
+        # '@odata.type' is read by name: Get-TPNestedProperty splits on dots.
+        $type = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $a -Key 'target' -Default $null) -Key '@odata.type' -Default '')
+        if (-not $type) { $typeUnread = $true; continue }
+        if ($type -notmatch '(^|\.)exclusion') { return $true }
+    }
+    if ($typeUnread) { return $null }
+    return $false
 }
 
 # Whom a policy read with $expand=assignments reaches, from each assignment's target as
@@ -204,6 +223,9 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                 DefaultPlatformRestriction = 'NotRun'
                 OSComplianceSummary    = 'Collected'
             }
+            # Why a section was not collected, for the views and findings that
+            # depend on it (Get-TPSectionNotCollectedReason). MdmAuthority only.
+            SectionErrors          = [ordered]@{}
         }
     }
 
@@ -524,22 +546,62 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-CleanupRules' -Message $_.Exception.Message }
         }
         try {
-            # The organization read with no $select: Graph refused
-            # $select=id,mobileDeviceManagementAuthority on the collection with
-            # HTTP 400 (2026-10-30 live run). v1.0 first, beta when v1.0 does
-            # not return the property; an empty answer stays Failed, never a value.
+            # What was observed, no more: on a read-only probe of one tenant
+            # (2026-12-12) mobileDeviceManagementAuthority came back only from
+            # v1.0 organization/{id}?$select=id,mobileDeviceManagementAuthority;
+            # the list and organization/{id} without $select answered without
+            # it, in v1.0 and beta. On the 2026-10-30 live run the beta list
+            # with $select=id,mobileDeviceManagementAuthority answered HTTP 400.
+            # So: the list for the id, then that one organization with $select,
+            # v1.0 first, then beta. An answer without the property stays
+            # Failed, never a value.
+            # Each read that runs adds what it answered to $tried, so the reason
+            # names only the reads that ran, and a failed v1.0 read still lets
+            # beta answer. Errors are kept as Format-TPGraphError text (status
+            # and Graph code, never a message or body).
             $authority = ''
-            foreach ($ver in 'v1.0', 'beta') {
-                $org = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/$ver/organization" -ErrorAction Stop
-                $first = @(Get-TPObjectField -Item $org -Key 'value' -Default @() | Where-Object { $null -ne $_ } | Select-Object -First 1)
-                if ($first.Count) { $authority = [string](Get-TPObjectField -Item $first[0] -Key 'mobileDeviceManagementAuthority' -Default '') }
-                if ($authority) { break }
+            $tried = [System.Collections.Generic.List[string]]::new()
+            $orgId = ''
+            try {
+                # A collection, so every page, and an answer with no value
+                # collection is a failed read, never "no organization".
+                $orgs = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/organization')
+                $orgId = if ($orgs.Count) { [string](Get-TPObjectField -Item $orgs[0] -Key 'id' -Default '') } else { '' }
+                if (-not $orgId) { $tried.Add('v1.0/organization returned no organization id, so no organization was read') }
+            } catch {
+                $tried.Add("v1.0/organization failed: $(Format-TPGraphError $_)")
+            }
+            if ($orgId) {
+                foreach ($ver in 'v1.0', 'beta') {
+                    $readName = "$ver/organization/{id}?`$select=id,mobileDeviceManagementAuthority"
+                    try {
+                        $selectedOrg = Invoke-TPGraphRequest -Method GET -Uri ("https://graph.microsoft.com/$ver/organization/{0}?`$select=id,mobileDeviceManagementAuthority" -f [uri]::EscapeDataString($orgId)) -ErrorAction Stop
+                        $authority = [string](Get-TPObjectField -Item $selectedOrg -Key 'mobileDeviceManagementAuthority' -Default '')
+                        if ($authority) { break }
+                        $tried.Add("$readName answered without the property")
+                    } catch {
+                        $tried.Add("$readName failed: $(Format-TPGraphError $_)")
+                    }
+                }
             }
             $result.Data.MdmAuthority = $authority
-            $result.Data.SectionStatus['MdmAuthority'] = if ($authority) { 'Collected' } else { 'Failed' }
+            if ($authority) {
+                $result.Data.SectionStatus['MdmAuthority'] = 'Collected'
+                if ($tried.Count) { Write-Verbose "MDM authority read from beta after: $($tried -join '; ')." }
+            } else {
+                # A read that answered without the property is a failed read, and
+                # the run says so: a Failed section with no reason left the
+                # operator nothing to act on (client run 2026-12-12).
+                $why = "The MDM authority (mobileDeviceManagementAuthority) was not read: $($tried -join '; ')."
+                $result.Data.SectionStatus['MdmAuthority'] = 'Failed'
+                $result.Data.SectionErrors['MdmAuthority'] = $why
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $why }
+            }
         } catch {
+            $why = "The MDM authority (mobileDeviceManagementAuthority) was not read: $(Format-TPGraphError $_)."
             $result.Data.SectionStatus['MdmAuthority'] = 'Failed'
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $_.Exception.Message }
+            $result.Data.SectionErrors['MdmAuthority'] = $why
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $why }
         }
 
         $result.Success = $true

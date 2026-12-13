@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectPurview.ps1
 # Collects Purview audit retention, DLP policy state, and retention configuration.
@@ -336,12 +336,12 @@ function Invoke-TPCollectPurview {
             # to say why.
             if (-not $cmd.Command -or $cmd.Source -eq 'ExchangeOnline') {
                 $result.Data.SectionStatus[$Section] = 'Failed'
-                $why = if (-not $cmd.Command) { 'is not available' } else { 'resolved only to the Exchange Online session' }
                     # Microsoft exposes each Security & Compliance cmdlet only to accounts holding the role that
                     # grants it, so when the session works (other sections collected) a single absent cmdlet
                     # usually means a missing Purview role, not a tool fault. Stated as a likely cause, not proven.
                 $hint = if (-not $cmd.Command) { ' The session itself works if other Purview sections collected; Microsoft exposes each cmdlet only to accounts holding the role that grants it, so this usually means the signed-in account lacks that Purview role (for example Information Protection or Compliance Administrator). Check with: Get-Command ' + $Cmdlet + ' in the Security & Compliance session.' } else { '' }
-                $result.Data.SectionErrors[$Section] = "$Cmdlet $why in the Security & Compliance session, so $Section was not collected.$hint"
+                $why = if (-not $cmd.Command) { Format-TPMissingCmdletMessage -Name $Cmdlet -Session SecurityCompliance -Section $Section } else { "$Cmdlet resolved only to the Exchange Online session in the Security & Compliance session, so $Section was not collected." }
+                $result.Data.SectionErrors[$Section] = "$why$hint"
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source "Purview-$Section" -Message $result.Data.SectionErrors[$Section]
                 }
@@ -364,17 +364,30 @@ function Invoke-TPCollectPurview {
         # (ThreeMonths/SixMonths/NineMonths/TwelveMonths/TenYears); anything
         # else maps to $null days and never counts toward long-term retention.
         # The default policy is not returned by this cmdlet (Microsoft docs).
+        # Priority, Operations and UserIds decide whom a policy covers and which
+        # policy wins (Learn, "Manage audit log retention policies": a blank
+        # Users, Record type or Activities box means all; a lower Priority wins,
+        # and every custom policy outranks the default). A field the cmdlet did
+        # not return is left out of the row, so "not read" stays apart from
+        # "blank" in this and every older results file. UserIds is kept as a
+        # count: whom it names is not needed to judge the scope.
         & $scc 'AuditRetentionPolicies' 'Get-UnifiedAuditLogRetentionPolicy' {
             param($rows)
             $days = @{ ThreeMonths = 90; SixMonths = 180; NineMonths = 270; TwelveMonths = 365; TenYears = 3650 }
+            $named = { param($o, [string] $k) @(@(Get-TPObjectField -Item $o -Key $k -Default @()) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ }) }
             $result.Data.AuditRetentionPolicies = @($rows | Where-Object { $_ } | ForEach-Object {
                 $dur = [string](Get-TPObjectField -Item $_ -Key 'RetentionDuration' -Default '')
-                @{
+                $row = [ordered]@{
                     Name              = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
                     RetentionDuration = $dur
                     RetentionDays     = $(if ($days.ContainsKey($dur)) { $days[$dur] } else { $null })
-                    RecordTypes       = @(Get-TPObjectField -Item $_ -Key 'RecordTypes' -Default @())
+                    RecordTypes       = @(& $named $_ 'RecordTypes')
                 }
+                $prio = 0
+                if ((Test-TPFieldPresent -Item $_ -Key 'Priority') -and [int]::TryParse([string](Get-TPObjectField -Item $_ -Key 'Priority' -Default ''), [ref]$prio)) { $row.Priority = $prio }
+                if (Test-TPFieldPresent -Item $_ -Key 'Operations') { $row.Operations = @(& $named $_ 'Operations') }
+                if (Test-TPFieldPresent -Item $_ -Key 'UserIds') { $row.UserCount = @(& $named $_ 'UserIds').Count }
+                $row
             })
         }
 
@@ -398,9 +411,14 @@ function Invoke-TPCollectPurview {
         & $scc 'LabelPolicies' 'Get-LabelPolicy' {
             param($rows)
             $result.Data.LabelPolicies = @($rows | Where-Object { $_ } | ForEach-Object {
+                # The labels the policy publishes; $null when it did not
+                # return Labels, which is "not read", never "publishes none"
+                # (Get-TPLabelPolicyPublishing counts only a policy listing one).
+                $lbl = $null
+                if ((Test-TPFieldPresent -Item $_ -Key 'Labels') -and $null -ne $_.Labels) { $lbl = @(@($_.Labels) | Where-Object { $null -ne $_ }) }
                 @{
                     Name   = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                    Labels = @(Get-TPObjectField -Item $_ -Key 'Labels' -Default @())
+                    Labels = $lbl
                 }
             })
         }

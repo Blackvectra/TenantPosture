@@ -48,7 +48,7 @@ was learned from a real defect.
 
 ## Setting up
 
-You need PowerShell 7.4 or later. You do not need a Microsoft 365 tenant to run
+You need PowerShell 7.6 or later. You do not need a Microsoft 365 tenant to run
 the tests: they use stubs and synthetic results files.
 
 ```powershell
@@ -72,6 +72,7 @@ assessment needs. You only need those to run against a tenant.
 python3 tools/Test-MarkdownDocs.py             # code fences and relative links
 ./tools/Test-TPNoClientData.ps1                # no client output, certificates or unreviewed mail domains
 ./tools/Find-TPAffectedDoc.ps1 -Base origin/main   # README.md and every doc naming what changed
+./tools/Find-TPAffectedTest.ps1 -Base origin/main  # the suites that read what changed (run them before the gate)
 ```
 
 Every pull request updates `README.md` and each other document that
@@ -156,7 +157,7 @@ cited item audits and why every passing state of the control satisfies it.
 
 ## Code style
 
-- `#Requires -Version 7.0` and the project header on every script: file name,
+- `#Requires -Version 7.6` (the manifest's floor) and the project header on every script: file name,
   purpose, the data keys set or consumed, and the scopes or cmdlets required.
 - `[CmdletBinding()]` on every function; `[ordered]` hashtables for anything
   serialized.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPObjectField.ps1  (v4.10.1)
 #
@@ -42,7 +42,12 @@ function Get-TPObjectField {
 
         [Parameter(Mandatory = $false)]
         [AllowNull()]
-        [object] $Default = $null
+        [object] $Default = $null,
+
+        # Return a found value as stored: an empty or one-element array stays
+        # an array instead of being unrolled by the pipeline into $null or its
+        # single element. The AI payload and MCP readers need the list whole.
+        [switch] $NoEnumerate
     )
 
     Set-StrictMode -Version Latest
@@ -59,13 +64,19 @@ function Get-TPObjectField {
         # "Cannot find an overload for Contains", the catch below returned
         # $Default, and every field of such an object read as absent.
         if ($Item -is [System.Collections.IDictionary]) {
-            if (([System.Collections.IDictionary]$Item).Contains($Key)) { return ([System.Collections.IDictionary]$Item)[$Key] }
+            if (([System.Collections.IDictionary]$Item).Contains($Key)) {
+                if ($NoEnumerate) { return , ([System.Collections.IDictionary]$Item)[$Key] }
+                return ([System.Collections.IDictionary]$Item)[$Key]
+            }
             return $Default
         }
         # PSCustomObject + any other object with a PSObject view (covers
         # ConvertFrom-Json output and pretty much anything else).
         $p = $Item.PSObject.Properties[$Key]
-        if ($null -ne $p) { return $p.Value }
+        if ($null -ne $p) {
+            if ($NoEnumerate) { return , $p.Value }
+            return $p.Value
+        }
         return $Default
     } catch {
         # Defensive: any property-access oddity (e.g., a PSObject view

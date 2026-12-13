@@ -125,7 +125,7 @@ Covered by tests against stubbed or mock data only: the batch runners, the triag
 users' mailboxes, the distribution-list scan, the email assessment on an account that has a mailbox, endpoint compliance
 collection (`Device/` and `-DeviceResults`), delta and monthly reports from two real runs, the SSP
 answers file and questionnaire import, `Apply-TPBaseline.ps1`, the tenant app registration and
-consent scripts, and the Settings Catalog parsers. The reads added for TMS-2.6 (team guest membership), INT-4.2 (Windows Hello for Business policy settings), AAD-5.1 (the registration report's SSPR flags), AAD-6.2 (permission grant policy conditions), AAD-10.1, AAD-13.1, AAD-8.1 (the PIM alerts), AAD-10.3 (the Defender XDR custom detection rules) the Defender for Endpoint device read (INT-2.1 context, app-only and managed identity) and the Azure Resource Manager read of Microsoft Sentinel and Azure Monitor (AAD-10.3 and PVW-3.1) are in the same state; what to confirm on the first live run is listed in `docs/TP-LIVE-VALIDATION.md`. Issue #98 (the authentication strength read that returned a 400 on 2026-09-24) was confirmed fixed on the 2026-10-15 live run: six authentication strengths were read, the section reported Collected, no exception was recorded, and AAD-1.3 judged their allowed methods.
+consent scripts, and the Settings Catalog parsers. The reads added for TMS-2.6 (team guest membership), INT-4.2 (Windows Hello for Business policy settings), AAD-5.1 (the registration report's SSPR flags), AAD-6.2 (permission grant policy conditions), AAD-10.1, AAD-13.1, AAD-8.1 (the PIM alerts), AAD-10.3 (the Defender XDR custom detection rules) the Defender for Endpoint device read (INT-2.1 context, app-only and managed identity), the Endpoint detection and response package type read (INT-2.1) and the Azure Resource Manager read of Microsoft Sentinel and Azure Monitor (AAD-10.3 and PVW-3.1) are in the same state; what to confirm on the first live run is listed in `docs/TP-LIVE-VALIDATION.md`. Issue #98 (the authentication strength read that returned a 400 on 2026-09-24) was confirmed fixed on the 2026-10-15 live run: six authentication strengths were read, the section reported Collected, no exception was recorded, and AAD-1.3 judged their allowed methods.
 
 ## Collection limits seen on a real tenant
 
@@ -197,6 +197,8 @@ Confirmed by the 2026-10-04 review; none of them produces a clean conclusion fro
 
 These fixes passed their tests but have not been seen working against a real tenant or workstation.
 
+- **The PowerShell 7.6 floor on the cloud runbook.** `Cloud/Invoke-TPCloudRunbook.ps1` now needs an Azure Automation PowerShell 7.6 runtime environment (generally available since July 2026) with ExchangeOnlineManagement 3.10.0 or later. The runbook has not been run on that runtime; check that the module package imports and the summary prints. A runtime environment created for 7.4 must be recreated for 7.6.
+
 - **Sign-in triage.** The recent sign-ins read now retries without its property list if Graph rejects
   it (BadRequest). Confirm the section completes and SIGNIN-1.4 names only active risky users.
 - **Email assessment findings.** EMAIL-3.1 (display-name-only leads rank below strong leads) and
@@ -204,6 +206,13 @@ These fixes passed their tests but have not been seen working against a real ten
   after the first live run on a real mailbox. Re-run on the same mailbox to confirm.
 - **Pode 2.10.0.** It is the minimum supported version. It warns that it has not been tested on
   PowerShell 7.6.6; the server started and listened. Try a newer Pode first if the GUI misbehaves.
+- **`-Environment` outside commercial.** The GCC High and DoD sign-ins (Graph, Exchange Online,
+  Purview, Teams, the SharePoint shell) and their Graph hosts use the values Microsoft Learn
+  documents, and were tested against stand-in modules only. The services set aside as "Not
+  available in this Microsoft cloud" (Power Platform and Defender for Endpoint in GCC, GCC High
+  and DoD; Azure Resource Manager in GCC High and DoD; Teams for an app-only run in GCC High and
+  DoD) follow Learn's pages, not a run. Confirm on the first run against each cloud that every
+  sign-in completes and that every Graph request reaches that cloud's host.
 
 ## Known, not yet examined
 

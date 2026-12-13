@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPSectionCollected.ps1
 # Dependencies: Get-TPNestedProperty
@@ -87,7 +87,7 @@ function Test-TPSectionCollected {
 
     $value = $null
     if ($data -is [System.Collections.IDictionary]) {
-        if (-not $data.Contains($Section)) { return $false }
+        if (-not ([System.Collections.IDictionary]$data).Contains($Section)) { return $false }
         $value = $data[$Section]
     } else {
         $prop = $data.PSObject.Properties[$Section]

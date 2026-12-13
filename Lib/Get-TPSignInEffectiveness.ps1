@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPSignInEffectiveness.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty
@@ -40,8 +40,6 @@ function Get-TPSignInEffectiveness {
 
     $get = {
         param([string] $k)
-        if ($null -eq $RawData) { return $null }
-        if ($RawData -is [System.Collections.IDictionary]) { if ($RawData.Contains($k)) { return $RawData[$k] } else { return $null } }
         return Get-TPObjectField -Item $RawData -Key $k -Default $null
     }
     $ev = & $get 'AAD-SignInEvidence'

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Get-TPBaselinePlan.ps1 — TenantPosture
@@ -280,7 +280,7 @@ function Get-TPBaselinePlan {
             OptionalCollector   = $(if ($null -ne $opt) { [string]$opt.Collector.Name } else { '' })
             LicenseRequirement  = $req
             LicenseStatus       = $licStatus
-            Disposition         = $(if ($approved -is [System.Collections.IDictionary] -and $approved.Contains($cid)) { 'ApprovedException (observed state kept)' } else { 'Normal' })
+            Disposition         = $(if (Test-TPFieldPresent -Item $approved -Key $cid) { 'ApprovedException (observed state kept)' } else { 'Normal' })
         })
     }
 

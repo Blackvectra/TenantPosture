@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.UnreadBool.PowerPlatformAI.Tests.ps1
 # TenantPosture
@@ -52,9 +52,10 @@ Describe 'Power Platform and AI: an unread boolean is unknown' {
             Set-Item -Path 'function:script:Invoke-TPPowerPlatformApi' -Value {
                 param([string] $Uri, [string] $Token, [string] $Method = 'GET', [switch] $Paged)
                 if ($Uri -match 'tenantIsolationPolicy') { return ($script:UB_Isolation | ConvertFrom-Json) }
-                if ($Uri -match '/v2/policies')         { return @() }
                 if ($Uri -match 'listtenantsettings')   { return ('{}' | ConvertFrom-Json) }
-                if ($Uri -match '/environments')        { return @($script:UB_Envs) }
+                # The two paged lists, as the real helper returns a paged read.
+                if ($Uri -match '/v2/policies')         { return [pscustomobject]@{ Rows = @(); Truncated = $false; Pages = 1 } }
+                if ($Uri -match '/environments')        { return [pscustomobject]@{ Rows = @($script:UB_Envs); Truncated = $false; Pages = 1 } }
             }
             Set-Item -Path 'function:script:Invoke-TPDataverseApi' -Value {
                 param([string] $Uri, [string] $Token, [string] $Method = 'GET', [switch] $Paged, [int] $MaxPages = 50, [int] $PageSize = 100)

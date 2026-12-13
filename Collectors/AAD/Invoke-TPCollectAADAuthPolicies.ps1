@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADAuthPolicies.ps1  (v4.5.5)
 # Collects Entra ID authentication and authorization policy data.

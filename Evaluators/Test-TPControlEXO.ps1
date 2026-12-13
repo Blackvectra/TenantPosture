@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlEXO.ps1  (v4.5.6)
 # Evaluates Exchange Online security controls.
@@ -1419,8 +1419,9 @@ function Test-TPControlEXOPriorityAccountProtection {
     # Impersonation protection is a Defender for Office 365 setting: the preset that governs it is the one
     # whose ATP protection-policy rule is on, which may cover other recipients than its EOP rule
     # (Learn, "Preset security policies in EOP and Microsoft Defender for Office 365").
+    $notInForce = $null
     $inForce = @(Get-TPInForcePolicies -Policies @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @()) `
-        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP')
+        -Rules (Get-TPRuleList -Item $ap -Key 'Rules') -RulePolicyKey 'AntiPhishPolicy' -PresetKind 'ATP' -NotInForce ([ref]$notInForce))
     $users = { param($p) @(Get-TPObjectField -Item $p -Key 'TargetedUsersToProtect' -Default @() | Where-Object { $_ }) }
     # EnableTargetedUserProtection is tri-state: only a value read as True lists
     # users as protected; one not read is unknown and named below.
@@ -1445,11 +1446,21 @@ function Test-TPControlEXOPriorityAccountProtection {
         return
     }
     $why = @()
-    $all = @(Get-TPObjectField -Item $ap -Key 'Policies' -Default @())
     $noAction = @($inForce | Where-Object { (& $listed $_) -and -not (& $acting $_) })
-    $notApplied = @($all | Where-Object { (& $listed $_) -and $_ -notin $inForce })
     if ($noAction.Count) { $why += "users are listed but the action is NoAction in $(@($noAction | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') }) -join ', ')" }
-    if ($notApplied.Count) { $why += "users are listed in $(@($notApplied | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '?') }) -join ', '), which applies to no one (its rule is disabled)" }
+    # A policy that lists the users but is not in force, worded by the cause Get-TPInForcePolicies
+    # reports: a policy behind one that covers every recipient may well have its own rule on.
+    foreach ($n in @(@($notInForce) | Where-Object { $null -ne $_ -and (& $listed $_.Policy) })) {
+        $pn = [string](Get-TPObjectField -Item $n.Policy -Key 'Name' -Default '?')
+        $why += switch ([string]$n.Reason) {
+            'Shadowed'     { if ($n.ByPreset) { "users are listed in $pn, but the $($n.ByPreset) preset policy $($n.By) applies to those users instead, because it covers every recipient and is applied first" }
+                             else { "users are listed in $pn, but $($n.By) applies to those users instead, because its rule covers every accepted domain and is applied first" } }
+            'RuleDisabled' { "users are listed in $pn, which applies to no one (its rule is disabled)" }
+            'PresetOff'    { "users are listed in $pn, which applies to no one (its preset's Defender for Office 365 rule is not turned on)" }
+            'NoRule'       { "users are listed in $pn, which applies to no one (no rule applies it)" }
+            default        { "users are listed in $pn, which is not in force" }
+        }
+    }
     $whyText = if ($why.Count) { " ($($why -join '; '))" } else { '' }
     Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
         -Detail "No anti-phishing policy in force acts on impersonation of named priority accounts$whyText. Executive-impersonation (CEO fraud / BEC) email is not specifically stopped." `

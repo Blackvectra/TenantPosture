@@ -1,10 +1,12 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlIntune.ps1
 # Evaluates Intune controls. Reads from the three split raw-data keys produced by
 # Invoke-TPCollectIntuneEndpointSecurity / DeviceCompliance / AppProtection.
 # INT-2.1 also reads 'DefenderEndpoint-Devices' (Invoke-TPCollectDefenderEndpointDevices)
 # for one context sentence in its Detail; that read never changes its state.
+# When that read was not made because of the run's Microsoft cloud, the
+# sentence says so from the 'DefenderEndpoint-Devices' coverage note.
 #
 # Controls: INT-1.1 through INT-4.4.
 #   Config/controls.json is authoritative — each control's EvaluatorFunction
@@ -321,8 +323,6 @@ function Test-TPControlIntune {
     }
 }
 
-# Policies that are assigned to someone. IsAssigned $false is an unassigned
-# draft; $null (not reported, e.g. replayed older results) is kept.
 # Enrolled devices of a platform, from the managed-device inventory. $null
 # when the inventory was not read (unknown is not zero). Microsoft's
 # operatingSystem values: Windows, iOS, iPadOS, Android, AndroidEnterprise,
@@ -388,6 +388,9 @@ function Get-TPComplianceActionVerdict {
     return @{ Acting = @($acting.ToArray()); Lacking = @($lacking.ToArray()); Unread = @($unread.ToArray()) }
 }
 
+# Policies that are assigned to someone. IsAssigned $false is an unassigned
+# draft; $null (not reported, e.g. replayed older results) is kept (a known
+# limit: a pass resting on such a policy is not yet set aside as not assessed).
 function Select-TPAssignedPolicies {
     [CmdletBinding()]
     param([AllowNull()] [object[]] $Policies)
@@ -410,16 +413,25 @@ function Get-TPIntuneBucketState {
 # (Invoke-TPCollectDefenderEndpointDevices). Context only: the verdict is the
 # Intune onboarding policy and never changes with these counts
 # (TP.DefenderEndpointDevices.Tests.ps1 pins that). '' when the read is not in
-# the raw data (an older results file, -SkipIntune), so nothing is claimed.
+# the raw data (an older results file, -SkipIntune), so nothing is claimed,
+# except when the run's Microsoft cloud is why it was not read (-Environment:
+# coverage 'Skipped' with Get-TPCloudUnavailableNote's sentence), which it says.
 # A read that did not complete says why; a 404 is "no device seen in the
 # retention period", never zero devices; a Truncated read gives lower bounds.
 function Get-TPDefenderEndpointContextNote {
     [CmdletBinding()]
     [OutputType([string])]
     param()
-    $raw = Get-TPRawData -Key 'DefenderEndpoint-Devices'
-    if ($null -eq $raw) { return '' }
     $lead = 'Defender for Endpoint device onboarding (context only, not scored):'
+    $raw = Get-TPRawData -Key 'DefenderEndpoint-Devices'
+    if ($null -eq $raw) {
+        $cov = (Get-TPCoverage)['DefenderEndpoint-Devices']
+        $covNote = [string](Get-TPObjectField -Item $cov -Key 'Note' -Default '')
+        if ([string](Get-TPObjectField -Item $cov -Key 'Status' -Default '') -ceq 'Skipped' -and (Test-TPCloudUnavailableNote -Text $covNote)) {
+            return " $lead not read. $covNote"
+        }
+        return ''
+    }
     $data = Get-TPObjectField -Item $raw -Key 'Data' -Default $null
     $state = [string](Get-TPNestedProperty -Object $data -Path 'SectionStatus.Machines' -Default '')
     $why = ([string](Get-TPNestedProperty -Object $data -Path 'SectionErrors.Machines' -Default '')).Trim()
@@ -482,13 +494,38 @@ function Test-TPControlIntuneEDR {
     $unverified = @($st.Assigned | Where-Object { -not (& $fromTemplate $_) -or -not (& $fld $_ 'Platforms') })
     $nm = { param($l) (@($l) | ForEach-Object { $n = & $fld $_ 'DisplayName'; $pl = & $fld $_ 'Platforms'; if ($pl) { "$n ($pl)" } else { $n } }) -join ', ' }
     $otherNote = if ($otherOs.Count -gt 0) { " Not counted (not Windows): $(& $nm $otherOs)." } else { '' }
-    if ($windows.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($windows.Count) assigned Microsoft Defender for Endpoint onboarding (EDR) policy(ies) for Windows deployed via Intune: $(& $nm $windows).$($st.Note)$otherNote$mde"
+    # A Windows EDR policy onboards only when its package type is Onboard or Auto from connector
+    # (Learn, "Configure Microsoft Defender for Endpoint with Intune and onboard devices"); an
+    # Offboard package "disables the Defender for Endpoint sensor" (Learn, "Deploy endpoint
+    # detection and response policy"). The collector reads the type (EdrPackageType); a type not
+    # read or not identified, including a results file from before it was read, is not assessed.
+    $known      = @('Onboard', 'AutoFromConnector', 'Offboard')
+    $onboarding = @($windows | Where-Object { (& $fld $_ 'EdrPackageType') -in @('Onboard', 'AutoFromConnector') })
+    $offboard   = @($windows | Where-Object { (& $fld $_ 'EdrPackageType') -eq 'Offboard' })
+    $typeUnread = @($windows | Where-Object { (& $fld $_ 'EdrPackageType') -notin $known })
+    $offNote = if ($offboard.Count -gt 0) { " Not counted (Offboard package, which disables the Defender for Endpoint sensor on the devices it reaches): $(& $nm $offboard)." } else { '' }
+    if ($onboarding.Count -gt 0) {
+        $named = (@($onboarding) | ForEach-Object { "$(& $fld $_ 'DisplayName') ($(& $fld $_ 'Platforms'), $(& $fld $_ 'EdrPackageType'))" }) -join ', '
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "$($onboarding.Count) assigned Microsoft Defender for Endpoint onboarding (EDR) policy(ies) for Windows deployed via Intune: $named.$($st.Note)$offNote$otherNote$mde"
+        return
+    }
+    if ($typeUnread.Count -gt 0) {
+        $why = (@($typeUnread) | ForEach-Object {
+            $pol    = $_
+            $status = & $fld $pol 'EdrSettingsStatus'
+            $reason = if ($status -eq 'Failed') { 'its settings read failed' }
+                      elseif ($status -in @('Read', 'Partial')) { 'no package type was identified in its settings' }
+                      else { 'its settings were not read' }
+            "$(& $fld $pol 'DisplayName') ($reason)"
+        }) -join '; '
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. $($typeUnread.Count) assigned Endpoint detection and response policy(ies) for Windows, but whether each onboards or offboards devices (package type Onboard, Auto from connector or Offboard) was not established: $why.$offNote$otherNote Confirm the package type in Intune > Endpoint security > Endpoint detection and response.$mde" `
+            -CurrentValue "$($typeUnread.Count) Windows EDR policy(ies), package type not read" -RequiredValue 'An assigned Endpoint detection and response policy for Windows with package type Onboard or Auto from connector'
         return
     }
     if ($unverified.Count -gt 0) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "Not assessed. $($unverified.Count) assigned policy(ies) look like EDR onboarding by name only ($(& $nm $unverified)); whether they are from the Endpoint detection and response template and target Windows was not established.$otherNote Confirm in Intune > Endpoint security > Endpoint detection and response.$mde" `
+            -Detail "Not assessed. $($unverified.Count) assigned policy(ies) look like EDR onboarding by name only ($(& $nm $unverified)); whether they are from the Endpoint detection and response template and target Windows was not established.$offNote$otherNote Confirm in Intune > Endpoint security > Endpoint detection and response.$mde" `
             -CurrentValue "No template-backed Windows EDR policy; $($unverified.Count) named like EDR" -RequiredValue 'An assigned Endpoint detection and response policy for Windows'
         return
     }
@@ -503,7 +540,7 @@ function Test-TPControlIntuneEDR {
     # when nothing was declared.
     Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
         -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-        -Detail "No Microsoft Defender for Endpoint onboarding policy for Windows is deployed via Intune.$otherNote If this client runs a third-party EDR instead (Cortex XDR, CrowdStrike, SentinelOne, ...), declare it with -ThirdPartyEDR or ThirdPartyEDR in clients.json: the check is then reported as covered by that product (declared, not verified) and not scored.$mde" `
+        -Detail "No Microsoft Defender for Endpoint onboarding policy for Windows is deployed via Intune.$offNote$otherNote If this client runs a third-party EDR instead (Cortex XDR, CrowdStrike, SentinelOne, ...), declare it with -ThirdPartyEDR or ThirdPartyEDR in clients.json: the check is then reported as covered by that product (declared, not verified) and not scored.$mde" `
         -CurrentValue 'No Intune-managed Defender for Endpoint onboarding policy' `
         -RequiredValue 'EDR onboarding deployed to every managed endpoint' `
         -Remediation $ctrl.Remediation

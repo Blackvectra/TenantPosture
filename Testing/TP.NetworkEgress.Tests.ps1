@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.NetworkEgress.Tests.ps1
 #
@@ -28,6 +28,12 @@ Describe 'Network egress surface' {
         # documented. Tor infrastructure is deliberately absent.
         $script:AllowedEgressHosts = @(
             'graph.microsoft.com'         # Microsoft Graph (all collectors)
+            # US Government clouds, only with -Environment gcchigh or dod (Lib/Get-TPCloudEnvironment.ps1). Learn, "National cloud deployments" and "Connect to Security & Compliance PowerShell".
+            'graph.microsoft.us'                         # Graph, GCC High
+            'dod-graph.microsoft.us'                     # Graph, DoD
+            'login.microsoftonline.us'                   # auth, GCC High and DoD
+            'ps.compliance.protection.office365.us'      # Security & Compliance PowerShell, GCC High
+            'l5.ps.compliance.protection.office365.us'   # Security & Compliance PowerShell, DoD
             'login.microsoftonline.com'   # auth
             'outlook.office365.com'        # Exchange Online
             'api.bap.microsoft.com'        # Power Platform admin API

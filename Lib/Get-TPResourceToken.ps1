@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPResourceToken.ps1
 # TenantPosture
@@ -15,9 +15,11 @@
 #   its read needs (Defender for Endpoint: WindowsDefenderATP Machine.Read.All;
 #   Azure Resource Manager: the Azure RBAC role in
 #   Onboard/TenantPosture-AzureMonitoringReader.json).
-# Cmdlets: Get-MgContext (sign-in mode, tenant, application ID and certificate
-#   thumbprint of the run's Graph sign-in), Invoke-RestMethod (managed
-#   identity only).
+# Cmdlets: Get-MgContext (sign-in mode, tenant, application ID, certificate
+#   thumbprint and cloud of the run's Graph sign-in), Invoke-RestMethod
+#   (managed identity only). Each resource below is requested from the
+#   worldwide sign-in, so a resource whose service this tool does not read in
+#   the run's cloud (Get-TPCloudUnreadService) is refused with the cloud named.
 #
 # THE CLOSED SET (Get-TPTokenResource)
 #   DefenderEndpoint      resource https://api.securitycenter.microsoft.com,
@@ -83,7 +85,10 @@ function Get-TPSignInContext {
     .SYNOPSIS
         How this run signed in to Microsoft Graph: Mode (Delegated, AppOnly,
         ManagedIdentity, or $null when it is not known), TenantId, ClientId,
-        CertificateThumbprint and Account, read from Get-MgContext.
+        CertificateThumbprint, Account and Environment (the Graph cloud: Global,
+        USGov, USGovDoD; '' when not known, never assumed Global), read from
+        Get-MgContext. The one Get-MgContext read the cloud helpers use too
+        (Get-TPConnectedGraphEnvironment).
     .NOTES
         Get-MgContext documents AuthType (Delegated or AppOnly), ClientId,
         TenantId, CertificateThumbprint and Account. A managed identity is
@@ -94,7 +99,7 @@ function Get-TPSignInContext {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
     param()
-    $out = [ordered]@{ Mode = $null; TenantId = ''; ClientId = ''; CertificateThumbprint = ''; Account = '' }
+    $out = [ordered]@{ Mode = $null; TenantId = ''; ClientId = ''; CertificateThumbprint = ''; Account = ''; Environment = '' }
     $ctx = $null
     try { $ctx = Get-MgContext -ErrorAction Stop } catch { $ctx = $null }
     if ($null -eq $ctx) { return $out }
@@ -108,6 +113,7 @@ function Get-TPSignInContext {
     $out.ClientId              = [string](Get-TPObjectField -Item $ctx -Key 'ClientId' -Default '')
     $out.CertificateThumbprint = [string](Get-TPObjectField -Item $ctx -Key 'CertificateThumbprint' -Default '')
     $out.Account               = [string](Get-TPObjectField -Item $ctx -Key 'Account' -Default '')
+    $out.Environment           = [string](Get-TPObjectField -Item $ctx -Key 'Environment' -Default '')
     return $out
 }
 
@@ -319,6 +325,25 @@ function Get-TPResourceToken {
     if ($null -eq $res) {
         if ($Resource -ceq 'PowerPlatform') { throw (New-TPResourceTokenError "refused: '$Audience' is not the Power Platform admin API or a Dataverse environment URL") }
         throw (New-TPResourceTokenError "refused: '$Resource' is not a resource this tool requests tokens for")
+    }
+    # These resources are signed in to at login.microsoftonline.com and read
+    # from worldwide hosts. A service this tool does not read in the run's
+    # cloud (Get-TPCloudUnreadService, Lib/Get-TPCloudEnvironment.ps1: Power
+    # Platform and Defender for Endpoint outside commercial, Azure Resource
+    # Manager in GCC High and DoD) is refused here with the cloud's sentence,
+    # never sent to the worldwide sign-in. The entry point does not run those
+    # collectors at all; this is the backstop. The run's cloud decides
+    # (-Environment, recorded by Connect-TPServices); without one, the
+    # signed-in Graph session's (Global reads as commercial, the default).
+    $cloudName = Get-TPRunCloudEnvironment
+    if (-not $cloudName) {
+        $sessionCloud = Find-TPCloudEnvironmentByGraph -GraphEnvironment (Get-TPConnectedGraphEnvironment)
+        if ($null -ne $sessionCloud) { $cloudName = [string]$sessionCloud.Name }
+    }
+    if ($cloudName) {
+        $catalog = Get-TPCloudServiceCatalog
+        $unread = @(Get-TPCloudUnreadService -Environment $cloudName | Where-Object { [string]$catalog[$_.Service].TokenResource -ceq $res.Name })
+        if ($unread.Count -gt 0) { throw (New-TPResourceTokenError "refused: $($unread[0].Note)") }
     }
     if ($null -eq $SignIn) { $SignIn = Get-TPSignInContext }
     $mode = [string](Get-TPObjectField -Item $SignIn -Key 'Mode' -Default '')

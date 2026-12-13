@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPControlDefinitions.ps1  (v4.5.5)
 # Loads controls.json and frameworks.json into module state.

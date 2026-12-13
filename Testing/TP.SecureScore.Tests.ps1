@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.SecureScore.Tests.ps1
 #
@@ -192,5 +192,63 @@ Describe 'AAD-13.1 Secure Score control profile states are context, never the ve
         $f.State | Should -Be $ref.State
         $f.Detail | Should -Match 'at least 20 control profile\(s\) carry the tenant-set state ThirdParty'
         $f.Detail | Should -Match 'Counted from 20 pages, truncated\.'
+    }
+}
+
+Describe 'Secure Score controlScores: every score kept and the read marked complete (real inventory collector, AI readiness review section 9)' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+        $script:Mod  = Get-Module 'TenantPosture'
+        $script:Orig = & $script:Mod { ${function:Invoke-TPGraphRequest} }
+        # The secureScore resource as GET /security/secureScores?$top=1 returns it
+        # (Microsoft Graph v1.0): controlScores carry controlCategory, controlName,
+        # description and score, and no per-control maximum.
+        $cats = 'Identity', 'Data', 'Device', 'Apps'
+        $controls = @(1..27 | ForEach-Object {
+            @{ controlCategory = $cats[$_ % 4]; controlName = "ControlName$_"; description = "Description $_"; score = [double]($_ % 5) } })
+        $script:ScoreBody = @{ '@odata.context' = 'https://graph.microsoft.com/v1.0/$metadata#security/secureScores'
+            value = @(@{ id = '00000000-0000-0000-0000-0000000000aa_2026-12-01'; azureTenantId = '00000000-0000-0000-0000-0000000000aa'
+                activeUserCount = 30; createdDateTime = '2026-12-01T00:00:00Z'; currentScore = 387.0; enabledServices = @('HasExchange', 'HasSharePoint')
+                licensedUserCount = 30; maxScore = 697.0
+                averageComparativeScores = @(@{ basis = 'AllTenants'; averageScore = 79.0 }, @{ basis = 'TotalSeats'; averageScore = 80.0 })
+                controlScores = $controls
+                vendorInformation = @{ provider = 'SecureScore'; providerVersion = $null; subProvider = $null; vendor = 'Microsoft' } }) }
+        function script:RunInv([string] $Mode = 'Collected', $Body = $script:ScoreBody) {
+            & $script:Mod { param($score, $mode)
+                $script:T_Score = $score; $script:T_Mode = $mode
+                Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    if ($Uri -match '/security/secureScores\?') {
+                        if ($script:T_Mode -eq 'Failed') { throw [System.Exception]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+                        return $script:T_Score }
+                    if ($Uri -match '/security/secureScoreControlProfiles') { return @{ value = @() } }
+                    throw "no route: $Uri" } } $Body $Mode
+            Clear-TPState
+            Invoke-TPCollectAADInventory 3>$null | Out-Null
+            (Get-TPRawData -Key 'AAD-Inventory').Data
+        }
+    }
+    AfterAll { & $script:Mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:Orig }
+
+    It 'keeps every controlScore Microsoft returned, not the first 20, and marks the read complete' {
+        $d = RunInv
+        @($d.SecureScore.ControlScores).Count | Should -Be 27
+        $d.SecureScore.ControlScoresComplete | Should -BeTrue
+        $d.SectionStatus.SecureScore | Should -Be 'Collected'
+        @($d.SecureScore.ControlScores | ForEach-Object ControlCategory | Sort-Object -Unique) | Should -Be @('Apps', 'Data', 'Device', 'Identity')
+        $d.SecureScore.CurrentScore | Should -Be 387
+        $d.SecureScore.MaxScore | Should -Be 697
+    }
+    It 'a response without a controlScores list is not marked complete' {
+        $b = $script:ScoreBody | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+        $b.value[0].Remove('controlScores')
+        $d = RunInv 'Collected' $b
+        $d.SecureScore.ControlScoresComplete | Should -BeFalse
+    }
+    It 'a failed read is recorded as Failed, never as an empty score' {
+        $d = RunInv 'Failed'
+        $d.SectionStatus.SecureScore | Should -Be 'Failed'
+        $d.SecureScore | Should -BeNullOrEmpty
     }
 }

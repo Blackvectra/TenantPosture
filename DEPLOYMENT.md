@@ -11,10 +11,10 @@
 
 
 ### PowerShell Version
-PowerShell 7.0 or later loads the module (every file has `#Requires -Version 7.0`); Exchange Online and Purview sessions need **7.4 or later**, because the ExchangeOnlineManagement versions the tool supports do (`Get-TPExoModuleFloor` in `Lib/Get-TPModuleInstallScope.ps1`).
+PowerShell **7.6 or later** (the MSI build) is required: the manifest's `PowerShellVersion` is 7.6 and every file has `#Requires -Version 7.6`, so an older PowerShell stops before anything runs, the offline tools included. 7.6 is the only PowerShell line Microsoft still supports (7.4 and 7.5 ended on 2026-11-10) and the one CI tests. Upgrade with `winget install --id Microsoft.PowerShell --source winget`.
 
 ```powershell
-$PSVersionTable.PSVersion   # 7.4 or later for a full assessment
+$PSVersionTable.PSVersion   # 7.6 or later
 ```
 
 ### Required Modules
@@ -30,14 +30,14 @@ The ranges it enforces (source of truth: `TenantPosture.psd1` `RequiredModules`,
 | Module | Supported versions | Notes |
 |---|---|---|
 | Microsoft.Graph.Authentication | 2.20.0 to 2.99.99 | Required by the module manifest. |
-| ExchangeOnlineManagement | 3.7.2 to 3.9.x on PowerShell 7.4 and 7.5; 3.10.0 or later on PowerShell 7.6 or later | 3.7.2 is the floor (it added `-DisableWAM`). The manifest requires 3.7.2 to 3.99.99; the ceiling follows the PowerShell in use. |
+| ExchangeOnlineManagement | 3.10.0 or later | PowerShell 7.6 needs 3.10.0 or later (`Get-TPExoModuleFloor`); 3.9.x fails inside `Connect-ExchangeOnline` there, and the preflight reports it as an error. The manifest's own range is 3.7.2 to 3.99.99 (3.7.2 added `-DisableWAM`), lower so a too-old module is reported by the preflight and the installer rather than refused at import. |
 | MicrosoftTeams | 5.0.0 or later (6.9.0 or later to read per-user policy assignments) | Optional: the Teams collector skips when it is missing. Before 6.9.0, `Get-CsOnlineUser -Properties` fails, so a Teams control whose Global policy passes is not assessed when another policy that exists falls short. |
 | Microsoft.Online.SharePoint.PowerShell | any | Optional, only for `-IncludeSharePointShell`; SharePoint is otherwise read through Graph. |
 
 Power Platform needs no module (the assessment signs in to its admin API in-process). To install one module by hand, give the range, for example:
 
 ```powershell
-Install-PSResource -Name ExchangeOnlineManagement -Version '[3.7.2,3.9.99]' -TrustRepository
+Install-PSResource -Name ExchangeOnlineManagement -Version '[3.10.0,3.99.99]' -TrustRepository
 ```
 
 > **Integrity.** Neither `Install-PSResource` nor `Install-Module` verifies a package hash against an independent record; integrity of a PSGallery package rests on the gallery's TLS and the publisher's Authenticode signature on the module, which `Get-AuthenticodeSignature` can check after install. CI installs its tools only through `tools/Install-TPPinnedModule.ps1`, which checks a SHA-256 from `tools/pinned-modules.psd1`.
@@ -89,9 +89,32 @@ cd TenantPosture
 output\
   <tenant>-<yyyyMMdd-HHmmss>-results.json   Findings, metadata and raw data (machine-readable)
   <tenant>-<yyyyMMdd-HHmmss>-*.html / .md   The report and the other deliverables
+  run-<yyyyMMdd-HHmmss>-<id>.jsonl          The run log: how the run went, one event per line
 ```
 
-There is no separate log file: diagnostics are console output plus the `Exceptions` array in the results JSON.
+**The run log** (`Lib/Write-TPRunEvent.ps1`) records how the run went, not the tenant. Each line is one JSON event, written and flushed to disk as it happens: `run.start` (tool and PowerShell versions, platform, the run's switches), `phase.start` and `phase.end` for connect, collect, evaluate and publish (the services that signed in and the service module versions; the findings count), `collector.start` and `collector.end` (duration, outcome, the coverage families it changed with their status, the sources of the exceptions it registered and the Graph requests it sent, with failures by HTTP status), and `run.end` (exit code, how the main block ended, totals). A run that was interrupted has no `run.end`, and its last `collector.start` names the collector it stopped in. The log carries no tenant name or ID, no account, no path and no exception text; a string that still looks like an address, a domain name or a GUID is written as `[withheld]`. Exception messages stay in the results JSON's `Exceptions` array, and the results file's `Metadata.RunId` and `Metadata.RunLog` name the log. A failure to write the log is a warning; the run goes on. A `-FromResults` republish writes no run log: it collects nothing, and a republish refused for another tenant's file must leave the output folder untouched.
+
+What the Graph counts cover: every request sent through `Invoke-TPGraphRequest`, which is every page of a paged read. A throttled request that the Microsoft Graph PowerShell SDK retried and then completed counts once, as sent; only a request that finally failed is counted by its status. The few direct `Invoke-MgGraphRequest` calls outside the wrapper are not counted.
+
+**The run ledger** (`Invoke-TPRunLedger.ps1`, `Lib/Get-TPRunLedger.ps1`) is the tool's memory across runs. It connects to nothing and reads only run logs. It keeps one JSON file outside the repository (`$env:TP_RUN_LEDGER`, else `<application data>\TenantPosture\run-ledger.json`; a path inside the repository is refused), with the operator-only permissions of the run log.
+
+```powershell
+.\Invoke-TPRunLedger.ps1                      # add the run logs in .\output not yet in the ledger, oldest first
+.\Invoke-TPRunLedger.ps1 -Path .\output\<tenantdomain>   # a batch client's folder (not recursive; folders in any order)
+.\Invoke-TPRunLedger.ps1 -Action List         # open fingerprints, most frequent first (-All adds the rest)
+.\Invoke-TPRunLedger.ps1 -Action Promote -Fingerprint FP-0123456789 -OutFile .\issue.md
+.\Invoke-TPRunLedger.ps1 -Action Dismiss -Fingerprint FP-0123456789 -Reason "license not held"
+.\Invoke-TPRunLedger.ps1 -Action Accept -Fingerprint FP-0123456789    # the AI proposal on it
+.\Invoke-TPRunLedger.ps1 -Action Reject -Fingerprint FP-0123456789 -Reason "the module was current"
+```
+
+Each run log adds a run summary (start time, tool and PowerShell versions, how it ended, exit code, duration, each collector's duration and outcome) and its fingerprints. A fingerprint is a fixed name for a problem: a collector that failed or threw, a coverage family set to `Failed` or `Partial`, Graph requests that failed with a status, an exception source, a run that was interrupted (no `run.end`) or failed. The same problem gets the same ID on every run and machine. Seen again, it counts up; when a later run ran the same collector without it, it counts a clean run, so a fix shows as a fingerprint that went quiet. The collector step must have read something (an outcome other than failed or not available), and a failed or partial section counts a clean run only when that run recorded the section as collected; a step that ran without reading it says nothing. A run that skipped the collector counts nothing either way, and so does a run that ran only some of the functions the fingerprint's collector step ran when it was last seen (a `-ControlId` run can cut a grouped step such as "PIM schedules and access reviews" to one of its two collectors). A fingerprint of the run as a whole (an interrupted or failed run, an exception the evaluation registered) counts a clean run only from a full run that ended, never from a `-ControlId` or `-ExcludeControlId` run.
+
+The counts follow when each run started, not the order its log was added in, so updating the batch-client folders one after another gives the same ledger as one Update over all of them: first and last seen are the earliest and latest runs that showed the fingerprint, and the clean runs are those that started after the last one. A run already in the ledger is not added twice: the IDs of the runs added are kept apart from the run summaries (the latest 500) and are never pruned. A run log with no `run.end` that was written to in the last 6 hours may belong to a run still going, so Update lists it as still being written and leaves it for a later Update, which adds it as completed once it ends, or as interrupted once it has gone quiet.
+
+`Promote` writes issue text built from the ledger alone and marks the fingerprint `Promoted`; nothing is filed. `Dismiss` marks it expected. Both keep counting. The ledger holds what the run logs hold: code-defined names, statuses, counts, durations and versions, never tenant data, so run logs of every tenant go into one ledger. Exit codes: 0 done, 2 no run log to read, 4 refused or failed with nothing written (also an unknown fingerprint, `Accept` or `Reject` on a fingerprint with no proposal, and `Reject` without `-Reason`).
+
+**AI proposals.** `Invoke-TPAIAnalysis.ps1 -Category ledger` (opt-in and billed per run; [`docs/TP-AI-COMMENTARY.md`](docs/TP-AI-COMMENTARY.md) "The run ledger pass") asks Claude for the likely cause of open fingerprints and records each validated answer on its fingerprint as a proposal in state `Proposed`: a cause from a closed list (`ToolDefect`, `MissingPermission`, `MissingLicense`, `ServiceSide`, `Expected`, `Unknown`), a hypothesis, the next check that would confirm it, the evidence it cites, its confidence, the model and the tool version. `Accept` and `Reject` decide the current proposal; a newer proposal supersedes the older ones, keeping the decision on each (`SupersededState`), and a fingerprint keeps its last five. A proposal changes no count, status or verdict, and a fingerprint gets another one only when it has none, or when a run added to the ledger since its proposal showed it on another tool version. `Promote` includes a proposal only when it is accepted, under "AI hypothesis (not verified)", with what each evidence label it cites meant when it was written (`F1` the fingerprint, `R1` the full run ID and start time, `S1` the collector function, its path and git blob): the labels are numbered per request, so a later pass reuses them for other evidence. `List` shows each fingerprint's proposal cause and state and, for a promoted fingerprint, whether it was seen again since: by a run that started after the latest one that had shown it at the promotion, whenever its log was added (so a late log of a newer run counts, and a late log of an older run does not; a fingerprint promoted before the ledger recorded that reads "not known"); a fingerprint that went quiet is not credited to the proposal.
 
 ---
 
@@ -178,7 +201,7 @@ For GDAP batch runs: verify the GDAP relationship is active in Partner Center an
 
 **PIM controls show NotApplicable**
 
-Expected for tenants without Entra ID P2 licensing. The PIM collector probes for P2 availability and sets `PIMAvailable = $false` — evaluators surface this as NotApplicable rather than a gap. If the probe fails some other way (not the 403 or 404 that means no P2), the controls say PIM availability was not read rather than naming P2. On a P2 tenant, AAD-8.1 and AAD-8.2 are also not assessed until the tenant consents to `RoleManagementAlert.Read.Directory` and `AccessReview.Read.All` (`Grant-TPGraphConsent.ps1`), and AAD-8.1 until a delegated sign-in holds Security Reader or Global Reader. The finding names which.
+Expected for tenants without Entra ID P2 licensing. The PIM collector probes for P2 availability and sets `PIMAvailable = $false` — evaluators surface this as NotApplicable rather than a gap. When Microsoft Graph answers the probe with its license code (HTTP 400 `AadPremiumLicenseRequired`), AAD-3.2, AAD-8.1 and AAD-8.2 say "Not available due to licensing" and are listed under licensing, not scored; when it answers the role management policy read the same way, so do AAD-3.3 to AAD-3.6. A 401, 403 or 404 without that code is reported as "PIM not available" too, but Microsoft documents a 403 on this read as a missing permission (`RoleManagement.Read.All` is the one the tool consents) or, for a delegated sign-in, an account without Global Reader, Security Reader or a similar role: the finding names both causes, so on a tenant you know holds P2, check the consent and the role before reading it as a missing license. If the probe fails some other way, the controls say PIM availability was not read rather than naming P2. On a P2 tenant, AAD-8.1 and AAD-8.2 are also not assessed until the tenant consents to `RoleManagementAlert.Read.Directory` and `AccessReview.Read.All` (`Grant-TPGraphConsent.ps1`), and AAD-8.1 until a delegated sign-in holds Security Reader or Global Reader. The finding names which.
 
 ---
 

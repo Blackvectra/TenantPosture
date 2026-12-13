@@ -8,7 +8,7 @@
 | ExchangeOnlineManagement | 3.7.2 or later (see the manifest's range) | PSGallery | MIT (the package's license.txt) | Exchange Online cmdlets |
 | MicrosoftTeams | 6.5.0 | PSGallery | MIT (the package's license.txt) | Teams policy collection |
 | Microsoft.Online.SharePoint.PowerShell | 16.0.24720.12000 | PSGallery | Microsoft license terms (no license file in the package) | SharePoint collection |
-| PowerShell | 7.4+ | Microsoft | MIT | Runtime |
+| PowerShell | 7.6+ | Microsoft | MIT | Runtime |
 
 The license column is what each package publishes, read at the gallery when the
 SBOM generator's table was last checked, not what its publisher's name suggests.

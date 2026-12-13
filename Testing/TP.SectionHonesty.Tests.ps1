@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
 #
 # TP.SectionHonesty.Tests.ps1
@@ -181,6 +181,15 @@ Describe 'Test-TPSectionCollected' {
         { Test-TPSectionCollected @{ Success = $true } 'A' }        | Should -Not -Throw
         { Test-TPSectionCollected 'not-an-envelope' 'A' }           | Should -Not -Throw
         { Test-TPSectionCollected ([pscustomobject]@{}) 'A' }       | Should -Not -Throw
+    }
+
+    It 'reads a generic Dictionary like a hashtable (was: threw, so the evaluator recorded Error)' {
+        # [Dictionary[string,object]] has no public Contains method, only the
+        # explicit IDictionary one; a direct .Contains() call throws.
+        $data = [System.Collections.Generic.Dictionary[string, object]]::new()
+        $data['A'] = @()
+        Test-TPSectionCollected @{ Success = $true; Data = $data } 'A' | Should -BeTrue
+        Test-TPSectionCollected @{ Success = $true; Data = $data } 'B' | Should -BeFalse
     }
 }
 

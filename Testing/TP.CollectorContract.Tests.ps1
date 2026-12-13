@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
 #
 # TP.CollectorContract.Tests.ps1
@@ -162,6 +162,45 @@ Describe 'every collector result carries CollectorId, CollectedAt, Success and D
     It 'CollectorId names the raw-data key the result is stored under' {
         @($script:Envelopes | Where-Object { $_.Key -and $_.CollectorId -and $_.CollectorId -ne $_.Key } |
                 ForEach-Object { '{0} ({1} under {2})' -f $_.Where, $_.CollectorId, $_.Key }) -join ', ' | Should -BeNullOrEmpty
+    }
+}
+
+# A section's state is one of a closed set (Lib/Get-TPSectionStatusName.ps1):
+# Collected, Truncated, Failed or NotRun. A reader accepts a recorded state only
+# from that set, so a collector that wrote another would have it read as
+# unknown. The scan reads the single-line forms (a member assignment and an
+# [ordered] initializer on one line), which is where the collectors write them.
+Describe 'Section states come from the one closed set' {
+
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPSectionStatusName.ps1')
+        $script:States = @(Get-TPSectionStatusName)
+        $script:WrittenStates = [System.Collections.Generic.List[object]]::new()
+        foreach ($f in Get-ChildItem (Join-Path $script:RepoRoot 'Collectors') -Filter '*.ps1' -Recurse -File) {
+            $n = 0
+            foreach ($line in (Get-Content -LiteralPath $f.FullName)) {
+                $n++
+                if ($line -notmatch 'SectionStatus' -or $line -match '^\s*#') { continue }
+                foreach ($m in [regex]::Matches($line, "SectionStatus(?:\.[A-Za-z]\w*|\[[^\]]+\])\s*=\s*'([^']*)'")) {
+                    $script:WrittenStates.Add([pscustomobject]@{ Where = "$($f.Name):$n"; State = $m.Groups[1].Value })
+                }
+                foreach ($b in [regex]::Matches($line, "SectionStatus\s*=\s*\[ordered\]@\{([^}]*)\}")) {
+                    foreach ($m in [regex]::Matches($b.Groups[1].Value, "[A-Za-z]\w*\s*=\s*'([^']*)'")) {
+                        $script:WrittenStates.Add([pscustomobject]@{ Where = "$($f.Name):$n"; State = $m.Groups[1].Value })
+                    }
+                }
+            }
+        }
+    }
+
+    It 'the collectors record section states (the check below is not vacuous)' {
+        $script:WrittenStates.Count | Should -BeGreaterOrEqual 100
+        @($script:WrittenStates | ForEach-Object State | Sort-Object -Unique) | Should -Contain 'Truncated'
+    }
+
+    It 'every state a collector records is in Get-TPSectionStatusName' {
+        @($script:WrittenStates | Where-Object { $_.State -cnotin $script:States } | ForEach-Object { "$($_.Where) '$($_.State)'" }) -join ', ' | Should -BeNullOrEmpty
     }
 }
 

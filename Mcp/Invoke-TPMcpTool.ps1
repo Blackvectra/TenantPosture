@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPMcpTool.ps1
 #
@@ -450,7 +450,7 @@ function Invoke-TPMcpRunSummary {
     $maturity = if ($null -ne $mat) {
         $m = [ordered]@{ recorded = $true }
         foreach ($k in 'Label', 'ObservedLabel', 'Tier', 'Score', 'EvidenceComplete', 'Qualification', 'ScoredControls', 'ErrorFindings', 'UnknownStates', 'CriticalGaps', 'HighGaps', 'Satisfied', 'Partial', 'Gap', 'NotApplicable', 'Total') {
-            $v = Get-TPMcpField -Item $mat -Key $k
+            $v = Get-TPObjectField -NoEnumerate -Item $mat -Key $k
             if ($null -ne $v) { $m[$k] = $v }
         }
         $m
@@ -486,8 +486,8 @@ function Invoke-TPMcpRunSummary {
         foreach ($k in 'RequiredControls', 'Satisfied', 'Failed', 'NotVerified', 'NotApplicable', 'LicenseBlocked', 'ApprovedException', 'StaleEvidence', 'NoEvidence') {
             $s.counts[$k] = Get-TPObjectField -Item $sum -Key $k -Default $null
         }
-        $ev  = Get-TPMcpField -Item $bc -Key 'EvidenceCoverage'
-        $eff = Get-TPMcpField -Item $bc -Key 'EffectivenessCoverage'
+        $ev  = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EvidenceCoverage'
+        $eff = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EffectivenessCoverage'
         $s['evidenceCoverage']      = $(if ($null -ne $ev)  { $ev }  else { [ordered]@{ recorded = $false; note = 'Not recorded in this results file.' } })
         $s['effectivenessCoverage'] = $(if ($null -ne $eff) { $eff } else { [ordered]@{ recorded = $false; note = 'Not recorded in this results file.' } })
         $s['note'] = 'Coverage lines are not scores: they say how much of the baseline the evidence reached, not how well the tenant meets it.'
@@ -496,16 +496,15 @@ function Invoke-TPMcpRunSummary {
         [ordered]@{ recorded = $false; note = 'The results file records no NRG Security Baseline view (older run, or the view was not resolved).' }
     }
 
-    $skus = @($run.SubscribedSkus)
-    $license = if ($skus.Count -gt 0) {
-        $lp = Get-TPTenantLicenseProfile -SubscribedSkus $skus
+    $lp = Get-TPMcpRunLicenseProfile -Run $run
+    $license = if ($null -ne $lp) {
         $l = [ordered]@{ read = $true; source = 'The run''s subscribed SKUs (RawData AAD-Inventory).' }
         foreach ($p in $lp.PSObject.Properties) {
             if ($p.Name -eq 'TierLabel' -or ($p.Name -like 'Has*' -and $p.Value -is [bool])) { $l[$p.Name] = $p.Value }
         }
         $l
     } else {
-        [ordered]@{ read = $false; note = 'Licensing was not read in this run (no subscribed SKUs in the results file). Unknown licensing is not "unlicensed".' }
+        [ordered]@{ read = $false; note = 'Licensing was not read in this run (the inventory read did not succeed, or the results file holds no subscribed SKUs). Unknown licensing is not "unlicensed".' }
     }
 
     return [ordered]@{
@@ -579,7 +578,7 @@ function Invoke-TPMcpGetFinding {
     foreach ($f in @($run.Findings)) {
         if ([string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '') -ne $cid) { continue }
         $one = [ordered]@{}
-        foreach ($k in $fields) { $one[$k] = Get-TPMcpField -Item $f -Key $k }
+        foreach ($k in $fields) { $one[$k] = Get-TPObjectField -NoEnumerate -Item $f -Key $k }
         $instances.Add($one)
     }
     $baseline = Get-TPMcpBaselineRowFor -Run $run -ControlId $cid
@@ -613,7 +612,7 @@ function Invoke-TPMcpGetControl {
 
     $control = [ordered]@{}
     foreach ($k in 'ControlId', 'Title', 'Description', 'BusinessRisk', 'Severity', 'Workload', 'Category', 'Automated', 'CollectorDependency', 'EvaluatorFunction', 'LicenseRequirement', 'Remediation', 'References') {
-        $control[$k] = Get-TPMcpField -Item $def -Key $k
+        $control[$k] = Get-TPObjectField -NoEnumerate -Item $def -Key $k
     }
 
     if ($null -eq $Ctx.Benchmarks) { $Ctx.Benchmarks = Get-TPBenchmarkMapping }
@@ -753,8 +752,8 @@ function Invoke-TPMcpGetBaseline {
     $sum = Get-TPObjectField -Item $bc -Key 'Summary' -Default $null
     $summary = [ordered]@{}
     foreach ($k in 'RequiredControls', 'Satisfied', 'Failed', 'NotVerified', 'NotApplicable', 'LicenseBlocked', 'ApprovedException') { $summary[$k] = Get-TPObjectField -Item $sum -Key $k -Default $null }
-    $ev  = Get-TPMcpField -Item $bc -Key 'EvidenceCoverage'
-    $eff = Get-TPMcpField -Item $bc -Key 'EffectivenessCoverage'
+    $ev  = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EvidenceCoverage'
+    $eff = Get-TPObjectField -NoEnumerate -Item $bc -Key 'EffectivenessCoverage'
     $page = Get-TPMcpPage -Items $rows.ToArray() -Offset $offset -Limit $limit
     return [ordered]@{
         recorded              = $true
@@ -787,22 +786,33 @@ function Invoke-TPMcpGetChangeImpact {
     if ($cidArg -and -not (Test-TPMcpControlId -Value $cidArg)) { Stop-TPMcpTool -Message 'controlId must look like AAD-1.1 (workload prefix, a hyphen, then the number). tenantposture_list_findings lists the control IDs a run recorded.' }
     $names = [ordered]@{ implementNow = 'ImplementNow'; needsPlanning = 'NeedsPlanning'; couldBreakAccounts = 'CouldBreakAccounts'; licenseDecision = 'LicenseDecision' }
     $want = [string]($Arguments['list'] ?? '')
-    $out = [ordered]@{ recorded = $true; summary = (Get-TPMcpField -Item $ci -Key 'Summary') }
+    $out = [ordered]@{ recorded = $true; summary = (Get-TPObjectField -NoEnumerate -Item $ci -Key 'Summary') }
     foreach ($k in $names.Keys) {
         if ($want -and $k -ne $want) { continue }
-        # Get-TPMcpField returns the list whole; assign it before enumerating.
-        $list = Get-TPMcpField -Item $ci -Key $names[$k]
+        # Get-TPObjectField -NoEnumerate returns the list whole; assign it before enumerating.
+        $list = Get-TPObjectField -NoEnumerate -Item $ci -Key $names[$k]
         $items = @($list | Where-Object { $null -ne $_ })
         if ($cidArg) { $items = @($items | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ControlId' -Default '') -eq $cidArg }) }
         $out[$k] = $items
     }
-    $out['emergencyAccess'] = Get-TPMcpField -Item $ci -Key 'EmergencyAccess'
+    $out['emergencyAccess'] = Get-TPObjectField -NoEnumerate -Item $ci -Key 'EmergencyAccess'
     $out['scopeNotice'] = [string](Get-TPObjectField -Item $ci -Key 'ScopeNotice' -Default '')
     $out['note'] = 'As the run recorded it. Accounts are named only from what the run read: a block whose status is NotRead or NotEstablished, or that is not Complete, is not a list of everyone affected, and NoneFound never means nothing can break. EmergencyAccess accounts are to be excluded from a new policy, not fixed. Changes nothing in the tenant.'
     if ($cidArg -and -not (@($names.Keys | Where-Object { $out.Contains($_) -and @($out[$_]).Count -gt 0 }).Count)) {
         $out['note'] = 'This control is not open in this run (or not in the list asked for), so it is in none of the lists. ' + $out['note']
     }
     return $out
+}
+
+# A run's license profile through Get-TPLicenseProfileFromRawData, the one
+# reading of a saved run's licensing: the JsonDocument reader keeps the SKUs and
+# each collector's Success apart, so they are put back into the shape it reads.
+function Get-TPMcpRunLicenseProfile {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Run)
+    $status = Get-TPObjectField -Item (Get-TPObjectField -Item $Run -Key 'RawDataStatus' -Default $null) -Key 'AAD-Inventory' -Default $null
+    $ok = (Get-TPObjectField -Item $status -Key 'Success' -Default $null) -eq $true
+    return Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $ok; Data = @{ SubscribedSkus = @($Run.SubscribedSkus) } } }
 }
 
 function Invoke-TPMcpGetScope {
@@ -812,8 +822,7 @@ function Invoke-TPMcpGetScope {
     $run = Get-TPMcpRunByAddress -Ctx $Ctx -Folder $Arguments['folder'] -Id $Arguments['id']
     $coverage = @{}
     if ($run.Coverage -is [System.Collections.IDictionary]) { foreach ($k in @($run.Coverage.Keys)) { $coverage[[string]$k] = $run.Coverage[$k] } }
-    $skus = @($run.SubscribedSkus)
-    $lp = if ($skus.Count -gt 0) { Get-TPTenantLicenseProfile -SubscribedSkus $skus } else { $null }
+    $lp = Get-TPMcpRunLicenseProfile -Run $run
     $quick = [bool](Get-TPObjectField -Item $run.Metadata -Key 'QuickScan' -Default $false)
     $scope = Get-TPAssessmentScope -Findings @($run.Findings) -Coverage $coverage -RawData $run.RawDataStatus -LicenseProfile $lp -QuickScan:$quick
 

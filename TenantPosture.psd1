@@ -8,7 +8,7 @@
     Description       = 'Read-only Microsoft 365 security assessment framework for MSPs. Multi-framework, multi-tenant, client-ready reporting.'
 
     # Runtime requirements
-    PowerShellVersion = '7.4'
+    PowerShellVersion = '7.6'
     CompatiblePSEditions = @('Core')
 
     # Root module
@@ -118,6 +118,30 @@
         'Test-TPDnsLookupSucceeded',
         'Get-TPRecipientClass',
         'Invoke-TPGraphRequest',
+        'Get-TPGraphRequestStats',
+        'Reset-TPGraphRequestStats',
+        'Start-TPRunLog',
+        'Write-TPRunEvent',
+        'Stop-TPRunLog',
+        'Get-TPRunLogInfo',
+        'Get-TPRunGraphCounts',
+        'Get-TPRunExceptionSources',
+        'Get-TPRunLedgerDefaultPath',
+        'Read-TPRunLogFile',
+        'Get-TPRunSummary',
+        'Get-TPRunFingerprints',
+        'Read-TPRunLedger',
+        'Save-TPRunLedger',
+        'Add-TPRunLogToLedger',
+        'Set-TPLedgerFingerprintStatus',
+        'ConvertTo-TPLedgerIssueText',
+        'Get-TPLedgerCauseClasses',
+        'Get-TPLedgerCurrentProposal',
+        'Add-TPLedgerProposal',
+        'Set-TPLedgerProposalState',
+        'Get-TPLedgerProposalCandidates',
+        'Get-TPLedgerPromotionOutcome',
+        'Resolve-TPRunLedgerPath',
         'Invoke-TPEvaluatorSafe',
         'Resolve-TPDns',
         'Resolve-TPTenantId',
@@ -246,11 +270,10 @@
         'Publish-TPSecurityReviewReport',
         'Get-TPHipaaClientReport',
         'Publish-TPHipaaClientReport',
-        'Get-TPAiUseReview',
-        'Publish-TPAiUseReview',
+        'Get-TPAiReadinessReview',
+        'Publish-TPAiReadinessReview',
         'Read-TPAiUseFacts',
         'Get-TPAiUseReviewScope',
-        'Read-TPAiUseUserFacts',
         'ConvertTo-TPPdf',
         'Get-TPModuleHealth',
         'Repair-TPModuleHealth',
@@ -262,6 +285,8 @@
         'Get-TPConnectErrorText',
         'Get-TPExoConnectHint',
         'Get-TPCloudFileHint',
+        'Get-TPCloudEnvironment',
+        'Get-TPCloudUnreadService',
         'Get-TPMsalConflictHint',
         'Get-TPGapSummary',
         'Format-TPGapSummary',

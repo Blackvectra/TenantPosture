@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPAssessmentSummary.ps1  (v4.5.5)
 # Generates a Markdown assessment summary report from findings.
@@ -208,7 +208,7 @@ function Publish-TPAssessmentSummary {
             $null = $sb.AppendLine("| Verified in part — an NRG standard is not approved or configured | $(@(Get-TPObjectField -Item $scope -Key 'StandardNotApproved' -Default @()).Count) |")
             $null = $sb.AppendLine("| Not evaluated — quick-scan mode | $($scope.NotEvaluatedThisMode.Count) |")
             $null = $sb.AppendLine("| Not assessed — not selected for this run (-ControlId) | $(@(Get-TPObjectField -Item $scope -Key 'NotSelected' -Default @()).Count) |")
-            $null = $sb.AppendLine("| Not assessed — workload skipped by the operator | $(@(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()).Count) |")
+            $null = $sb.AppendLine("| Not assessed — workload skipped by the operator, or not available in this Microsoft cloud | $(@(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()).Count) |")
             $null = $sb.AppendLine("| Produced no result at all | $($scope.NoResult.Count) |")
             $null = $sb.AppendLine("| Manual review required (no automated test, or no automated verdict) | $($scope.NoProgrammaticCheck.Count) |")
             $null = $sb.AppendLine("| Covered by a declared third-party product — not verified | $(@(Get-TPObjectField -Item $scope -Key 'ThirdPartyAttested' -Default @()).Count) |")
@@ -234,7 +234,7 @@ function Publish-TPAssessmentSummary {
                 @{ Label = 'Could not be assessed — data did not collect'; Items = $scope.CollectionIncomplete }
                 @{ Label = 'Verified in part — an NRG standard is not approved or configured'; Items = @(Get-TPObjectField -Item $scope -Key 'StandardNotApproved' -Default @()) }
                 @{ Label = 'Not evaluated — quick-scan mode'; Items = $scope.NotEvaluatedThisMode }
-                @{ Label = 'Not assessed — workload skipped by the operator (a -Skip flag)'; Items = @(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()) }
+                @{ Label = 'Not assessed — workload skipped by the operator (a -Skip flag), or not available in this Microsoft cloud (-Environment)'; Items = @(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()) }
                 @{ Label = 'Produced no result at all'; Items = $scope.NoResult }
                 @{ Label = 'Manual review required — no automated test, or no automated verdict'; Items = $scope.NoProgrammaticCheck }
                 @{ Label = 'Covered by a declared third-party product — not verified'; Items = @(Get-TPObjectField -Item $scope -Key 'ThirdPartyAttested' -Default @()) }

@@ -205,7 +205,8 @@ What to look for:
   - `ThirdPartyAttested`: a declared third-party product, not verified.
   - `StandardNotApproved`: an organizational standard is missing.
   - `NotApplicableToTenant`: the check ran, and the feature is off or not in use.
-  - `SkippedByOperator`: a `-Skip` flag.
+  - `SkippedByOperator`: a `-Skip` flag, or a service this tool does not read in the run's
+    Microsoft cloud (`-Environment`; its reason reads "Not assessed: Not available in this Microsoft cloud").
   - `NoResult`: the control produced no row at all. That is a tool fault, so file an issue.
 
 ### The four golden-report invariants (Blackvectra/TenantPosture#294)
@@ -259,6 +260,16 @@ To tell an unread value from a real gap:
 - [ ] The installer's Graph check follows the manifest; "Python found" is printed only for an
       interpreter that reported a Python 3 version; the duplicate-MSAL check runs before the module
       is imported. Step 2 reads each of them.
+
+### Power Platform DLP coverage and label policies
+
+- [ ] **PPL-1.2 and PPL-2.1** name the environments no DLP policy covers. Every environment covered
+      passes, an uncovered default environment is a Gap and other uncovered environments are Partial.
+      A tenant that was Partial on the last run can now pass or fail on this rule alone. If the
+      Detail says the environment list or a policy's environments were "not returned", check the
+      `PPL-1.2, PPL-2.1` row of `docs/TP-LIVE-VALIDATION.md`: the API shape is not yet confirmed.
+- [ ] **PVW-1.4, PVW-4.3 and PPL-3.1** count a label policy only when it lists a label. A policy
+      with an empty label list no longer passes them.
 
 ## 7. Record the result (Blackvectra/TenantPosture#299, steps 3 to 5)
 

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Apply-TPEXOMailboxAudit.ps1  (v4.6.1)
 # Remediates EXO-1.1: Enable mailbox audit logging org-wide.

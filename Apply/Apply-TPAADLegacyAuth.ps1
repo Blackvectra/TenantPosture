@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Apply-TPAADLegacyAuth.ps1  (v4.6.3)
 # Remediates AAD-1.1: Block legacy authentication via Conditional Access policy.

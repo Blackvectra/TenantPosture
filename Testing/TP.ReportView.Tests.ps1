@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
     TP.ReportView.Tests.ps1
     Purpose: Invoke-TPAssessment.ps1 -ReportView names the optional deliverables in one list.

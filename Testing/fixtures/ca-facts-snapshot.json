@@ -1,5 +1,5 @@
 {
-  "CapturedFrom": "origin/main 3ca55f5, before the policy facts moved to Lib/Get-TPCAPolicyFacts.ps1; regenerated when AAD-11.10 (risky agents) was added, every other finding and checklist row unchanged; regenerated 2026-12-01 for the legacy-authentication rule (Test-TPCABlocksLegacyAuth, owner decision rule A): 375 scenarios moved, all AAD-1.1 and AAD-2.1 toward credit (AAD-1.1 Gap to Partial 362, Gap to Satisfied 11, Partial detail 2; AAD-2.1 Gap to Partial 33, Partial detail 43); no other control and no checklist row moved; regenerated 2026-12-09 for AAD-11.5 (continuous access evaluation read from the beta Conditional Access list): 739 scenarios moved, all AAD-11.5 Gap to NotApplicable because the corpus carries no beta read; no other control and no checklist row moved",
+  "CapturedFrom": "origin/main 3ca55f5, before the policy facts moved to Lib/Get-TPCAPolicyFacts.ps1; regenerated when AAD-11.10 (risky agents) was added, every other finding and checklist row unchanged; regenerated 2026-12-01 for the legacy-authentication rule (Test-TPCABlocksLegacyAuth, owner decision rule A): 375 scenarios moved, all AAD-1.1 and AAD-2.1 toward credit (AAD-1.1 Gap to Partial 362, Gap to Satisfied 11, Partial detail 2; AAD-2.1 Gap to Partial 33, Partial detail 43); no other control and no checklist row moved; regenerated 2026-12-09 for AAD-11.5 (continuous access evaluation read from the beta Conditional Access list): 739 scenarios moved, all AAD-11.5 Gap to NotApplicable because the corpus carries no beta read; no other control and no checklist row moved; regenerated 2026-12-13 for the one \"requires MFA\" rule (Get-TPCAGrantMfaRequirement, #484): 6 scenarios moved, all AAD-2.1 Partial to Gap where the only MFA-like policy is an authentication strength whose requirementsSatisfied was not returned, so no track is credited from it and the detail names it under Not assessed; no other control and no checklist row moved",
   "FindingLines": 17043,
   "ChecklistLines": 24453,
   "Scenarios": {
@@ -1492,7 +1492,7 @@
       "Checklist": "649022a256933221"
     },
     "g-strengthIdOnly.u-admins.enabled": {
-      "Findings": "ba224e7d02fc2e6d",
+      "Findings": "16461b73e4acb23c",
       "Checklist": "d029a080fe36f73c"
     },
     "g-strengthIdOnly.u-admins.enabledForReportingButNotEnforced": {
@@ -1504,7 +1504,7 @@
       "Checklist": "d0d86f329ab13a75"
     },
     "g-strengthIdOnly.u-all.enabled": {
-      "Findings": "9eb9aedd5b5c5d21",
+      "Findings": "182b3173bf5d8be9",
       "Checklist": "310cfb1d33321aa6"
     },
     "g-strengthIdOnly.u-all.enabledForReportingButNotEnforced": {
@@ -1516,7 +1516,7 @@
       "Checklist": "90f3722350cd2fd7"
     },
     "g-strengthIdOnly.u-allExcGrp.enabled": {
-      "Findings": "7769f52f4586ef02",
+      "Findings": "10e6cdff4ac3282d",
       "Checklist": "9f325350942c4b28"
     },
     "g-strengthIdOnly.u-allExcGrp.enabledForReportingButNotEnforced": {
@@ -1528,7 +1528,7 @@
       "Checklist": "c775553f106b8b83"
     },
     "g-strengthIdOnly.u-allExcRole.enabled": {
-      "Findings": "3dc8ed707322426b",
+      "Findings": "e449af199ffcbc44",
       "Checklist": "ce560da813b11358"
     },
     "g-strengthIdOnly.u-allExcRole.enabledForReportingButNotEnforced": {
@@ -1540,7 +1540,7 @@
       "Checklist": "78df1de09781f5ae"
     },
     "g-strengthIdOnly.u-allNoExc.enabled": {
-      "Findings": "02adab4cba06a625",
+      "Findings": "34c0ec8bfcfdf610",
       "Checklist": "9c32f908bfd39f08"
     },
     "g-strengthIdOnly.u-allNoExc.enabledForReportingButNotEnforced": {
@@ -1588,7 +1588,7 @@
       "Checklist": "64b26fb49a4781ec"
     },
     "g-strengthIdOnly.u-oneRole.enabled": {
-      "Findings": "cb233e14b08499a3",
+      "Findings": "c58aa37213011434",
       "Checklist": "928c8959fe0e7df4"
     },
     "g-strengthIdOnly.u-oneRole.enabledForReportingButNotEnforced": {

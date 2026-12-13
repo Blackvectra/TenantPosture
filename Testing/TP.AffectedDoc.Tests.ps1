@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.AffectedDoc.Tests.ps1
 # TenantPosture
@@ -129,5 +129,61 @@ Describe 'Find-TPAffectedDoc: a run against a git repository' {
     }
     It 'refuses a -Base that git could read as an option' {
         { & $script:Tool -Base '--output=x' -DefinitionsOnly } | Should -Throw
+    }
+}
+
+# tools/Find-TPAffectedTest.ps1 is the sibling for suites: the Pester suites that
+# read what a branch changed. It reuses this tool's diff reading and matching.
+Describe 'Find-TPAffectedTest: the suites a change could break' {
+    BeforeAll {
+        $script:TestTool = Join-Path $script:RepoRoot 'tools/Find-TPAffectedTest.ps1'
+        . $script:TestTool -DefinitionsOnly
+        $script:Catalog = @(
+            [pscustomobject]@{ ControlId = 'AAD-1.1';  EvaluatorFunction = 'Test-TPControlAADLegacyAuth'; CollectorDependency = 'AAD-CAPolicies' }
+            [pscustomobject]@{ ControlId = 'AAD-1.10'; EvaluatorFunction = 'Test-TPControlAADOther';      CollectorDependency = 'AAD-Users' }
+        )
+    }
+    It 'names the function a changed body sits in (the hunk header) and joins it to its control and raw-data key' {
+        $diff = @('diff --git a/Evaluators/Test-TPControl-AAD.ps1 b/Evaluators/Test-TPControl-AAD.ps1',
+                  '@@ -292,4 +321,4 @@ function Test-TPControlAADLegacyAuth {',
+                  '-        @($_.Conditions.ClientAppTypes) -contains ''other''',
+                  '+        Test-TPCABlocksLegacyAuth -Policy $_')
+        $t = @(Get-TPAffectedTestTerm -DiffLine $diff -Catalog $script:Catalog)
+        $by = @{}; foreach ($x in $t) { $by[$x.Term] = $x.Kind }
+        $by['Test-TPControlAADLegacyAuth'] | Should -Be 'Function'
+        $by['AAD-1.1']                     | Should -Be 'ControlId'
+        $by['AAD-CAPolicies']              | Should -Be 'RawKey'
+        $by.ContainsKey('AAD-1.10')        | Should -BeFalse
+    }
+    It 'ranks a suite: the function or a validation record is Primary, the raw-data key Related, the ID alone Secondary' {
+        $terms = @(Get-TPAffectedTestTerm -ControlId 'AAD-1.1' -Catalog $script:Catalog)
+        $files = [ordered]@{
+            'Testing/TP.Fn.Tests.ps1'        = 'It x { Test-TPControlAADLegacyAuth }'
+            'Testing/TP.Cites.Tests.ps1'     = 'Get-Content docs/validation/control-validation.json'
+            'docs/validation/control-validation.json' = '{"ControlId":"AAD-1.1","Test":"x"}'
+            'Testing/TP.Matrix.Tests.ps1'    = '. ./TP.Corpus.ps1'
+            'Testing/TP.Corpus.ps1'          = '$pattern = ''AAD-CAPolicies'''
+            'Testing/TP.Sample.Tests.ps1'    = '@{ ControlId = ''AAD-1.1''; State = ''Gap'' }'
+            'Testing/TP.Neighbour.Tests.ps1' = '@{ ControlId = ''AAD-1.10'' }'
+        }
+        $r = @(Resolve-TPAffectedTest -Term $terms -File $files)
+        $pri = @{}; foreach ($x in $r) { $pri[$x.Suite] = $x.Priority }
+        $pri['Testing/TP.Fn.Tests.ps1']     | Should -Be 'Primary'
+        $pri['Testing/TP.Cites.Tests.ps1']  | Should -Be 'Primary'
+        $pri['Testing/TP.Matrix.Tests.ps1'] | Should -Be 'Related'
+        $pri['Testing/TP.Sample.Tests.ps1'] | Should -Be 'Secondary'
+        $pri.ContainsKey('Testing/TP.Neighbour.Tests.ps1') | Should -BeFalse -Because 'AAD-1.1 never matches AAD-1.10'
+        $pri.ContainsKey('Testing/TP.Corpus.ps1')          | Should -BeFalse -Because 'a helper is not a suite'
+    }
+    It 'on this repository, lists the suites the AAD-1.1 legacy-authentication change broke' {
+        # Both were missed by a hand-picked run on 2026-12-01 and caught only by the full gate.
+        $r = @(Find-TPAffectedTest -Base 'HEAD' -Root $script:RepoRoot -ControlId 'AAD-1.1' -NoDiff)
+        $pri = @{}; foreach ($x in $r) { $pri[$x.Suite] = $x.Priority }
+        $pri['Testing/TP.IdentityTruth.Tests.ps1']     | Should -Be 'Primary'
+        $pri['Testing/TP.CANarrowing.Tests.ps1']       | Should -Be 'Primary'
+        $pri['Testing/TP.CAFactsRegression.Tests.ps1'] | Should -BeIn @('Primary', 'Related')
+    }
+    It 'refuses a -Base that git could read as an option' {
+        { & $script:TestTool -Base '--output=x' -DefinitionsOnly } | Should -Throw
     }
 }

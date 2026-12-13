@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Read-TPMcpRun.ps1
 #
@@ -169,22 +169,3 @@ function Get-TPMcpRun {
     return $run
 }
 
-# One field of a materialized object, with an array kept an array.
-# Get-TPObjectField returns through the pipeline, which unrolls a one-element
-# array into its element (FrameworkIds of one citation became a string); this
-# reader does not. Absent fields return $null, as under StrictMode they must.
-function Get-TPMcpField {
-    [CmdletBinding()]
-    param(
-        [Parameter()] [AllowNull()] [object] $Item,
-        [Parameter(Mandatory)] [string] $Key
-    )
-    if ($null -eq $Item) { return $null }
-    if ($Item -is [System.Collections.IDictionary]) {
-        if ($Item.Contains($Key)) { return , $Item[$Key] }
-        return $null
-    }
-    $p = $Item.PSObject.Properties[$Key]
-    if ($null -ne $p) { return , $p.Value }
-    return $null
-}

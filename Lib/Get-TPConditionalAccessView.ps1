@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPConditionalAccessView.ps1
 # TenantPosture
@@ -151,7 +151,8 @@ function Get-TPCAPolicyDescription {
 }
 
 # ── Template match functions ──────────────────────────────────────────────
-# Each returns 'Enforced' | 'Similar' | 'NoMatch'. 'Enforced' is only ever
+# Each returns 'Enforced' | 'Similar' | 'NoMatch', and the three MFA templates
+# also 'NotRead' (Test-TPCATemplateMatch says when). 'Enforced' is only ever
 # returned for a policy that is State 'enabled': callers gate on state first,
 # so a report-only or disabled policy that would otherwise match is always
 # 'Similar', never 'Enforced'. A policy whose client-apps condition leaves out
@@ -209,7 +210,11 @@ function Get-TPCAAdminRoleCoverage {
 function Test-TPCATemplateMatch {
     <#
     .SYNOPSIS
-        Match one policy against one template. Returns 'Enforced' | 'Similar' | 'NoMatch'.
+        Match one policy against one template. Returns 'Enforced' | 'Similar' | 'NotRead' | 'NoMatch'.
+        The MFA templates read "requires MFA" through the one rule
+        (Get-TPCAGrantMfaRequirement): a policy whose answer hangs on a strength
+        whose requirementsSatisfied was not returned is 'NotRead' where it would
+        otherwise be Enforced, and Similar where it would be Similar anyway.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -248,18 +253,18 @@ function Test-TPCATemplateMatch {
         'mfa-all-users' {
             if (-not $allApps) { return 'NoMatch' }
             if (-not (Test-TPCAAllUsers -Policy $Policy)) { return 'NoMatch' }
-            $needsMfa = Test-TPCAGrantRequires -Policy $Policy -Any @('mfa', 'authStrength')
-            if (-not $needsMfa) { return 'NoMatch' }
-            if ($isOn -and (Test-TPCAAllResourcesNoExclusion -Policy $Policy) -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
+            $mfaRule = Get-TPCAGrantMfaRequirement -Policy $Policy
+            if ($mfaRule -eq 'NotRequired') { return 'NoMatch' }
+            if ($isOn -and (Test-TPCAAllResourcesNoExclusion -Policy $Policy) -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return $(if ($mfaRule -eq 'Required') { 'Enforced' } else { 'NotRead' }) }
             return 'Similar'
         }
         'mfa-admins' {
             if (-not $allApps) { return 'NoMatch' }
             $cov = Get-TPCAAdminRoleCoverage -Policy $Policy -PrivRoleIds $PrivRoleIds
             if ($null -eq $cov -or $cov.CoveredCount -eq 0) { return 'NoMatch' }
-            $needsMfa = Test-TPCAGrantRequires -Policy $Policy -Any @('mfa', 'authStrength')
-            if (-not $needsMfa) { return 'NoMatch' }
-            if ($isOn -and $cov.CoveredCount -eq $cov.TotalPriv -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
+            $mfaRule = Get-TPCAGrantMfaRequirement -Policy $Policy
+            if ($mfaRule -eq 'NotRequired') { return 'NoMatch' }
+            if ($isOn -and $cov.CoveredCount -eq $cov.TotalPriv -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return $(if ($mfaRule -eq 'Required') { 'Enforced' } else { 'NotRead' }) }
             return 'Similar'
         }
         'admin-phish-resistant-mfa' {
@@ -282,9 +287,9 @@ function Test-TPCATemplateMatch {
             # An exclusion of this resource means the policy never applies to it.
             $targetsAzureMgmt = ($apps -contains 'All' -or $apps -contains $azureMgmt) -and $excl -notcontains $azureMgmt
             if (-not $targetsAzureMgmt) { return 'NoMatch' }
-            $needsMfa = Test-TPCAGrantRequires -Policy $Policy -Any @('mfa', 'authStrength')
-            if (-not $needsMfa) { return 'NoMatch' }
-            if ($isOn -and (Test-TPCAAllUsers -Policy $Policy) -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
+            $mfaRule = Get-TPCAGrantMfaRequirement -Policy $Policy
+            if ($mfaRule -eq 'NotRequired') { return 'NoMatch' }
+            if ($isOn -and (Test-TPCAAllUsers -Policy $Policy) -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return $(if ($mfaRule -eq 'Required') { 'Enforced' } else { 'NotRead' }) }
             return 'Similar'
         }
         'block-device-code' {
@@ -383,7 +388,7 @@ function Get-TPConditionalAccessView {
         $result.UnavailableReason = 'The Conditional Access baseline catalog (Config/conditional-access-baseline.json) could not be read.'
         return $result
     }
-    foreach ($req in @('Get-TPCAGrantAlternatives', 'Test-TPCAAllUsers', 'Test-TPCAAllApps', 'Test-TPAuthStrengthPhishResistant', 'Get-TPSecurityDefaultsState', 'Get-TPCAClientAppTypeShortfall')) {
+    foreach ($req in @('Get-TPCAGrantAlternatives', 'Get-TPCAGrantMfaRequirement', 'Get-TPCAMfaNotReadText', 'Test-TPCAAllUsers', 'Test-TPCAAllApps', 'Test-TPAuthStrengthPhishResistant', 'Get-TPSecurityDefaultsState', 'Get-TPCAClientAppTypeShortfall')) {
         if (-not (Get-Command $req -ErrorAction SilentlyContinue)) {
             $result.UnavailableReason = "Required helper '$req' is not loaded."
             return $result
@@ -391,8 +396,7 @@ function Get-TPConditionalAccessView {
     }
 
     $rd = if ($null -ne $RawData) { $RawData } elseif (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) { Get-TPRawData } else { $null }
-    $ca = if ($rd -and $rd -is [System.Collections.IDictionary] -and $rd.Contains('AAD-CAPolicies')) { $rd['AAD-CAPolicies'] }
-          elseif ($rd -and (Get-TPObjectField -Item $rd -Key 'AAD-CAPolicies' -Default $null)) { Get-TPObjectField -Item $rd -Key 'AAD-CAPolicies' -Default $null }
+    $ca = if ($rd -and (Test-TPFieldPresent -Item $rd -Key 'AAD-CAPolicies')) { Get-TPObjectField -Item $rd -Key 'AAD-CAPolicies' -Default $null }
           elseif ($null -eq $RawData -and (Get-Command Get-TPRawData -ErrorAction SilentlyContinue)) { Get-TPRawData -Key 'AAD-CAPolicies' }
           else { $null }
 
@@ -436,7 +440,7 @@ function Get-TPConditionalAccessView {
     $viewPolicies = [System.Collections.Generic.List[object]]::new()
     $custom = [System.Collections.Generic.List[object]]::new()
     $matchByTemplate = @{}
-    foreach ($t in $catalog) { $matchByTemplate[[string]$t.Id] = [ordered]@{ Enforced = @(); Similar = @() } }
+    foreach ($t in $catalog) { $matchByTemplate[[string]$t.Id] = [ordered]@{ Enforced = @(); Similar = @(); NotRead = @() } }
 
     foreach ($p in $policies) {
         $stateRaw = [string](Get-TPObjectField -Item $p -Key 'State' -Default '')
@@ -447,6 +451,9 @@ function Get-TPConditionalAccessView {
             $r = Test-TPCATemplateMatch -TemplateId ([string]$t.Id) -Policy $p -PrivRoleIds $privRoleIds
             if ($r -eq 'Enforced') { $matched.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].Enforced += $name }
             elseif ($r -eq 'Similar') { $similar.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].Similar += $name }
+            # Would enforce the template but for a strength not read: shown as
+            # similar on the policy, named on the template row, never credited.
+            elseif ($r -eq 'NotRead') { $similar.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].NotRead += , $p }
         }
         $cls = if ($matched.Count -gt 0) { 'MatchesRecommendation' } elseif ($similar.Count -gt 0) { 'SimilarToRecommendation' } else { 'Custom' }
         $entry = [ordered]@{
@@ -516,6 +523,10 @@ function Get-TPConditionalAccessView {
             $note = 'Whether Security Defaults is on was not read; with no Conditional Access policy On, either could be true.'
         } elseif (@($matchByTemplate[$tid].Enforced).Count -gt 0) {
             $status = 'Enforced'
+        } elseif (@($matchByTemplate[$tid].NotRead).Count -gt 0) {
+            $status = 'NotRead'
+            $nr = Get-TPCAMfaNotReadText -Policies @($matchByTemplate[$tid].NotRead)
+            $note = "$($nr.Substring(0, 1).ToUpperInvariant())$($nr.Substring(1))"
         } elseif (@($matchByTemplate[$tid].Similar).Count -gt 0) {
             $status = 'Similar'
             $note = 'A related policy exists but is report-only, disabled, or narrower than this template.'

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPNISTImprovementPlan.ps1
 # Dependencies: Get-TPCoverageScore, Get-TPNISTFamilyCoverage,

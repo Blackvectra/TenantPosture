@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Builds a small, data-only output folder for a dynamic scan of the -Web GUI.

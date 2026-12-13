@@ -878,9 +878,9 @@
       "CitedIdStatus": "current",
       "MigrationNewId": null,
       "Current": "MS.SHAREPOINT.2.1v1",
-      "Relation": "Partial",
+      "Relation": "Equivalent",
       "RequirementStrength": "SHALL",
-      "Note": "SCuBA requires the default link to be \"Specific people\"; NRG requires it not to be anonymous."
+      "Note": "Satisfied only when the default link is \"Specific people\" (DefaultSharingLinkType Direct), which is what SCuBA requires; \"People in your organization\" is Partial, never a pass."
     },
     {
       "Control": "SPO-2.2",

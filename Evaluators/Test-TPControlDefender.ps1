@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlDefender.ps1  (v4.5.5)
 # Evaluates Defender for Office 365 controls.
@@ -33,6 +33,46 @@ function Test-TPPresetATPRulesRead {
     return (@(Get-TPObjectField -Item $PresetRules -Key 'ATP' -Default @()).Count -gt 0)
 }
 
+# Who a protection rule's recipient conditions reach, before its exclusions: the one definition
+# Get-TPInForcePolicies and DEF-2.1 share. -Preset marks a Standard or Strict preset rule
+# (Get-EOPProtectionPolicyRule / Get-ATPProtectionPolicyRule). Microsoft documents that when all of a
+# preset rule's conditions and exceptions are empty "there are no recipient conditions or exceptions"
+# (Learn, "Preset security policies in EOP and Microsoft Defender for Office 365"), so it applies to
+# everyone. A custom rule must have a condition ("At least one condition is required in custom
+# policies", Learn, "Anti-phishing policies in Microsoft 365"), so an empty one is never read as
+# everyone. Several rules (a preset's EOP and Defender rules) are judged together, most restrictive
+# view first. Kind:
+#   Named          SentTo or SentToMemberOf names recipients or groups
+#   Everyone       a preset rule with no recipient condition, on a result that carries the exclusion
+#                  fields (an older result cannot tell an empty field from one that was not read)
+#   NoConditions   no recipient condition, and Everyone does not apply
+#   AcceptedUnread names domains, but the tenant's accepted domains were not read
+#   MissingDomains names domains but not every accepted domain (Missing lists them)
+#   AllDomains     names every accepted domain
+function Get-TPRuleRecipientScope {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Rules,
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $AcceptedDomains,
+        [switch] $Preset
+    )
+    $set = @($Rules | Where-Object { $null -ne $_ })
+    $named = @($set | Where-Object {
+        @(Get-TPObjectField -Item $_ -Key 'SentTo' -Default @() | Where-Object { $_ }).Count -gt 0 -or
+        @(Get-TPObjectField -Item $_ -Key 'SentToMemberOf' -Default @() | Where-Object { $_ }).Count -gt 0 })
+    if ($named.Count -gt 0) { return [pscustomobject]@{ Kind = 'Named'; Missing = @() } }
+    $doms = @($set | ForEach-Object { @(Get-TPObjectField -Item $_ -Key 'RecipientDomainIs' -Default @()) } | ForEach-Object { ([string]$_).ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
+    if ($doms.Count -eq 0) {
+        $shaped = $set.Count -gt 0 -and @($set | Where-Object { Test-TPFieldPresent -Item $_ -Key 'ExceptIfSentToMemberOf' }).Count -eq $set.Count
+        return [pscustomobject]@{ Kind = $(if ($Preset -and $shaped) { 'Everyone' } else { 'NoConditions' }); Missing = @() }
+    }
+    $accepted = @(@($AcceptedDomains) | ForEach-Object { ([string]$_).ToLowerInvariant() } | Where-Object { $_ })
+    if ($accepted.Count -eq 0) { return [pscustomobject]@{ Kind = 'AcceptedUnread'; Missing = @() } }
+    $missing = @($accepted | Where-Object { $_ -notin $doms })
+    if ($missing.Count -gt 0) { return [pscustomobject]@{ Kind = 'MissingDomains'; Missing = $missing } }
+    return [pscustomobject]@{ Kind = 'AllDomains'; Missing = @() }
+}
+
 function Get-TPInForcePolicies {
     [CmdletBinding()]
     param(
@@ -42,7 +82,15 @@ function Get-TPInForcePolicies {
         [Parameter(Mandatory)] [ValidateSet('EOP','ATP')] [string] $PresetKind,
         # The tenant's accepted domains, when the caller holds them itself (the -DistributionListsOnly run has no
         # EXO-MailboxConfig). Omitted: read from EXO-MailboxConfig, as before.
-        [AllowNull()] [string[]] $AcceptedDomains = $null
+        [AllowNull()] [string[]] $AcceptedDomains = $null,
+        # Receives every policy that is not in force, each as { Policy; Reason; By; ByPreset }, so a finding
+        # can say why a policy it names applies to nobody. Reason:
+        #   RuleDisabled  rules name it, and none of them is Enabled
+        #   NoRule        no rule names it, and it cannot be the default
+        #   PresetOff     its Standard or Strict preset's rule of this kind (PresetKind) is not Enabled
+        #   Shadowed      a policy ahead of it covers every recipient: By names that policy, and ByPreset is
+        #                 'Strict' or 'Standard' when it is a preset ('' for a custom policy)
+        [ref] $NotInForce
     )
     $def = Get-TPRawData -Key 'Defender-Policies'
     $pr  = Get-TPNestedProperty -Object $def -Path 'Data.PresetRules' -Default $null
@@ -66,15 +114,13 @@ function Get-TPInForcePolicies {
     } elseif ($exo -and (Test-TPSectionCollected $exo 'AcceptedDomains')) {
         $accepted = @(@(Get-TPNestedProperty -Object $exo -Path 'Data.AcceptedDomains' -Default @()) | ForEach-Object { ([string](Get-TPObjectField -Item $_ -Key 'DomainName' -Default '')).ToLowerInvariant() } | Where-Object { $_ })
     }
+    # An enabled rule with no exclusions whose conditions reach everyone: one naming every accepted
+    # domain, or a preset rule with no recipient condition (Get-TPRuleRecipientScope).
     $coversAll = {
-        param($r)
-        if ($accepted.Count -eq 0) { return $false }
+        param($r, [bool] $IsPreset)
         if ([string](Get-TPObjectField -Item $r -Key 'State' -Default '') -ne 'Enabled') { return $false }
-        if (@(Get-TPObjectField -Item $r -Key 'SentTo' -Default @() | Where-Object { $_ }).Count -gt 0) { return $false }
-        if (@(Get-TPObjectField -Item $r -Key 'SentToMemberOf' -Default @() | Where-Object { $_ }).Count -gt 0) { return $false }
         if ((Get-TPObjectField -Item $r -Key 'HasExceptions' -Default $true) -ne $false) { return $false }
-        $doms = @(@(Get-TPObjectField -Item $r -Key 'RecipientDomainIs' -Default @()) | ForEach-Object { ([string]$_).ToLowerInvariant() })
-        return (@($accepted | Where-Object { $_ -notin $doms }).Count -eq 0)
+        return ((Get-TPRuleRecipientScope -Rules @($r) -AcceptedDomains $accepted -Preset:$IsPreset).Kind -in @('Everyone', 'AllDomains'))
     }
 
     $presetTier = @{ Strict = [System.Collections.Generic.List[object]]::new(); Standard = [System.Collections.Generic.List[object]]::new() }
@@ -82,7 +128,12 @@ function Get-TPInForcePolicies {
     $fallback = [System.Collections.Generic.List[object]]::new()
     $presetCovers = @{ Strict = $false; Standard = $false }
     $coverPriority = $null    # lowest Priority of an enabled custom rule that covers everyone
+    $coverName     = ''       # the custom policy that rule applies
+    $coverNames    = [System.Collections.Generic.List[string]]::new()   # every custom policy whose enabled rule covers everyone
     $customCovers  = $false
+    $leftOut = [System.Collections.Generic.List[object]]::new()       # what -NotInForce receives
+    $leaveOut = { param($p, [string] $Reason, [string] $By = '', [string] $ByPreset = '')
+        $leftOut.Add([pscustomobject]@{ Policy = $p; Reason = $Reason; By = $By; ByPreset = $ByPreset }) }
     # Microsoft documents no default Safe Links or Safe Attachments policy (the Built-in
     # protection policy plays that part) and their cmdlets return no IsDefault. Every other
     # kind has a default policy, so there an IsDefault that was not read leaves open that a
@@ -103,8 +154,8 @@ function Get-TPInForcePolicies {
         if ($preset) {
             if (-not $prKnown -or $presetOn[$preset]) {
                 $presetTier[$preset].Add($p)
-                foreach ($r in $presetRules) { if ([string](Get-TPObjectField -Item $r -Key 'Name' -Default '') -match $preset -and (& $coversAll $r)) { $presetCovers[$preset] = $true } }
-            }
+                foreach ($r in $presetRules) { if ([string](Get-TPObjectField -Item $r -Key 'Name' -Default '') -match $preset -and (& $coversAll $r $true)) { $presetCovers[$preset] = $true } }
+            } else { & $leaveOut $p 'PresetOff' }
             continue
         }
         if ($null -eq $Rules) { $custom.Add(@{ Policy = $p; Priorities = $null }); continue }   # rules not collected: cannot tell, keep it
@@ -114,35 +165,48 @@ function Get-TPInForcePolicies {
         # as a policy that applies to nobody.
         if ($mine.Count -eq 0 -and $null -eq $isDefault -and $kindHasDefault) { $fallback.Add($p); continue }
         $on   = @($mine | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Enabled' })
-        if ($on.Count -eq 0) { continue }
+        if ($on.Count -eq 0) { & $leaveOut $p $(if ($mine.Count -gt 0) { 'RuleDisabled' } else { 'NoRule' }); continue }
         $prios = [System.Collections.Generic.List[object]]::new()
         foreach ($r in $on) {
             $n = 0
             $prio = if ([int]::TryParse([string](Get-TPObjectField -Item $r -Key 'Priority' -Default ''), [ref]$n)) { $n } else { $null }
             $prios.Add($prio)
-            if (& $coversAll $r) {
+            if (& $coversAll $r $false) {
                 $customCovers = $true
-                if ($null -ne $prio -and ($null -eq $coverPriority -or $prio -lt $coverPriority)) { $coverPriority = $prio }
+                if (-not $coverNames.Contains($name)) { $coverNames.Add($name) }
+                if ($null -ne $prio -and ($null -eq $coverPriority -or $prio -lt $coverPriority)) { $coverPriority = $prio; $coverName = $name }
             }
         }
         $custom.Add(@{ Policy = $p; Priorities = $prios.ToArray() })
     }
 
     $inForce = [System.Collections.Generic.List[object]]::new()
-    foreach ($p in $presetTier.Strict) { $inForce.Add($p) }
-    if ($presetCovers.Strict) { return @($inForce) }
-    foreach ($p in $presetTier.Standard) { $inForce.Add($p) }
-    if ($presetCovers.Standard) { return @($inForce) }
+    # The first preset tier that covers everyone shadows every policy below it.
+    $presetCover = $null
+    foreach ($tier in @('Strict', 'Standard')) {
+        foreach ($p in $presetTier[$tier]) {
+            if ($null -ne $presetCover) { & $leaveOut $p 'Shadowed' $presetCover.By $presetCover.Tier } else { $inForce.Add($p) }
+        }
+        if ($null -eq $presetCover -and $presetCovers[$tier]) {
+            $presetCover = @{ Tier = $tier; By = (@($presetTier[$tier] | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '') }) -join ', ') }
+        }
+    }
     foreach ($c in $custom) {
+        if ($null -ne $presetCover) { & $leaveOut $c.Policy 'Shadowed' $presetCover.By $presetCover.Tier; continue }
         # Shadowed only when EVERY enabled rule of the policy is provably below
         # (higher Priority number than) a rule that covers everyone; an unknown
         # priority keeps it.
         $rulePriorities = $c.Priorities
         $shadowed = ($null -ne $coverPriority) -and ($null -ne $rulePriorities) -and @($rulePriorities).Count -gt 0 -and
                     (@(@($rulePriorities) | Where-Object { $null -eq $_ -or $_ -le $coverPriority }).Count -eq 0)
-        if (-not $shadowed) { $inForce.Add($c.Policy) }
+        if ($shadowed) { & $leaveOut $c.Policy 'Shadowed' $coverName } else { $inForce.Add($c.Policy) }
     }
-    if (-not $customCovers) { foreach ($f in $fallback) { $inForce.Add($f) } }
+    foreach ($f in $fallback) {
+        if ($null -ne $presetCover) { & $leaveOut $f 'Shadowed' $presetCover.By $presetCover.Tier }
+        elseif ($customCovers) { & $leaveOut $f 'Shadowed' ($coverNames -join ', ') }
+        else { $inForce.Add($f) }
+    }
+    if ($null -ne $NotInForce) { $NotInForce.Value = $leftOut.ToArray() }
     return @($inForce)
 }
 
@@ -390,12 +454,9 @@ function Test-TPControlDefenderPresetPolicies {
     $cands = @(); $scopeNotes = @(); $scopeUnknown = @(); $scopeUnread = @()
     foreach ($g in $byName) {
         $rules = @($g.Group)
-        # A preset's EOP and ATP rules carry the same scope; judge the most restrictive view.
-        $scoped = @($rules | Where-Object {
-            @(Get-TPObjectField -Item $_ -Key 'SentTo' -Default @() | Where-Object { $_ }).Count -gt 0 -or
-            @(Get-TPObjectField -Item $_ -Key 'SentToMemberOf' -Default @() | Where-Object { $_ }).Count -gt 0 })
-        $doms = @($rules | ForEach-Object { @(Get-TPObjectField -Item $_ -Key 'RecipientDomainIs' -Default @()) } | ForEach-Object { ([string]$_).ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
-        $missingDoms = @($accepted | Where-Object { $_ -notin $doms })
+        # A preset's EOP and ATP rules carry the same scope; judge the most restrictive view
+        # (Get-TPRuleRecipientScope, the definition Get-TPInForcePolicies uses too).
+        $scope = Get-TPRuleRecipientScope -Rules $rules -AcceptedDomains $accepted -Preset
         $ex = @($rules | ForEach-Object {
             foreach ($x in @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default @())) { if ($x) { "recipient:$x" } }
             foreach ($x in @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default @())) { if ($x) { "group:$x" } }
@@ -405,14 +466,13 @@ function Test-TPControlDefenderPresetPolicies {
                 @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentTo' -Default @()).Count -eq 0 -and @(Get-TPObjectField -Item $_ -Key 'ExceptIfSentToMemberOf' -Default @()).Count -eq 0 -and
                 @(Get-TPObjectField -Item $_ -Key 'ExceptIfRecipientDomainIs' -Default @()).Count -eq 0) { "unnamed-exclusion:$($g.Name)" }
         } | Sort-Object -Unique)
-        if ($scoped.Count -gt 0) { $scopeNotes += "$($g.Name) applies only to named recipients or groups" ; continue }
+        if ($scope.Kind -eq 'Named') { $scopeNotes += "$($g.Name) applies only to named recipients or groups" ; continue }
         # Microsoft documents that when a Standard or Strict preset rule's conditions and exceptions are
         # all empty there are no recipient restrictions: it applies to everyone. That reading is only safe
         # when the collector demonstrably read the exception fields (current results carry them); an older
         # result lacking them cannot tell "empty" from "not read", so scope stays not established.
-        $shaped = @($rules | Where-Object { Test-TPFieldPresent -Item $_ -Key 'ExceptIfSentToMemberOf' }).Count -eq $rules.Count
-        if ($doms.Count -eq 0 -and $shaped) { $cands += [pscustomobject]@{ Name = $g.Name; Exclusions = $ex }; continue }
-        if ($doms.Count -eq 0) { $scopeUnknown += "$($g.Name): the rule returned no recipient scope and this result predates the exclusion fields, so who it applies to is not established"; continue }
+        if ($scope.Kind -eq 'Everyone') { $cands += [pscustomobject]@{ Name = $g.Name; Exclusions = $ex }; continue }
+        if ($scope.Kind -eq 'NoConditions') { $scopeUnknown += "$($g.Name): the rule returned no recipient scope and this result predates the exclusion fields, so who it applies to is not established"; continue }
         # A rule carrying neither the exclusion fields nor the HasExceptions flag says nothing about
         # exclusions: who it applies to is not established, never "no recipient exclusions".
         $exUnread = @($rules | Where-Object {
@@ -421,8 +481,8 @@ function Test-TPControlDefenderPresetPolicies {
             -not $hasFields -and $null -eq (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $r0 -Key 'HasExceptions' -Default $null)) })
         if ($exUnread.Count -gt 0) { $scopeUnknown += "$($g.Name): the rule carries neither its exclusion fields nor the HasExceptions flag, so whether it excludes any recipient is not established"; continue }
         # Unread accepted domains establish nothing either way: not assessed, never a shortfall.
-        if ($accepted.Count -eq 0) { $scopeUnread += "$($g.Name): the accepted domains were not read, so whether it covers every domain is not established"; continue }
-        if ($missingDoms.Count -gt 0) { $scopeNotes += "$($g.Name) does not include accepted domain(s): $($missingDoms -join ', ')"; continue }
+        if ($scope.Kind -eq 'AcceptedUnread') { $scopeUnread += "$($g.Name): the accepted domains were not read, so whether it covers every domain is not established"; continue }
+        if ($scope.Kind -eq 'MissingDomains') { $scopeNotes += "$($g.Name) does not include accepted domain(s): $($scope.Missing -join ', ')"; continue }
         $cands += [pscustomobject]@{ Name = $g.Name; Exclusions = $ex }
     }
     $cov = Get-TPExclusionCoverage -Candidates $cands

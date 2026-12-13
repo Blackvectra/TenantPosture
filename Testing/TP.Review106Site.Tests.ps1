@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
 .SYNOPSIS
@@ -301,7 +301,7 @@ function Get-ConnectionInformation { @() }
     }
     It 'the Markdown scope section counts the skipped workloads as skipped by the operator' {
         $md = Get-Content -LiteralPath $script:Md5.FullName -Raw
-        $md | Should -Match "\| Not assessed — workload skipped by the operator \| $($script:SkipIds5.Count) \|"
+        $md | Should -Match "\| Not assessed — workload skipped by the operator, or not available in this Microsoft cloud \| $($script:SkipIds5.Count) \|"
         $md | Should -Match "$($script:SkipIds5.Count) control\(s\) were not assessed because the operator skipped their workload"
     }
     It 'the site labels the Teams controls skipped by the operator and gives them no action-plan row' {

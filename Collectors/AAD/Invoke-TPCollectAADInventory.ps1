@@ -1,11 +1,13 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADInventory.ps1  (v4.5.5)
 # Collects per-object inventory data for named findings:
 #   - Guest users with last sign-in date
-#   - Stale member accounts (no sign-in 90+ days)
+#   - Inactive member accounts (AAD-12.3: no sign-in for more than
+#     Get-TPInactiveAccountDays days, DISA Entra ID STIG V-270204)
 #   - Service principals with AllPrincipals OAuth grants
-#   - Microsoft Secure Score (/security/secureScores?$top=1) and, for AAD-13.1
+#   - Microsoft Secure Score (/security/secureScores?$top=1, every controlScore,
+#     SectionStatus.SecureScore and SecureScore.ControlScoresComplete) and, for AAD-13.1
 #     context, how many Secure Score control profiles the tenant itself set to
 #     ThirdParty or Ignored (/security/secureScoreControlProfiles, paged):
 #     counts and titles only (Data.SecureScoreStates)
@@ -45,6 +47,10 @@ function Invoke-TPCollectAADInventory {
                 SubscribedSkus   = 'NotRun'
                 # Secure Score control profile states (AAD-13.1 context only).
                 SecureScoreStates = 'NotRun'
+                # The Secure Score read itself (the AI readiness review prints
+                # Microsoft's figure and, only when this read completed and
+                # SecureScore.ControlScoresComplete is set, category totals).
+                SecureScore      = 'NotRun'
             }
             GuestUsers          = @()
             StaleMembers        = @()
@@ -199,7 +205,7 @@ function Invoke-TPCollectAADInventory {
                 $p = [datetime]::MinValue
                 if ($v -and [datetime]::TryParse([string]$v, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$p)) { $p.ToUniversalTime() } else { $null } }
             $now = [datetime]::UtcNow
-            $limitDays = 35
+            $limitDays = Get-TPInactiveAccountDays
             $undetermined = 0
             # Without the license no account can be called stale; the evaluator reads SignInActivityLicensed.
             $stale = @(foreach ($u in $(if ($result.Data.SignInActivityLicensed -eq $false) { @() } else { $staleRows })) {
@@ -224,6 +230,11 @@ function Invoke-TPCollectAADInventory {
                     LastSignIn      = $(if ($last) { $last.ToString('o') } else { 'Never' })
                     LastSignInBasis = ($reasons -join '; ')
                     DaysSinceSignIn = $(if ($last) { [int]($now - $last).TotalDays } else { 9999 })
+                    # The last successful sign-in, stated with every listed account so a
+                    # reader can tell an unused account from one listed on an old
+                    # interactive attempt ('' when Graph recorded none).
+                    LastSuccessfulSignIn      = $(if ($success) { $success.ToString('o') } else { '' })
+                    DaysSinceSuccessfulSignIn = $(if ($success) { [int]($now - $success).TotalDays } else { $null })
                     HasLicense      = (@(Get-TPObjectField -Item $u -Key 'assignedLicenses' -Default @()).Count -gt 0)
                 }
             })
@@ -288,7 +299,7 @@ function Invoke-TPCollectAADInventory {
                 -ErrorAction Stop
             $latest = @($ss.value ?? @()) | Select-Object -First 1
             if ($latest) {
-                $result.Data.SecureScore = @{
+                $result.Data.SecureScore = [ordered]@{
                     CurrentScore   = [double]($latest.currentScore ?? 0)
                     MaxScore       = [double](Get-TPObjectField -Item $latest -Key 'maxScore' -Default 0)
                     Percentage     = if ($latest.maxScore -gt 0) { [int](($latest.currentScore / $latest.maxScore) * 100) } else { 0 }
@@ -299,14 +310,21 @@ function Invoke-TPCollectAADInventory {
                     # instead of an arbitrary threshold. Field names per the
                     # secureScore / averageComparativeScore Graph resource types.
                     AverageComparativeScores = @(($latest.averageComparativeScores ?? @()) | ForEach-Object {
-                        @{
+                        [ordered]@{
                             Basis        = [string]($_.basis ?? '')
                             AverageScore = [double]($_.averageScore ?? 0)
                         }
                     })
                     ActiveProfiles = @($latest.activeUserCount ?? 0)
-                    ControlScores  = @($latest.controlScores ?? @() | Select-Object -First 20 | ForEach-Object {
-                        @{
+                    # Every controlScore Microsoft returned (earlier versions kept
+                    # the first 20). ControlScoresComplete records that the list
+                    # was present in the response and kept whole, so a reader can
+                    # total it by category; a file without the marker (written
+                    # before it, or from a response without the list) reads as
+                    # incomplete.
+                    ControlScoresComplete = ($null -ne (Get-TPObjectField -Item $latest -Key 'controlScores' -Default $null))
+                    ControlScores  = @(@(Get-TPObjectField -Item $latest -Key 'controlScores' -Default @()) | Where-Object { $null -ne $_ } | ForEach-Object {
+                        [ordered]@{
                             ControlName  = [string]$_.controlName
                             Score        = [double]($_.score ?? 0)
                             # v4.6.4 EMERGENCY FIX (Critical #2): previously this
@@ -320,7 +338,9 @@ function Invoke-TPCollectAADInventory {
                     })
                 }
             }
+            $result.Data.SectionStatus.SecureScore = 'Collected'
         } catch {
+            $result.Data.SectionStatus.SecureScore = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-SecureScore' -Message $_.Exception.Message
             }

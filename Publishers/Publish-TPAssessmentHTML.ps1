@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPAssessmentHTML.ps1  (v4.5.5)
 # Premium client-deliverable HTML report. Self-contained, print-to-PDF ready.
@@ -453,11 +453,30 @@ function Publish-TPAssessmentHTML {
     }
 
     # ── Framework matrix HTML ────────────────────────────────────────────────
+    # Each label names the edition Config/frameworks.json encodes; TP.FrameworkDefault.Tests.ps1
+    # fails when they disagree. Where a framework is defined once is an open
+    # decision on the framework-lens map (Blackvectra/TenantPosture#413).
     $fwMeta = @{
         CIS   = @{Full='CIS M365 Foundations v7.0.0'; Bg='#1e40af'}
-        SCuBA = @{Full='CISA SCuBA v1.7.1';            Bg='#0c4a6e'}
+        SCuBA = @{Full='CISA SCuBA (ScubaGear 2.0.0)'; Bg='#0c4a6e'}
         NIST  = @{Full='NIST SP 800-53 Rev 5';         Bg='#4c1d95'}
         CMMC  = @{Full='CMMC 2.0 Level 2';             Bg='#134e4a'}
+    }
+    # Header "Framework(s)" line: every framework the report shows. A scored
+    # card takes its label from $fwMeta. Essential Eight has no scored card, so
+    # its name comes from Config/frameworks.json. A name that cannot be resolved
+    # is reported with a warning and shown as its Id, never left blank: an empty
+    # header line is the silent failure this guards against.
+    $hdrFw = [System.Collections.Generic.List[string]]::new()
+    foreach ($fw in $fwShow) { $hdrFw.Add([string]$fwMeta[$fw].Full) }
+    if ($showE8) {
+        $e8Def  = @(Get-TPFrameworkDefinitions) | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') -eq 'EssentialEight' } | Select-Object -First 1
+        $e8Name = if ($e8Def) { [string](Get-TPObjectField -Item $e8Def -Key 'FullName' -Default '') } else { '' }
+        if ([string]::IsNullOrWhiteSpace($e8Name)) {
+            Write-Warning 'Publish-TPAssessmentHTML: Config/frameworks.json gives no name for EssentialEight; the report header shows its Id instead.'
+            $e8Name = 'EssentialEight'
+        }
+        $hdrFw.Add($e8Name)
     }
     $fwHtml = ''
     foreach ($fw in $fwShow) {
@@ -766,7 +785,7 @@ function Publish-TPAssessmentHTML {
                 @{ Label = 'Controls verified in part — an NRG standard is not approved or configured'; Items = @(Get-TPObjectField -Item $scope -Key 'StandardNotApproved' -Default @()) }
                 @{ Label = 'Controls not evaluated — quick-scan mode'; Items = $scope.NotEvaluatedThisMode }
                 @{ Label = 'Controls not assessed — not selected for this run (-ControlId)'; Items = @(Get-TPObjectField -Item $scope -Key 'NotSelected' -Default @()) }
-                @{ Label = 'Controls not assessed — workload skipped by the operator (a -Skip flag)'; Items = @(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()) }
+                @{ Label = 'Controls not assessed — workload skipped by the operator (a -Skip flag), or not available in this Microsoft cloud (-Environment)'; Items = @(Get-TPObjectField -Item $scope -Key 'SkippedByOperator' -Default @()) }
                 @{ Label = 'Controls that produced no result at all'; Items = $scope.NoResult }
                 @{ Label = 'Controls requiring manual review — no automated test, or no automated verdict'; Items = $scope.NoProgrammaticCheck }
                 @{ Label = 'Checks covered by a declared third-party product (EDR, security awareness) — not verified'; Items = @(Get-TPObjectField -Item $scope -Key 'ThirdPartyAttested' -Default @()) }
@@ -1629,7 +1648,7 @@ th.nf-n{text-align:right}
         <span><strong>Tenant</strong> $tD</span>
         <span><strong>License Tier</strong> $(hx $tierLabel)</span>
         $(if($op){"<span><strong>Prepared by</strong> $op</span>"})
-        <span><strong>Framework$(if ($fwShow.Count -ne 1) { 's' })</strong> $(hx (($fwShow | ForEach-Object { $fwMeta[$_].Full }) -join ' · '))</span>
+        <span><strong>Framework$(if ($hdrFw.Count -ne 1) { 's' })</strong> $(hx ($hdrFw -join ' · '))</span>
       </div>
     </div>
     <div class="hdr-right">

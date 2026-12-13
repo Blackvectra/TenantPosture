@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.DocAccuracy.Tests.ps1
 #
@@ -68,10 +68,10 @@ Describe 'Documentation stays in sync with the source of truth' {
         $script:BaselineRows   = $baselineRows.Count
         $script:BaselineManual = @($baselineRows | Where-Object { $_.ControlId -like 'CIS-*' }).Count
 
-        # The AI use review: mapped controls plus observation-only entries, and the
-        # areas only the organization can answer.
-        $ai = Read-TPTestJson 'Config/ai-use-review.json'
-        $script:AiCount = @($ai.controls).Count + @($ai.observations).Count
+        # The AI readiness review: its definition's Controls (placed controls plus
+        # observation-only entries), and the areas only the organization can answer.
+        $ai = Read-TPTestJson 'Config/ai-readiness-review.json'
+        $script:AiCount = @($ai.Controls).Count
         $script:AiAreas = @($ai.organizational).Count
 
         # The NIST device / endpoint guide: groups, controls and their options.
@@ -230,7 +230,7 @@ Describe 'Documentation stays in sync with the source of truth' {
             # framework list ("NIST SP 800-53") does not read as the device guide.
             $kinds = @(
                 @{ Name = 'NIST device guide (Config/nist-physical.json Items)'; Pattern = 'nist-(?:physical|device)|device[ /-](?:guide|endpoint)|implementation options|Endpoint Protection|NIST controls'; Expected = $script:NistItems }
-                @{ Name = 'AI use review (Config/ai-use-review.json controls + observations)'; Pattern = 'AiUseReview|ai-use-review|\bAI use\b'; Expected = $script:AiCount }
+                @{ Name = 'AI readiness review (Config/ai-readiness-review.json Controls)'; Pattern = 'AiReadinessReview|ai-readiness-review|AiUseReview|ai-use-review|\bAI (?:readiness|use)\b'; Expected = $script:AiCount }
                 @{ Name = 'CIS-citing controls (References.CIS)'; Pattern = '\bCIS\b|\brecommendations?\b|tool-checked'; Expected = $script:CisCiting }
             )
             $pattern = $script:NumStart + '(?<!Microsoft\s)(?<!Office\s)(\d+)\s+(?:[A-Za-z][\w-]*\s+)?controls\b'
@@ -273,8 +273,8 @@ Describe 'Documentation stays in sync with the source of truth' {
                 @{ Pattern = 'all (\d+) recommendations'; Expected = @($script:CisRecs); Source = 'cis-m365-v7.0.0.txt' }
                 @{ Pattern = 'cite (\d+) of the (\d+) recommendations'; Expected = @($script:CisCitedDistinct, $script:CisRecs); Source = 'distinct References.CIS values / cis-m365-v7.0.0.txt' }
                 @{ Pattern = 'the other (\d+) are listed'; Expected = @($script:Uncited); Source = 'cis-m365-uncited-controls.json controls' }
-                @{ Pattern = '\((\d+) of the (\d+):'; Expected = @($script:AiCount, $script:ControlCount); Source = 'ai-use-review.json controls + observations / controls.json' }
-                @{ Pattern = '(\w+) areas only the organization|(\w+) `organizational` review areas'; Expected = @($script:AiAreas); Source = 'ai-use-review.json organizational' }
+                @{ Pattern = '\((\d+) of the (\d+):'; Expected = @($script:AiCount, $script:ControlCount); Source = 'ai-readiness-review.json Controls / controls.json' }
+                @{ Pattern = '(\w+) areas only the organization|(\w+) `organizational` review areas'; Expected = @($script:AiAreas); Source = 'ai-readiness-review.json organizational' }
                 @{ Pattern = '(\w+) GitHub Actions workflows'; Expected = @($script:Workflows.Count); Source = '.github/workflows/*.yml' }
             )
             $problems = foreach ($c in $claims) {

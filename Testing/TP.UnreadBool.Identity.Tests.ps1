@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.UnreadBool.Identity.Tests.ps1
 # TenantPosture
@@ -25,7 +25,7 @@
 #      and a shared mailbox account whose accountEnabled was not read as blocked
 #      (false Satisfied).
 #  10. AAD-12.2: SignInActivityLicensed absent is not "licensed" (pinned; no change).
-#  11. Change impact and AI use review: an unread registration or admin flag is
+#  11. Change impact: an unread registration or admin flag is
 #      named as not established, never listed or cleared.
 #
 # Data keys: AAD-Users, AAD-AuthPolicies, AAD-CAPolicies, AAD-DirectoryRoles,
@@ -326,7 +326,7 @@ Describe 'Identity boolean reads: unread is unknown' {
         }
     }
 
-    Context '11. Change impact and the AI use review' {
+    Context '11. Change impact' {
         BeforeAll {
             $script:ImpactRaw = { param([object[]] $Rows)
                 @{ 'AAD-Users' = @{ Success = $true; Data = @{ Users = @(); SectionStatus = @{ MFARegistration = 'Collected' }; MFARegistration = @{ RegistrationDetails = @($Rows) } } } } }
@@ -345,13 +345,6 @@ Describe 'Identity boolean reads: unread is unknown' {
             $b = & $script:Impact 'AdminsWithoutPhishResistant' (& $script:ImpactRaw @(@{ Id = '2'; UserPrincipalName = 'b@corp.example'; UserDisplayName = 'B'; AuthMethodsRegistered = @('mobilePhone') }))
             $b.Status | Should -Be 'NotEstablished'
             $b.Note   | Should -Match 'whether the account is an administrator \(isAdmin\)'
-        }
-        It 'AI use review: a registration row without the MFA flags is not established (was: NotMet, "no method registered")' {
-            $r = & $script:Mod { param($f) Get-TPAiUseUserReadiness -UserFacts $f } @{ UserPrincipalName = 'a@b.example'; UsersRead = 'Collected'; Found = $true; AccountEnabled = $true; UserType = 'Member'; AssignedSkuIds = @(); MfaRead = 'Collected'; MfaFound = $true }
-            $row = @($r.Rows | Where-Object { $_.Requirement -eq 'Multifactor authentication registered' })[0]
-            $row.Status | Should -Be 'NotEstablished'
-            $r = & $script:Mod { param($f) Get-TPAiUseUserReadiness -UserFacts $f } @{ UserPrincipalName = 'a@b.example'; UsersRead = 'Collected'; Found = $true; AccountEnabled = $true; UserType = 'Member'; AssignedSkuIds = @(); MfaRead = 'Collected'; MfaFound = $true; IsMfaRegistered = $false }
-            @($r.Rows | Where-Object { $_.Requirement -eq 'Multifactor authentication registered' })[0].Status | Should -Be 'NotMet'
         }
     }
 }

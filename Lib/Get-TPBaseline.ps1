@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPBaseline.ps1
 # TenantPosture
@@ -366,7 +366,7 @@ function Get-TPBaselineCompliance {
 
     $raw = if ($PSBoundParameters.ContainsKey('RawData')) { $RawData } elseif (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) { Get-TPRawData } else { $null }
     $cov = if ($PSBoundParameters.ContainsKey('Coverage')) { $Coverage } elseif (Get-Command Get-TPCoverage -ErrorAction SilentlyContinue) { Get-TPCoverage } else { @{} }
-    # Kept under its own name: $cov is reused for a finding's device coverage below.
+    # The coverage map as passed (may be $null); $cov is the same map with $null read as empty.
     $runCoverage = $cov
     if ($null -eq $cov) { $cov = @{} }
     $rawPopulated = ($null -ne $raw) -and (@($raw.Keys).Count -gt 0)
@@ -479,12 +479,12 @@ function Get-TPBaselineCompliance {
             $collectorProblem = ''
             $collectorSkipped = ''
             foreach ($key in @($ctrl.RawDataKeys)) {
-                $covEntry = if ($cov -is [System.Collections.IDictionary] -and $cov.Contains($key)) { $cov[$key] } else { $null }
+                $covEntry = Get-TPObjectField -Item $cov -Key $key -Default $null
                 $covStatus = if ($covEntry) { [string](Get-TPObjectField -Item $covEntry -Key 'Status' -Default '') } else { '' }
                 if ($covStatus -eq 'Skipped') { $collectorSkipped = $key; $collectorProblem = "collector '$key' was skipped by the operator"; continue }
                 if ($covStatus -in @('Failed', 'NotCollected')) { $collectorProblem = "collector '$key' reported $covStatus"; continue }
                 if ($rawPopulated) {
-                    $entry = if ($raw -is [System.Collections.IDictionary] -and $raw.Contains($key)) { $raw[$key] } else { $null }
+                    $entry = Get-TPObjectField -Item $raw -Key $key -Default $null
                     if ($null -eq $entry) { $collectorProblem = "collector '$key' produced no data"; continue }
                     $ok = Get-TPObjectField -Item $entry -Key 'Success' -Default $null
                     if ($null -ne $ok -and -not [bool]$ok) { $collectorProblem = "collector '$key' did not succeed"; continue }
@@ -623,10 +623,10 @@ function Get-TPBaselineCompliance {
                     $covProblems = [System.Collections.Generic.List[string]]::new()
                     foreach ($d in $devIds) {
                         if (-not $byControl.ContainsKey($d)) { continue }
-                        $cov = Get-TPObjectField -Item (& $worst @($byControl[$d])) -Key 'Coverage' -Default $null
-                        if ($null -eq $cov) { $covProblems.Add("$d has no recorded coverage"); continue }
-                        if (-not [bool](Get-TPObjectField -Item $cov -Key 'Complete' -Default $false)) {
-                            $why = @(Get-TPObjectField -Item $cov -Key 'Reasons' -Default @()) -join '; '
+                        $deviceCoverage = Get-TPObjectField -Item (& $worst @($byControl[$d])) -Key 'Coverage' -Default $null
+                        if ($null -eq $deviceCoverage) { $covProblems.Add("$d has no recorded coverage"); continue }
+                        if (-not [bool](Get-TPObjectField -Item $deviceCoverage -Key 'Complete' -Default $false)) {
+                            $why = @(Get-TPObjectField -Item $deviceCoverage -Key 'Reasons' -Default @()) -join '; '
                             $covProblems.Add("$d`: $(if ($why) { $why } else { 'coverage incomplete' })")
                         }
                     }
@@ -644,7 +644,7 @@ function Get-TPBaselineCompliance {
                 # recorded in the log, or none in a complete read.
                 $ea = if ($exc) { Get-TPObjectField -Item $exc -Key 'EmergencyAccess' -Default $null } else { $null }
                 if ($ea -isnot [System.Collections.IDictionary]) { $ea = @{} }
-                $sinCov = if ($runCoverage -is [System.Collections.IDictionary] -and $runCoverage.Contains('AAD-SignInEvidence')) { $runCoverage['AAD-SignInEvidence'] } else { $null }
+                $sinCov = Get-TPObjectField -Item $runCoverage -Key 'AAD-SignInEvidence' -Default $null
                 if ([string](Get-TPObjectField -Item $sinCov -Key 'Status' -Default '') -eq 'Skipped') {
                     $r.EffectivenessState = 'Unknown'
                     $r.EffectivenessDetail = 'Sign-in evidence was skipped by the operator for this run (-SkipSignInEvidence), so effectiveness is not shown.'

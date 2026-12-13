@@ -106,7 +106,7 @@ This matches the structure CISA expects in the [Secure Software Development Atte
 
 | Task | Evidence |
 |---|---|
-| PW.6.1 — Use compiler / interpreter / build tools with security in mind | `#Requires -Version 7.0` blocks PS 5.1 MSHTML injection (CVE-2025-54100); CI runs on `ubuntu-latest` + `windows-latest` with pinned PowerShell |
+| PW.6.1 — Use compiler / interpreter / build tools with security in mind | `#Requires -Version 7.6` (the manifest's floor) blocks PS 5.1 MSHTML injection (CVE-2025-54100) and unsupported PowerShell releases; CI runs on `ubuntu-latest` + `windows-latest` with pinned PowerShell |
 | PW.6.2 — Determine which compiler, interpreter, and build-tool features should be used | PSScriptAnalyzer in Error mode, and its security rules at every severity with no allowance (`tools/Invoke-TPSecurityAnalysis.ps1`); SARIF upload to Code Scanning; CodeQL on workflows |
 
 ### PW.7 — Review and / or Analyze Human-Readable Code to Identify Vulnerabilities

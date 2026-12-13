@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
 #
 # TP.AIAnalysis.Tests.ps1
@@ -10,7 +10,7 @@
 # spend and retry controls, strict validation of the answer, and isolation from
 # the assessment (the results file and every verdict stay as they were). The
 # readiness categories restate the tool's own Copilot deployment gate
-# (Get-TPAiUseReview): the model never decides it, and no client, preparer or
+# (Get-TPAiReadinessReview): the model never decides it, and no client, preparer or
 # account name reaches the request.
 # The network is never reached: Invoke-WebRequest and Start-Sleep are mocked.
 
@@ -369,7 +369,7 @@ Describe 'AI commentary (BYOK)' {
             @(Split-TPCollectorDependency $null).Count | Should -Be 0
         }
         It 'the Lib callers use the shared split, not their own' {
-            foreach ($f in 'Get-TPAssessmentScope.ps1', 'Resolve-TPControlSelection.ps1', 'Get-TPAiUseReview.ps1') {
+            foreach ($f in 'Get-TPAssessmentScope.ps1', 'Resolve-TPControlSelection.ps1', 'Get-TPAiReadinessReview.ps1') {
                 $src = Get-Content (Join-Path $script:Root 'Lib' $f) -Raw
                 $src | Should -Match 'Split-TPCollectorDependency' -Because $f
             }
@@ -653,15 +653,21 @@ Describe 'AI commentary (BYOK)' {
             Get-TPAIErrorClass -Message "The term 'Get-ThrottlingPolicy' is not recognized as a name of a cmdlet, function, script file, or executable program." | Should -Be 'cmdlet_missing'
             Get-TPAIErrorClass -Message 'Value not available in collected data' | Should -Be 'other'
         }
-        It 'classes the collectors'' own missing-cmdlet messages as cmdlet_missing, read from the source' {
-            # Every literal "<cmdlet> is not available ..." a collector throws,
-            # whatever follows, so a new wording is caught here rather than in a
-            # live run (the "from" wording was not, until it was matched here).
-            $root = Split-Path -Parent $PSScriptRoot
-            $msgs = @(Get-ChildItem -Path (Join-Path $root 'Collectors') -Recurse -Filter '*.ps1' |
-                Select-String -Pattern "throw '([A-Za-z-]+ is not available [^']+)'" -AllMatches |
-                ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-            $msgs.Count | Should -BeGreaterThan 0
+        It 'classes the collectors'' own missing-cmdlet messages as cmdlet_missing, built by the real function' {
+            # Every collector words a missing cmdlet through Format-TPMissingCmdletMessage
+            # (TP.MissingCmdletMessage.Tests.ps1 fails on a sentence written by hand), so
+            # its output for every session, with and without a section, is what a
+            # results file carries. The older wordings stay matched above for results
+            # files written before it.
+            $build = {
+                . (Join-Path $script:Root 'Lib' 'Format-TPMissingCmdletMessage.ps1')
+                foreach ($s in 'ExchangeOnline', 'SecurityCompliance', 'Teams') {
+                    Format-TPMissingCmdletMessage -Name 'Get-ThrottlingPolicy' -Session $s
+                    Format-TPMissingCmdletMessage -Name 'Get-ThrottlingPolicy' -Session $s -Section 'Throttling'
+                }
+            }
+            $msgs = @(& $build)
+            $msgs.Count | Should -Be 6
             foreach ($m in $msgs) { Get-TPAIErrorClass -Message $m | Should -Be 'cmdlet_missing' -Because $m }
         }
         It 'classes the record that a session lacks listed cmdlets as cmdlet_missing, from the real message (was: other)' {
@@ -674,6 +680,7 @@ Describe 'AI commentary (BYOK)' {
             # matches "foreach" anywhere in a command's first element, so an
             # inline "& { ... foreach ... }" read as a ForEach-Object call.
             $build = {
+                . (Join-Path $script:Root 'Lib' 'Format-TPMissingCmdletMessage.ps1')
                 . (Join-Path $script:Root 'Lib' 'Get-TPExoSessionCommand.ps1')
                 function Get-TPExoSessionMissingCommand { param($Session) [string[]]@('Get-ThrottlingPolicy', 'Get-ReportSubmissionPolicy', 'Get-TransportConfig') }
                 foreach ($s in 'ExchangeOnline', 'SecurityCompliance') { foreach ($o in 'Opened', 'Reused') { Register-TPExoSessionGap -Session $s -Origin $o } }
@@ -954,7 +961,7 @@ Describe 'AI commentary (BYOK)' {
                 param([hashtable] $Extra = @{}, [string] $Path = $script:RdyFile)
                 $rec = Read-TPRunRecord -Path $Path
                 $scope = Get-TPAiUseReviewScope -Path $Path
-                Get-TPAiUseReview -Findings @($rec.Findings) -Metadata $rec.Metadata -Facts (Read-TPAiUseFacts -Path $Path) -ScopeBuckets $scope.Buckets @Extra
+                Get-TPAiReadinessReview -Findings @($rec.Findings) -Metadata $rec.Metadata -Facts (Read-TPAiUseFacts -Path $Path) -ScopeBuckets $scope.Buckets @Extra
             }
         }
         AfterAll { Remove-Module TenantPosture -Force -ErrorAction SilentlyContinue }
@@ -975,6 +982,13 @@ Describe 'AI commentary (BYOK)' {
             @($b.Payload.gate.blockers | ForEach-Object { $_.id }) | Should -Contain 'AAD-1.1'
             @($b.Payload.gate.passed) | Should -Contain 'AAD-1.2'
         }
+        It 'a list supplied for this run is restated as supplied, never as an approved list' {
+            $b = ConvertTo-TPAIReadinessPayload -Review (Get-Review @{ BlockerControlIds = @('AAD-1.1', 'AAD-1.2') } -Path $script:RdyOkFile) -Controls $script:Controls
+            $b.Payload.gate.gateState | Should -Be 'Supplied'
+            $b.Payload.gate.decidedBy | Should -Not -Match '(?i)\bapproved\b'
+            $b.Payload.gate.decidedBy | Should -Match 'not the model'
+            $b.Evidence['G1'] | Should -Match 'blocker list Supplied'
+        }
         It 'a recorded pass whose collector failed is not determined, never a pass' {
             $b = ConvertTo-TPAIReadinessPayload -Review (Get-Review @{ BlockerControlIds = @('AAD-1.2') }) -Controls $script:Controls
             $b.Payload.gate.outcome | Should -Be 'NotDetermined'
@@ -984,8 +998,7 @@ Describe 'AI commentary (BYOK)' {
             @($b.Payload.gate.passed).Count | Should -Be 0
         }
         It 'sends no client, preparer, account, tenant or tool-sentence text' {
-            $extra = @{ ClientName = 'Contoso-Secret Clinic'; PreparedBy = 'Alice Victim'; BlockerControlIds = @('AAD-1.1')
-                UserFacts = @(Read-TPAiUseUserFacts -Path $script:RdyFile -UserPrincipalName 'alice.victim@seededtenant.example') }
+            $extra = @{ ClientName = 'Contoso-Secret Clinic'; PreparedBy = 'Alice Victim'; BlockerControlIds = @('AAD-1.1') }
             $review = Get-Review $extra
             $b = ConvertTo-TPAIReadinessPayload -Review $review -Controls $script:Controls
             $json = ConvertTo-Json -InputObject $b.Payload -Depth 30 -Compress
@@ -1151,20 +1164,22 @@ Describe 'AI commentary (BYOK)' {
             # scripts' output-folder and import rules, and the report's
             # counting rules (field read, link map, scoring, dependency split,
             # and the Security Defaults dependency rule with the license-gating
-            # detail parser it reads). Any other Lib file is a change
-            # to this boundary and is named here first.
-            $libHelpers = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Resolve-TPProfilePath.ps1', 'Initialize-TPEntryScript.ps1', 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPFindingAdjustment.ps1', 'Get-TPSecurityDefaultsState.ps1')
+            # detail parser it reads), and, for the ledger pass only, the run
+            # event value rule and the run ledger it reads and records
+            # proposals in. Any other Lib file is a change to this boundary
+            # and is named here first.
+            $libHelpers = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Resolve-TPProfilePath.ps1', 'Initialize-TPEntryScript.ps1', 'Get-TPObjectField.ps1', 'Get-TPControlLinks.ps1', 'Get-TPCoverageScore.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPFindingAdjustment.ps1', 'Get-TPSecurityDefaultsState.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1')
             $libNames = @(Get-ChildItem (Join-Path $script:Root 'Lib') -Filter *.ps1 -Recurse | ForEach-Object Name)
             $named = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value | Where-Object { $_ -in $libNames } | Sort-Object -Unique)
             $named | Should -Be @($libHelpers | Sort-Object)
             # Every TenantPosture command it runs is its own, a dot-sourced helper,
-            # or one of the four offline review functions New-TPAiUseReview.ps1 uses.
+            # or the offline review function New-TPAiReadinessReview.ps1 uses.
             $own = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($f in @(Get-ChildItem (Join-Path $script:Root 'AI') -Filter *.ps1) + @($libHelpers | ForEach-Object { Get-Item (Join-Path $script:Root 'Lib' $_) })) {
                 $fa = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
                 foreach ($d in $fa.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$own.Add($d.Name) }
             }
-            foreach ($n in 'Read-TPRunRecord', 'Get-TPAiUseReviewScope', 'Get-TPAiUseReview', 'Read-TPAiUseFacts') { [void]$own.Add($n) }
+            foreach ($n in 'Get-TPAiReadinessReview') { [void]$own.Add($n) }
             @($cmds | Where-Object { $_ -match '-TP' -and -not $own.Contains($_) } | Sort-Object -Unique) | Should -BeNullOrEmpty
         }
         It 'the code review entry script imports no module, loads no connect code and dot-sources only its own helpers' {
