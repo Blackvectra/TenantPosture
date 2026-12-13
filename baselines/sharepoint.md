@@ -56,7 +56,7 @@ Set-SPOTenant -SharingCapability ExistingExternalUserSharingOnly
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-The tenant default sharing link (Get-SPOTenant DefaultSharingLinkType) is Direct (specific people). Internal (people in the organization) is part-way: the default link still reaches everyone in the organization. AnonymousAccess and None are a Gap: None gives the widest link allowed, an unauthenticated Anyone link whenever Anyone links are enabled. Read from the SharePoint Online Management Shell; Anyone links being disabled tenant-wide does not by itself satisfy it. Where the newer CoreDefaultShareLinkScope or OneDriveDefaultShareLinkScope is set and disagrees with it, and where a value is not read, it is not assessed.
+The tenant default sharing link (Get-SPOTenant DefaultSharingLinkType) is Direct (specific people). Internal (people in the organization) is part-way: the default link still reaches everyone in the organization. AnonymousAccess and None are a Gap: None gives the widest link allowed, an unauthenticated Anyone link whenever Anyone links are enabled. Read from the SharePoint Online Management Shell; Anyone links being disabled tenant-wide does not by itself satisfy it. Where the newer CoreDefaultShareLinkScope or OneDriveDefaultShareLinkScope is set and differs from it, the verdict is reported when DefaultSharingLinkType alone and the newer scopes give the same one, and not assessed when they give different verdicts; a value not read is not assessed.
 
 **Business risk:**
 Defaulting to anonymous links means users create them accidentally, without understanding the exposure.

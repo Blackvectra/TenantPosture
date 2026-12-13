@@ -106,58 +106,93 @@ function Test-TPControlSharePoint {
     # Gap that says which it is today. Anyone links being off tenant-wide does
     # not by itself satisfy the control, and a value not read is not assessed.
     # Set-SPOTenant documents CoreDefaultShareLinkScope (SharePoint sites) and
-    # OneDriveDefaultShareLinkScope as replacing DefaultSharingLinkType; how
-    # Get-SPOTenant reports a tenant where they differ is not documented, so a
-    # newer scope that disagrees with the legacy value is not assessed, never
-    # credited.
+    # OneDriveDefaultShareLinkScope as replacing DefaultSharingLinkType, and an
+    # Uninitialized scope as "not explicitly set"; how Get-SPOTenant reports a
+    # tenant where they differ is not documented. So the verdict is worked out
+    # under both readings: DefaultSharingLinkType alone, and the newer scope of
+    # each workload where one is set (DefaultSharingLinkType where it is
+    # Uninitialized or was not returned). The verdict both give is reported
+    # with both settings as evidence; when they give different verdicts the
+    # control is not assessed and the finding names both.
     $c = Get-TPControlById -ControlId 'SPO-1.2'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'SPO-1.2'
         $linkType = [string](Get-TPObjectField -Item $shell -Key 'DefaultSharingLinkType' -Default '')
         $anyoneOff = $cap -in @('disabled','existingExternalUserSharingOnly','externalUserSharingOnly')
         $linkRequired = 'DefaultSharingLinkType = Direct (specific people), with CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope, where set, SpecificPeople'
-        $linkLevel = switch ($linkType) { 'Direct' { 'SpecificPeople' } 'Internal' { 'Organization' } 'AnonymousAccess' { 'Anyone' } 'None' { 'None' } default { $null } }
+        $linkLevel = switch ($linkType) { 'Direct' { 'SpecificPeople' } 'Internal' { 'Organization' } 'AnonymousAccess' { 'Anyone' } 'None' { 'None' } default { '' } }
         $linkScopes = [ordered]@{}
         foreach ($k in 'CoreDefaultShareLinkScope', 'OneDriveDefaultShareLinkScope') {
             $v = [string](Get-TPObjectField -Item $shell -Key $k -Default '')
             if ($v -and $v -ne 'Uninitialized') { $linkScopes[$k] = $v }
         }
         $linkCurrent = (@("DefaultSharingLinkType = $linkType") + @($linkScopes.Keys | ForEach-Object { "$_ = $($linkScopes[$_])" })) -join '; '
-        $linkDisagree = @($linkScopes.Keys | Where-Object { $linkScopes[$_] -ne $linkLevel })
         if (-not $linkType) {
             $why = if ($anyoneOff) { "Anyone links are disabled tenant-wide (sharing capability '$cap'), but that is not the default link type, which was not read." }
                    else { 'The default sharing link type was not read.' }
             Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit `
                 -Detail "$why $noShell"
-        } elseif ($null -eq $linkLevel) {
+        } elseif (-not $linkLevel) {
             Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit `
                 -Detail "Default sharing link type '$linkType' is not a recognized value; not assessed."
-        } elseif ($linkDisagree.Count -gt 0) {
-            Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit -CurrentValue $linkCurrent `
-                -Detail "The newer default link settings disagree with DefaultSharingLinkType ($linkCurrent). Set-SPOTenant documents CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope as replacing it for SharePoint sites and OneDrive, but not how Get-SPOTenant reports a tenant where they differ, so which default applies is not known; not assessed."
-        } elseif ($linkLevel -eq 'SpecificPeople') {
-            Add-TPFinding -ControlId 'SPO-1.2' -State 'Satisfied' -Category 'SharePoint' -Title $c.Title -Severity 'Informational' `
-                -CurrentValue $linkCurrent -FrameworkIds $cit
-        } elseif ($linkLevel -eq 'Organization') {
-            Add-TPFinding -ControlId 'SPO-1.2' -State 'Partial' -Category 'SharePoint' -Title $c.Title -Severity $c.Severity `
-                -Detail 'The default sharing link is "People in your organization" (Internal): not anonymous, but it reaches everyone in the organization rather than only the people the user names. Only "Specific people" (Direct) meets the control.' `
-                -CurrentValue $linkCurrent -RequiredValue $linkRequired -Remediation $c.Remediation -FrameworkIds $cit
         } else {
-            $effect = if ($linkType -eq 'AnonymousAccess' -and -not $anyoneOff) {
-                'The default sharing link is "Anyone with the link": every share a user makes without changing the option creates an unauthenticated link.'
-            } elseif ($linkType -eq 'AnonymousAccess') {
-                "The default sharing link is set to ""Anyone with the link"". Anyone links are disabled tenant-wide today (sharing capability '$cap'), but the default is not restricted to specific people or the organization and becomes an unauthenticated link the moment Anyone links are enabled."
-            } elseif ($cap -eq 'externalUserAndGuestSharing') {
-                "No default sharing link type is set (None), so the default is the widest link sharing allows. Anyone links are enabled (sharing capability '$cap'), so every share a user makes without changing the option creates an unauthenticated link."
-            } elseif ($anyoneOff) {
-                "No default sharing link type is set (None), so the default is the widest link sharing allows. Anyone links are disabled tenant-wide today (sharing capability '$cap'), so it is a link for people in the organization, and it becomes an unauthenticated link the moment Anyone links are enabled."
+            # What each default link meets: only Specific people passes, the
+            # organization link is part-way, and Anyone or None (the widest link
+            # sharing allows) fails. A value not listed here has no verdict.
+            $levelVerdict = @{ SpecificPeople = 'Satisfied'; Organization = 'Partial'; Anyone = 'Gap'; None = 'Gap' }
+            $levelText    = @{ SpecificPeople = '"Specific people"'; Organization = '"People in your organization"'; Anyone = '"Anyone with the link"'; None = 'the widest link sharing allows (None)' }
+            $verdictText  = @{ Satisfied = 'which meets the control'; Partial = 'which meets it only in part'; Gap = 'which does not meet it' }
+            # The newer reading: each workload's own scope, or DefaultSharingLinkType where none is set.
+            $workloads = @(
+                [pscustomobject]@{ Key = 'CoreDefaultShareLinkScope';     Name = 'SharePoint sites'; Level = [string]($linkScopes['CoreDefaultShareLinkScope'] ?? $linkLevel) }
+                [pscustomobject]@{ Key = 'OneDriveDefaultShareLinkScope'; Name = 'OneDrive';         Level = [string]($linkScopes['OneDriveDefaultShareLinkScope'] ?? $linkLevel) }
+            )
+            $newerLinks = @($workloads | ForEach-Object {
+                $t = if ($levelText.ContainsKey($_.Level)) { $levelText[$_.Level] } else { "'$($_.Level)', a value this tool does not recognize," }
+                "$t on $($_.Name)$(if ($null -eq $linkScopes[$_.Key]) { " (no $($_.Key) set, so DefaultSharingLinkType applies)" })" }) -join ' and '
+            $byLegacy = "by DefaultSharingLinkType alone the default link is $($levelText[$linkLevel]) on SharePoint sites and OneDrive"
+            # The newer reading is as good as its worse workload (the one
+            # worst-state order). A value with no verdict leaves it unknown,
+            # unless the other workload already fails: nothing is worse than Gap.
+            $rank = Get-TPStateSeverityRank
+            $parts = @($workloads | ForEach-Object { if ($levelVerdict.ContainsKey($_.Level)) { $levelVerdict[$_.Level] } else { '' } })
+            $worst = [string]($parts | Where-Object { $_ } | Sort-Object { $rank[$_] } -Descending | Select-Object -First 1)
+            $newerVerdict = if ($parts -contains '' -and $worst -ne 'Gap') { '' } else { $worst }
+            $legacyVerdict = $levelVerdict[$linkLevel]
+            $bothWays = if (@($workloads | Where-Object { $_.Level -ne $linkLevel }).Count -gt 0) {
+                " The newer default link settings differ from DefaultSharingLinkType ($linkCurrent). Set-SPOTenant documents them as replacing it for SharePoint sites and OneDrive but not how Get-SPOTenant reports a tenant where they differ, and the verdict is the same either way: $byLegacy; by the newer settings it is $newerLinks."
+            } else { '' }
+            if (-not $newerVerdict) {
+                $odd = @($linkScopes.Keys | Where-Object { -not $levelVerdict.ContainsKey([string]$linkScopes[$_]) } | ForEach-Object { "$_ = '$($linkScopes[$_])'" })
+                Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit -CurrentValue $linkCurrent `
+                    -Detail "$($odd -join ' and ') $(if ($odd.Count -gt 1) { 'are not recognized values' } else { 'is not a recognized value' }), so the default link under the newer settings, which Set-SPOTenant documents as replacing DefaultSharingLinkType for SharePoint sites and OneDrive, is not known ($linkCurrent); not assessed."
+            } elseif ($newerVerdict -ne $legacyVerdict) {
+                Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit -CurrentValue $linkCurrent `
+                    -Detail "The newer default link settings differ from DefaultSharingLinkType ($linkCurrent), and the verdict depends on which applies: $byLegacy, $($verdictText[$legacyVerdict]); by the newer settings, which Set-SPOTenant documents as replacing it for SharePoint sites and OneDrive, it is $newerLinks, $($verdictText[$newerVerdict]). How Get-SPOTenant reports a tenant where they differ is not documented, so which default applies is not known; not assessed."
+            } elseif ($legacyVerdict -eq 'Satisfied') {
+                Add-TPFinding -ControlId 'SPO-1.2' -State 'Satisfied' -Category 'SharePoint' -Title $c.Title -Severity 'Informational' `
+                    -CurrentValue $linkCurrent -FrameworkIds $cit
+            } elseif ($legacyVerdict -eq 'Partial') {
+                Add-TPFinding -ControlId 'SPO-1.2' -State 'Partial' -Category 'SharePoint' -Title $c.Title -Severity $c.Severity `
+                    -Detail "The default sharing link is ""People in your organization"" (Internal): not anonymous, but it reaches everyone in the organization rather than only the people the user names. Only ""Specific people"" (Direct) meets the control.$bothWays" `
+                    -CurrentValue $linkCurrent -RequiredValue $linkRequired -Remediation $c.Remediation -FrameworkIds $cit
             } else {
-                'No default sharing link type is set (None), so the default is the widest link sharing allows: an unauthenticated Anyone link when Anyone links are enabled, a link for people in the organization when they are off. The sharing capability was not read, so which it is today is not known.'
+                $effect = if ($linkType -eq 'AnonymousAccess' -and -not $anyoneOff) {
+                    'The default sharing link is "Anyone with the link": every share a user makes without changing the option creates an unauthenticated link.'
+                } elseif ($linkType -eq 'AnonymousAccess') {
+                    "The default sharing link is set to ""Anyone with the link"". Anyone links are disabled tenant-wide today (sharing capability '$cap'), but the default is not restricted to specific people or the organization and becomes an unauthenticated link the moment Anyone links are enabled."
+                } elseif ($cap -eq 'externalUserAndGuestSharing') {
+                    "No default sharing link type is set (None), so the default is the widest link sharing allows. Anyone links are enabled (sharing capability '$cap'), so every share a user makes without changing the option creates an unauthenticated link."
+                } elseif ($anyoneOff) {
+                    "No default sharing link type is set (None), so the default is the widest link sharing allows. Anyone links are disabled tenant-wide today (sharing capability '$cap'), so it is a link for people in the organization, and it becomes an unauthenticated link the moment Anyone links are enabled."
+                } else {
+                    'No default sharing link type is set (None), so the default is the widest link sharing allows: an unauthenticated Anyone link when Anyone links are enabled, a link for people in the organization when they are off. The sharing capability was not read, so which it is today is not known.'
+                }
+                Add-TPFinding -ControlId 'SPO-1.2' -State 'Gap' -Category 'SharePoint' -Title $c.Title -Severity $c.Severity `
+                    -Detail "$effect$bothWays" `
+                    -CurrentValue $linkCurrent -RequiredValue $linkRequired `
+                    -Remediation $c.Remediation -FrameworkIds $cit
             }
-            Add-TPFinding -ControlId 'SPO-1.2' -State 'Gap' -Category 'SharePoint' -Title $c.Title -Severity $c.Severity `
-                -Detail $effect `
-                -CurrentValue $linkCurrent -RequiredValue $linkRequired `
-                -Remediation $c.Remediation -FrameworkIds $cit
         }
     }
 
