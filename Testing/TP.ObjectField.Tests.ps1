@@ -112,6 +112,49 @@ Describe 'Get-TPObjectField' {
             { Get-TPObjectField -Item $p -Key 'Missing' } | Should -Not -Throw
         }
     }
+
+    # -NoEnumerate replaced the AI payload's Get-TPAIFieldValue and the MCP
+    # server's Get-TPMcpField, which returned a field whole: an empty or
+    # one-element array stays an array (FrameworkIds of one citation became a
+    # string through the pipeline). Absent and null are $null, as before.
+    Context '-NoEnumerate returns a found value as stored, in every shape' {
+        BeforeAll {
+            function script:Shaped([string] $Kind, [System.Collections.IDictionary] $Fields) {
+                switch ($Kind) {
+                    'Hashtable' { $o = @{}; foreach ($k in $Fields.Keys) { $o[$k] = $Fields[$k] }; return $o }
+                    'PSCustomObject' { return [pscustomobject]$Fields }
+                    'GenericDictionary' { $o = [System.Collections.Generic.Dictionary[string, object]]::new(); foreach ($k in $Fields.Keys) { $o[$k] = $Fields[$k] }; return $o }
+                }
+            }
+        }
+        It 'keeps a one-element array an array (<Kind>)' -TestCases @(@{ Kind = 'Hashtable' }, @{ Kind = 'PSCustomObject' }, @{ Kind = 'GenericDictionary' }) {
+            param($Kind)
+            $v = Get-TPObjectField -NoEnumerate -Item (Shaped $Kind ([ordered]@{ A = @('only') })) -Key 'A'
+            $v -is [array] | Should -BeTrue
+            $v.Count | Should -Be 1
+            $v[0] | Should -Be 'only'
+        }
+        It 'keeps an empty array an empty array, not $null (<Kind>)' -TestCases @(@{ Kind = 'Hashtable' }, @{ Kind = 'PSCustomObject' }, @{ Kind = 'GenericDictionary' }) {
+            param($Kind)
+            $v = Get-TPObjectField -NoEnumerate -Item (Shaped $Kind ([ordered]@{ A = @() })) -Key 'A'
+            $null -eq $v | Should -BeFalse
+            $v.Count | Should -Be 0
+        }
+        It 'returns a scalar, a present $null and an absent field as before (<Kind>)' -TestCases @(@{ Kind = 'Hashtable' }, @{ Kind = 'PSCustomObject' }, @{ Kind = 'GenericDictionary' }) {
+            param($Kind)
+            $item = Shaped $Kind ([ordered]@{ S = 'x'; N = $null })
+            Get-TPObjectField -NoEnumerate -Item $item -Key 'S' | Should -Be 'x'
+            $null -eq (Get-TPObjectField -NoEnumerate -Item $item -Key 'N') | Should -BeTrue
+            $null -eq (Get-TPObjectField -NoEnumerate -Item $item -Key 'Missing') | Should -BeTrue
+        }
+        It 'returns $null for a $null item' {
+            $null -eq (Get-TPObjectField -NoEnumerate -Item $null -Key 'A') | Should -BeTrue
+        }
+        It 'leaves the default behavior unchanged: without the switch a one-element array unrolls and an empty one reads as $null' {
+            Get-TPObjectField -Item @{ A = @('only') } -Key 'A' | Should -BeExactly 'only'
+            $null -eq (Get-TPObjectField -Item @{ A = @() } -Key 'A') | Should -BeTrue
+        }
+    }
 }
 
 # One definition of "is this field present" (CLAUDE.md principle 10):
