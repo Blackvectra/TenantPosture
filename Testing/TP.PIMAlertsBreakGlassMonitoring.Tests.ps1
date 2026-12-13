@@ -397,6 +397,53 @@ throw 'Response status code does not indicate success: BadGateway (Bad Gateway).
                 $f.Detail | Should -Match 'not read|not collected' -Because $cid
             }
         }
+
+        # The identity governance collector reads the PIM role management
+        # policies AAD-3.3 to AAD-3.6 judge. On a tenant without P2 that list
+        # answers the same 400 AadPremiumLicenseRequired (client probe,
+        # 2026-12-12), and the four controls said "PIM policy data not
+        # collected", a collection gap, for a tenant Graph said is unlicensed.
+        It 'a role-policy read answered with Graph''s license code is "Not available due to licensing" on AAD-3.3 to AAD-3.6 (was: not collected)' {
+            Set-Scenario
+            Set-LicenseRequired400
+            $null = Invoke-TPCollectAADIdentityGovernance
+            $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
+            $gov.Data.PimLicense | Should -Be 'Absent'
+            $gov.Data.SectionStatus.PIMRolePolicies | Should -Be 'NotRun' -Because 'a tenant without the license has no policy to read, which is not a failed read'
+            $gov.Data.SectionErrors['PIMRolePolicies'] | Should -Match 'HTTP 400 \(AadPremiumLicenseRequired\)'
+            @(Get-TPExceptions | Where-Object { [string]$_.Source -like 'AAD-PIMPolic*' }).Count | Should -Be 0 -Because 'a tenant without the license is not a collection failure'
+            Test-TPControlAADPIMMFA; Test-TPControlAADPIMJustification; Test-TPControlAADPIMApproval; Test-TPControlAADPIMDuration
+            foreach ($cid in 'AAD-3.3', 'AAD-3.4', 'AAD-3.5', 'AAD-3.6') {
+                $f = Find $cid
+                $f.State  | Should -Be 'NotApplicable' -Because $cid
+                $f.Detail | Should -Match '^Not available due to licensing:' -Because "$cid leads with what the reader needs"
+                $f.Detail | Should -Match 'HTTP 400 \(AadPremiumLicenseRequired\)' -Because "$cid states the evidence that the tenant has no P2"
+                $f.CurrentValue | Should -Be 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -Because $cid
+                (& $script:Mod { param($d) (Get-TPFindingAdjustment -Detail $d).LicenseGated } $f.Detail) | Should -BeTrue -Because "$cid is license-gated, not a collection gap"
+            }
+        }
+
+        It 'a role-policy read refused with 403 is not collected, names the status and claims no license' {
+            Set-Scenario
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+} }
+            $null = Invoke-TPCollectAADIdentityGovernance
+            $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
+            $gov.Data.PimLicense | Should -Not -Be 'Absent' -Because 'a 403 can be a missing permission; only Graph''s license code is evidence the tenant has no P2'
+            $gov.Data.SectionStatus.PIMRolePolicies | Should -Be 'Failed'
+            Test-TPControlAADPIMMFA; Test-TPControlAADPIMJustification; Test-TPControlAADPIMApproval; Test-TPControlAADPIMDuration
+            foreach ($cid in 'AAD-3.3', 'AAD-3.4', 'AAD-3.5', 'AAD-3.6') {
+                $f = Find $cid
+                $f.State  | Should -Be 'NotApplicable' -Because $cid
+                $f.Detail | Should -Not -Match 'licens' -Because "$cid was refused, which is not a tenant without P2"
+                $f.Detail | Should -Match 'not collected' -Because $cid
+                $f.Detail | Should -Match 'HTTP 403' -Because "$cid names the reason the collector recorded"
+            }
+        }
     }
 }
 

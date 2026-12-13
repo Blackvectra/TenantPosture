@@ -73,21 +73,15 @@ function Invoke-TPCollectAADPIM {
             # exception text alone: a client run (2026-12-12) kept only
             # "BadRequest (Bad Request)" for every PIM read, which names no cause.
             $result.Data.SectionErrors['Probe'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
-            $probeInfo   = Get-TPGraphErrorInfo -ErrorRecord $_
-            $probeStatus = $probeInfo.StatusCode
-            # Graph answers HTTP 400 with code AadPremiumLicenseRequired when the
-            # tenant holds neither Entra ID P2 nor Entra ID Governance (probe of a
-            # client tenant, 2026-12-12: every PIM list, with or without $top or
-            # $expand). Microsoft Learn, "Microsoft Entra ID Governance licensing
-            # fundamentals": once the license expires the PIM API is no longer
-            # available and eligible assignments are removed. That code is the
-            # only positive evidence of no license, so only it sets PimLicense;
-            # a 403 or 404 is still "not available" but can also be a missing
-            # permission.
-            $licenseAbsent = ([string]$probeInfo.GraphCode -eq 'AadPremiumLicenseRequired')
-            if ($licenseAbsent) { $result.Data.PimLicense = 'Absent' }
-            # 403 = no P2 license, 404 = not applicable — both are non-fatal
-            if ($licenseAbsent -or $probeStatus -in 401, 403, 404 -or ($null -eq $probeStatus -and $_.Exception.Message -match '403|Forbidden|Unauthorized|NotFound')) {
+            # The one reading of a failed PIM read (Get-TPPIMReadFailure), shared
+            # with the directory roles and identity governance collectors: Graph's
+            # license code AadPremiumLicenseRequired is a tenant without P2 or
+            # Entra ID Governance, the only positive evidence of no license, so
+            # only it sets PimLicense; a 401, 403 or 404 is still "not available"
+            # but can also be a missing permission. Both are non-fatal.
+            $probe = Get-TPPIMReadFailure -ErrorRecord $_
+            if ($probe.Kind -eq 'NotLicensed') { $result.Data.PimLicense = 'Absent' }
+            if ($probe.Kind -ne 'Failed') {
                 if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
                     Register-TPCoverage -Family 'AAD-PIM' -Status 'NotCollected' `
                         -Note 'PIM not available (requires Entra P2 license)'

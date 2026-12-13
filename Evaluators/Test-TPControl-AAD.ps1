@@ -180,6 +180,58 @@ function Get-TPPIMScopedPolicies {
     return [pscustomobject]@{ Scoped = $true; Policies = @($priv) }
 }
 
+# The one finding for a PIM control on a tenant Graph says holds no PIM
+# license (Get-TPPIMNotLicensedDetail): not scored, a licensing upgrade
+# opportunity. AAD-3.2, AAD-8.1 and AAD-8.2 read that evidence from the PIM
+# probe (AAD-PIMSchedules, section Probe); AAD-3.3 to AAD-3.6 from their own
+# role policy read (AAD-IdentityGovernance, section PIMRolePolicies). Emits the
+# finding and returns $true when the record says so; otherwise emits nothing
+# and returns $false.
+function Add-TPPIMNotLicensedFinding {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] [object] $Control,
+        [AllowNull()] [object] $FrameworkIds,
+        [AllowNull()] [object] $Raw,
+        [Parameter(Mandatory)] [string] $Feature,
+        [ValidateNotNullOrEmpty()] [string] $Section = 'Probe'
+    )
+    $detail = Get-TPPIMNotLicensedDetail -Raw $Raw -Feature $Feature -Section $Section
+    if (-not $detail) { return $false }
+    Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $FrameworkIds `
+        -Detail $detail -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
+    return $true
+}
+
+# AAD-3.3 to AAD-3.6 judge the PIM role management policies the identity
+# governance collector read. When there is none to judge, one finding says
+# why: not licensed when Graph answered the read with its license code
+# (Add-TPPIMNotLicensedFinding), otherwise the reason the collector recorded
+# for the section. Emits the finding and returns $true, or returns $false when
+# there are policies to judge.
+function Add-TPPIMPolicyUnreadFinding {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] [object] $Control,
+        [AllowNull()] [object] $FrameworkIds,
+        [AllowNull()] [object] $Raw,
+        [Parameter(Mandatory)] [string] $Feature
+    )
+    if (Add-TPPIMNotLicensedFinding -ControlId $ControlId -Control $Control -FrameworkIds $FrameworkIds -Raw $Raw -Feature $Feature -Section 'PIMRolePolicies') { return $true }
+    $ok = (Get-TPObjectField -Item $Raw -Key 'Success' -Default $false) -eq $true
+    $policies = @(Get-TPNestedProperty -Object $Raw -Path 'Data.PIMRolePolicies' -Default @() | Where-Object { $null -ne $_ })
+    if ($ok -and $policies.Count -gt 0) { return $false }
+    $detail = if (-not $ok) { 'PIM role management policies were not collected (the AAD-IdentityGovernance collection is missing or failed); not assessed.' }
+              elseif (Test-TPSectionCollected $Raw 'PIMRolePolicies') { 'Microsoft Graph returned no PIM role management policy for directory roles; not assessed.' }
+              else { Get-TPSectionNotCollectedDetail -Raw $Raw -Section 'PIMRolePolicies' -CollectorSource 'AAD-PIMPolicies' }
+    Add-TPFinding -ControlId $ControlId -State 'NotApplicable' -Category $Control.Category -Title $Control.Title -FrameworkIds $FrameworkIds -Detail $detail
+    return $true
+}
+
 # The Conditional Access policy facts (grant alternatives, all users / all apps,
 # client app types, sign-in frequency) live in Lib/Get-TPCAPolicyFacts.ps1.
 
@@ -981,14 +1033,8 @@ function Test-TPControlAADNoPermanentAdmins {
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
     $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
-    # Graph said the tenant holds no PIM license (Get-TPPIMNotLicensedDetail):
-    # not scored, before any other read.
-    $notLicensed = Get-TPPIMNotLicensedDetail -Raw $pim -Feature 'Replacing permanent admin role assignments with eligible ones'
-    if ($notLicensed) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail $notLicensed -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
-        return
-    }
+    # Graph said the tenant holds no PIM license: not scored, before any other read.
+    if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'Replacing permanent admin role assignments with eligible ones') { return }
     if (-not $pim -or -not $pim.Success) {
         # A failed probe also leaves PIMAvailable $false; only a probe that
         # answered 403 or 404 means no P2 (Get-TPPIMAvailability).
@@ -1161,9 +1207,8 @@ function Test-TPControlAADPIMMFA {
     $cid = 'AAD-3.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'PIM policy data not collected or PIM not licensed'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Requiring MFA to activate a privileged role') { return }
     $sc = Get-TPPIMScopedPolicies -Policies $gov.Data['PIMRolePolicies']
     $scope = if ($sc.Scoped) { 'privileged-role' } else { 'PIM role' }
     $note  = if ($sc.Scoped) { '' } else { ' (Policy-to-role mapping was unavailable, so every role was scored, not only privileged ones.)' }
@@ -1211,9 +1256,8 @@ function Test-TPControlAADPIMJustification {
     $cid = 'AAD-3.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM policy data not collected'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Requiring a justification to activate a privileged role') { return }
     $sc = Get-TPPIMScopedPolicies -Policies $gov.Data['PIMRolePolicies']
     $scope = if ($sc.Scoped) { 'privileged-role' } else { 'PIM role' }
     $note  = if ($sc.Scoped) { '' } else { ' (Policy-to-role mapping was unavailable, so every role was scored, not only privileged ones.)' }
@@ -1236,9 +1280,8 @@ function Test-TPControlAADPIMApproval {
     $cid = 'AAD-3.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM policy data not collected'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Requiring approval to activate Global Administrator') { return }
     # Graph names every directory-role policy "DirectoryRole", so the GA policy
     # is found by its role, via the collector's policy->role map. The Global
     # Administrator built-in role template ID is a Microsoft constant, identical
@@ -1276,9 +1319,8 @@ function Test-TPControlAADPIMDuration {
     $cid = 'AAD-3.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $gov = Get-TPRawData -Key 'AAD-IdentityGovernance'
-    if (-not $gov -or -not $gov.Success -or @($gov.Data['PIMRolePolicies']).Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'PIM policy data not collected'; return
-    }
+    # Not licensed (Graph's code on the role policy read), not read, or none returned.
+    if (Add-TPPIMPolicyUnreadFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $gov -Feature 'Limiting how long a privileged role activation lasts') { return }
     $highImpact = @('Global Administrator', 'Privileged Role Administrator', 'Security Administrator', 'Exchange Administrator', 'SharePoint Administrator')
     $required = "Maximum activation duration 4 hours or less for $($highImpact -join ', '); 8 hours or less for the other privileged roles"
     $sc = Get-TPPIMScopedPolicies -Policies $gov.Data['PIMRolePolicies']
@@ -2136,14 +2178,8 @@ function Test-TPControlAADPIMAlerts {
     $cid = 'AAD-8.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    # Graph said the tenant holds no PIM license (Get-TPPIMNotLicensedDetail):
-    # not scored, before any other read.
-    $notLicensed = Get-TPPIMNotLicensedDetail -Raw $pim -Feature 'PIM security alerts'
-    if ($notLicensed) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail $notLicensed -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
-        return
-    }
+    # Graph said the tenant holds no PIM license: not scored, before any other read.
+    if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'PIM security alerts') { return }
     # Absent, unread or a failed probe means unknown, never "PIM not
     # available" (Get-TPPIMAvailability).
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
@@ -2258,14 +2294,8 @@ function Test-TPControlAADAccessReviews {
     $cid = 'AAD-8.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pim = Get-TPRawData -Key 'AAD-PIMSchedules'
-    # Graph said the tenant holds no PIM license (Get-TPPIMNotLicensedDetail):
-    # not scored, before any other read.
-    $notLicensed = Get-TPPIMNotLicensedDetail -Raw $pim -Feature 'Access reviews of privileged roles'
-    if ($notLicensed) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail $notLicensed -CurrentValue 'Not available due to licensing (Entra ID P2 or Entra ID Governance not held)' -RequiredValue 'Microsoft Entra ID P2 or Microsoft Entra ID Governance'
-        return
-    }
+    # Graph said the tenant holds no PIM license: not scored, before any other read.
+    if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'Access reviews of privileged roles') { return }
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
     if ($pimAvailability -ne 'Available') {
         $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available — access reviews require Entra P2' }
