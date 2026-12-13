@@ -25,6 +25,11 @@
 
 Describe 'AI proposals over the run ledger' {
     BeforeAll {
+        # The current proposal's ID, as List shows it; a well-formed placeholder when there is none.
+        function Get-CurrentProposalId($L, [string] $F) {
+            $c = Get-TPLedgerCurrentProposal -Fingerprint $L.fingerprints[$F]
+            if ($c) { Get-TPLedgerProposalId -FingerprintId $F -Proposal $c } else { 'P-00000000' }
+        }
         $script:Root = Split-Path -Parent $PSScriptRoot
         foreach ($f in 'ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Get-TPCloudEnvironment.ps1', 'Get-TPResourceToken.ps1', 'Invoke-TPGraphRequest.ps1', 'Write-TPRunEvent.ps1', 'Get-TPRunLedger.ps1', 'Split-TPCollectorDependency.ps1', 'Get-TPObjectField.ps1') {
             . (Join-Path $script:Root 'Lib' $f)
@@ -142,6 +147,30 @@ Describe 'AI proposals over the run ledger' {
             @($p.Payload.source).Count | Should -Be 1
             @($p.Payload.sourceNotFound) | Should -Be @('Invoke-TPNoSuchCollector')
         }
+        It 'sends no source when a collector file differs from git''s index, says which, and sends it once staged (#493)' {
+            $fx = New-Dir
+            $rel = 'Collectors/AAD/Invoke-TPCollectAADCAPolicies.ps1'
+            $dst = Join-Path $fx 'Collectors' 'AAD'
+            [void][System.IO.Directory]::CreateDirectory($dst)
+            Copy-Item -LiteralPath (Join-Path $script:Root $rel) -Destination $dst
+            & git -C $fx init -q 2>$null
+            & git -C $fx add $rel 2>$null
+            & git -C $fx -c user.email=t@example.com -c user.name=t commit -q -m init 2>$null
+            Add-Content -LiteralPath (Join-Path $fx $rel) -Value '# an edit not staged'
+            $pass = ConvertTo-TPAIProposalPayload -Ledger (New-Ledger) -RepoRoot $fx -MaxRequests 3
+            $pass.SourceNote | Should -Match ([regex]::Escape("1 collector file(s) differ from git's index ($rel)"))
+            $ca = @($pass.Requests | Where-Object { $_.Collector -eq 'Conditional Access policies' })[0]
+            @($ca.Sources).Count | Should -Be 0
+            # The report says no source was sent, and why (#493).
+            $md = ConvertTo-TPAIProposalReportMarkdown -Results @(@{ Build = $ca; Request = @{}; Status = 'not sent'; Items = @(); Rejected = @() }) -SourceNote $pass.SourceNote
+            $md | Should -Match 'the run ledger alone \(no collector source was sent\)'
+            $md | Should -Match 'differ from git'
+            & git -C $fx add $rel 2>$null
+            $pass = ConvertTo-TPAIProposalPayload -Ledger (New-Ledger) -RepoRoot $fx -MaxRequests 3
+            $pass.SourceNote | Should -BeNullOrEmpty
+            $ca = @($pass.Requests | Where-Object { $_.Collector -eq 'Conditional Access policies' })[0]
+            @($ca.Sources).Count | Should -Be 1
+        }
         It 'a hand-edited ledger''s proposal state and function names are checked again before sending' {
             $l = New-Ledger
             $id = @($l.fingerprints.Keys)[0]
@@ -164,7 +193,7 @@ Describe 'AI proposals over the run ledger' {
             $l = New-Ledger
             $id = @($l.fingerprints.Keys)[0]
             $null = Add-TPLedgerProposal -Ledger $l -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'Unknown'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
-            Set-TPLedgerProposalState -Ledger $l -FingerprintId $id -State 'Rejected' -Note 'admin@contoso.example said NOTE-SECRET'
+            Set-TPLedgerProposalState -Ledger $l -FingerprintId $id -ProposalId (Get-CurrentProposalId $l $id) -State 'Rejected' -Note 'admin@contoso.example said NOTE-SECRET'
             # Seen again on another version, so it is a candidate with a previous proposal.
             Start-Sleep -Milliseconds 20
             $null = Add-TPRunLogToLedger -Ledger $l -Log (New-Log -Steps @($script:Ca) -Version '4.14.4')
@@ -212,6 +241,9 @@ Describe 'AI proposals over the run ledger' {
         It 'drops <Name>' -ForEach @(
             @{ Name = 'an unknown fingerprint'; Override = @{ fingerprint_ref = 'F99' }; Reason = 'fingerprint' }
             @{ Name = 'an evidence ref that was not sent'; Override = @{ evidence_refs = @('F1', 'R99') }; Reason = 'evidence' }
+            # Refs compare case-sensitively, as the evidence map and the ledger do (#493).
+            @{ Name = 'a fingerprint ref in another case'; Override = @{ fingerprint_ref = 'f1' }; Reason = 'fingerprint' }
+            @{ Name = 'an evidence ref in another case'; Override = @{ evidence_refs = @('F1', 'r1') }; Reason = 'evidence' }
             @{ Name = 'no evidence'; Override = @{ evidence_refs = @() }; Reason = 'evidence' }
             @{ Name = 'source alone, with no fingerprint or run'; Override = @{ evidence_refs = @('S1') }; Reason = 'fingerprint or run' }
             @{ Name = 'a cause outside the list'; Override = @{ cause_class = 'Compliant' }; Reason = 'cause class' }
@@ -275,7 +307,7 @@ Describe 'AI proposals over the run ledger' {
             $b2 = @((ConvertTo-TPAIProposalPayload -Ledger $l -RepoRoot $script:Root -MaxRequests 3).Requests | Where-Object { $_.Collector -eq $users.Label })[0]
             $r1Now = $b2.RunRefs['R1']['RunId']
             $r1Now | Should -Not -Be $r1
-            Set-TPLedgerProposalState -Ledger $l -FingerprintId $fid -State 'Accepted'
+            Set-TPLedgerProposalState -Ledger $l -FingerprintId $fid -ProposalId (Get-CurrentProposalId $l $fid) -State 'Accepted'
             $cur = Get-TPLedgerCurrentProposal -Fingerprint $l.fingerprints[$fid]
             (Get-Entry @($cur['EvidenceMap']) 'R1')['RunId'] | Should -Be $r1
             $cur['CollectorStep'] | Should -Be 'Conditional Access policies'
@@ -356,6 +388,9 @@ Describe 'AI proposals over the run ledger' {
             $report | Should -Match 'Advisory, not a finding'
             $report | Should -Match 'MissingPermission'
             $report | Should -Match 'makes a fixed, compliance or clean-result claim'
+            # The banner says what this pass did (#493): proposals were recorded, so it names the command.
+            $report | Should -Match 'Accept or reject each with'
+            $report | Should -Not -Match 'nothing to accept or reject'
             Test-Path (Join-Path (Split-Path $lp) 'run-ledger-ai-run.json') | Should -BeTrue
             $env:TP_AI_TEST_KEY = $null
         }
@@ -397,7 +432,13 @@ Describe 'AI proposals over the run ledger' {
             & $script:Entry -Category ledger -LedgerPath $lp -ConfigPath $script:Cfg -Send *>$null
             $global:LASTEXITCODE | Should -Be 3
             @((Read-TPRunLedger -Path $lp).fingerprints.Values | Where-Object { $_.Contains('Proposals') }).Count | Should -Be 0
-            Get-Content (Join-Path (Split-Path $lp) 'run-ledger-ai-ledger.md') -Raw | Should -Match 'changed while'
+            Get-Content (Join-Path (Split-Path $lp) 'run-ledger-ai-ledger.md') -Raw | Should -Match 'No proposal was written to the ledger: .*changed by another Update or AI pass'
+            # The report shows no proposal ID for a proposal the ledger does not hold (#493).
+            Get-Content (Join-Path (Split-Path $lp) 'run-ledger-ai-ledger.md') -Raw | Should -Match 'Proposal ID: none: not recorded in the ledger'
+            # Nothing was recorded, so the banner offers no Accept/Reject command (#493).
+            $refused = Get-Content (Join-Path (Split-Path $lp) 'run-ledger-ai-ledger.md') -Raw
+            $refused | Should -Match 'nothing to accept or reject'
+            $refused | Should -Not -Match 'Accept or reject each with'
             $env:TP_AI_TEST_KEY = $null
         }
         It 'refuses <Name> (exit 4) before anything is read or sent' -ForEach @(

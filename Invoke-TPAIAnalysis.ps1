@@ -224,6 +224,7 @@ if ($isLedger) {
         Write-Host ('    {0}: {1} fingerprint(s), {2} source function(s), ~{3:N0} input tokens, at most USD {4:N4}; {5} value(s) withheld' -f $r.Collector, @($r.Fingerprints).Count, @($r.Sources).Count, $r.EstimatedInputTokens, $r.MaxCostUsd, $r.DroppedValues) -ForegroundColor DarkGray
     }
     if ($pass.LeftOver -gt 0) { Write-Host "    $($pass.LeftOver) fingerprint(s) left for a later pass (MaxRequestsPerRun)." -ForegroundColor DarkGray }
+    if ($pass.SourceNote) { Write-Host "[!] $($pass.SourceNote)" -ForegroundColor Yellow }
     if (-not $Send) {
         Write-Host '[-] Dry run: nothing was sent. Review the manifest, then run again with -Send.' -ForegroundColor DarkGray
         exit 0
@@ -263,27 +264,32 @@ if ($isLedger) {
     }
     $key = $null
     # Proposals go into the ledger only when it is the ledger the requests were built from.
-    $kept = @($results | ForEach-Object { $r = $_; @($r.Items) | ForEach-Object { [ordered]@{ Item = $_; Model = $r.Model } } })
+    $kept = @($results | ForEach-Object { $r = $_; @($r.Items) | ForEach-Object { [ordered]@{ Item = $_; Model = $r.Model; ProposalId = '' } } })
     $ledgerNote = ''
     if ($kept.Count -gt 0) {
-        # Recorded in memory first, so the file is re-hashed directly before the
-        # save. The ledger script takes no lock, so an Update landing between the
-        # two is still possible; the window is the one save.
+        # Recorded in memory first; the save checks the file directly before it
+        # writes. The ledger script takes no lock, so an Update landing between
+        # that check and the write is still possible; the window is the one save.
         foreach ($k in $kept) {
-            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $k.Item.FingerprintId -Model $k.Model -Proposal ([ordered]@{
+            $added = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $k.Item.FingerprintId -Model $k.Model -Proposal ([ordered]@{
                     CauseClass = $k.Item.CauseClass; Hypothesis = $k.Item.Hypothesis; NextCheck = $k.Item.NextCheck; Evidence = $k.Item.Evidence
                     EvidenceMap = $k.Item.EvidenceMap; Confidence = $k.Item.Confidence })
+            $k.ProposalId = Get-TPLedgerProposalId -FingerprintId $k.Item.FingerprintId -Proposal $added
         }
-        if ((& $hashFile $lp) -ne $ledgerHash) {
-            $ledgerNote = 'The ledger changed while the model answered, so no proposal was written to it. Run the pass again.'
-            $exit = [math]::Max($exit, 3)
-        } else {
+        # Save-TPRunLedger refuses when the file changed since Read-TPRunLedger
+        # read it (an Update in between), so nothing it wrote is overwritten.
+        try {
             Save-TPRunLedger -Ledger $ledger -Path $lp
             $ledgerNote = "$($kept.Count) proposal(s) were recorded in the ledger as Proposed."
+            # The IDs Accept and Reject take, shown only for proposals that are in the ledger.
+            foreach ($k in $kept) { $k.Item['ProposalId'] = $k.ProposalId }
+        } catch {
+            $ledgerNote = "No proposal was written to the ledger: $($_.Exception.Message)"
+            $exit = [math]::Max($exit, 3)
         }
     }
     $reportPath = Join-Path $outDir "$base-ai-ledger.md"
-    Set-TPSensitiveFileContent -Path $reportPath -Content (ConvertTo-TPAIProposalReportMarkdown -Results $results.ToArray() -LeftOver $pass.LeftOver -LedgerNote $ledgerNote)
+    Set-TPSensitiveFileContent -Path $reportPath -Content (ConvertTo-TPAIProposalReportMarkdown -Results $results.ToArray() -LeftOver $pass.LeftOver -LedgerNote $ledgerNote -SourceNote $pass.SourceNote)
     $run.TotalCostUsd = [math]::Round($spent, 6)
     $run.LedgerNote = $ledgerNote
     $run.FinishedUtc = (Get-Date).ToUniversalTime().ToString('o')

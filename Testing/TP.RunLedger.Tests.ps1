@@ -37,6 +37,7 @@ Describe 'Run ledger' {
         . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Write-TPRunEvent.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Set-TPSensitiveFileAcl.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryScript.ps1')
@@ -85,6 +86,11 @@ Describe 'Run ledger' {
             # Two runs never share a start time to the millisecond.
             Start-Sleep -Milliseconds 3
             return $path
+        }
+        # The current proposal's ID, as List shows it; a well-formed placeholder when there is none.
+        function Get-CurrentProposalId($L, [string] $F) {
+            $c = Get-TPLedgerCurrentProposal -Fingerprint $L.fingerprints[$F]
+            if ($c) { Get-TPLedgerProposalId -FingerprintId $F -Proposal $c } else { 'P-00000000' }
         }
         # Every order of the items 0..N-1.
         function Get-Orders([int] $N) {
@@ -144,6 +150,59 @@ Describe 'Run ledger' {
             $log.Skipped | Should -Be 2
             @($log.Events).Count | Should -BeGreaterThan 2
             (Get-TPRunSummary -Log $log).SkippedLines | Should -Be 2
+        }
+    }
+
+    Context 'Run IDs (#493)' {
+        It 'skips an event whose runId is not the writer''s 32 hex digits, and one of another run' {
+            $p = New-RunLog -Dir (New-RunDir) -Collectors @($script:Users) -Ended $false
+            $own = (Read-TPRunLogFile -Path $p).RunId
+            $foreign = [guid]::NewGuid().ToString('N')
+            foreach ($bad in @('x', '', 'ABCDEF0123456789ABCDEF0123456789', "$own`n", ($own + '0'), $foreign)) {
+                Add-Content -LiteralPath $p -Value (ConvertTo-Json -Compress -InputObject ([ordered]@{ seq = 99; time = '2026-12-11T00:00:00.000Z'; event = 'run.end'; runId = $bad; data = [ordered]@{ exitCode = 0; outcome = 'Completed' } }))
+            }
+            Add-Content -LiteralPath $p -Value '{"seq":100,"event":"run.end","runId":12345}'
+            $log = Read-TPRunLogFile -Path $p
+            $log.RunId | Should -Be $own
+            $log.Skipped | Should -Be 7
+            # None of the foreign run.end events ended this run.
+            (Get-TPRunSummary -Log $log).Ended | Should -BeFalse
+        }
+        It 'a log whose first event has a malformed runId takes the first valid one, and a log with none has no run ID' {
+            $d = New-RunDir
+            $p = Join-Path $d 'run-fuzz.jsonl'
+            $id = [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath $p -Value @(
+                '{"seq":1,"time":"2026-12-11T00:00:00.000Z","event":"run.start","runId":"short"}'
+                ('{"seq":2,"time":"2026-12-11T00:00:00.000Z","event":"run.start","runId":"' + $id + '"}')
+            )
+            $log = Read-TPRunLogFile -Path $p
+            $log.RunId | Should -Be $id
+            $log.Skipped | Should -Be 1
+            Set-Content -LiteralPath $p -Value '{"seq":1,"event":"run.start","runId":"a"}'
+            (Read-TPRunLogFile -Path $p).RunId | Should -Be ''
+        }
+        It 'never throws on random bytes, random JSON or truncated lines, and keeps only well-formed run IDs' {
+            $rng = [System.Random]::new(493)
+            $d = New-RunDir
+            $good = (Read-TPRunLogFile -Path (New-RunLog -Dir $d -Collectors @($script:CaFailing))).RunId
+            $src = @(Get-Content -LiteralPath (Get-ChildItem -LiteralPath $d -Filter 'run-*.jsonl')[0].FullName)
+            for ($i = 0; $i -lt 60; $i++) {
+                $lines = foreach ($line in $src) {
+                    switch ($rng.Next(6)) {
+                        0 { $line.Substring(0, $rng.Next(0, $line.Length)) }
+                        1 { $b = [byte[]]::new($rng.Next(1, 40)); $rng.NextBytes($b); [System.Text.Encoding]::Latin1.GetString($b) }
+                        2 { $line -replace '"runId":"[0-9a-f]+"', ('"runId":' + @('null', '1', '[]', '{}', '"ZZ"')[$rng.Next(5)]) }
+                        default { $line }
+                    }
+                }
+                $p = Join-Path $d "run-f$i.jsonl"
+                Set-Content -LiteralPath $p -Value $lines
+                $log = Read-TPRunLogFile -Path $p
+                if ($log.RunId) { $log.RunId | Should -Be $good }
+                foreach ($e in @($log.Events)) { [string]$e['runId'] | Should -BeExactly $good }
+                { Get-TPRunSummary -Log $log } | Should -Not -Throw
+            }
         }
     }
 
@@ -272,6 +331,45 @@ Describe 'Run ledger' {
             $null = Add-TPRunLogToLedger -Ledger $back -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
             foreach ($id in $back.fingerprints.Keys) { $back.fingerprints[$id]['RunCount'] | Should -Be 3 }
         }
+        It 'refuses to save over a ledger another Update or AI pass saved after it was read, and writes nothing (#493)' {
+            $path = Join-Path (New-RunDir) 'run-ledger.json'
+            $l0 = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $l0 -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            Save-TPRunLedger -Ledger $l0 -Path $path
+            # Two sessions read the same file; the second saves first.
+            $a = Read-TPRunLedger -Path $path
+            $bytesA = [System.IO.File]::ReadAllBytes($path)
+            $b = Read-TPRunLedger -Path $path
+            $null = Add-TPRunLogToLedger -Ledger $b -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:Users)))
+            Save-TPRunLedger -Ledger $b -Path $path
+            $afterB = [System.IO.File]::ReadAllBytes($path)
+            [System.Linq.Enumerable]::SequenceEqual($afterB, $bytesA) | Should -BeFalse
+            # The first session's read is stale: as one process, it records the hash of its own last read,
+            # so the stale state is restored the way a second process would hold it.
+            $script:TPRunLedgerReadHash[[System.IO.Path]::GetFullPath($path)] = Get-TPRunLedgerBytesHash -Bytes $bytesA
+            $null = Add-TPRunLogToLedger -Ledger $a -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaClean)))
+            { Save-TPRunLedger -Ledger $a -Path $path } | Should -Throw '*changed by another Update or AI pass*'
+            [System.Linq.Enumerable]::SequenceEqual([System.IO.File]::ReadAllBytes($path), $afterB) | Should -BeTrue
+            # Read again, the save goes through.
+            $c = Read-TPRunLedger -Path $path
+            Save-TPRunLedger -Ledger $c -Path $path
+            (Read-TPRunLedger -Path $path).runs.Count | Should -Be 2
+        }
+        It 'refuses to save over a ledger created by another session after this one found none' {
+            $path = Join-Path (New-RunDir) 'run-ledger.json'
+            $mine = Read-TPRunLedger -Path $path
+            Set-Content -LiteralPath $path -Value '{"schema":1,"runs":[],"fingerprints":{}}'
+            { Save-TPRunLedger -Ledger $mine -Path $path } | Should -Throw '*changed by another*'
+            Get-Content -LiteralPath $path -Raw | Should -Match '"runs":\[\]'
+        }
+        It 'saves through the repository''s one safe writer, never a temporary file and Move-Item of its own' {
+            $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1') -Raw
+            $save = [regex]::Match($text, '(?s)function Save-TPRunLedger \{.*?\n\}').Value
+            $save | Should -Match 'Set-TPSensitiveFileContent -Path \$full -Content \$json'
+            $save | Should -Not -Match 'Move-Item|WriteAllText|\.tmp'
+            $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPRunLedger.ps1') -Raw
+            $entry | Should -Not -Match 'WriteAllText|Set-Content|Out-File'
+        }
         It 'a missing file is a new ledger; a newer schema or a file that is not a ledger is refused' {
             $dir = New-RunDir
             (Read-TPRunLedger -Path (Join-Path $dir 'none.json')).runs.Count | Should -Be 0
@@ -332,7 +430,7 @@ Describe 'Run ledger' {
             $all[0]['State'] | Should -Be 'Superseded'
             (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['Hypothesis'] | Should -Be 'second'
             # The owner's decision on a superseded proposal stays in the history.
-            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' -Note 'wrong scope'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Rejected' -Note 'wrong scope'
             $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'm'
             $old = @($ledger.fingerprints[$id]['Proposals'])[1]
             $old['State'] | Should -Be 'Superseded'
@@ -356,15 +454,33 @@ Describe 'Run ledger' {
             $ledger = New-TPRunLedger
             $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
             $id = @($ledger.fingerprints.Keys)[0]
-            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Accepted' } | Should -Throw '*no proposal*'
+            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Accepted' } | Should -Throw '*no proposal*'
             $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'ToolDefect'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
-            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' } | Should -Throw '*reason*'
-            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' -Note "the 403 is`r`nexpected"
+            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Rejected' } | Should -Throw '*reason*'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Rejected' -Note "the 403 is`r`nexpected"
             $cur = Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id]
             $cur['State'] | Should -Be 'Rejected'
             $cur['StateNote'] | Should -Be 'the 403 is expected'
-            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Accepted'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Accepted'
             (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['State'] | Should -Be 'Accepted'
+        }
+        It 'a decision names the current proposal by its ID; one a later AI pass replaced is refused (#493)' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            $first = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'ToolDefect'; Hypothesis = 'first'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
+            $seen = Get-TPLedgerProposalId -FingerprintId $id -Proposal $first
+            $seen | Should -Match '\AP-[0-9a-f]{8}\z'
+            # The same on every read: it is worked out from what was fixed when the proposal was written.
+            $path = Join-Path (New-RunDir) 'l.json'
+            Save-TPRunLedger -Ledger $ledger -Path $path
+            Get-CurrentProposalId (Read-TPRunLedger -Path $path) $id | Should -Be $seen
+            Start-Sleep -Milliseconds 5
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'ToolDefect'; Hypothesis = 'second'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
+            { Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId $seen -State 'Accepted' } | Should -Throw '*not P-*'
+            (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['State'] | Should -Be 'Proposed'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Accepted'
+            (Get-TPLedgerCurrentProposal -Fingerprint $ledger.fingerprints[$id])['Hypothesis'] | Should -Be 'second'
         }
         It 'candidates: open fingerprints with no current proposal, or seen again on another tool version since it, most frequent first' {
             $ledger = New-TPRunLedger
@@ -405,7 +521,7 @@ Describe 'Run ledger' {
             @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Contain $sec
             # A rejected proposal is the owner's decision: the same rule applies to it.
             $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $sec -Proposal $p -Model 'm'
-            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $sec -State 'Rejected' -Note 'no'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $sec -ProposalId (Get-CurrentProposalId $ledger $sec) -State 'Rejected' -Note 'no'
             @(Get-TPLedgerProposalCandidates -Ledger $ledger | ForEach-Object { $_['Id'] }) | Should -Not -Contain $sec
         }
         It 'a promoted fingerprint says whether it was seen again, and never credits a proposal' {
@@ -463,9 +579,9 @@ Describe 'Run ledger' {
             $p = [ordered]@{ CauseClass = 'MissingPermission'; Hypothesis = 'HYPOTHESIS-TEXT | pipe'; NextCheck = 'NEXT-CHECK-TEXT'; Evidence = @('F1', 'R2'); Confidence = 'medium' }
             $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal $p -Model 'claude-opus-5-5'
             ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id | Should -Not -Match 'HYPOTHESIS-TEXT|AI hypothesis'
-            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Rejected' -Note 'no'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Rejected' -Note 'no'
             ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id | Should -Not -Match 'HYPOTHESIS-TEXT|AI hypothesis'
-            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -State 'Accepted'
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Accepted'
             $md = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id
             $md | Should -Match '## AI hypothesis \(not verified\)'
             $md | Should -Match 'claude-opus-5-5'
@@ -625,6 +741,31 @@ Describe 'Run ledger' {
             $text | Should -Not -Match '0b7e1a52'
             $text | Should -Not -Match '@'
         }
+        It 'the issue text prints a field only when it has the field''s shape: a hand-edited ledger reaches it as [withheld] (#493)' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            # Every kind a real run writes prints with nothing withheld.
+            foreach ($id in $ledger.fingerprints.Keys) { ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id | Should -Not -Match 'withheld' }
+            $id = @($ledger.fingerprints.Keys)[0]
+            $f = $ledger.fingerprints[$id]
+            $f['Subject'] = 'Sync for contoso.com'
+            $f['Collector'] = 'admin@contoso.example'
+            $f['ToolVersions'] = @('4.14.3', 'tenant contoso')
+            $f['RunIds'] = @('0b7e1a52-9c1d-4f6e-8a3b-2d5c7e9f1a04')
+            $f['FirstSeen'] = 'yesterday at contoso'
+            $f['Kind'] = 'Contoso'
+            $null = Add-TPLedgerProposal -Ledger $ledger -FingerprintId $id -Proposal ([ordered]@{ CauseClass = 'ToolDefect'; Hypothesis = 'h'; NextCheck = 'n'; Evidence = @('F1'); Confidence = 'low' }) -Model 'm'
+            $cur = Get-TPLedgerCurrentProposal -Fingerprint $f
+            $cur['Model'] = 'contoso model'
+            $cur['Confidence'] = 'contoso'
+            $cur['EvidenceMap'] = @([ordered]@{ Ref = 'F1'; Kind = 'Fingerprint'; FingerprintId = 'contoso.com' })
+            Set-TPLedgerProposalState -Ledger $ledger -FingerprintId $id -ProposalId (Get-CurrentProposalId $ledger $id) -State 'Accepted'
+            $md = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $id
+            $md | Should -Not -Match 'contoso'
+            $md | Should -Not -Match '0b7e1a52'
+            $md | Should -Match ([regex]::Escape('| Tool versions | 4.14.3, \[withheld\] |'))
+            $md | Should -Match ([regex]::Escape('# Run ledger: [withheld]'))
+        }
         It 'the issue text escapes a subject for Markdown and says nothing was filed' {
             $ledger = New-TPRunLedger
             $pipe = @{ Label = 'Step | with pipe'; Outcome = 'Failed' }
@@ -690,17 +831,29 @@ Describe 'Run ledger' {
             $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
             Save-TPRunLedger -Ledger $ledger -Path $ledgerPath
 
+            $pid0 = Get-CurrentProposalId $ledger $id
             $l = Invoke-Entry @('-Action', 'List', '-LedgerPath', $ledgerPath)
-            $l.Output | Should -Match ([regex]::Escape($id) + '.*proposal: MissingPermission, Proposed')
+            $l.Output | Should -Match ([regex]::Escape($id) + '.*proposal ' + [regex]::Escape($pid0) + ': MissingPermission, Proposed')
+            # The owner reads the hypothesis before deciding (#493).
+            $l.Output | Should -Match 'hypothesis: h'
 
-            $r = Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $id, '-LedgerPath', $ledgerPath)
+            # Accept and Reject name the proposal (#493).
+            $n = Invoke-Entry @('-Action', 'Accept', '-Fingerprint', $id, '-LedgerPath', $ledgerPath)
+            $n.Code | Should -Be 4
+            $n.Output | Should -Match 'needs -ProposalId'
+            $n.Output | Should -Match 'Nothing was written'
+            $stale = Invoke-Entry @('-Action', 'Accept', '-Fingerprint', $id, '-ProposalId', 'P-00000000', '-LedgerPath', $ledgerPath)
+            $stale.Code | Should -Be 4
+            $stale.Output | Should -Match ([regex]::Escape("current proposal for $id is $pid0"))
+            $r = Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $id, '-ProposalId', $pid0, '-LedgerPath', $ledgerPath)
             $r.Code | Should -Be 4
             $r.Output | Should -Match 'reason'
-            (Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $other, '-LedgerPath', $ledgerPath, '-Reason', 'x')).Code | Should -Be 4
-            $r = Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $id, '-LedgerPath', $ledgerPath, '-Reason', 'the app has the scope')
+            (Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $other, '-ProposalId', $pid0, '-LedgerPath', $ledgerPath, '-Reason', 'x')).Code | Should -Be 4
+            (Get-TPLedgerCurrentProposal -Fingerprint (Read-TPRunLedger -Path $ledgerPath).fingerprints[$id])['State'] | Should -Be 'Proposed'
+            $r = Invoke-Entry @('-Action', 'Reject', '-Fingerprint', $id, '-ProposalId', $pid0, '-LedgerPath', $ledgerPath, '-Reason', 'the app has the scope')
             $r.Code | Should -Be 0 -Because $r.Output
             (Get-TPLedgerCurrentProposal -Fingerprint (Read-TPRunLedger -Path $ledgerPath).fingerprints[$id])['State'] | Should -Be 'Rejected'
-            $a = Invoke-Entry @('-Action', 'Accept', '-Fingerprint', $id, '-LedgerPath', $ledgerPath)
+            $a = Invoke-Entry @('-Action', 'Accept', '-Fingerprint', $id, '-ProposalId', $pid0, '-LedgerPath', $ledgerPath)
             $a.Code | Should -Be 0 -Because $a.Output
             (Get-TPLedgerCurrentProposal -Fingerprint (Read-TPRunLedger -Path $ledgerPath).fingerprints[$id])['State'] | Should -Be 'Accepted'
 
@@ -760,6 +913,46 @@ Describe 'Run ledger' {
             $t.Output | Should -Match 'traversal'
             $u = Invoke-Entry @('-Action', 'Dismiss', '-Fingerprint', 'FP-0000000000', '-LedgerPath', (Join-Path (New-RunDir) 'l.json'))
             $u.Code | Should -Be 4
+        }
+        It 'every documented refusal exits 4, says why and writes nothing (#493)' {
+            $ledger = New-TPRunLedger
+            $null = Add-TPRunLogToLedger -Ledger $ledger -Log (Read-TPRunLogFile -Path (New-RunLog -Dir (New-RunDir) -Collectors @($script:CaFailing)))
+            $id = @($ledger.fingerprints.Keys)[0]
+            $ledgerPath = Join-Path (New-RunDir) 'run-ledger.json'
+            Save-TPRunLedger -Ledger $ledger -Path $ledgerPath
+            $before = Get-Content -LiteralPath $ledgerPath -Raw
+            $cases = @(
+                @{ Args = @('-Action', 'Dismiss', '-Fingerprint', $id); Says = 'needs a reason' }
+                @{ Args = @('-Action', 'Dismiss', '-Fingerprint', $id, '-Reason', ' '); Says = 'needs a reason' }
+                @{ Args = @('-Action', 'Dismiss'); Says = 'Dismiss needs -Fingerprint' }
+                @{ Args = @('-Action', 'Promote'); Says = 'Promote needs -Fingerprint' }
+                @{ Args = @('-Action', 'Accept'); Says = 'Accept needs -Fingerprint' }
+                @{ Args = @('-Action', 'Reject', '-Fingerprint', $id, '-ProposalId', 'P-00000000', '-Reason', 'r'); Says = 'no proposal' }
+                @{ Args = @('-Action', 'Promote', '-Fingerprint', $id, '-OutFile', (Join-Path (New-RunDir) 'missing' 'i.md')); Says = 'folder for -OutFile does not exist' }
+            )
+            foreach ($c in $cases) {
+                $r = Invoke-Entry (@($c.Args) + @('-LedgerPath', $ledgerPath))
+                $r.Code | Should -Be 4 -Because ($c.Args -join ' ')
+                $r.Output | Should -Match ([regex]::Escape($c.Says)) -Because ($c.Args -join ' ')
+                $r.Output | Should -Match 'Nothing was written' -Because ($c.Args -join ' ')
+                Get-Content -LiteralPath $ledgerPath -Raw | Should -Be $before -Because ($c.Args -join ' ')
+            }
+            # Refused by PowerShell before the script runs: a malformed ID or an unknown action.
+            foreach ($bad in @(@('-Action', 'Accept', '-Fingerprint', $id, '-ProposalId', 'P-XYZ'), @('-Action', 'Promote', '-Fingerprint', 'fp-1'), @('-Action', 'Erase'))) {
+                (Invoke-Entry (@($bad) + @('-LedgerPath', $ledgerPath))).Code | Should -Be 1 -Because ($bad -join ' ')
+            }
+            # A ledger that is not one: 4, and left as it is.
+            $other = Join-Path (New-RunDir) 'other.json'
+            Set-Content -LiteralPath $other -Value '{"ControlId":"AAD-1.1"}'
+            $r = Invoke-Entry @('-Action', 'List', '-LedgerPath', $other)
+            $r.Code | Should -Be 4
+            $r.Output | Should -Match 'could not be read'
+            # Promote writes the issue text owner-only through the safe writer, after the ledger.
+            $issue = Join-Path (New-RunDir) 'issue.md'
+            $p = Invoke-Entry @('-Action', 'Promote', '-Fingerprint', $id, '-OutFile', $issue, '-LedgerPath', $ledgerPath)
+            $p.Code | Should -Be 0 -Because $p.Output
+            Test-Path -LiteralPath $issue | Should -BeTrue
+            if (-not $IsWindows) { ([int](Get-Item -LiteralPath $issue).UnixFileMode -band 0x3F) | Should -Be 0 }
         }
     }
 

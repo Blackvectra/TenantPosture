@@ -43,7 +43,7 @@ function Test-TPControlPurview {
         } elseif ($null -eq $ual -or -not (Test-TPSectionCollected $raw 'AuditConfig')) {
             Add-TPFinding -ControlId 'PVW-1.1' -State 'NotApplicable' `
                 -Category 'Compliance' -Title $c.Title `
-                -Detail 'Audit configuration was not collected; Unified Audit Log status not assessed. Verify in Purview > Audit.' `
+                -Detail ('Audit configuration was not collected; Unified Audit Log status not assessed. Verify in Purview > Audit.' + (Get-TPSectionNotCollectedReason -Raw $raw -Section 'AuditConfig')) `
                 -FrameworkIds (Get-TPFrameworkCitations -ControlId 'PVW-1.1')
         } elseif ($ualSource -ne 'ExchangeOnline') {
             # Microsoft: "the UnifiedAuditLogIngestionEnabled property is always
@@ -79,7 +79,7 @@ function Test-TPControlPurview {
         $ualSource = [string](Get-TPNestedProperty -Object $d -Path 'AuditConfig.Source' -Default 'Unknown')
         if ($ual -ne $true -and ($null -eq $ual -or $ualSource -ne 'ExchangeOnline' -or -not (Test-TPSectionCollected $raw 'AuditConfig'))) {
             Add-TPFinding -ControlId 'PVW-1.2' -State 'NotApplicable' -Category 'Compliance' -Title $c.Title -FrameworkIds $cit `
-                -Detail 'Unified Audit Log status was not read, so audit retention was not assessed.'
+                -Detail ('Unified Audit Log status was not read, so audit retention was not assessed.' + (Get-TPSectionNotCollectedReason -Raw $raw -Section 'AuditConfig'))
         } elseif ($ual -ne $true) {
             Add-TPFinding -ControlId 'PVW-1.2' -State 'NotApplicable' -Category 'Compliance' -Title $c.Title -FrameworkIds $cit `
                 -Detail 'The Unified Audit Log is off, so no audit records are retained at all. That is scored once, under PVW-1.1; turning it on gives 180-day retention by default.'
@@ -109,7 +109,7 @@ function Test-TPControlPurview {
         # The section was never read (IPPS not connected, or the role cannot
         # run the cmdlet). An empty list here is not "none configured".
         Add-TPFinding -ControlId 'PVW-1.3' -State 'NotApplicable' -Category 'Compliance' -Title $c.Title `
-            -Detail 'DLP policies were not collected; not assessed.' -FrameworkIds (Get-TPFrameworkCitations -ControlId 'PVW-1.3')
+            -Detail ('DLP policies were not collected; not assessed.' + (Get-TPSectionNotCollectedReason -Raw $raw -Section 'DLPPolicies')) -FrameworkIds (Get-TPFrameworkCitations -ControlId 'PVW-1.3')
     } elseif ($c) {
         $all     = @($d.DLPPolicies)
         # Only Mode 'Enable' enforces; TestWith(out)Notifications detects and
@@ -136,7 +136,7 @@ function Test-TPControlPurview {
         if ($enabled -gt 0) {
             $polName = { param($p) [string](Get-TPObjectField -Item $p -Key 'Name' -Default '') }
             if (-not (Test-TPSectionCollected $raw 'DLPRules')) {
-                $ruleVerdict = @{ State = 'NotApplicable'; Detail = "$enabled DLP policy(ies) are enforced on Exchange, SharePoint, OneDrive or Teams, but their rules were not collected, so whether any has an enabled rule is not established; not assessed." }
+                $ruleVerdict = @{ State = 'NotApplicable'; Detail = "$enabled DLP policy(ies) are enforced on Exchange, SharePoint, OneDrive or Teams, but their rules were not collected, so whether any has an enabled rule is not established; not assessed.$(Get-TPSectionNotCollectedReason -Raw $raw -Section 'DLPRules')" }
             } else {
                 $ruleStates = @(Get-TPDlpRuleStates -Policies $all -Rules @($d.DLPRules))
                 $withRule   = @($ruleStates | Where-Object { $_.State -eq 'Enforcing' } | ForEach-Object { $_.Policy } | Select-Object -Unique)
@@ -207,7 +207,7 @@ function Test-TPControlPurview {
         $cit14 = Get-TPFrameworkCitations -ControlId 'PVW-1.4'
         if (-not (Test-TPSectionCollected $raw 'LabelPolicies') -or -not (Test-TPSectionCollected $raw 'SensitivityLabels')) {
             Add-TPFinding -ControlId 'PVW-1.4' -State 'NotApplicable' -Category 'Compliance' -Title $c.Title -FrameworkIds $cit14 `
-                -Detail 'Sensitivity labels or label policies were not collected; not assessed.'
+                -Detail ('Sensitivity labels or label policies were not collected; not assessed.' + (Get-TPSectionNotCollectedReason -Raw $raw -Section 'SensitivityLabels') + (Get-TPSectionNotCollectedReason -Raw $raw -Section 'LabelPolicies'))
         } else {
             $labels   = @($d.SensitivityLabels | Where-Object { $_ })
             $policies = @(Get-TPObjectField -Item $d -Key 'LabelPolicies' -Default @() | Where-Object { $_ })
@@ -249,7 +249,7 @@ function Test-TPControlPurviewAuditSearch {
     if ($ual -eq $true) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Unified Audit Log ingestion is on, so the audit log is searchable.' -CurrentValue 'UnifiedAuditLogIngestionEnabled = true'
     } elseif ($null -eq $ual -or $src -ne 'ExchangeOnline' -or -not (Test-TPSectionCollected $pvw 'AuditConfig')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Unified Audit Log status was not read from the Exchange Online session; audit search not assessed.'
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail ('Unified Audit Log status was not read from the Exchange Online session; audit search not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'AuditConfig'))
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Unified Audit Log ingestion is off, so audit log search returns nothing for user and admin activity.' -CurrentValue 'UnifiedAuditLogIngestionEnabled = false' -RequiredValue 'UnifiedAuditLogIngestionEnabled = true' -Remediation $ctrl.Remediation
     }
@@ -395,7 +395,7 @@ function Test-TPControlPurviewRetention {
     $pvw = Get-TPRawData -Key 'Purview'
     if (-not $pvw -or -not $pvw.Success) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'Purview data not collected'; return }
     if (-not (Test-TPSectionCollected $pvw 'RetentionPolicies')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Retention policies were not collected; not assessed.'; return
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail ('Retention policies were not collected; not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'RetentionPolicies')); return
     }
     # Judge the LOCATIONS of ENABLED policies. Microsoft documents that Workload "shows all
     # workloads ... It doesn't show the actual workload on which the policy is applied", so a
@@ -584,11 +584,11 @@ function Test-TPControlPurviewSensitiveInfoTypes {
     # ("2 DLP policies using sensitive information types") passed tenants whose
     # rules use none, while DEF-4.2 read the rules and reported the Gap.
     if ((Get-TPNestedProperty -Object $pvw -Path 'Data.SectionStatus.DLPRules' -Default $null) -ne 'Collected') {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'DLPRules was not collected; sensitive information type use not assessed.'
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail ('DLPRules was not collected; sensitive information type use not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPRules'))
         return
     }
     if (-not (Test-TPSectionCollected $pvw 'DLPPolicies')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'DLPPolicies was not collected, so whether any DLP rule is in an enforcing policy is unknown; sensitive information type use not assessed.'
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail ('DLPPolicies was not collected, so whether any DLP rule is in an enforcing policy is unknown; sensitive information type use not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPPolicies'))
         return
     }
     # Only enabled rules in an ENFORCING policy (Mode Enable) count; rules in a test-mode or disabled

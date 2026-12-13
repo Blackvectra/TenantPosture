@@ -286,6 +286,22 @@ Describe 'Code review: what may be read' {
         }
     }
 
+    It 'gives the working copy''s blob ID, which matches the index blob until the file is edited, and again once the edit is staged' {
+        $f = Join-Path $script:Fx 'Lib' 'Edited.ps1'
+        Set-Content -LiteralPath $f -Value 'function Get-TPEdited { 1 }'
+        & git -C $script:Fx add Lib/Edited.ps1 2>$null
+        $idx = Get-TPCodeReviewRepoIndex -RepoRoot $script:Fx
+        @(Get-TPCodeReviewWorktreeBlob -Index $idx -Paths @('Lib/Edited.ps1'))[0] | Should -BeExactly $idx.Tracked['Lib/Edited.ps1'].Blob
+        Add-Content -LiteralPath $f -Value '# an edit not staged'
+        @(Get-TPCodeReviewWorktreeBlob -Index $idx -Paths @('Lib/Edited.ps1'))[0] | Should -Not -Be $idx.Tracked['Lib/Edited.ps1'].Blob
+        # The code review still quotes the working tree (manifest: ModifiedSinceCommit).
+        Read-TPCodeReviewFile -Index $idx -Path 'Lib/Edited.ps1' | Should -Match 'an edit not staged'
+        & git -C $script:Fx add Lib/Edited.ps1 2>$null
+        $idx = Get-TPCodeReviewRepoIndex -RepoRoot $script:Fx
+        @(Get-TPCodeReviewWorktreeBlob -Index $idx -Paths @('Lib/Edited.ps1'))[0] | Should -BeExactly $idx.Tracked['Lib/Edited.ps1'].Blob
+        @(Get-TPCodeReviewWorktreeBlob -Index $idx -Paths @()).Count | Should -Be 0
+    }
+
     It 'reuses the client-data rules instead of copying them' {
         $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'AI' 'Get-TPCodeReviewSource.ps1') -Raw
         $src | Should -Match 'Get-TPNcdForbiddenPathReason'

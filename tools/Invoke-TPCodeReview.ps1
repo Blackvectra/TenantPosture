@@ -287,7 +287,7 @@ function Invoke-TPCRPlan {
     $jsonlBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($jsonl)
     # Every file the requests quote, with the blob id git records and the blob of the bytes read.
     $sent = @($index.Sent)
-    $wt = @(Invoke-TPCodeReviewGit -RepoRoot $index.Root -Arguments @('hash-object', '--stdin-paths') -InputLines $sent)
+    $wt = @(Get-TPCodeReviewWorktreeBlob -Index $index -Paths $sent)
     $fileList = for ($i = 0; $i -lt $sent.Count; $i++) {
         $p = $sent[$i]
         [ordered]@{ Path = $p; Blob = $index.Tracked[$p].Blob; WorktreeBlob = $wt[$i]; ModifiedSinceCommit = ($wt[$i] -cne $index.Tracked[$p].Blob); Bytes = $index.Bytes[$p] }

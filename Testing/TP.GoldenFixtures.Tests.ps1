@@ -1374,7 +1374,7 @@ Describe 'Golden fixtures — ransomware attack path' {
 
         It 'an assigned ASR policy verifies existence only: enforcement (rules and Block mode) is not assessed, never Satisfied' {
             Set-TPRawData -Key 'Intune-EndpointSecurity' -Data (NewRaw3 'INT' @{
-                ASRPolicies = @([pscustomobject]@{ DisplayName = 'ASR Baseline' })
+                ASRPolicies = @([pscustomobject]@{ DisplayName = 'ASR Baseline'; IsAssigned = $true })  # assigned, as the collector records it (#492: unread is not assigned)
             })
             $v = GetVerdict3 'Test-TPControlIntuneASR' 'INT-2.2'
             $v.State  | Should -Be 'NotApplicable'

@@ -322,6 +322,25 @@ function Invoke-TPCollectPurview {
             }
         }
 
+        # A section above whose cmdlet the session did not export never ran.
+        # It stays NotRun (nothing was attempted, so nothing failed), and the
+        # reason goes into SectionErrors in the one missing-cmdlet wording, so
+        # the finding that depends on it can say which cmdlet was absent
+        # (Get-TPSectionNotCollectedDetail) instead of only "not collected".
+        $guarded = [ordered]@{
+            AuditConfig          = @('Get-AdminAuditLogConfig', 'ExchangeOnline')
+            DLPPolicies          = @('Get-DlpCompliancePolicy', 'SecurityCompliance')
+            DLPRules             = @('Get-DlpComplianceRule', 'SecurityCompliance')
+            RetentionPolicies    = @('Get-RetentionCompliancePolicy', 'SecurityCompliance')
+            AppRetentionPolicies = @('Get-AppRetentionCompliancePolicy', 'SecurityCompliance')
+            SensitivityLabels    = @('Get-Label', 'SecurityCompliance')
+            ProtectionAlerts     = @('Get-ProtectionAlert', 'SecurityCompliance')
+        }
+        foreach ($section in $guarded.Keys) {
+            if ($result.Data.SectionStatus[$section] -ne 'NotRun' -or $result.Data.SectionErrors.ContainsKey($section)) { continue }
+            $result.Data.SectionErrors[$section] = Format-TPMissingCmdletMessage -Name $guarded[$section][0] -Session $guarded[$section][1] -Section $section
+        }
+
         # ── Security & Compliance sections added in v4.14.0 ──────────────────
         # Each runs only when its cmdlet resolves to the Security & Compliance
         # session (Get-SupervisoryReviewPolicyV2 also exists, non-functional,

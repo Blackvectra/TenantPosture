@@ -15,6 +15,8 @@
 
 function Test-TPControlIntune {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $es  = Get-TPRawData -Key 'Intune-EndpointSecurity'
     $dc  = Get-TPRawData -Key 'Intune-DeviceCompliance'
     $app = Get-TPRawData -Key 'Intune-AppProtection'
@@ -389,12 +391,109 @@ function Get-TPComplianceActionVerdict {
 }
 
 # Policies that are assigned to someone. IsAssigned $false is an unassigned
-# draft; $null (not reported, e.g. replayed older results) is kept (a known
-# limit: a pass resting on such a policy is not yet set aside as not assessed).
+# draft and is dropped. IsAssigned $null means the assignment was not read (a
+# failed assignment read, or a results file from before the field existed),
+# which is unknown, never "assigned". Inside Invoke-TPAssignmentAwareEvaluation
+# such a policy is counted as assigned on the first run and as unassigned on
+# the second, and its name is recorded, so a verdict that differs between the
+# two is reported as not assessed. Outside it (a direct call) it is kept.
+$script:TPAssignmentMode   = $null
+$script:TPUnreadAssignment = $null
 function Select-TPAssignedPolicies {
     [CmdletBinding()]
     param([AllowNull()] [object[]] $Policies)
-    return @(@($Policies) | Where-Object { $null -ne $_ -and (Get-TPObjectField -Item $_ -Key 'IsAssigned' -Default $null) -ne $false })
+    $kept = foreach ($p in @($Policies)) {
+        if ($null -eq $p) { continue }
+        $assigned = Get-TPObjectField -Item $p -Key 'IsAssigned' -Default $null
+        if ($null -eq $assigned) {
+            if ($null -ne $script:TPUnreadAssignment) {
+                $name = [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '')
+                if (-not $name) { $name = [string](Get-TPObjectField -Item $p -Key 'Name' -Default '(unnamed policy)') }
+                if (-not $script:TPUnreadAssignment.Contains($name)) { $script:TPUnreadAssignment.Add($name) }
+            }
+            if ($script:TPAssignmentMode -eq 'Strict') { continue }
+        } elseif ($assigned -eq $false) {
+            continue
+        }
+        $p
+    }
+    return @($kept)
+}
+
+# Runs an Intune evaluator so that no verdict rests on an assignment that was
+# not read (CLAUDE.md honesty principle 2). Called as the first statement of
+# each evaluator that selects policies through Select-TPAssignedPolicies:
+#   if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
+# It returns $false on the inner runs, so the evaluator body runs. On the outer
+# call it runs the evaluator once; when no selected policy had its assignment
+# unread, those findings stand. Otherwise it runs the evaluator again with those
+# policies counted as unassigned and compares each control's verdict:
+#   - the same state both ways: the first run's finding stands, and, when the
+#     unread policy changed its wording, it names the policy;
+#   - a different state: the verdict depends on the unread assignment, so the
+#     finding is NotApplicable and names the policies and both outcomes.
+# Exceptions the second run registers again are dropped, so each is logged once.
+function Invoke-TPAssignmentAwareEvaluation {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Evaluator)
+    if ($null -ne $script:TPAssignmentMode) { return $false }
+    Initialize-TPState
+    $start   = $script:TPFindings.Count
+    $exStart = $script:TPExceptions.Count
+    $take = {
+        $rows = @(); $n = $script:TPFindings.Count - $start
+        if ($n -gt 0) { $rows = @($script:TPFindings.GetRange($start, $n)); $script:TPFindings.RemoveRange($start, $n) }
+        , $rows
+    }
+    try {
+        $script:TPUnreadAssignment = [System.Collections.Generic.List[string]]::new()
+        $script:TPAssignmentMode   = 'Lenient'
+        & $Evaluator
+        $unread = @($script:TPUnreadAssignment)
+        if ($unread.Count -eq 0) { return $true }
+
+        $lenient = & $take
+        $exAfter = $script:TPExceptions.Count
+        $script:TPAssignmentMode = 'Strict'
+        & $Evaluator
+        $strict = & $take
+        $extra = $script:TPExceptions.Count - $exAfter
+        if ($extra -gt 0 -and $exAfter -ge $exStart) { $script:TPExceptions.RemoveRange($exAfter, $extra) }
+
+        $names = ($unread | Sort-Object) -join ', '
+        $what  = "the assignments of $($unread.Count) policy(ies) were not read ($names)"
+        foreach ($f in $lenient) {
+            $s = @($strict | Where-Object { $_.ControlId -eq $f.ControlId -and [string]$_.Instance -eq [string]$f.Instance }) | Select-Object -First 1
+            if ($s -and $s.State -eq $f.State) {
+                if ([string]$s.Detail -ne [string]$f.Detail) {
+                    $f.Detail = ([string]$f.Detail).TrimEnd() + " Note: $what; the verdict is the same whether or not they are assigned."
+                }
+                $script:TPFindings.Add($f)
+                continue
+            }
+            $other = if ($s) { $s.State } else { 'no verdict' }
+            $script:TPFindings.Add([PSCustomObject]@{
+                ControlId       = $f.ControlId
+                State           = 'NotApplicable'
+                Category        = $f.Category
+                Title           = $f.Title
+                Severity        = 'Informational'
+                Detail          = "Not assessed: $what, and the verdict depends on them. Counted as assigned it is $($f.State); counted as unassigned it is $other. Read the policies' assignments (Intune admin center, or the Graph assignments of each policy) to settle it."
+                CurrentValue    = "Assignment not read: $names"
+                RequiredValue   = $f.RequiredValue
+                Remediation     = ''
+                AffectedObjects = @()
+                Instance        = $f.Instance
+                FrameworkIds    = $f.FrameworkIds
+                Timestamp       = (Get-Date).ToString('o')
+            })
+        }
+        return $true
+    } finally {
+        $script:TPAssignmentMode   = $null
+        $script:TPUnreadAssignment = $null
+    }
 }
 
 # Scored endpoint-security policies of one bucket, assigned only, with a
@@ -466,6 +565,8 @@ function Get-TPDefenderEndpointContextNote {
 # ── INT-2.1 Endpoint Detection and Response Deployed ─────────────────────────
 function Test-TPControlIntuneEDR {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-2.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-EndpointSecurity'
@@ -549,6 +650,8 @@ function Test-TPControlIntuneEDR {
 # ── INT-2.2 Attack Surface Reduction Rules Enabled ───────────────────────────
 function Test-TPControlIntuneASR {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-2.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-EndpointSecurity'
@@ -663,6 +766,8 @@ function Get-TPFirewallProfileStates {
 # ── INT-2.3 Firewall Policy Deployed via Intune ───────────────────────────────
 function Test-TPControlIntuneFirewall {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-2.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-EndpointSecurity'
@@ -724,6 +829,8 @@ function Test-TPControlIntuneFirewall {
 # are not visible to Graph at all; the Gap and the pass both say so.
 function Test-TPControlIntuneOfficeMacro {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-2.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-EndpointSecurity'
@@ -808,6 +915,8 @@ function Test-TPControlIntuneOfficeMacro {
 # ── INT-2.4 Disk Encryption Compliance for macOS ─────────────────────────────
 function Test-TPControlIntuneMacEncryption {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-2.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-DeviceCompliance'
@@ -979,6 +1088,8 @@ function Get-TPWufbCatalogFindings {
 
 function Test-TPControlIntuneWindowsUpdate {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-2.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-DeviceCompliance'
@@ -1145,6 +1256,8 @@ function Test-TPControlIntuneAppConfig {
 # ── INT-3.3 Conditional Launch Policies Configured ───────────────────────────
 function Test-TPControlIntuneConditionalLaunch {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-3.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-AppProtection'
@@ -1241,6 +1354,8 @@ function Test-TPControlIntuneConditionalLaunch {
 # ID is credited: this control's expected state is the password escrowed in Entra ID.
 function Test-TPControlIntuneWindowsLAPS {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-4.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-EndpointSecurity'
@@ -1504,6 +1619,8 @@ function Test-TPControlIntuneWindowsHello {
 # ── INT-4.3 Update Compliance / Windows Update for Business Reports ───────────
 function Test-TPControlIntuneUpdateCompliance {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-4.3'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-DeviceCompliance'
@@ -1541,6 +1658,8 @@ function Test-TPControlIntuneUpdateCompliance {
 # ── INT-4.4 Mobile Device Compliance Policy Requires PIN/Biometric ────────────
 function Test-TPControlIntuneMobilePIN {
     [CmdletBinding()] param()
+    # A verdict that rests on a policy whose assignment was not read is not assessed (#492).
+    if (Invoke-TPAssignmentAwareEvaluation -Evaluator $MyInvocation.MyCommand.Name) { return }
     $cid = 'INT-4.4'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $int = Get-TPRawData -Key 'Intune-DeviceCompliance'

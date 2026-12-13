@@ -778,7 +778,7 @@ function Test-TPControlDefenderAlertNotification {
         }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title `
-            -Detail "Alert policy configuration could not be read: $why. Alert notification state was not assessed."
+            -Detail "Alert policy configuration could not be read: $why. Alert notification state was not assessed.$(Get-TPSectionNotCollectedReason -Raw $pvw -Section 'ProtectionAlerts')"
         return
     }
 
@@ -873,7 +873,7 @@ function Test-TPControlDefenderDLPWorkloads {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'Purview DLP data not collected'; return
     }
     if (-not (Test-TPSectionCollected $pvw 'DLPPolicies')) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'DLP policies were not collected; not assessed.'; return
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail ('DLP policies were not collected; not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPPolicies')); return
     }
     $dlpPolicies = @($pvw.Data['DLPPolicies'] ?? @())
     if ($dlpPolicies.Count -eq 0) {
@@ -961,14 +961,14 @@ function Test-TPControlDefenderDLPSITs {
                else { 'Get-DlpComplianceRule was unavailable — this requires a Security & Compliance (IPPS) session' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title `
-            -Detail "DLP rule configuration could not be read: $why. Sensitive information type coverage was not assessed."
+            -Detail "DLP rule configuration could not be read: $why. Sensitive information type coverage was not assessed.$(Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPRules')"
         return
     }
     # A rule counts only inside an enforcing policy, so the policy Mode is half the evidence:
     # without the policy read, no rule can be shown enforcing or not.
     if (-not (Test-TPSectionCollected $pvw 'DLPPolicies')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'DLP policies were not collected, so whether any DLP rule is in an enforcing policy is unknown; sensitive information type coverage not assessed.'
+            -Detail ('DLP policies were not collected, so whether any DLP rule is in an enforcing policy is unknown; sensitive information type coverage not assessed.' + (Get-TPSectionNotCollectedReason -Raw $pvw -Section 'DLPPolicies'))
         return
     }
 
