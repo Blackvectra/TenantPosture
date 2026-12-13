@@ -16,7 +16,7 @@ script for one release.
 
 | Parameter | Meaning |
 |---|---|
-| `-ResultsPath` | The saved results file. Accepted: a full run, a full run with `-Skip` flags, and a partial (`-ControlId`) run that selected every review control and read every review key. Refused with exit 4, and nothing is written: a quick (`-Quick`) run, any other partial run (the console names the controls and reads it missed), an incident-response output, and an oversized or non-results file. |
+| `-ResultsPath` | The saved results file. Accepted: a full run, a full run with `-Skip` flags, and a partial (`-ControlId`) run that selected every review control and read every review key (the file's raw data holds each one, not only its selection). Refused with exit 4, and nothing is written: a quick (`-Quick`) run, any other partial run (the console names the controls and reads it missed), an incident-response output, and an oversized or non-results file. |
 | `-ClientName` | The organization name printed on the page. A label only: nothing is copied from the file to name the client. |
 | `-PreparedBy` | Who prepared it; defaults to the loaded profile's company name. |
 | `-Profile` | Branding profile (`Config/profiles/<name>.psd1`). |

@@ -1023,6 +1023,23 @@ Describe 'AI readiness review: accepted and refused runs' {
         $m.Refused | Should -BeTrue
         $m.RefusalReason | Should -Be 'QuickScan'
     }
+    It 'a partial run whose selection lists every review key but whose raw data lacks one is refused, naming the key' {
+        # Settled gap 8: the raw data, not only the selection's declared keys, holds every review key.
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -RunKind Partial
+        $r.RawData.Remove('AAD-SignInEvidence')
+        $r.Coverage['AAD-SignInEvidence'] = [ordered]@{ Status = 'Failed'; Note = 'Fixture: the collector stopped before it set raw data.' }
+        @($r.Metadata.ControlSelection.RawDataKeys) | Should -Contain 'AAD-SignInEvidence'
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory (Join-Path $script:Tmp 'fx-runs') -Name 'partial-nokey-results.json')
+        $m.Refused | Should -BeTrue
+        $m.RefusalReason | Should -Be 'PartialNotCovering'
+        @($m.Missing.RawDataKeys) | Should -Be @('AAD-SignInEvidence')
+        @($m.Missing.ControlIds).Count | Should -Be 0
+        $m.Note | Should -Match 'AAD-SignInEvidence'
+        # The same file as a full run is accepted: a full run covers, and the read is named per control.
+        $r.Metadata.Remove('ControlSelection')
+        $f = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory (Join-Path $script:Tmp 'fx-runs') -Name 'full-nokey-results.json')
+        $f.Available | Should -BeTrue -Because $f.Note
+    }
     It 'refuses an oversized or non-results file with a fixed sentence' {
         $notJson = Join-Path $script:Tmp 'not-json-results.json'; Set-Content -LiteralPath $notJson -Value 'not json {'
         $array = Join-Path $script:Tmp 'array-results.json'; Set-Content -LiteralPath $array -Value '[1,2,3]'

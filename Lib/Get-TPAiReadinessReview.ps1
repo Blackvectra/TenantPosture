@@ -767,7 +767,12 @@ function Get-TPAiReadinessReview {
     }
     $defIds = @($catalog.Definition.Controls)
     $defKeys = @($catalog.Definition.RawDataKeys)
-    $selection = Get-TPRunSelectionCoverage -Metadata $Metadata -ControlIds $defIds -RawDataKeys $defKeys
+    # The keys the file's RawData holds (Read-TPAiUseFacts records them): a key
+    # the selection declares but the file does not hold was not read (settled
+    # gap 8). No facts means none is recorded as held.
+    $heldBlock = Get-TPObjectField -Item $Facts -Key 'RawDataPresent' -Default $null
+    $heldKeys = @($defKeys | Where-Object { [bool](Get-TPObjectField -Item $heldBlock -Key $_ -Default $false) })
+    $selection = Get-TPRunSelectionCoverage -Metadata $Metadata -ControlIds $defIds -RawDataKeys $defKeys -PresentRawDataKeys $heldKeys
     $runScope = [string]$selection.RunScope
     # A quick scan, partial or not: its flag, not a second run-kind decision.
     if ([bool]$selection.QuickScan) {
