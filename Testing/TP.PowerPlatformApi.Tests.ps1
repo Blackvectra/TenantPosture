@@ -178,7 +178,11 @@ Describe 'Power Platform admin API collector' {
         It 'an excluded entry that matches no environment read is not assessed (was: Satisfied)' {
             $p = ('{"name":"p-x","displayName":"All but ghost","environmentType":"ExceptEnvironments","defaultConnectorsClassification":"General","environments":[{"id":"/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments/ghost-9","name":"Ghost"}],"connectorGroups":[{"classification":"Confidential","connectors":[{"id":"shared_office365"}]}]}' | ConvertFrom-Json)
             Invoke-Collector @{ Envs = $script:ThreeEnvs; Dlp = @($p) } | Out-Null
-            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'NotApplicable'
+            $f = Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2'
+            $f.State | Should -Be 'NotApplicable'
+            # The reason is named, never left empty ("was not established: ").
+            $f.Detail | Should -Match 'lists an environment that matches none of the environments read \(All but ghost\)'
+            $f.Detail | Should -Not -Match 'not established: [;.]'
             (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'NotApplicable'
         }
         It 'an excluded entry with neither a name nor an id is not assessed (was: dropped, so Satisfied)' {

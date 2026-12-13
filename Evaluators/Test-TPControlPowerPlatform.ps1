@@ -77,6 +77,12 @@ function Get-TPPPLCoverageText {
             # Reach not read for any environment: the scope or the list a scoped policy names was not returned.
             $unread = @(@($Policies) + @($Uncertain) | Where-Object { $null -ne $_ -and $null -eq (Test-TPPowerPlatformDlpReach -Policy $_ -EnvironmentId '?') })
             if ($unread.Count) { $parts += "the environment scope or environment list of $($unread.Count) policy(ies) was not returned ($((@($unread | ForEach-Object { & $name $_ }) | Select-Object -First 5) -join ', '))" }
+            # Read, but an entry it lists matches no environment read (by name
+            # or id), so whether it reaches each environment is not known.
+            $knownIds = @($envs | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') } | Where-Object { $_ })
+            $ghost = @(@($Policies) + @($Uncertain) | Where-Object { $null -ne $_ -and $unread -notcontains $_ -and $null -eq (Test-TPPowerPlatformDlpReach -Policy $_ -EnvironmentId '?' -KnownEnvironmentIds $knownIds) })
+            if ($ghost.Count) { $parts += "$($ghost.Count) policy(ies) lists an environment that matches none of the environments read ($((@($ghost | ForEach-Object { & $name $_ }) | Select-Object -First 5) -join ', '))" }
+            if ($parts.Count -eq 0) { $parts += 'the policies did not say whether they reach them' }
             $maybe = @($Uncertain | Where-Object { $null -ne $_ })
             if ($maybe.Count -and $UncertainReason) { $parts += "for $($maybe.Count) policy(ies) $UncertainReason ($((@($maybe | ForEach-Object { & $name $_ }) | Select-Object -First 5) -join ', '))" }
             "Whether $(@($cov.Unknown).Count) of the $($envs.Count) environments ($(& $list $cov.Unknown)) are covered was not established: $($parts -join '; ')"
