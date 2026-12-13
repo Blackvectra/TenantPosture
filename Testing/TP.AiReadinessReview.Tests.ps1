@@ -678,6 +678,14 @@ Describe 'AI readiness review model: the page' {
 }
 
 Describe 'AI readiness review model: parity, immutability and reuse' {
+    It 'the section states the review accepts are the one closed set (Get-TPSectionStatusName), never a copy' {
+        (& $script:Mod { Get-TPSectionStatusName }) | Should -Be @('Collected', 'Truncated', 'Failed', 'NotRun')
+        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Get-TPAiReadinessReview.ps1') -Raw
+        # A literal list of all four names is a second definition of the set.
+        $copies = [regex]::Matches($src, "@\(\s*'(?:Collected|Truncated|Failed|NotRun)'(?:\s*,\s*'(?:Collected|Truncated|Failed|NotRun)'){3}\s*\)")
+        $copies.Count | Should -Be 0
+        $src | Should -Match 'Get-TPSectionStatusName'
+    }
     It 'the offline scope equals Get-TPAssessmentScope on the same objects' {
         $full = Get-Content -LiteralPath $script:MainPath -Raw | ConvertFrom-Json -AsHashtable -Depth 64
         $dropped = @()

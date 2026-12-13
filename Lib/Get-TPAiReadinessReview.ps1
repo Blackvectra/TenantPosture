@@ -380,6 +380,8 @@ function Read-TPAiUseFacts {
     }
     $count = { param([object] $el) ConvertTo-TPAiUseCount (& $scalar $el) }
     $text  = { param([object] $el) $v = & $scalar $el; if ($v -is [string]) { $v } else { '' } }
+    # The one closed set of section states; any other recorded value is unknown.
+    $sectionStates = @(Get-TPSectionStatusName)
 
     $options = [System.Text.Json.JsonDocumentOptions]::new()
     $options.MaxDepth = 256
@@ -431,7 +433,7 @@ function Read-TPAiUseFacts {
                     if ($null -ne $ssk -and $ssk.ValueKind -eq $kinds::Object) {
                         foreach ($p in $ssk.EnumerateObject()) {
                             $v = & $text $p.Value
-                            if ([string]$p.Name -cmatch '\A[A-Za-z][A-Za-z0-9]{0,63}\z' -and $v -cin @('Collected', 'Failed', 'Truncated', 'NotRun')) { $secs[[string]$p.Name] = $v }
+                            if ([string]$p.Name -cmatch '\A[A-Za-z][A-Za-z0-9]{0,63}\z' -and $v -cin $sectionStates) { $secs[[string]$p.Name] = $v }
                         }
                     }
                     $facts.SectionStatus[$k] = $secs
@@ -480,7 +482,7 @@ function Read-TPAiUseFacts {
                 if ($null -ne $inv) {
                     $invData = & $prop $inv 'Data'
                     $iss = & $prop $invData 'SectionStatus'
-                    $statusOf = { param([string] $k) $v = & $text (& $prop $iss $k); if ($v -cin @('Collected', 'Failed', 'Truncated', 'NotRun')) { $v } else { '' } }
+                    $statusOf = { param([string] $k) $v = & $text (& $prop $iss $k); if ($v -cin $sectionStates) { $v } else { '' } }
                     $secure = $null
                     $ssEl = & $prop $invData 'SecureScore'
                     if ($null -ne $ssEl -and $ssEl.ValueKind -eq $kinds::Object) {
@@ -525,7 +527,7 @@ function Read-TPAiUseFacts {
                         $env.Data['SectionStatus'] = [ordered]@{}
                         foreach ($k in 'Licensing', 'Users') {
                             $v = & $text (& $prop $ss $k)
-                            if ($v -cin @('Collected', 'Failed', 'Truncated', 'NotRun')) { $env.Data.SectionStatus[$k] = $v }
+                            if ($v -cin $sectionStates) { $env.Data.SectionStatus[$k] = $v }
                         }
                     }
                     $lm = & $prop $d 'LicensingMeasurements'
@@ -589,7 +591,7 @@ function Read-TPAiUseFacts {
                             $ast = & $text (& $prop $e 'AgentsStatus')
                             $envs.Add([ordered]@{
                                 HasDataverse      = ($hasDv -is [bool] -and $hasDv)
-                                AgentsStatus      = $(if ($ast -cin @('Collected', 'Truncated', 'Failed', 'NotRun')) { $ast } else { 'Unknown' })
+                                AgentsStatus      = $(if ($ast -cin $sectionStates) { $ast } else { 'Unknown' })
                                 AgentCount        = (& $count (& $prop $e 'AgentCount'))
                                 ManagedAgentCount = (& $count (& $prop $e 'ManagedAgentCount'))
                             })
@@ -1308,7 +1310,8 @@ function Get-TPAiReadinessReview {
     # 4: Copilot licensing.
     $cpState = & $keyState 'M365Copilot'
     $cpSections = Get-TPNestedProperty -Object $copilotRaw -Path 'Data.SectionStatus' -Default $null
-    $cpStatus = { param([string] $k) $v = [string](Get-TPObjectField -Item $cpSections -Key $k -Default ''); if ($v -cin @('Collected', 'Truncated', 'Failed', 'NotRun')) { $v } else { 'Unknown' } }
+    $sectionStates = @(Get-TPSectionStatusName)
+    $cpStatus = { param([string] $k) $v = [string](Get-TPObjectField -Item $cpSections -Key $k -Default ''); if ($v -cin $sectionStates) { $v } else { 'Unknown' } }
     $s4Assessed = $cpState -in @('Collected', 'Partial')
     $s4 = & $section 4 '' $s4Assessed $(if ($s4Assessed) { $null } else { & $readGap 'M365Copilot' 'Microsoft Copilot licensing' }) `
         ([ordered]@{ Entitlement = $observed.Entitlement; Copilot = $observed.Copilot; Observations = @($groups.Observed); Statements = [ordered]@{ Usage = $statements.Usage; Chat = $statements.Chat; AddOn = $statements.AddOn } }) `
