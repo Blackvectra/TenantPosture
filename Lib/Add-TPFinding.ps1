@@ -350,8 +350,11 @@ function Get-TPNestedProperty {
         if ($null -eq $cur) { return $Default }
         try {
             if ($cur -is [System.Collections.IDictionary]) {
-                if (-not $cur.Contains($segment)) { return $Default }
-                $cur = $cur[$segment]
+                # Cast inline: a generic Dictionary implements IDictionary.Contains
+                # explicitly, so $cur.Contains($segment) threw, the catch below
+                # returned $Default, and a present value read as the default.
+                if (-not ([System.Collections.IDictionary]$cur).Contains($segment)) { return $Default }
+                $cur = ([System.Collections.IDictionary]$cur)[$segment]
             } else {
                 $prop = $cur.PSObject.Properties[$segment]
                 if ($null -eq $prop) { return $Default }
