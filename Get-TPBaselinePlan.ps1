@@ -71,9 +71,10 @@ $prior = $null
 if ($ResultsPath) {
     if (-not (Test-Path -LiteralPath $ResultsPath)) { throw "Results file not found: $ResultsPath" }
     $prior = Get-Content -LiteralPath (Resolve-Path -LiteralPath $ResultsPath).Path -Raw -Encoding utf8 | ConvertFrom-Json -Depth 20
-    $skus = @(Get-TPNestedProperty -Object $prior -Path 'RawData.AAD-Inventory.Data.SubscribedSkus' -Default @())
-    if ($skus.Count -gt 0) {
-        $licenseProfile = Get-TPTenantLicenseProfile -SubscribedSkus $skus
+    # The one reading of a saved run's licensing: $null (unknown) unless that
+    # run's AAD-Inventory read succeeded and returned a SKU.
+    $licenseProfile = Get-TPLicenseProfileFromRawData -RawData (Get-TPObjectField -Item $prior -Key 'RawData' -Default $null)
+    if ($null -ne $licenseProfile) {
         $at = Get-TPNestedProperty -Object $prior -Path 'Metadata.AssessmentTime' -Default '?'
         $atText = if ($at -is [datetime]) { $at.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) } else { [string]$at }
         $licenseSource  = "prior run $atText ($(Split-Path -Leaf $ResultsPath))"

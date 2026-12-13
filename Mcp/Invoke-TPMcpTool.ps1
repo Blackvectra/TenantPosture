@@ -496,16 +496,15 @@ function Invoke-TPMcpRunSummary {
         [ordered]@{ recorded = $false; note = 'The results file records no NRG Security Baseline view (older run, or the view was not resolved).' }
     }
 
-    $skus = @($run.SubscribedSkus)
-    $license = if ($skus.Count -gt 0) {
-        $lp = Get-TPTenantLicenseProfile -SubscribedSkus $skus
+    $lp = Get-TPMcpRunLicenseProfile -Run $run
+    $license = if ($null -ne $lp) {
         $l = [ordered]@{ read = $true; source = 'The run''s subscribed SKUs (RawData AAD-Inventory).' }
         foreach ($p in $lp.PSObject.Properties) {
             if ($p.Name -eq 'TierLabel' -or ($p.Name -like 'Has*' -and $p.Value -is [bool])) { $l[$p.Name] = $p.Value }
         }
         $l
     } else {
-        [ordered]@{ read = $false; note = 'Licensing was not read in this run (no subscribed SKUs in the results file). Unknown licensing is not "unlicensed".' }
+        [ordered]@{ read = $false; note = 'Licensing was not read in this run (the inventory read did not succeed, or the results file holds no subscribed SKUs). Unknown licensing is not "unlicensed".' }
     }
 
     return [ordered]@{
@@ -805,6 +804,18 @@ function Invoke-TPMcpGetChangeImpact {
     return $out
 }
 
+# A run's license profile through Get-TPLicenseProfileFromRawData, the one
+# reading of a saved run's licensing: the JsonDocument reader keeps the SKUs and
+# each collector's Success apart, so they are put back into the shape it reads.
+function Get-TPMcpRunLicenseProfile {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Run)
+    $status = $null
+    if ($Run.RawDataStatus -is [System.Collections.IDictionary] -and $Run.RawDataStatus.Contains('AAD-Inventory')) { $status = $Run.RawDataStatus['AAD-Inventory'] }
+    $ok = (Get-TPObjectField -Item $status -Key 'Success' -Default $null) -eq $true
+    return Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $ok; Data = @{ SubscribedSkus = @($Run.SubscribedSkus) } } }
+}
+
 function Invoke-TPMcpGetScope {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Ctx, [Parameter(Mandatory)] [hashtable] $Arguments)
@@ -812,8 +823,7 @@ function Invoke-TPMcpGetScope {
     $run = Get-TPMcpRunByAddress -Ctx $Ctx -Folder $Arguments['folder'] -Id $Arguments['id']
     $coverage = @{}
     if ($run.Coverage -is [System.Collections.IDictionary]) { foreach ($k in @($run.Coverage.Keys)) { $coverage[[string]$k] = $run.Coverage[$k] } }
-    $skus = @($run.SubscribedSkus)
-    $lp = if ($skus.Count -gt 0) { Get-TPTenantLicenseProfile -SubscribedSkus $skus } else { $null }
+    $lp = Get-TPMcpRunLicenseProfile -Run $run
     $quick = [bool](Get-TPObjectField -Item $run.Metadata -Key 'QuickScan' -Default $false)
     $scope = Get-TPAssessmentScope -Findings @($run.Findings) -Coverage $coverage -RawData $run.RawDataStatus -LicenseProfile $lp -QuickScan:$quick
 

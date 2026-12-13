@@ -567,10 +567,13 @@ function Get-TPAiUseReview {
     $sevRank = @{ Critical = 0; High = 1; Medium = 2; Low = 3; Informational = 4 }
     $impactCatalog = try { Get-TPOperationalImpactCatalog } catch { $null }
 
-    # Licensing: the recorded SKUs, read through the same profile the live run uses.
+    # Licensing: the recorded SKUs, read through Get-TPLicenseProfileFromRawData,
+    # the one reading of a saved run's licensing: unknown unless the run's
+    # AAD-Inventory read succeeded (the facts reader records each Success).
     $skus = @(Get-TPObjectField -Item $Facts -Key 'SubscribedSkus' -Default @())
     if (-not $PSBoundParameters.ContainsKey('LicenseProfile') -or $null -eq $LicenseProfile) {
-        $LicenseProfile = if ($skus.Count -gt 0) { Get-TPTenantLicenseProfile -SubscribedSkus $skus } else { $null }
+        $invOk = (Get-TPObjectField -Item (Get-TPObjectField -Item $Facts -Key 'RawDataSuccess' -Default $null) -Key 'AAD-Inventory' -Default $null) -eq $true
+        $LicenseProfile = Get-TPLicenseProfileFromRawData -RawData @{ 'AAD-Inventory' = @{ Success = $invOk; Data = @{ SubscribedSkus = $skus } } }
     }
     $licenseRead = [bool](Get-TPObjectField -Item $LicenseProfile -Key 'HasLicenseData' -Default $false)
     $entitlement = { param([string] $req, [string] $label)

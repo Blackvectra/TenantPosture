@@ -244,3 +244,41 @@ Describe 'License gating and the not-configured rule' {
         }
     }
 }
+
+# One definition of "a saved run's license profile" (CLAUDE.md principle 10).
+# Four readers built it from SubscribedSkus on their own and disagreed about an
+# AAD-Inventory entry whose Success was false or absent (the prospect snapshot,
+# the tenant comparison, both -BaselineResults plans), and two JsonDocument
+# readers (the AI use review, the MCP server) checked no Success at all, so one
+# results file could be "licensing unknown" in one deliverable and licensed in
+# another. Only Get-TPLicenseProfileFromRawData may hand SKUs to the profile.
+Describe 'License profile from saved SKUs: one definition' {
+    It 'Get-TPTenantLicenseProfile -SubscribedSkus is called only inside Lib/Get-TPTenantLicenseProfile.ps1' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Include '*.ps1', '*.psm1' |
+            Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|node_modules)[\\/]' })
+        $files.Count | Should -BeGreaterThan 50 -Because 'the scan must reach the code'
+        $offenders = foreach ($f in $files) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+            $calls = $ast.FindAll({ param($n)
+                $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Get-TPTenantLicenseProfile' -and
+                @($n.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -like 'Subscribed*' }).Count -gt 0
+            }, $true)
+            foreach ($c in $calls) {
+                $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName) -replace '\\', '/'
+                if ($rel -ne 'Lib/Get-TPTenantLicenseProfile.ps1') { "${rel}:$($c.Extent.StartLineNumber)" }
+            }
+        }
+        @($offenders) | Should -BeNullOrEmpty -Because 'a saved run''s licensing is read through Get-TPLicenseProfileFromRawData, which refuses an inventory read that did not succeed'
+    }
+    It 'the JsonDocument readers apply the same Success rule' {
+        $skus = @(@{ SkuPartNumber = 'SPB'; ServicePlans = @('AAD_PREMIUM', 'INTUNE_A') })
+        $mod = Get-Module TenantPosture
+        if (-not $mod) { $mod = Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'TenantPosture.psm1') -Force -PassThru }
+        . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Mcp/Invoke-TPMcpTool.ps1')
+        $run = { param($ok) @{ SubscribedSkus = $skus; RawDataStatus = @{ 'AAD-Inventory' = @{ Success = $ok } } } }
+        (Get-TPMcpRunLicenseProfile -Run (& $run $true)).HasLicenseData | Should -BeTrue
+        Get-TPMcpRunLicenseProfile -Run (& $run $false) | Should -BeNullOrEmpty
+        Get-TPMcpRunLicenseProfile -Run @{ SubscribedSkus = $skus; RawDataStatus = @{} } | Should -BeNullOrEmpty -Because 'no recorded Success is not success'
+    }
+}
