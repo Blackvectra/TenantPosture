@@ -3,6 +3,7 @@
 # Invoke-TPCollectIntuneEndpointSecurity.ps1
 # Collects Intune Endpoint Security policies (LAPS, ASR, Firewall, EDR, Antivirus),
 # with the setting values of assigned ASR, Antivirus, Firewall and LAPS policies, the
+# package type (Onboard, Auto from connector, Offboard) of assigned EDR policies, the
 # Policy CSP Update values of assigned general Settings Catalog policies for Windows
 # (INT-2.5), the Office settings of assigned Settings Catalog policies (INT-2.6),
 # which assigned Administrative Templates policies hold Office settings, and the Use Windows
@@ -52,6 +53,53 @@ function Get-TPIntuneEndpointBucket {
 
 # Get-TPExpandedAssignmentState (Collectors/Intune/Invoke-TPCollectIntuneDeviceCompliance.ps1)
 # tells an unassigned policy ("assignments": []) from one whose assignments were not returned.
+
+# The Microsoft Defender for Endpoint client configuration package type of an EDR policy, for
+# INT-2.1: 'AutoFromConnector', 'Onboard' or 'Offboard' (Learn, "Configure Microsoft Defender
+# for Endpoint with Intune and onboard devices"; an Offboard package "disables the Defender for
+# Endpoint sensor", Learn "Deploy endpoint detection and response policy"). Learn publishes no
+# settingDefinitionId for it, so it is matched as LAPS and the Firewall are: on the lower-cased
+# WindowsAdvancedThreatProtection CSP names in the definition and choice value ids (the CSP's
+# Onboarding and Offboarding nodes). '' when the settings name neither, or name an offboarding
+# and an onboarding package together: not determined, never credited. Only ids are read; the
+# onboarding and offboarding blobs (simple setting values) are never walked or kept.
+function Get-TPEdrPackageType {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] $Settings)
+    $ids = [System.Collections.Generic.List[string]]::new()
+    $walk = $null
+    $walk = {
+        param($Node)
+        if ($null -eq $Node -or $Node -is [string]) { return }
+        if ($Node -is [System.Collections.IDictionary] -or $Node -is [pscustomobject]) {
+            $defId = ([string](Get-TPObjectField -Item $Node -Key 'settingDefinitionId' -Default '')).ToLowerInvariant()
+            if ($defId) { $ids.Add($defId) }
+            $choice = Get-TPObjectField -Item $Node -Key 'choiceSettingValue' -Default $null
+            if ($null -ne $choice) {
+                $v = ([string](Get-TPObjectField -Item $choice -Key 'value' -Default '')).ToLowerInvariant()
+                if ($v) { $ids.Add($v) }
+            }
+            $keys = if ($Node -is [System.Collections.IDictionary]) { @($Node.Keys) } else { @($Node.PSObject.Properties.Name) }
+            foreach ($k in $keys) {
+                if ($k -eq 'simpleSettingValue') { continue }
+                & $walk (Get-TPObjectField -Item $Node -Key $k -Default $null)
+            }
+        } elseif ($Node -is [System.Collections.IEnumerable]) {
+            foreach ($child in $Node) { & $walk $child }
+        }
+    }
+    & $walk $Settings
+    $atp  = @($ids | Where-Object { $_ -match 'windowsadvancedthreatprotection' })
+    $off  = @($atp | Where-Object { $_ -match 'offboard' }).Count -gt 0
+    $auto = @($atp | Where-Object { $_ -match 'autofromconnector|onboarding_fromconnector' }).Count -gt 0
+    $on   = @($atp | Where-Object { $_ -match '_onboard(ing)?$' }).Count -gt 0
+    if ($off -and ($auto -or $on)) { return '' }
+    if ($off)  { return 'Offboard' }
+    if ($auto) { return 'AutoFromConnector' }
+    if ($on)   { return 'Onboard' }
+    return ''
+}
 
 # The Use Windows Hello For Business value (PassportForWork CSP, Policies/UsePassportForWork,
 # device or user scope) a Settings Catalog payload sets, for INT-4.2. Microsoft publishes no
@@ -194,8 +242,10 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                 # mode: a policy existing does not show Block mode. A failed read is recorded
                 # on the entry, never guessed. Firewall (INT-2.3: each network profile turned
                 # on) and Windows LAPS (INT-4.1: where the password is backed up) are judged
-                # from their settings the same way, so their values are stored too.
-                if ($bucket -in @('ASR','Antivirus','Firewall','LAPS') -and $entry.IsAssigned -ne $false -and $entry.Id) {
+                # from their settings the same way, so their values are stored too. For an EDR
+                # policy (INT-2.1) only its package type is kept, never the settings: they
+                # carry the onboarding or offboarding blob.
+                if ($bucket -in @('ASR','Antivirus','Firewall','LAPS','EDR') -and $entry.IsAssigned -ne $false -and $entry.Id) {
                     try {
                         $sUri = "https://graph.microsoft.com/beta/deviceManagement/configurationPolicies/$($entry.Id)/settings"
                         $sAll = @(); $sPages = 0
@@ -214,6 +264,9 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                             # Every value the policy sets, keyed by setting definition id.
                             $entry.SettingValues  = Get-TPAvSettingValues -Settings $sAll
                             $entry.SettingsStatus = $sStatus
+                        } elseif ($bucket -eq 'EDR') {
+                            $entry.EdrPackageType    = Get-TPEdrPackageType -Settings $sAll
+                            $entry.EdrSettingsStatus = $sStatus
                         } else {
                             $entry.AvSettings = Get-TPAvSettings -Settings $sAll
                             # Every value the policy sets, so INT-1.5 can judge the approved
@@ -225,6 +278,7 @@ function Invoke-TPCollectIntuneEndpointSecurity {
                         $catalogStatus = 'Failed'
                         if ($bucket -eq 'ASR') { $entry.AsrSettingsStatus = 'Failed' }
                         elseif ($bucket -in @('Firewall','LAPS')) { $entry.SettingsStatus = 'Failed' }
+                        elseif ($bucket -eq 'EDR') { $entry.EdrSettingsStatus = 'Failed' }
                         else { $entry.AvSettingsStatus = 'Failed' }
                         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                             Register-TPException -Source "Intune-EndpointSecurity-${bucket}Settings" -Message $_.Exception.Message

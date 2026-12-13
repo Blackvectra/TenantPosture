@@ -580,7 +580,13 @@ Describe 'Resource tokens and the Defender for Endpoint device read' {
             $assigned = @(@{ id = 'a1'; target = @{ '@odata.type' = '#microsoft.graph.allDevicesAssignmentTarget' } })
             $edrTpl = @{ templateFamily = 'endpointSecurityEndpointDetectionAndResponse'; templateDisplayName = 'Endpoint detection and response' }
             $script:IntuneCases = [ordered]@{
-                Satisfied      = @{ 'configurationPolicies' = @(@{ id = 'w1'; name = 'Win EDR'; platforms = 'windows10'; templateReference = $edrTpl; assignments = $assigned }) }
+                # The EDR package type is read from the policy's settings (Onboard here); a
+                # policy whose type was not identified is not assessed (TypeUnread).
+                Satisfied      = @{ 'configurationPolicies\?' = @(@{ id = 'w1'; name = 'Win EDR'; platforms = 'windows10'; templateReference = $edrTpl; assignments = $assigned })
+                                    'configurationPolicies/w1/settings' = @(@{ id = '0'; settingInstance = @{ '@odata.type' = '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance'
+                                        settingDefinitionId = 'device_vendor_msft_windowsadvancedthreatprotection_configurationtype'
+                                        choiceSettingValue = @{ value = 'device_vendor_msft_windowsadvancedthreatprotection_configurationtype_onboard'; children = @() } } }) }
+                TypeUnread     = @{ 'configurationPolicies\?' = @(@{ id = 'w1'; name = 'Win EDR'; platforms = 'windows10'; templateReference = $edrTpl; assignments = $assigned }) }
                 Gap            = @{}
                 NameOnly       = @{ 'configurationPolicies' = @(@{ id = 'n1'; name = 'EDR settings'; platforms = 'windows10'; assignments = $assigned }) }
                 NotCollected   = $null

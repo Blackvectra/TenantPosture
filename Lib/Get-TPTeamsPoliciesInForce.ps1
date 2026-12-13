@@ -135,8 +135,11 @@ function Get-TPTeamsPoliciesInForce {
 }
 
 # One verdict over every policy in force. $Judge is called once per policy as
-# & $Judge <settings> <Context> and returns a hashtable:
-#   State    - Satisfied | Partial | Gap | Unread (the setting was not returned)
+# & $Judge <settings> <Context> <policy entry> (the entry's Name and Global say which
+# policy it is; a judge that does not need them declares two parameters) and
+# returns a hashtable:
+#   State    - Satisfied | Partial | Gap | Unread (the setting was not returned, or
+#              its effect is not documented)
 #   Value    - the setting as read, e.g. 'AllowCloudRecording = True'
 #   Detail   - (optional) what that value means, for the finding text
 #   Severity - (optional) overrides the severity of a Gap or Partial
@@ -159,7 +162,7 @@ function Resolve-TPTeamsPolicyVerdict {
         return $res
     }
     $judged = foreach ($p in @($pif.Policies)) {
-        $j = & $Judge $p.Settings $Context
+        $j = & $Judge $p.Settings $Context $p
         $state = [string](Get-TPObjectField -Item $j -Key 'State' -Default 'Unread')
         if ($state -notin @('Satisfied','Partial','Gap','Unread')) { $state = 'Unread' }
         [ordered]@{
@@ -184,7 +187,7 @@ function Resolve-TPTeamsPolicyVerdict {
         return $res
     }
     if ($unread.Count -gt 0) {
-        $res.Reason = "Not assessed: the setting was not returned for the $noun in force: $((@($unread | ForEach-Object { "$(& $label $_): $($_.Value)" })) -join '; ')."
+        $res.Reason = "Not assessed: the setting was not returned, or its effect is not documented, for the $noun in force: $((@($unread | ForEach-Object { "$(& $label $_): $($_.Value)" })) -join '; ')."
         return $res
     }
     if (-not $pif.InstancesRead) {
