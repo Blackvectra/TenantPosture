@@ -44,10 +44,14 @@ Describe 'Power Platform admin API collector' {
                 param([string] $Uri, [string] $Token, [string] $Method = 'GET', [switch] $Paged)
                 $script:T_Calls += "$Method $Uri"
                 foreach ($k in $script:T_Fail) { if ($Uri -match $k) { throw "403 Forbidden ($k)" } }
-                # As the real helper does when a paged list stops at its page cap.
-                if ($Paged -and $script:T_Capped -and $Uri -match $script:T_Capped) { $script:TPPowerPlatformPageCapHit = $true }
-                if ($Uri -match '/environments') { return @($script:T_Envs) }
-                if ($Uri -match '/v2/policies')  { return @($script:T_Dlp) }
+                if ($Paged) {
+                    # A paged list as the real helper returns it: the rows, and whether
+                    # it stopped at the page cap with a next page left.
+                    $rows = @()
+                    if ($Uri -match '/environments') { $rows = @($script:T_Envs) }
+                    elseif ($Uri -match '/v2/policies') { $rows = @($script:T_Dlp) }
+                    return [pscustomobject]@{ Rows = $rows; Truncated = [bool]($script:T_Capped -and $Uri -match $script:T_Capped); Pages = 1 }
+                }
                 if ($Uri -match 'tenantIsolationPolicy') { if ($script:T_Iso) { return ($script:T_Iso | ConvertFrom-Json) }; return ('{"properties":{"isDisabled":false,"allowedTenants":[{"tenantId":"x"}]}}' | ConvertFrom-Json) }
                 if ($Uri -match 'listtenantsettings')    { return $script:T_Settings }
             }
@@ -160,6 +164,27 @@ Describe 'Power Platform admin API collector' {
             $f.State | Should -Be 'Satisfied'
             $f.CurrentValue | Should -Be '3 of 3 environments covered by a DLP policy'
             (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'Satisfied'
+        }
+        # Excluded or listed entries are matched by name and by the last
+        # segment of their id; an entry that matches no environment read, or
+        # carries neither, leaves coverage unknown, never Covered (principle 2).
+        It 'an excluded entry whose name is not the environment name still excludes it by id (was: covered everything)' {
+            $p = ('{"name":"p-x","displayName":"All but prod","environmentType":"ExceptEnvironments","defaultConnectorsClassification":"General","environments":[{"id":"/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments/prod-1","name":"Production"}],"connectorGroups":[]}' | ConvertFrom-Json)
+            Invoke-Collector @{ Envs = $script:ThreeEnvs; Dlp = @($p) } | Out-Null
+            $f = Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2'
+            $f.State | Should -Not -Be 'Satisfied'
+            $f.CurrentValue | Should -Be '1 of 3 environments covered by no DLP policy'
+        }
+        It 'an excluded entry that matches no environment read is not assessed (was: Satisfied)' {
+            $p = ('{"name":"p-x","displayName":"All but ghost","environmentType":"ExceptEnvironments","defaultConnectorsClassification":"General","environments":[{"id":"/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments/ghost-9","name":"Ghost"}],"connectorGroups":[{"classification":"Confidential","connectors":[{"id":"shared_office365"}]}]}' | ConvertFrom-Json)
+            Invoke-Collector @{ Envs = $script:ThreeEnvs; Dlp = @($p) } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'NotApplicable'
+            (Get-Verdict 'Test-TPControlPPLConnectorClassification' 'PPL-2.1').State | Should -Be 'NotApplicable'
+        }
+        It 'an excluded entry with neither a name nor an id is not assessed (was: dropped, so Satisfied)' {
+            $p = ('{"name":"p-x","displayName":"All but ?","environmentType":"ExceptEnvironments","defaultConnectorsClassification":"General","environments":[{"type":"Microsoft.BusinessAppPlatform/scopes/environments"}],"connectorGroups":[]}' | ConvertFrom-Json)
+            Invoke-Collector @{ Envs = $script:ThreeEnvs; Dlp = @($p) } | Out-Null
+            (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.2').State | Should -Be 'NotApplicable'
         }
         It 'a scoped policy whose environment list was not returned is not assessed (was: Partial)' {
             Invoke-Collector @{ Envs = $script:ThreeEnvs; Dlp = @(Pol 'OnlyEnvironments' -Default 'General') } | Out-Null
@@ -323,6 +348,15 @@ Describe 'Power Platform admin API collector' {
             (Get-Verdict 'Test-TPControlPowerPlatform' 'PPL-1.1').State | Should -Be 'NotApplicable' -Because 'a failed read is not "isolation off"'
         }
 
+        It 'reads answered only at the page cap are answered, never "every admin API query failed" (was: Success false)' {
+            $r = Invoke-Collector @{ Capped = '/environments|/v2/policies'; Fail = @('tenantIsolationPolicy', 'listtenantsettings') }
+            $r.Data.SectionStatus.Environments | Should -Be 'Truncated'
+            $r.Data.SectionStatus.DLPPolicies  | Should -Be 'Truncated'
+            $r.Success | Should -BeTrue -Because 'a list read up to the page cap was answered in part'
+            ($r.Errors -join ' ') | Should -Not -Match 'every admin API query failed'
+            (Get-TPCoverage)['PowerPlatform'].Status | Should -Be 'Partial'
+        }
+
         It 'every section failing is a failure that suggests the missing admin role' {
             $r = Invoke-Collector @{ Fail = @('.') }
             $r.Success | Should -BeFalse
@@ -401,9 +435,10 @@ Describe 'Power Platform admin API collector' {
                 }
             }
             try {
-                $rows = & $script:Mod { param($api) & $api -Uri 'https://api.bap.microsoft.com/x' -Token 't' -Paged } $script:RealApi
-                @($rows) | Should -Be @(1, 2, 3)
-                (& $script:Mod { $script:TPPowerPlatformPageCapHit }) | Should -BeFalse -Because 'the last page had no next link'
+                $page = & $script:Mod { param($api) & $api -Uri 'https://api.bap.microsoft.com/x' -Token 't' -Paged } $script:RealApi
+                @($page.Rows) | Should -Be @(1, 2, 3)
+                $page.Truncated | Should -BeFalse -Because 'the last page had no next link'
+                $page.Pages | Should -Be 2
             } finally {
                 & $script:Mod { Remove-Item -Path 'function:script:Invoke-RestMethod' -ErrorAction SilentlyContinue }
             }
@@ -419,9 +454,9 @@ Describe 'Power Platform admin API collector' {
                 }
             }
             try {
-                $rows = & $script:Mod { param($api) & $api -Uri 'https://api.bap.microsoft.com/x' -Token 't' -Paged } $script:RealApi
-                @($rows).Count | Should -Be 50
-                (& $script:Mod { $script:TPPowerPlatformPageCapHit }) | Should -BeTrue
+                $page = & $script:Mod { param($api) & $api -Uri 'https://api.bap.microsoft.com/x' -Token 't' -Paged } $script:RealApi
+                @($page.Rows).Count | Should -Be 50
+                $page.Truncated | Should -BeTrue -Because 'the truncation travels with the rows, never in a flag each caller must reset and read'
             } finally {
                 & $script:Mod { Remove-Item -Path 'function:script:Invoke-RestMethod' -ErrorAction SilentlyContinue }
             }

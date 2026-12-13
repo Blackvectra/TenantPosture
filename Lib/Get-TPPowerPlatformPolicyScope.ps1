@@ -83,7 +83,12 @@ function Test-TPPowerPlatformDlpReach {
         Any other Type, or a scoped policy without its list, is not read.
     #>
     [CmdletBinding()]
-    param([AllowNull()] $Policy, [AllowEmptyString()] [string] $EnvironmentId)
+    param([AllowNull()] $Policy, [AllowEmptyString()] [string] $EnvironmentId,
+        # The IDs of every environment that was read. When given, an entry in
+        # the policy's list that matches none of them may be this environment
+        # under another name, so an environment the list does not name is
+        # $null (not read), never covered or excluded on a guess (principle 2).
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $KnownEnvironmentIds)
     $type = [string](Get-TPObjectField -Item $Policy -Key 'Type' -Default '')
     if ($type -eq 'AllEnvironments') { return $true }
     if ($type -notin @('ExceptEnvironments', 'OnlyEnvironments', 'SingleEnvironment')) { return $null }
@@ -93,6 +98,22 @@ function Test-TPPowerPlatformDlpReach {
     if (-not $EnvironmentId) { return $null }
     # -contains compares strings without regard to case, as environment names are.
     $listed = @(@($Policy.Environments) | ForEach-Object { [string]$_ }) -contains $EnvironmentId
+    if (-not $listed -and $PSBoundParameters.ContainsKey('KnownEnvironmentIds')) {
+        # Each entry's identifiers (name and id segment); a results file from
+        # before EnvironmentEntries existed has one identifier per entry.
+        # Assigned inside each branch: an if used as a value would unroll the
+        # outer array and turn a lone entry into separate identifiers.
+        $entries = [System.Collections.Generic.List[object]]::new()
+        if ((Test-TPFieldPresent -Item $Policy -Key 'EnvironmentEntries') -and $null -ne $Policy.EnvironmentEntries) {
+            foreach ($en in @($Policy.EnvironmentEntries)) { $entries.Add(@($en)) }
+        } else {
+            foreach ($en in @($Policy.Environments)) { $entries.Add(@([string]$en)) }
+        }
+        $known = @($KnownEnvironmentIds | Where-Object { $_ })
+        foreach ($en in $entries) {
+            if (@(@($en) | Where-Object { $known -contains [string]$_ }).Count -eq 0) { return $null }
+        }
+    }
     if ($type -eq 'ExceptEnvironments') { return (-not $listed) }
     return $listed
 }
@@ -122,17 +143,18 @@ function Get-TPPowerPlatformDlpCoverage {
     $pols  = @($Policies | Where-Object { $null -ne $_ })
     $maybe = @($Uncertain | Where-Object { $null -ne $_ })
     $name  = (Get-TPPowerPlatformDlpScope -Policies @()).Name
+    $knownIds = @(@($Environments | Where-Object { $null -ne $_ }) | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Id' -Default '') } | Where-Object { $_ })
     $rows = @(@($Environments | Where-Object { $null -ne $_ }) | ForEach-Object {
         $e    = $_
         $id   = [string](Get-TPObjectField -Item $e -Key 'Id' -Default '')
         $flag = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $e -Key 'IsDefault' -Default $null)
         $type = [string](Get-TPObjectField -Item $e -Key 'Type' -Default '')
         $isDefault = if ($null -ne $flag) { $flag } elseif ($type) { $type -eq 'Default' } elseif ($id -match '^Default-') { $true } else { $null }
-        $reach = @($pols | ForEach-Object { , @($_, (Test-TPPowerPlatformDlpReach -Policy $_ -EnvironmentId $id)) })
+        $reach = @($pols | ForEach-Object { , @($_, (Test-TPPowerPlatformDlpReach -Policy $_ -EnvironmentId $id -KnownEnvironmentIds $knownIds)) })
         $by    = @($reach | Where-Object { $_[1] -eq $true } | ForEach-Object { & $name $_[0] })
         $state = if ($by.Count -gt 0) { 'Covered' }
             elseif (@($reach | Where-Object { $null -eq $_[1] }).Count -gt 0) { 'Unknown' }
-            elseif (@($maybe | Where-Object { (Test-TPPowerPlatformDlpReach -Policy $_ -EnvironmentId $id) -ne $false }).Count -gt 0) { 'Unknown' }
+            elseif (@($maybe | Where-Object { (Test-TPPowerPlatformDlpReach -Policy $_ -EnvironmentId $id -KnownEnvironmentIds $knownIds) -ne $false }).Count -gt 0) { 'Unknown' }
             else { 'NotCovered' }
         $dn = [string](Get-TPObjectField -Item $e -Key 'DisplayName' -Default '')
         [ordered]@{ Id = $id; DisplayName = $(if ($dn) { $dn } else { $id }); IsDefault = $isDefault; State = $state; CoveredBy = $by }
