@@ -32,8 +32,9 @@
 #          Retry-After header before the error reaches the caller, so a second
 #          retry layer would only multiply the requests.
 #
-# Consumes: nothing (stateless).
-# Sets:     nothing.
+# Consumes: nothing.
+# Sets:     no raw-data key. Module state: $script:TPGraphRequestStats, the
+#           request counters the run log reads (Get-TPGraphRequestStats).
 # Graph:    proxies GET requests only (all current call sites are GET).
 # Cmdlets:  Invoke-MgGraphRequest (Microsoft.Graph.Authentication).
 
@@ -71,7 +72,53 @@ function Invoke-TPGraphRequest {
     }
     if ($PSBoundParameters.ContainsKey('Headers')) { $splat['Headers'] = $Headers }
 
-    return Invoke-MgGraphRequest @splat
+    # Counted for the run log (Get-TPGraphRequestStats): every request sent,
+    # and every one that failed by its HTTP status. A 429 the SDK waited out
+    # and then completed is not seen here; only a final failure is.
+    $stats = Get-TPGraphRequestStatsTable
+    $stats.Requests++
+    try {
+        return Invoke-MgGraphRequest @splat
+    } catch {
+        $stats.Failed++
+        $code = $null
+        try { $code = (Get-TPGraphErrorInfo $_).StatusCode } catch { $code = $null }
+        $key = if ($null -ne $code) { [string][int]$code } else { 'none' }
+        if ($stats.ByStatus.Contains($key)) { $stats.ByStatus[$key]++ } else { $stats.ByStatus[$key] = 1 }
+        throw
+    }
+}
+
+# The module's Graph request counters, created on first use (a test that
+# dot-sources this file alone gets its own).
+function Get-TPGraphRequestStatsTable {
+    [CmdletBinding()]
+    param()
+    $v = Get-Variable -Name TPGraphRequestStats -Scope Script -ErrorAction SilentlyContinue
+    if ($null -eq $v -or $null -eq $v.Value) {
+        $script:TPGraphRequestStats = [ordered]@{ Requests = 0; Failed = 0; ByStatus = [ordered]@{} }
+    }
+    return $script:TPGraphRequestStats
+}
+
+# A copy of the Graph request counters since the last reset: Requests (sent
+# through Invoke-TPGraphRequest, so every page of a paged read counts), Failed,
+# and ByStatus (failures by HTTP status; 'none' when no response came back).
+# The few direct Invoke-MgGraphRequest calls outside the wrapper are not counted.
+function Get-TPGraphRequestStats {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    $t = Get-TPGraphRequestStatsTable
+    $by = [ordered]@{}
+    foreach ($k in @($t.ByStatus.Keys)) { $by[$k] = $t.ByStatus[$k] }
+    return [ordered]@{ Requests = $t.Requests; Failed = $t.Failed; ByStatus = $by }
+}
+
+function Reset-TPGraphRequestStats {
+    [CmdletBinding()]
+    param()
+    $script:TPGraphRequestStats = [ordered]@{ Requests = 0; Failed = 0; ByStatus = [ordered]@{} }
 }
 
 # Returns every item of a Graph collection, following @odata.nextLink. A list

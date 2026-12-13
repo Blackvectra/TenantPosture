@@ -99,6 +99,7 @@ cd TenantPosture
 
 # Output lands in .\output\ as <tenant>-<yyyyMMdd-HHmmss>-assessment.html and
 # <tenant>-<yyyyMMdd-HHmmss>-results.json (<tenant> = first label of the tenant domain)
+# plus run-<yyyyMMdd-HHmmss>-<id>.jsonl, the run log: how the run went, no tenant data (DEPLOYMENT.md)
 ```
 
 ### Quick Triage, Delta, and CI Exit Codes
@@ -442,7 +443,7 @@ Import-TPPhysicalReviewQuestionnaire.ps1 ← Reads a filled physical questionnai
 Start-TPMcpServer.ps1            ← Local read-only MCP server over saved results (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (554 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (562 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -1032,4 +1033,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 554 exported functions · full Pester suite (195 suites) gating CI*
+*TenantPosture v4.14.3 · 256 posture controls + EMAIL/SIGNIN IR heuristics · 562 exported functions · full Pester suite (198 suites) gating CI*

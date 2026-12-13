@@ -605,6 +605,18 @@ $script:TPFatalExitCode     = $null
 $script:TPSuccessExitCode   = $null
 $script:TPThresholdExitCode = $null
 
+# The exit code the run ends with, from the three above. One definition: the
+# exit below and the run log's run.end both use it.
+# Precedence: fatal (auth/crash) > threshold (policy gate) > success.
+# Threshold only applies when no fatal error occurred — a crash that happens
+# to leave a threshold value set must not masquerade as a graceful breach.
+function Resolve-TPRunExitCode {
+    if ($script:TPFatalExitCode) { return [int]$script:TPFatalExitCode }
+    if ($script:TPThresholdExitCode) { return [int]$script:TPThresholdExitCode }
+    if ($null -ne $script:TPSuccessExitCode) { return [int]$script:TPSuccessExitCode }
+    return 0
+}
+
 # OWASP ASVS V11.2.2 / OSSTMM DN5 — enforce TLS 1.2 minimum (Microsoft endpoints
 # already require this, but defense-in-depth catches dev/test environments where
 # .NET defaults might drift back to older protocols)
@@ -1165,6 +1177,10 @@ function Invoke-TPCollectPhase {
         $covBefore = @{}
         foreach ($kv in (Get-TPCoverage).GetEnumerator()) { $covBefore[$kv.Key] = "$($kv.Value.Status)|$($kv.Value.Note)" }
         $excBefore = @(Get-TPExceptions).Count
+        $graphBefore = Get-TPGraphRequestStats
+        # The run log: a collector.start with no collector.end names the
+        # collector a stopped run was in.
+        Write-TPRunEvent -Name 'collector.start' -Data ([ordered]@{ label = $Label; functions = $fns })
         $line = '  [*] {0,-50}' -f $Label
         Write-Host $line -NoNewline -ForegroundColor DarkGray
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -1211,6 +1227,21 @@ function Invoke-TPCollectPhase {
         }
         if ($detail.Length -gt 70) { $detail = $detail.Substring(0, 67) + '...' }
         Write-Host (("`r  {0} {1,-50}{2,6:N1}s  {3}" -f $mark, $Label, $sw.Elapsed.TotalSeconds, $detail).PadRight(130)) -ForegroundColor $color
+        # The same outcome for the run log, with the coverage families this step
+        # changed by status only (a note can carry exception text) and the Graph
+        # requests it sent.
+        $outcome = switch ($mark) { '[x]' { 'Failed' } '[!]' { 'Issues' } '[-]' { 'NotAvailable' } default { 'Ok' } }
+        Write-TPRunEvent -Name 'collector.end' -Data ([ordered]@{
+            label         = $Label
+            seconds       = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+            outcome       = $outcome
+            threw         = [bool]$threw
+            coverage      = @($changed | Sort-Object Key | ForEach-Object { [ordered]@{ family = [string]$_.Key; status = [string]$_.Value.Status } })
+            newExceptions = $newExc
+            exceptionSources = (Get-TPRunExceptionSources -Skip $excBefore)
+            warnings      = @($warn | Select-Object -Unique).Count
+            graph         = (Get-TPRunGraphCounts -Since $graphBefore)
+        })
         foreach ($x in ($warn | Select-Object -Unique)) {
             $msg = "$x".Split([char]10)[0].Trim()
             if ($msg.Length -gt 100) { $msg = $msg.Substring(0, 97) + '...' }
@@ -2158,7 +2189,35 @@ function Invoke-TPPublishPhase {
 # $skipCollection is read by the finally block, so it must exist before any early
 # exit (a failed prerequisite check) would otherwise run the finally with it unset.
 $skipCollection = $false
+# How the main block ended, for the run log: Completed, Failed, or Stopped (an
+# exit, a return or Ctrl+C before the end).
+$runOutcome = 'Stopped'
 try {
+
+# ── Run log (ADR 0002, decision 1) ────────────────────────────────────────────
+# How the run went, written and flushed line by line next to the results
+# (Lib/Write-TPRunEvent.ps1), so an interrupted run still leaves a record. It
+# carries switches, phases, collectors, durations, statuses and counts: never a
+# tenant, an account, a path or exception text. A -FromResults republish
+# writes none: it collects nothing, and a republish refused for another
+# tenant's file (F302) must leave the output folder untouched.
+if (-not $FromResults) {
+    $null = Start-TPRunLog -OutputPath $OutputPath -Mode 'Assessment' -ToolVersion ([string]$script:TPAssessmentVersion) -Settings ([ordered]@{
+        Authentication              = $(if ($ManagedIdentity) { 'ManagedIdentity' } elseif ($CertificateThumbprint) { 'Certificate' } else { 'Interactive' })
+        Quick                       = [bool]$Quick
+        JsonOnly                    = [bool]$JsonOnly
+        AllFiles                    = [bool]$AllFiles
+        NonInteractive              = [bool]$NonInteractive
+        KeepSession                 = [bool]$KeepSession
+        WhatIfConnections           = [bool]$WhatIfConnections
+        Framework                   = [string]$Framework
+        BaselineTier                = [string]$BaselineTier
+        Environment                 = [string]$Environment
+        ControlSelection            = [bool]($ControlId -or $ExcludeControlId)
+        Skipped                     = @(foreach ($n in 'SkipPurview', 'SkipTeams', 'SkipSharePoint', 'SkipIntune', 'SkipPowerPlatform', 'SkipAzure', 'SkipDNS', 'SkipSignInEvidence', 'SkipCAWhatIf') { if ((Get-Variable -Name $n -ValueOnly)) { $n } })
+        SignInEvidenceBudgetMinutes = [int]$SignInEvidenceBudgetMinutes
+    })
+}
 
 # ── Module prerequisite check ─────────────────────────────────────────────────
 # ExchangeOnlineManagement 3.7.2 added -DisableWAM, the supported way around
@@ -2212,6 +2271,7 @@ if ($needsAction.Count -gt 0) {
     }
     if ($NonInteractive) {
         Write-Host "  [!] NonInteractive — run .\Install-TPPrerequisites.ps1 manually then retry." -ForegroundColor Red
+        $script:TPFatalExitCode = 1
         exit 1
     }
     $install = Read-Host "  Install/fix modules now? [Y/N]"
@@ -2389,6 +2449,7 @@ if ($FromResults -and (Test-Path -LiteralPath $FromResults)) {
 }
 
 if (-not $skipCollection) {
+    Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'connect' })
     $connectPhase = Invoke-TPConnectPhase -ControlSelection $controlSelection -TargetTenantId $targetTenantId -TargetDelegatedOrg $targetDelegatedOrg `
         -TenantDomain $TenantDomain -UserPrincipalName $UserPrincipalName -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
         -OrganizationDomain $OrganizationDomain -ManagedIdentity:$ManagedIdentity -BaselineTier $BaselineTier -BaselineResults $BaselineResults `
@@ -2396,6 +2457,20 @@ if (-not $skipCollection) {
         -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
     $conn = $connectPhase.Connection
     $baselinePlan = $connectPhase.BaselinePlan
+    # Which services signed in: the connection's own flags, nothing else of it.
+    $connected = [ordered]@{}
+    foreach ($svc in 'Graph', 'EXO', 'IPPSSession', 'Teams', 'SharePoint') {
+        $flag = Get-TPObjectField -Item $conn -Key $svc -Default $null
+        if ($flag -is [bool]) { $connected[$svc] = $flag }
+    }
+    # The versions of the service modules this run loaded, for comparing runs.
+    $loadedModules = [ordered]@{}
+    foreach ($m in 'Microsoft.Graph.Authentication', 'ExchangeOnlineManagement', 'MicrosoftTeams', 'Microsoft.Online.SharePoint.PowerShell', 'PnP.PowerShell') {
+        # -All: a module imported from inside TenantPosture is in its session state, not the global one.
+        $mod = @(Get-Module -Name $m -All) | Sort-Object Version -Descending | Select-Object -First 1
+        if ($mod) { $loadedModules[$m.Replace('.', '_')] = $mod.Version.ToString() }
+    }
+    Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'connect'; services = $connected; modules = $loadedModules })
 
     if ($WhatIfConnections) {
         Write-Host ""
@@ -2404,16 +2479,29 @@ if (-not $skipCollection) {
         return
     }
 
+    Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'collect' })
     Invoke-TPCollectPhase -Connection $conn -ControlSelection $controlSelection -AppId $AppId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint `
         -ManagedIdentity:$ManagedIdentity -GroupHygiene:$GroupHygiene -AllFiles:$AllFiles -SignInEvidenceBudgetMinutes $SignInEvidenceBudgetMinutes `
         -DnsDomains $DnsDomains -DeviceResults $DeviceResults -SkipCAWhatIf:$SkipCAWhatIf -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
         -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence
 
+    Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect'; exceptions = @(Get-TPExceptions).Count; graph = (Get-TPRunGraphCounts) })
+    Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'evaluate' })
+    $evaluateExcBefore = @(Get-TPExceptions).Count
     $evaluatePhase = Invoke-TPEvaluatePhase -Connection $conn -ControlSelection $controlSelection -Quick:$Quick -UserPrincipalName $UserPrincipalName `
         -ThirdPartyEDR $ThirdPartyEDR -ThirdPartyAwareness $ThirdPartyAwareness -ToolVersion $TPAssessmentVersion -Brand $TPBrand
     $findings       = $evaluatePhase.Findings
     $reportMetadata = $evaluatePhase.ReportMetadata
     $baseName       = $evaluatePhase.BaseName
+    Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'evaluate'; findings = @($findings).Count; exceptionSources = (Get-TPRunExceptionSources -Skip $evaluateExcBefore) })
+    # The results file names the run log, so the two are found from each other
+    # (the log names no tenant, so it cannot name the results file). Only on a
+    # live run: a republish keeps the RunId of the run that collected the data.
+    $runLogInfo = Get-TPRunLogInfo
+    if ($runLogInfo) {
+        $reportMetadata['RunId']  = $runLogInfo.RunId
+        $reportMetadata['RunLog'] = $runLogInfo.FileName
+    }
 }
 
 # ── Maturity tier (roadmap F1) ──────────────────────────────────────────────
@@ -2621,6 +2709,7 @@ if ($ScapResults -and (Get-Command Get-TPScapView -ErrorAction SilentlyContinue)
 }
 
 # ── Publish reports ──────────────────────────────────────────────────────────
+Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'publish' })
 Invoke-TPPublishPhase -Connection $conn -Findings $findings -ReportMetadata $reportMetadata -BaseName $baseName -ClientLookup $clientLookup `
     -ProofBefore $proofBefore -BaselinePlan $baselinePlan -BaselineCompliance $baselineCompliance -BaselineRegressions $baselineRegressions `
     -BaselinePlanComparison $baselinePlanComparison -ChangeImpactView $changeImpactView -CAChecklistView $caChecklistView `
@@ -2633,6 +2722,7 @@ Invoke-TPPublishPhase -Connection $conn -Findings $findings -ReportMetadata $rep
     -PhysicalReviewQuestionnaire:$PhysicalReviewQuestionnaire -ChangeImpact:$ChangeImpact -CAChecklist:$CAChecklist -IntuneChecklist:$IntuneChecklist `
     -AccountLifecycle:$AccountLifecycle -GroupHygiene:$GroupHygiene -OnboardingReport:$OnboardingReport -ProspectSnapshot:$ProspectSnapshot `
     -MonthlyReport:$MonthlyReport
+Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'publish' })
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 # Error state is surfaced explicitly so an operator sees collector-failure
@@ -2808,6 +2898,7 @@ if ($findings.Count -eq 0) {
 } else {
     $script:TPSuccessExitCode = 0
 }
+$runOutcome = 'Completed'
 
 }
 catch {
@@ -2815,6 +2906,7 @@ catch {
     # $script:TPFatalExitCode may have been pre-set by an earlier explicit
     # condition (auth failure = 1); otherwise fall through to 4 (fatal).
     if (-not $script:TPFatalExitCode) { $script:TPFatalExitCode = 4 }
+    $runOutcome = 'Failed'
     Write-Host ""
     Write-Host "[!] Assessment failed: $($_.Exception.Message)" -ForegroundColor Red
     if ($_.ScriptStackTrace) {
@@ -2828,20 +2920,15 @@ finally {
     if (-not $skipCollection -and -not $KeepSession) {
         try { Disconnect-TPServices } catch { }
     }
+    # The run log's last line, however the main block ended. Counts only: the
+    # findings and exceptions, never their text.
+    try {
+        $endFindings = if (Get-Command Get-TPFindings -ErrorAction SilentlyContinue) { @(Get-TPFindings).Count } else { 0 }
+        Stop-TPRunLog -ExitCode (Resolve-TPRunExitCode) -Outcome $runOutcome -Data ([ordered]@{ findings = $endFindings; exceptions = @(Get-TPExceptions).Count })
+    } catch { Write-Warning "The run log was not closed: $($_.Exception.Message)" }
 }
 
 # Resolve and emit the exit code (must be done OUTSIDE the try/catch/finally
-# so the exit happens after the disconnect runs).
-# Precedence: fatal (auth/crash) > threshold (policy gate) > success.
-# Threshold only applies when no fatal error occurred — a crash that happens
-# to leave a threshold value set must not masquerade as a graceful breach.
-if ($script:TPFatalExitCode) {
-    exit $script:TPFatalExitCode
-}
-if ($script:TPThresholdExitCode) {
-    exit $script:TPThresholdExitCode
-}
-if ($null -ne $script:TPSuccessExitCode) {
-    exit $script:TPSuccessExitCode
-}
-exit 0
+# so the exit happens after the disconnect runs). The precedence is in
+# Resolve-TPRunExitCode.
+exit (Resolve-TPRunExitCode)
