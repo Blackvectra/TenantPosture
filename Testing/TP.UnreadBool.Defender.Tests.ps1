@@ -162,6 +162,31 @@ Describe 'Defender boolean reads: unread is unknown' {
                 ($d['MalwareFilter'].Policies | Where-Object { $_.Name -ne 'Omitted' }).IsDefault | Should -BeTrue
             } finally { RemoveDefender }
         }
+        It 'stores an omitted anti-phishing Enabled as $null (was: the whole section Failed) and reads the string False as false (was: $true)' {
+            InjectEmptyDefender
+            # Every other field the collector reads directly is present (only Enabled is the subject).
+            Inject 'Get-AntiPhishPolicy' {
+                $ap = { param($n) [ordered]@{
+                    Name = $n; IsDefault = $false; EnableMailboxIntelligence = $true; EnableMailboxIntelligenceProtection = $true
+                    EnableOrganizationDomainsProtection = $true; EnableTargetedUserProtection = $true; EnableSimilarUsersSafetyTips = $true
+                    EnableSimilarDomainsSafetyTips = $true; EnableUnusualCharactersSafetyTips = $true; EnableSpoofIntelligence = $true
+                    EnableFirstContactSafetyTips = $true; EnableUnauthenticatedSender = $true; EnableViaTag = $true; HonorDmarcPolicy = $true
+                    PhishThresholdLevel = 3; TargetedUserProtectionAction = 'Quarantine'; TargetedDomainProtectionAction = 'Quarantine'
+                    MailboxIntelligenceProtectionAction = 'Quarantine'; SpoofQuarantineTag = 'AdminOnlyAccessPolicy'
+                    TargetedUsersToProtect = @(); TargetedDomainsToProtect = @() } }
+                $omitted = & $ap 'Omitted'
+                $off = & $ap 'Off'; $off['Enabled'] = 'False'
+                @([pscustomobject]$omitted, [pscustomobject]$off) }
+            try {
+                $pol = (Invoke-TPCollectDefender 3>$null).Data['AntiPhishing'].Policies
+                $omitted = @($pol | Where-Object { $_.Name -eq 'Omitted' })[0]
+                $off     = @($pol | Where-Object { $_.Name -eq 'Off' })[0]
+                $omitted.Contains('Enabled') | Should -BeTrue
+                $null -eq $omitted.Enabled | Should -BeTrue -Because 'an omitted Enabled is not read, never "on"'
+                $off.Enabled | Should -BeFalse -Because "[bool]'False' is `$true"
+                $null -eq $off.Enabled | Should -BeFalse
+            } finally { RemoveDefender }
+        }
     }
 
     Context '2. DEF-1.1, DEF-1.2 and DEF-4.7 name an unread switch instead of judging it' {

@@ -171,7 +171,8 @@ function Invoke-TPCollectDefender {
                         IsBuiltInProtection = [bool](Get-TPObjectField -Item $_ -Key 'IsBuiltInProtection' -Default ([string]$_.Name -eq 'Built-In Protection Policy'))
                         RecommendedPolicyType = [string](Get-TPObjectField -Item $_ -Key 'RecommendedPolicyType' -Default '')
 
-                        Enabled                                  = [bool]($_.Enabled ?? $true)
+                        # Tri-state: an omitted Enabled is $null (not read), never "on".
+                        Enabled                                  = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)
                         EnableMailboxIntelligence                = [bool]($_.EnableMailboxIntelligence ?? $false)
                         EnableMailboxIntelligenceProtection      = [bool]($_.EnableMailboxIntelligenceProtection ?? $false)
                         EnableOrganizationDomainsProtection      = [bool]($_.EnableOrganizationDomainsProtection ?? $false)

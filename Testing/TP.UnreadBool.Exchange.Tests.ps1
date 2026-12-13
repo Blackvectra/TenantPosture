@@ -54,6 +54,19 @@ Describe 'Exchange boolean reads: a value not read is unknown' {
                 $null -eq $r.Data.TransportConfig.AutoForwardEnabled | Should -BeFalse
             } finally { Remove 'Get-TransportConfig' }
         }
+        It 'Remote domain AutoForwardEnabled not returned is $null (was: $false, "forwarding blocked"); a string False is $false' {
+            Inject 'Get-RemoteDomain' { @([pscustomobject]@{ DomainName = '*'; Name = 'Default' }
+                                          [pscustomobject]@{ DomainName = 'fabrikam.com'; Name = 'Partner'; AutoForwardEnabled = 'False' }) }
+            try {
+                $r = Invoke-TPCollectEXOMailboxConfig 3>$null
+                $r.Data.SectionStatus.RemoteDomains | Should -Be 'Collected'
+                $default = @($r.Data.RemoteDomains | Where-Object { $_.IsDefault })[0]
+                $partner = @($r.Data.RemoteDomains | Where-Object { -not $_.IsDefault })[0]
+                $null -eq $default.AutoForwardEnabled | Should -BeTrue -Because 'a value Exchange did not return is not read, never "forwarding off"'
+                $partner.AutoForwardEnabled | Should -BeFalse
+                $null -eq $partner.AutoForwardEnabled | Should -BeFalse
+            } finally { Remove 'Get-RemoteDomain' }
+        }
         It 'outbound spam IsDefault and NotifyOutboundSpam are tri-state (was: a string False read as True, an omitted NotifyOutboundSpam stored $false)' {
             Inject 'Get-HostedOutboundSpamFilterPolicy' {
                 [pscustomobject]@{ Name = 'Custom'; IsDefault = 'False'; Enabled = $true; AutoForwardingMode = 'Off' }
