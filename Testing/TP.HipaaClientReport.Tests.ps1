@@ -15,8 +15,9 @@
 #     written byte for byte through the sensitive writer; the converter waits,
 #     within its timeout (output pipes included), for a PDF that another
 #     browser process finishes after the one started exits, and takes it only
-#     once it ends with %%EOF. These run fake browsers (shell scripts) and are
-#     skipped on Windows.
+#     once it ends with %%EOF; a failed conversion stops only the processes
+#     named by its temp folder. These run fake browsers (shell scripts) and are
+#     skipped on Windows (the stop test also on macOS, which stops nothing).
 #   - the entry point and the standalone script are wired
 # Data keys consumed: synthetic findings only. Graph scopes / cmdlets: none.
 
@@ -188,23 +189,51 @@ exit 0
         $text | Should -Match '\A%PDF-'
         $text | Should -Match '%%EOF\s*\z'
     }
-    # Edge can still be appending an incremental update after an earlier
-    # %%EOF; a PDF is taken only once %%EOF is the last thing in it.
-    It 'refuses a PDF that does not end with %%EOF (was: taken as written)' -Skip:$IsWindows {
+    # A print that never finishes: the browser exits at once and leaves a
+    # process of its own (its command line names the temp folder, as Edge's
+    # profile and output paths do) beside a PDF whose last bytes are an
+    # incremental update still being appended after an earlier %%EOF. The
+    # decoy, started with another profile, stands for the operator's own Edge.
+    It 'refuses a PDF that does not end with %%EOF and then stops only the processes named by its temp folder (was: taken as written; the browser left running)' -Skip:(-not $IsLinux) {
+        $lingerPid = Join-Path $script:Tmp 'linger.pid'; $decoyPid = Join-Path $script:Tmp 'decoy.pid'
         $fake = Join-Path $script:Tmp 'fake-msedge-unfinished'
-        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value @'
+        $body = @'
 #!/bin/sh
 for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
 printf '%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n2 0 obj<<' > "$out"
+sh -c 'while sleep 1; do :; done' tp-print-left-running "$out" </dev/null >/dev/null 2>&1 &
+echo $! > 'LINGER_PID'
+sh -c 'while sleep 1; do :; done' tp-decoy --user-data-dir=/tmp/operator-profile </dev/null >/dev/null 2>&1 &
+echo $! > 'DECOY_PID'
 exit 0
 '@
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value $body.Replace('LINGER_PID', $lingerPid).Replace('DECOY_PID', $decoyPid)
         & chmod +x $fake
         $html = Join-Path $script:Tmp 'unfinished.html'
         Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
-        $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'unfinished.pdf') -Browser $fake -TimeoutSeconds 10
-        $r.Written | Should -BeFalse
-        $r.Reason | Should -Match 'did not finish writing the PDF within 10 seconds'
-        Test-Path -LiteralPath (Join-Path $script:Tmp 'unfinished.pdf') | Should -BeFalse
+        # Running, from /proc: a stopped process whose parent has exited stays a
+        # zombie (state Z) until init reaps it, which can take a second.
+        $running = {
+            param([int] $Id)
+            $stat = "/proc/$Id/stat"
+            if (-not (Test-Path -LiteralPath $stat)) { return $false }
+            $s = Get-Content -LiteralPath $stat -Raw
+            return $s.Substring($s.LastIndexOf(')') + 2, 1) -ne 'Z'
+        }
+        $ids = @()
+        try {
+            $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'unfinished.pdf') -Browser $fake -TimeoutSeconds 10
+            $linger = [int](Get-Content -LiteralPath $lingerPid -Raw).Trim()
+            $decoy = [int](Get-Content -LiteralPath $decoyPid -Raw).Trim()
+            $ids = @($linger, $decoy)
+            $r.Written | Should -BeFalse
+            $r.Reason | Should -Match 'did not finish writing the PDF within 10 seconds'
+            Test-Path -LiteralPath (Join-Path $script:Tmp 'unfinished.pdf') | Should -BeFalse
+            & $running $linger | Should -BeFalse -Because 'the process named by the temp folder is the conversion''s own'
+            & $running $decoy | Should -BeTrue -Because 'a browser running with another profile is never stopped'
+        } finally {
+            foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        }
     }
     # The browser exits after 6 seconds and leaves a process that holds its
     # output pipes; nothing is written. The pipe waits come out of the same

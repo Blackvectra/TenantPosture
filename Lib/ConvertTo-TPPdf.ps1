@@ -26,6 +26,13 @@
 #     length is the same in two reads 250 ms apart. A file that does not start
 #     %PDF- is refused once its length settles. The waits for the started
 #     process's output pipes come out of the same timeout.
+#   - When the conversion fails, the processes whose command line names that
+#     unique temp folder are stopped: the browser started here and any process
+#     it started for the throwaway profile. No other process is stopped, the
+#     operator's own Edge included: it runs with its own profile, and a print
+#     handed to it would not change its command line. Command lines are read
+#     with one CIM query on Windows and from /proc on Linux; on macOS none is
+#     read, so nothing is stopped there.
 #   - The bytes are written to the target through Set-TPSensitiveFileContent,
 #     so the PDF gets the same owner-only protection as every other output.
 #   - Only a browser named msedge/chrome/chromium (or Microsoft Edge / Google
@@ -148,6 +155,45 @@ function Invoke-TPPdfBrowser {
     return (& $done $null "The browser wrote no PDF within $TimeoutSeconds seconds (exit code $($proc.ExitCode)).")
 }
 
+# Stops the processes a failed conversion left running: only those whose
+# command line names its unique temp folder (the throwaway --user-data-dir and
+# the --print-to-pdf target are both inside it), each with its process tree.
+# Returns how many were stopped.
+function Stop-TPPdfWorkProcess {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([Parameter(Mandatory)] [string] $WorkFolder)
+    $leaf = [System.IO.Path]::GetFileName($WorkFolder.TrimEnd([char[]]@('/', '\')))
+    # Made by ConvertTo-TPPdf; any other name could widen the match.
+    if ($leaf -cnotmatch '\Atp-pdf-[0-9a-f]{32}\z') { return 0 }
+    $ids = [System.Collections.Generic.List[int]]::new()
+    try {
+        if ($IsWindows) {
+            foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "CommandLine LIKE '%$leaf%'" -ErrorAction Stop)) { $ids.Add([int]$p.ProcessId) }
+        } elseif ($IsLinux) {
+            foreach ($dir in [System.IO.Directory]::GetDirectories('/proc')) {
+                $name = [System.IO.Path]::GetFileName($dir)
+                if ($name -notmatch '\A\d+\z') { continue }
+                $cmd = ''
+                # A process that exited, or one this account may not read, is not ours.
+                try { $cmd = [System.IO.File]::ReadAllText((Join-Path $dir 'cmdline')) } catch { continue }
+                if ($cmd.Contains($leaf)) { $ids.Add([int]$name) }
+            }
+        }
+    } catch {
+        Write-Verbose "The browser processes could not be listed: $($_.Exception.Message)"
+        return 0
+    }
+    $stopped = 0
+    foreach ($id in $ids) {
+        if ($id -eq $PID) { continue }
+        try { [System.Diagnostics.Process]::GetProcessById($id).Kill($true); $stopped++ }
+        catch { Write-Verbose "Process $id had already exited: $($_.Exception.Message)" }
+    }
+    if ($stopped -gt 0) { Write-Verbose "Stopped $stopped browser process(es) left in $leaf." }
+    return $stopped
+}
+
 function ConvertTo-TPPdf {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -176,6 +222,11 @@ function ConvertTo-TPPdf {
     } catch {
         $result = & $fail "The PDF could not be produced: $($_.Exception.Message)"
     }
-    if ($work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($work) {
+        # A failed conversion (timed out, unfinished, not a PDF) can leave the
+        # browser running in its temp folder.
+        if (-not $result.Written) { $null = Stop-TPPdfWorkProcess -WorkFolder $work }
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
     return $result
 }
