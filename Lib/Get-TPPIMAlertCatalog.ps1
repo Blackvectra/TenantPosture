@@ -111,7 +111,7 @@ function Get-TPPIMAvailabilityDetail {
     param([Parameter(Mandatory)] [ValidateSet('Available', 'NotAvailable', 'Unknown')] [string] $Availability)
     switch ($Availability) {
         'Available'    { return $null }
-        'NotAvailable' { return 'PIM not available (requires a Microsoft Entra ID P2 or Microsoft Entra ID Governance license).' }
+        'NotAvailable' { return 'PIM not available: the PIM probe answered 401, 403 or 404, which means the tenant holds neither Microsoft Entra ID P2 nor Microsoft Entra ID Governance, or the account lacks the permission or reader role for the read; Graph did not return its license code, so which was not established.' }
         default        { return 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
     }
 }

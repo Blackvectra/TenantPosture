@@ -417,6 +417,10 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
                 $f = Find $cid
                 $f.State  | Should -Be 'NotApplicable' -Because $cid
                 $f.Detail | Should -Match 'PIM not available' -Because $cid
+                # Only Graph's license code is evidence of no P2 (Get-TPPIMReadFailure):
+                # a bare 401/403/404 names both causes, never the license alone.
+                $f.Detail | Should -Not -Match 'PIM not available \(requires' -Because "$cid on a bare $Status"
+                $f.Detail | Should -Match 'permission' -Because "$cid on a bare $Status can be a missing permission or reader role"
             }
             $f = Find 'AAD-3.2'
             $f.Detail | Should -Not -Match '(?<!Whether )PIM is available|permanent' -Because 'the role checks do not run when the probe says PIM is not available'

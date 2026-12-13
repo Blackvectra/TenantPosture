@@ -88,7 +88,7 @@ function Invoke-TPCollectAADPIM {
             if ($probe.Kind -ne 'Failed') {
                 if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
                     Register-TPCoverage -Family 'AAD-PIM' -Status 'NotCollected' `
-                        -Note 'PIM not available (requires Entra P2 license)'
+                        -Note $(if ($probe.Kind -eq 'NotLicensed') { 'PIM not available (Graph: AadPremiumLicenseRequired; requires Entra ID P2 or ID Governance)' } else { 'PIM not available (probe answered 401, 403 or 404: no P2, or a missing permission or reader role)' })
                 }
                 $result.Success = $true  # Not a failure — expected on E3 tenants
                 if (Get-Command Set-TPRawData -ErrorAction SilentlyContinue) {
