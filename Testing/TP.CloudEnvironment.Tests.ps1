@@ -9,7 +9,7 @@
              cloud", never a failure. The parameter was declared and validated
              but nothing read it, so -Environment gcchigh ran a commercial
              assessment with no warning.
-    Seam: the real entry point, run in a fresh child process against stand-in
+    Seam: the real entry points, run in a fresh child process against stand-in
           Microsoft Graph, Exchange Online and Teams modules that write each
           sign-in's cloud parameters and each Graph request's URI to a log; and
           the cloud functions in module scope.
@@ -33,6 +33,8 @@
       - the cloud names are one list (Get-TPCloudEnvironmentName); every
         ValidateSet of them is a copy of it, and an unknown session cloud is
         never read as the worldwide one
+      - the distribution-list scan and the onboarding script, which sign in to
+        the worldwide cloud only, refuse GCC High and DoD before any sign-in
     Service boundary: stub modules on PSModulePath. Nothing touches a network
     or a tenant. Data keys consumed: Azure-Monitoring, PowerPlatform,
     CopilotStudio, DefenderEndpoint-Devices, Teams (read back from the results
@@ -265,6 +267,22 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             foreach ($x in $f) { ([string]$x.Detail).Contains("Defender for Endpoint device onboarding (context only, not scored): not read. $note") | Should -BeTrue -Because ([string]$x.Detail) }
         }
     }
+
+    Context 'Entry points that sign in to the worldwide cloud only refuse the US Government clouds' {
+        It '<Label> stops with exit 4 before any sign-in' -ForEach @(
+            @{ Label = 'register-gcchigh'; Script = 'Register-TPTenant.ps1'; Arguments = '-TenantDomain contoso.com -Environment gcchigh'; Says = 'Onboarding signs in to the worldwide Microsoft Graph only' }
+            @{ Label = 'dl-dod'; Script = 'Invoke-TPDistributionListAssessment.ps1'; Arguments = '-UserPrincipalName admin@contoso.com -Environment dod -OutputPath <out>'; Says = 'The distribution-list scan signs in to the worldwide Exchange Online only' }
+            @{ Label = 'dl-forwarded-gcchigh'; Script = 'Invoke-TPAssessment.ps1'; Arguments = '-DistributionListsOnly -UserPrincipalName admin@contoso.com -Environment gcchigh -OutputPath <out>'; Says = 'The distribution-list scan signs in to the worldwide Exchange Online only' }
+        ) {
+            $out = Join-Path $script:Tmp $Label
+            $r = & $script:Child $Label "& '$(Join-Path $script:Root $Script)' $($Arguments.Replace('<out>', "'$out'"))"
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match ([regex]::Escape($Says))
+            $r.Output | Should -Match 'Nothing was run'
+            $r.Output | Should -Not -Match 'so ignored: .*-Environment' -Because 'the forwarder passes -Environment on'
+            @($r.Log | Where-Object { $_ -match '^Connect-' }) | Should -BeNullOrEmpty -Because 'nothing signs in to the worldwide cloud for a US Government tenant'
+        }
+    }
 }
 
 Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1)' {
@@ -291,7 +309,7 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
                 }
             }
         }
-        foreach ($consumer in 'Invoke-TPAssessment.ps1', 'Lib/Connect-TPServices.ps1', 'Lib/Get-TPCloudEnvironment.ps1') {
+        foreach ($consumer in 'Invoke-TPAssessment.ps1', 'Invoke-TPDistributionListAssessment.ps1', 'Register-TPTenant.ps1', 'Lib/Connect-TPServices.ps1', 'Lib/Get-TPCloudEnvironment.ps1') {
             @($found | Where-Object { $_ -like "${consumer}:*" }).Count | Should -BeGreaterThan 0 -Because "$consumer takes a cloud name"
         }
     }
