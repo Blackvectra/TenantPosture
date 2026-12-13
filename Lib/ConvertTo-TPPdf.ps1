@@ -24,7 +24,8 @@
 #     bytes other than PDF whitespace are %%EOF (an earlier %%EOF followed by
 #     an incremental update still being appended is not the end), and its
 #     length is the same in two reads 250 ms apart. A file that does not start
-#     %PDF- is refused once its length settles.
+#     %PDF- is refused once its length settles. The waits for the started
+#     process's output pipes come out of the same timeout.
 #   - The bytes are written to the target through Set-TPSensitiveFileContent,
 #     so the PDF gets the same owner-only protection as every other output.
 #   - Only a browser named msedge/chrome/chromium (or Microsoft Edge / Google
@@ -100,6 +101,7 @@ function Invoke-TPPdfBrowser {
     $psi.ArgumentList.Add(([System.Uri]::new((Resolve-Path -LiteralPath $HtmlPath).Path)).AbsoluteUri)
 
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $msLeft = { [int][math]::Max(0, $TimeoutSeconds * 1000 - $clock.ElapsedMilliseconds) }
     $proc = [System.Diagnostics.Process]::Start($psi)
     $stdout = $proc.StandardOutput.ReadToEndAsync()
     $stderr = $proc.StandardError.ReadToEndAsync()
@@ -107,8 +109,10 @@ function Invoke-TPPdfBrowser {
         try { $proc.Kill($true) } catch { Write-Verbose "Browser already exited: $($_.Exception.Message)" }
         return (& $done $null "The browser did not finish within $TimeoutSeconds seconds.")
     }
-    # Bounded: a browser process that outlives the one started can hold the pipes.
-    $null = $stdout.Wait(5000); $null = $stderr.Wait(5000)
+    # Out of the same timeout: a browser process that outlives the one started
+    # can hold the pipes.
+    $null = $stdout.Wait([math]::Min(5000, (& $msLeft)))
+    $null = $stderr.Wait([math]::Min(5000, (& $msLeft)))
 
     # The process started is not always the one that prints: msedge.exe
     # on Windows exits with code 0 in about 220 ms and another Edge

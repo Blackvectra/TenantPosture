@@ -13,9 +13,10 @@
 #     non-browser named in TP_PDF_BROWSER is ignored; the browser runs with
 #     its arguments as a list, a throwaway profile and no network; the PDF is
 #     written byte for byte through the sensitive writer; the converter waits,
-#     within its timeout, for a PDF that another browser process finishes
-#     after the one started exits, and takes it only once it ends with %%EOF.
-#     These run fake browsers (shell scripts) and are skipped on Windows.
+#     within its timeout (output pipes included), for a PDF that another
+#     browser process finishes after the one started exits, and takes it only
+#     once it ends with %%EOF. These run fake browsers (shell scripts) and are
+#     skipped on Windows.
 #   - the entry point and the standalone script are wired
 # Data keys consumed: synthetic findings only. Graph scopes / cmdlets: none.
 
@@ -204,6 +205,37 @@ exit 0
         $r.Written | Should -BeFalse
         $r.Reason | Should -Match 'did not finish writing the PDF within 10 seconds'
         Test-Path -LiteralPath (Join-Path $script:Tmp 'unfinished.pdf') | Should -BeFalse
+    }
+    # The browser exits after 6 seconds and leaves a process that holds its
+    # output pipes; nothing is written. The pipe waits come out of the same
+    # 10-second timeout instead of adding up to 10 seconds after it.
+    It 'keeps the waits for the output pipes within the timeout (was: up to 10 seconds over)' -Skip:$IsWindows {
+        $holdPid = Join-Path $script:Tmp 'hold.pid'
+        $fake = Join-Path $script:Tmp 'fake-msedge-pipes'
+        $body = @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+sh -c 'while sleep 1; do :; done' tp-holds-the-pipes "$out" &
+echo $! > 'HOLD_PID'
+sleep 6
+exit 0
+'@
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value $body.Replace('HOLD_PID', $holdPid)
+        & chmod +x $fake
+        $html = Join-Path $script:Tmp 'pipes.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        $hold = 0
+        try {
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'pipes.pdf') -Browser $fake -TimeoutSeconds 10
+            $clock.Stop()
+            $hold = [int](Get-Content -LiteralPath $holdPid -Raw).Trim()
+            $r.Written | Should -BeFalse
+            $r.Reason | Should -Match 'wrote no PDF within 10 seconds'
+            $clock.Elapsed.TotalSeconds | Should -BeLessThan 13
+        } finally {
+            if ($hold) { Stop-Process -Id $hold -Force -ErrorAction SilentlyContinue }
+        }
     }
     It 'prints a real PDF when a headless browser is available' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
         Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
