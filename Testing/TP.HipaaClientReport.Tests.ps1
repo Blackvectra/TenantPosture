@@ -12,7 +12,13 @@
 #   - the PDF: a missing browser is reported and the HTML is still written; a
 #     non-browser named in TP_PDF_BROWSER is ignored; the browser runs with
 #     its arguments as a list, a throwaway profile and no network; the PDF is
-#     written byte for byte through the sensitive writer
+#     written byte for byte through the sensitive writer; the converter waits,
+#     within its timeout (output pipes included), for a PDF that another
+#     browser process finishes after the one started exits, and takes it only
+#     once it ends with %%EOF; a failed conversion stops only the processes
+#     named by its temp folder; a temp folder it cannot remove is named. These
+#     run fake browsers (shell scripts) and are skipped on Windows (the stop
+#     test also on macOS, which stops nothing).
 #   - the entry point and the standalone script are wired
 # Data keys consumed: synthetic findings only. Graph scopes / cmdlets: none.
 
@@ -162,6 +168,141 @@ Describe 'PDF printing' {
         Set-TPSensitiveFileContent -Path $p -Bytes $bytes
         [System.IO.File]::ReadAllBytes($p) | Should -Be $bytes
         if (-not $IsWindows) { ((Get-Item -LiteralPath $p).UnixMode) | Should -Be '-rw-------' }
+    }
+    # Edge on Windows: msedge.exe exits with code 0 in about 220 ms and another
+    # Edge process writes the PDF about 2 seconds later (probe on a Windows
+    # workstation, Edge 159, 2026-12-12). The fake browser does the same, and
+    # writes the file in two parts so a half-written PDF is not taken.
+    It 'waits for the PDF when the browser exits before another of its processes writes it (was: "wrote no PDF (exit code 0)")' -Skip:$IsWindows {
+        $fake = Join-Path $script:Tmp 'fake-msedge'
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+( sleep 1; printf '%%PDF-1.4\n' > "$out"; sleep 1; printf '1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n' >> "$out" ) </dev/null >/dev/null 2>&1 &
+exit 0
+'@
+        & chmod +x $fake
+        $html = Join-Path $script:Tmp 'handoff.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'handoff.pdf') -Browser $fake -TimeoutSeconds 20
+        $r.Written | Should -BeTrue -Because $r.Reason
+        $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($r.Path))
+        $text | Should -Match '\A%PDF-'
+        $text | Should -Match '%%EOF\s*\z'
+    }
+    # A print that never finishes: the browser exits at once and leaves a
+    # process of its own (its command line names the temp folder, as Edge's
+    # profile and output paths do) beside a PDF whose last bytes are an
+    # incremental update still being appended after an earlier %%EOF. The
+    # decoy, started with another profile, stands for the operator's own Edge.
+    It 'refuses a PDF that does not end with %%EOF and then stops only the processes named by its temp folder (was: taken as written; the browser left running)' -Skip:(-not $IsLinux) {
+        $lingerPid = Join-Path $script:Tmp 'linger.pid'; $decoyPid = Join-Path $script:Tmp 'decoy.pid'
+        $fake = Join-Path $script:Tmp 'fake-msedge-unfinished'
+        $body = @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+printf '%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n2 0 obj<<' > "$out"
+sh -c 'while sleep 1; do :; done' tp-print-left-running "$out" </dev/null >/dev/null 2>&1 &
+echo $! > 'LINGER_PID'
+sh -c 'while sleep 1; do :; done' tp-decoy --user-data-dir=/tmp/operator-profile </dev/null >/dev/null 2>&1 &
+echo $! > 'DECOY_PID'
+exit 0
+'@
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value $body.Replace('LINGER_PID', $lingerPid).Replace('DECOY_PID', $decoyPid)
+        & chmod +x $fake
+        $html = Join-Path $script:Tmp 'unfinished.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        # Running, from /proc: a stopped process whose parent has exited stays a
+        # zombie (state Z) until init reaps it, which can take a second.
+        $running = {
+            param([int] $Id)
+            $stat = "/proc/$Id/stat"
+            if (-not (Test-Path -LiteralPath $stat)) { return $false }
+            $s = Get-Content -LiteralPath $stat -Raw
+            return $s.Substring($s.LastIndexOf(')') + 2, 1) -ne 'Z'
+        }
+        $ids = @()
+        try {
+            $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'unfinished.pdf') -Browser $fake -TimeoutSeconds 10
+            $linger = [int](Get-Content -LiteralPath $lingerPid -Raw).Trim()
+            $decoy = [int](Get-Content -LiteralPath $decoyPid -Raw).Trim()
+            $ids = @($linger, $decoy)
+            $r.Written | Should -BeFalse
+            $r.Reason | Should -Match 'did not finish writing the PDF within 10 seconds'
+            Test-Path -LiteralPath (Join-Path $script:Tmp 'unfinished.pdf') | Should -BeFalse
+            & $running $linger | Should -BeFalse -Because 'the process named by the temp folder is the conversion''s own'
+            & $running $decoy | Should -BeTrue -Because 'a browser running with another profile is never stopped'
+        } finally {
+            foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    # The browser exits after 6 seconds and leaves a process that holds its
+    # output pipes; nothing is written. The pipe waits come out of the same
+    # 10-second timeout instead of adding up to 10 seconds after it.
+    It 'keeps the waits for the output pipes within the timeout (was: up to 10 seconds over)' -Skip:$IsWindows {
+        $holdPid = Join-Path $script:Tmp 'hold.pid'
+        $fake = Join-Path $script:Tmp 'fake-msedge-pipes'
+        $body = @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+sh -c 'while sleep 1; do :; done' tp-holds-the-pipes "$out" &
+echo $! > 'HOLD_PID'
+sleep 6
+exit 0
+'@
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value $body.Replace('HOLD_PID', $holdPid)
+        & chmod +x $fake
+        $html = Join-Path $script:Tmp 'pipes.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        $hold = 0
+        try {
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'pipes.pdf') -Browser $fake -TimeoutSeconds 10
+            $clock.Stop()
+            $hold = [int](Get-Content -LiteralPath $holdPid -Raw).Trim()
+            $r.Written | Should -BeFalse
+            $r.Reason | Should -Match 'wrote no PDF within 10 seconds'
+            $clock.Elapsed.TotalSeconds | Should -BeLessThan 13
+        } finally {
+            if ($hold) { Stop-Process -Id $hold -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    # Windows refuses to delete a file another process holds; the mock stands
+    # for that. The folder can hold the browser's copy of the PDF, so it is
+    # named, never left behind silently.
+    It 'names a temp folder it could not remove: in the reason of a failed conversion, as a warning after a written PDF (was: left behind silently)' -Skip:$IsWindows {
+        Mock -ModuleName 'TenantPosture' Remove-Item -ParameterFilter { "$LiteralPath" -match 'tp-pdf-[0-9a-f]{32}' } -MockWith {
+            throw [System.IO.IOException]::new('The process cannot access the file because it is being used by another process.')
+        }
+        $template = @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+WRITE > "$out"
+exit 0
+'@
+        $okFake = Join-Path $script:Tmp 'fake-msedge-ok'
+        $badFake = Join-Path $script:Tmp 'fake-msedge-notpdf'
+        Set-Content -LiteralPath $okFake -NoNewline -Encoding utf8 -Value $template.Replace('WRITE', "printf '%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n'")
+        Set-Content -LiteralPath $badFake -NoNewline -Encoding utf8 -Value $template.Replace('WRITE', "printf 'not a pdf'")
+        & chmod +x $okFake $badFake
+        $html = Join-Path $script:Tmp 'left.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        $w = $null; $ok = $null; $bad = $null
+        try {
+            $ok = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'left.pdf') -Browser $okFake -TimeoutSeconds 10 -WarningVariable w -WarningAction SilentlyContinue
+            $ok.Written | Should -BeTrue -Because $ok.Reason
+            "$w" | Should -Match 'tp-pdf-[0-9a-f]{32} could not be removed'
+            $bad = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'left-bad.pdf') -Browser $badFake -TimeoutSeconds 10
+            $bad.Written | Should -BeFalse
+            $bad.Reason | Should -Match 'not a PDF'
+            $bad.Reason | Should -Match 'tp-pdf-[0-9a-f]{32} could not be removed'
+        } finally {
+            # Only the folders the messages name: a concurrent run's are not ours.
+            foreach ($m in [regex]::Matches("$w $(if ($bad) { $bad.Reason })", 'tp-pdf-[0-9a-f]{32}')) {
+                $d = Join-Path ([System.IO.Path]::GetTempPath()) $m.Value
+                if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            }
+        }
     }
     It 'prints a real PDF when a headless browser is available' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
         Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
