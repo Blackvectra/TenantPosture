@@ -239,12 +239,14 @@ function Invoke-TPCollectAADIdentityGovernance {
             }
         }
 
-        # High-risk OAuth consent grants — app-only grants to all users
+        # High-risk OAuth consent grants — app-only grants to all users.
+        # Paged by Get-TPGraphAllPages, as the inventory collector reads the
+        # same table: at the page cap it throws and the section reads Failed.
+        # This read used to take the first page of 200 and report it Collected.
         try {
-            $grants = Invoke-TPGraphRequest -Method GET `
-                -Uri 'https://graph.microsoft.com/v1.0/oauth2PermissionGrants?$top=200&$filter=consentType eq ''AllPrincipals''' `
-                -ErrorAction Stop
-            $result.Data.OAuthHighRiskGrants = @($grants.value ?? @() | ForEach-Object {
+            $grants = @(Get-TPGraphAllPages -MaxPages 200 `
+                -Uri 'https://graph.microsoft.com/v1.0/oauth2PermissionGrants?$top=200&$filter=consentType eq ''AllPrincipals''')
+            $result.Data.OAuthHighRiskGrants = @($grants | ForEach-Object {
                 @{
                     ClientId   = [string]$_.clientId
                     ResourceId = [string]$_.resourceId

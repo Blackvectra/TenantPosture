@@ -1647,6 +1647,42 @@ Describe 'Security Defaults: Conditional Access controls account for it' {
             @($apps | Where-Object { $_['AppName'] -eq $_['ClientId'] }).Count | Should -Be 0 -Because 'every app is looked up, and the lookup URL is built'
         }
 
+        # The identity-governance collector reads the same table a second time
+        # (OAuthHighRiskGrants). It read one page of 200 and called it Collected.
+        It 'the identity-governance collector follows @odata.nextLink for tenant-wide consent grants (was: first page only, marked Collected)' {
+            Set-Graph {
+                param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                if ($Uri -match 'oauth2PermissionGrants.*skiptoken=p2') {
+                    return @{ value = @(@{ clientId = 'sp-2'; scope = 'Mail.Read'; resourceId = 'res-graph'; consentType = 'AllPrincipals' }) }
+                }
+                if ($Uri -match 'oauth2PermissionGrants') {
+                    return @{ value = @(@{ clientId = 'sp-1'; scope = 'User.Read'; resourceId = 'res-graph'; consentType = 'AllPrincipals' })
+                              '@odata.nextLink' = 'https://graph.microsoft.com/v1.0/oauth2PermissionGrants?$skiptoken=p2' }
+                }
+                return @{ value = @() }
+            }
+            Invoke-TPCollectAADIdentityGovernance 3>$null | Out-Null
+            $raw = Get-TPRawData -Key 'AAD-IdentityGovernance'
+            Get-TPNestedProperty -Object $raw -Path 'Data.SectionStatus.OAuthHighRiskGrants' | Should -Be 'Collected'
+            $grants = @($raw.Data.OAuthHighRiskGrants)
+            $grants.Count | Should -Be 2 -Because 'the second grant was on page two'
+            @($grants | Where-Object { $_['Scope'] -eq 'Mail.Read' }).Count | Should -Be 1
+        }
+
+        It 'the identity-governance collector marks consent grants Failed, never Collected, when the page cap leaves pages unread' {
+            Set-Graph {
+                param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                if ($Uri -match 'oauth2PermissionGrants') {
+                    return @{ value = @(@{ clientId = 'sp-x'; scope = 'User.Read'; resourceId = 'res-graph'; consentType = 'AllPrincipals' })
+                              '@odata.nextLink' = 'https://graph.microsoft.com/v1.0/oauth2PermissionGrants?$skiptoken=more' }
+                }
+                return @{ value = @() }
+            }
+            Invoke-TPCollectAADIdentityGovernance 3>$null | Out-Null
+            $raw = Get-TPRawData -Key 'AAD-IdentityGovernance'
+            Get-TPNestedProperty -Object $raw -Path 'Data.SectionStatus.OAuthHighRiskGrants' | Should -Be 'Failed' -Because 'a list cut off at the cap is not every grant'
+        }
+
         It 'the password rule collector reads the string "False" as $false, not as enabled' {
             foreach ($case in @(@{ Raw = 'False'; Want = $false }, @{ Raw = 'True'; Want = $true }, @{ Raw = 'garbage'; Want = $null })) {
                 Clear-TPState
