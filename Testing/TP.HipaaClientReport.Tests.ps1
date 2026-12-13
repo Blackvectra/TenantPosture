@@ -12,7 +12,10 @@
 #   - the PDF: a missing browser is reported and the HTML is still written; a
 #     non-browser named in TP_PDF_BROWSER is ignored; the browser runs with
 #     its arguments as a list, a throwaway profile and no network; the PDF is
-#     written byte for byte through the sensitive writer
+#     written byte for byte through the sensitive writer; the converter waits,
+#     within its timeout, for a PDF that another browser process finishes
+#     after the one started exits, and takes it only once it ends with %%EOF.
+#     These run fake browsers (shell scripts) and are skipped on Windows.
 #   - the entry point and the standalone script are wired
 # Data keys consumed: synthetic findings only. Graph scopes / cmdlets: none.
 
@@ -169,7 +172,7 @@ Describe 'PDF printing' {
     # writes the file in two parts so a half-written PDF is not taken.
     It 'waits for the PDF when the browser exits before another of its processes writes it (was: "wrote no PDF (exit code 0)")' -Skip:$IsWindows {
         $fake = Join-Path $script:Tmp 'fake-msedge'
-        Set-Content -LiteralPath $fake -NoNewline -Value @'
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value @'
 #!/bin/sh
 for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
 ( sleep 1; printf '%%PDF-1.4\n' > "$out"; sleep 1; printf '1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n' >> "$out" ) </dev/null >/dev/null 2>&1 &
@@ -177,12 +180,30 @@ exit 0
 '@
         & chmod +x $fake
         $html = Join-Path $script:Tmp 'handoff.html'
-        Set-Content -LiteralPath $html -Value '<!doctype html><title>t</title><p>t</p>'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
         $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'handoff.pdf') -Browser $fake -TimeoutSeconds 20
         $r.Written | Should -BeTrue -Because $r.Reason
         $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($r.Path))
         $text | Should -Match '\A%PDF-'
         $text | Should -Match '%%EOF\s*\z'
+    }
+    # Edge can still be appending an incremental update after an earlier
+    # %%EOF; a PDF is taken only once %%EOF is the last thing in it.
+    It 'refuses a PDF that does not end with %%EOF (was: taken as written)' -Skip:$IsWindows {
+        $fake = Join-Path $script:Tmp 'fake-msedge-unfinished'
+        Set-Content -LiteralPath $fake -NoNewline -Encoding utf8 -Value @'
+#!/bin/sh
+for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+printf '%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n2 0 obj<<' > "$out"
+exit 0
+'@
+        & chmod +x $fake
+        $html = Join-Path $script:Tmp 'unfinished.html'
+        Set-Content -LiteralPath $html -Encoding utf8 -Value '<!doctype html><title>t</title><p>t</p>'
+        $r = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:Tmp 'unfinished.pdf') -Browser $fake -TimeoutSeconds 10
+        $r.Written | Should -BeFalse
+        $r.Reason | Should -Match 'did not finish writing the PDF within 10 seconds'
+        Test-Path -LiteralPath (Join-Path $script:Tmp 'unfinished.pdf') | Should -BeFalse
     }
     It 'prints a real PDF when a headless browser is available' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
         Mock -ModuleName 'TenantPosture' Find-TPPdfBrowser -MockWith { $null }
