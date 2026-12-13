@@ -9,11 +9,15 @@
 #   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
 #   The collector (Invoke-TPCollectAADPIM) and the evaluator
 #   (Test-TPControlAADPIMAlerts) both read it. Also the one reading of
-#   whether PIM is available (Get-TPPIMAvailability), which AAD-3.2, AAD-8.1
-#   and AAD-8.2 share.
+#   whether PIM is available (Get-TPPIMAvailability), of a failed PIM read
+#   (Get-TPPIMReadFailure, shared by the PIM and identity governance
+#   collectors) and of a tenant Graph says holds no PIM license
+#   (Test-TPPIMLicenseAbsent, Get-TPPIMNotLicensedDetail), which AAD-3.1 to
+#   AAD-3.6, AAD-8.1 and AAD-8.2 share.
 #
 # Sets:     nothing (pure functions)
-# Consumes: nothing.
+# Consumes: Data.PimLicense and Data.SectionErrors of the raw record passed in
+#           (AAD-PIMSchedules, AAD-IdentityGovernance).
 # Graph / cmdlets: none.
 #
 # Sources (Microsoft Learn, retrieved 2026-12-10): "List alertConfigurations"
@@ -88,4 +92,88 @@ function Get-TPPIMAvailability {
     if ($available -is [bool] -and $available) { return 'Available' }
     if ($available -is [bool] -and $success -is [bool] -and $success) { return 'NotAvailable' }
     return 'Unknown'
+}
+
+function Get-TPPIMReadFailure {
+    <#
+    .SYNOPSIS
+        The one reading of a failed PIM read: 'NotLicensed', 'NotAvailable'
+        or 'Failed', with the HTTP status and Graph error code.
+    .DESCRIPTION
+        Microsoft Graph answers every PIM list (eligibility and active
+        schedules, role management policies and their assignments, alerts)
+        with HTTP 400 and error code AadPremiumLicenseRequired when the tenant
+        holds neither Microsoft Entra ID P2 nor Microsoft Entra ID Governance
+        (probe of a client tenant, 2026-12-12). Microsoft Learn, "Microsoft
+        Entra ID Governance licensing fundamentals": once the license expires
+        the PIM API is no longer available. That code is the only positive
+        evidence of no license: 'NotLicensed'. A 401, 403 or 404 without it
+        (or, when no status was parsed, a message naming one) says PIM is not
+        available but can also be a missing permission: 'NotAvailable'.
+        Anything else is a failed read: 'Failed'.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [AllowNull()] [object] $ErrorRecord)
+    $info   = Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord
+    $status = $info.StatusCode
+    $text   = if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { [string]$ErrorRecord.Exception.Message }
+              elseif ($ErrorRecord -is [System.Exception]) { [string]$ErrorRecord.Message }
+              else { [string]$ErrorRecord }
+    $kind = if ([string]$info.GraphCode -eq 'AadPremiumLicenseRequired') { 'NotLicensed' }
+            elseif ($status -in 401, 403, 404) { 'NotAvailable' }
+            elseif ($null -eq $status -and $text -match '403|Forbidden|Unauthorized|NotFound') { 'NotAvailable' }
+            else { 'Failed' }
+    [ordered]@{ Kind = $kind; StatusCode = $status; GraphCode = [string]$info.GraphCode }
+}
+
+function Test-TPPIMLicenseAbsent {
+    <#
+    .SYNOPSIS
+        $true when a collector recorded that Microsoft Graph said the tenant
+        holds no PIM license (Data.PimLicense = 'Absent'); $false otherwise.
+    .DESCRIPTION
+        The one reader of Data.PimLicense. A collector sets it only from
+        Get-TPPIMReadFailure's 'NotLicensed', so $false means "not known to
+        be absent", never "licensed": an absent value, $null or a results
+        file from before the field is unknown.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Raw)
+    if ($null -eq $Raw) { return $false }
+    return ([string](Get-TPNestedProperty -Object $Raw -Path 'Data.PimLicense' -Default '') -eq 'Absent')
+}
+
+function Get-TPPIMNotLicensedDetail {
+    <#
+    .SYNOPSIS
+        The detail of a PIM control the tenant is not licensed for, when
+        Microsoft Graph said so; '' otherwise.
+    .DESCRIPTION
+        A collector sets Data.PimLicense = 'Absent' only when Graph answered a
+        PIM read with the license code AadPremiumLicenseRequired
+        (Get-TPPIMReadFailure), and keeps the status and code in
+        Data.SectionErrors under the section that read it: 'Probe' for
+        Invoke-TPCollectAADPIM, 'PIMRolePolicies' for
+        Invoke-TPCollectAADIdentityGovernance. That is positive evidence, so
+        the PIM controls are not scored and carry the licensing upgrade marker
+        ($script:TPUpgradeMarker) that Get-TPFindingAdjustment reads as
+        license-gated, as the inventory controls do when Graph says
+        signInActivity is unlicensed. A 403 or 404 without the code returns '':
+        it can also be a missing permission.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] $Raw,
+        # What the control needed from PIM, for the sentence's subject.
+        [Parameter(Mandatory)] [string] $Feature,
+        # The Data.SectionErrors entry that holds Graph's answer.
+        [ValidateNotNullOrEmpty()] [string] $Section = 'Probe'
+    )
+    if (-not (Test-TPPIMLicenseAbsent -Raw $Raw)) { return '' }
+    $note = [string](Get-TPNestedProperty -Object $Raw -Path "Data.SectionErrors.$Section" -Default '')
+    $why  = if ($note) { " (Microsoft Graph answered the PIM read with $note)" } else { '' }
+    return "Not available due to licensing: $Feature requires Privileged Identity Management, which needs Microsoft Entra ID P2 or Microsoft Entra ID Governance, and this tenant does not hold either$why. Not scored — $script:TPUpgradeMarker, not counted against the score."
 }

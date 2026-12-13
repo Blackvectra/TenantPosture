@@ -12,7 +12,10 @@
 #           PermissionGrantPolicyConditions (assigned custom policies only),
 #           OAuthHighRiskGrants, BreakGlassIndicators, PasswordProtection,
 #           PIMRolePolicies, DetectionRules, DetectionRulesCheckedIds,
-#           SectionStatus, SectionErrors)
+#           SectionStatus, SectionErrors (DetectionRules, PIMRolePolicies);
+#           PimLicense: 'Absent' only when Graph answered the role policy
+#           read with its license code AadPremiumLicenseRequired, otherwise
+#           not set)
 # Consumes: AAD-DirectoryRoles, AAD-CAPolicies (break-glass identification)
 # Graph (GET, v1.0) includes /policies/authorizationPolicy,
 #   /policies/permissionGrantPolicies (includes and excludes expanded on GET)
@@ -608,7 +611,7 @@ function Invoke-TPCollectAADIdentityGovernance {
                         $extra.Add((& $projectPolicy $one))
                     } catch {
                         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                            Register-TPException -Source 'AAD-PIMPolicies' -Message "Role management policy $mid could not be read: $($_.Exception.Message)"
+                            Register-TPException -Source 'AAD-PIMPolicies' -Message "Role management policy $mid could not be read: $(Format-TPGraphError $_)"
                         }
                     }
                 }
@@ -620,14 +623,28 @@ function Invoke-TPCollectAADIdentityGovernance {
             } catch {
                 $result.Data.SectionStatus.PIMPolicyAssignments = 'Failed'
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'AAD-PIMPolicyAssignments' -Message $_.Exception.Message
+                    Register-TPException -Source 'AAD-PIMPolicyAssignments' -Message "PIM role policy assignments not read: $(Format-TPGraphError $_)"
                 }
             }
         } catch {
-            # PIM not licensed — non-fatal
-            $result.Data.SectionStatus.PIMRolePolicies = 'Failed'
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'AAD-PIMPolicies' -Message $_.Exception.Message
+            # Why the list was not read, as the status and Graph error code
+            # (and on a 401 or 403 the permission), for AAD-3.3 to AAD-3.6.
+            $result.Data.SectionErrors['PIMRolePolicies'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
+            # The one reading of a failed PIM read (Get-TPPIMReadFailure), shared
+            # with the PIM and directory roles collectors. Graph's license code
+            # AadPremiumLicenseRequired (a tenant without Entra ID P2 or Entra ID
+            # Governance) is positive evidence there is no policy to read: the
+            # section stays NotRun and no exception is registered, so AAD-3.3 to
+            # AAD-3.6 say "Not available due to licensing" and the run is not a
+            # partial collection. Anything else, a 403 included (it can be a
+            # missing permission), is a failed read.
+            if ((Get-TPPIMReadFailure -ErrorRecord $_).Kind -eq 'NotLicensed') {
+                $result.Data.PimLicense = 'Absent'
+            } else {
+                $result.Data.SectionStatus.PIMRolePolicies = 'Failed'
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                    Register-TPException -Source 'AAD-PIMPolicies' -Message "PIM role policies not read: $(Format-TPGraphError $_)"
+                }
             }
         }
 
