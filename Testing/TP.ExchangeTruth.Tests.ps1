@@ -517,7 +517,7 @@ Describe 'Exchange controls read the setting they name' {
                    signInActivity = @{ lastSignInDateTime = $n.AddDays(-3).ToString('o'); lastSuccessfulSignInDateTime = $n.AddDays(-400).ToString('o') } },
                 # interactive 120 days ago, token refresh yesterday: the STIG reads lastSignInDateTime
                 @{ id = 'u2'; displayName = 'Busy'; userPrincipalName = 'sales@contoso.com'; createdDateTime = $n.AddDays(-900).ToString('o'); assignedLicenses = @(@{ skuId = 'x' })
-                   signInActivity = @{ lastSignInDateTime = $n.AddDays(-120).ToString('o'); lastNonInteractiveSignInDateTime = $n.AddDays(-1).ToString('o') } },
+                   signInActivity = @{ lastSignInDateTime = $n.AddDays(-120).ToString('o'); lastNonInteractiveSignInDateTime = $n.AddDays(-1).ToString('o'); lastSuccessfulSignInDateTime = $n.AddDays(-1).ToString('o') } },
                 # 36 days idle, unlicensed: inactive under the STIG, licensed or not
                 @{ id = 'u3'; displayName = 'Idle'; userPrincipalName = 'idle@contoso.com'; createdDateTime = $n.AddDays(-900).ToString('o'); assignedLicenses = @()
                    signInActivity = @{ lastSignInDateTime = $n.AddDays(-36).ToString('o'); lastSuccessfulSignInDateTime = $n.AddDays(-36).ToString('o') } },
@@ -551,6 +551,18 @@ return @{ value = @() }
                 $f.Detail | Should -Match 'Emergency-access .* counted'
                 $f.Detail | Should -Match '1 account\(s\) have no sign-in and no readable creation date'
                 @($f.AffectedObjects) -join ' ' | Should -Match 'Idle \(idle@contoso.com\) \[unlicensed\]'
+                # Every listed account states its last successful sign-in, so an account listed on an old
+                # interactive attempt but in use through token refresh reads as such (was: the 120-day
+                # attempt alone). The rule and the verdict are unchanged (owner's decision 2026-12-10).
+                $busy = @($f.AffectedObjects | Where-Object { $_ -match 'sales@contoso\.com' })
+                $busy.Count | Should -Be 1
+                $busy[0] | Should -Match 'last sign-in 120 days ago; last successful sign-in 1 day\(s\) ago \(\d{4}-\d{2}-\d{2}\)'
+                @($f.AffectedObjects | Where-Object { $_ -match 'gone@contoso\.com' })[0] | Should -Match 'last successful sign-in 400 days ago$' -Because 'a stale success is already the reason; it is not repeated'
+                @($f.AffectedObjects | Where-Object { $_ -match 'never@contoso\.com' })[0] | Should -Match 'no successful sign-in recorded'
+                # An older results file without the stored date states its reason only.
+                $old = @{ LastSignInBasis = 'last sign-in 50 days ago' }
+                (& $script:Mod { param($r) Get-TPStaleMemberEvidence -Row $r } $old) | Should -BeExactly 'last sign-in 50 days ago'
+                (& $script:Mod { Get-TPInactiveAccountDays }) | Should -Be $r.Data.StaleMembersThresholdDays -Because 'the collector stores the one definition'
             } finally { Remove 'Invoke-TPGraphRequest' }
         }
     }

@@ -7,7 +7,7 @@
 #   - Configuration drift (Phase 3):
 #       * New / removed / state-changed Conditional Access policies
 #       * New admin role assignments (high-priv roles tagged)
-#       * New OAuth app registrations with elevated scopes
+#       * New tenant-wide (admin-consented) delegated permission grants
 #       * DMARC policy regression (quarantine/reject -> none)
 #   - Score delta
 #
@@ -21,6 +21,10 @@
 #     -CurrentRawData (Get-TPRawData) `
 #     -BaselineResultsPath ".\prior-run-results.json" `
 #     -Metadata $meta -OutputPath ".\delta.md"
+#
+# Raw data consumed (both runs): AAD-CAPolicies (Policies), AAD-DirectoryRoles
+# (RoleAssignments, RoleEligibilitySchedules), AAD-Inventory (OAuthGrantedApps),
+# DNS-EmailRecords (Domains). No Graph scope or cmdlet: offline comparison.
 #
 # NIST SP 800-53: CM-3 (configuration change control), AU-6 (audit review)
 # MITRE ATT&CK:   T1098 (Account Manipulation), T1136 (Create Account),
@@ -46,16 +50,26 @@ function Get-TPRawDataDrift {
     }
     if ($drift.BaselineMissing -or $drift.CurrentMissing) { return $drift }
 
-    # A section is compared only when BOTH runs collected it successfully. A
-    # collector that did not run this time (a partial run, a -Skip flag, a
-    # failure) read as an empty list made every prior CA policy "removed".
-    $hasBag = {
-        param([object] $root, [string] $key)
-        $bag = Get-TPObjectField -Item $root -Key $key
-        return ($null -ne $bag -and [bool](Get-TPObjectField -Item $bag -Key 'Success' -Default $false))
+    # A section is compared only when BOTH runs collected it. A collector that
+    # did not run this time (a partial run, a -Skip flag, a failure) read as an
+    # empty list made every prior CA policy "removed". Success alone is not
+    # enough: collectors set it with sub-queries failed, so each section is
+    # judged by its own SectionStatus (Test-TPSectionCollected; absent status
+    # falls back to whether the section landed). Keys and sections are the
+    # ones the collectors write; a wrong key here read as "no change" forever.
+    $compared = @(
+        @{ Key = 'AAD-CAPolicies';     Section = 'Policies' }
+        @{ Key = 'AAD-DirectoryRoles'; Section = 'RoleAssignments' }
+        @{ Key = 'AAD-DirectoryRoles'; Section = 'RoleEligibilitySchedules' }
+        @{ Key = 'AAD-Inventory';      Section = 'OAuthGrantedApps' }
+        @{ Key = 'DNS-EmailRecords';   Section = 'Domains' }
+    )
+    $both = {
+        param([string] $key, [string] $section)
+        (Test-TPSectionCollected -Raw (Get-TPObjectField -Item $Baseline -Key $key) -Section $section) -and
+        (Test-TPSectionCollected -Raw (Get-TPObjectField -Item $Current  -Key $key) -Section $section)
     }
-    $both = { param([string] $key) (& $hasBag $Baseline $key) -and (& $hasBag $Current $key) }
-    $drift.NotCompared = @(foreach ($k in 'AAD-CAPolicies', 'AAD-DirectoryRoles', 'AAD-Inventory', 'DNS-EmailRecords') { if (-not (& $both $k)) { $k } })
+    $drift.NotCompared = @(foreach ($c in $compared) { if (-not (& $both $c.Key $c.Section)) { "$($c.Key) ($($c.Section))" } })
 
     # Defensive extractor — drift only fires when both runs collected the
     # data. A missing collector or schema rename is treated as "no drift,"
@@ -78,25 +92,30 @@ function Get-TPRawDataDrift {
         return @($arr)
     }
 
+    # Rows read through Get-TPObjectField: the current run's rows are
+    # hashtables and the baseline's come from ConvertFrom-Json, and StrictMode
+    # throws on a missing key or property read with dot notation.
+    $fv = { param($o, [string] $k) [string](Get-TPObjectField -Item $o -Key $k -Default '') }
+
     # ── Conditional Access drift ─────────────────────────────────────────
-    $bCA = @(& $getBag $Baseline 'AAD-CAPolicies' 'CAPolicies')
-    $cCA = @(& $getBag $Current  'AAD-CAPolicies' 'CAPolicies')
-    if ((& $both 'AAD-CAPolicies') -and ($bCA.Count -gt 0 -or $cCA.Count -gt 0)) {
-        $bMap = @{}; foreach ($p in $bCA) { if ($p.Id) { $bMap[[string]$p.Id] = $p } }
-        $cMap = @{}; foreach ($p in $cCA) { if ($p.Id) { $cMap[[string]$p.Id] = $p } }
+    $bCA = @(& $getBag $Baseline 'AAD-CAPolicies' 'Policies')
+    $cCA = @(& $getBag $Current  'AAD-CAPolicies' 'Policies')
+    if ((& $both 'AAD-CAPolicies' 'Policies') -and ($bCA.Count -gt 0 -or $cCA.Count -gt 0)) {
+        $bMap = @{}; foreach ($p in $bCA) { $id = & $fv $p 'Id'; if ($id) { $bMap[$id] = $p } }
+        $cMap = @{}; foreach ($p in $cCA) { $id = & $fv $p 'Id'; if ($id) { $cMap[$id] = $p } }
         foreach ($id in $cMap.Keys) {
             if (-not $bMap.ContainsKey($id)) {
                 $drift.CAPoliciesAdded += @{
                     Id          = $id
-                    DisplayName = [string]$cMap[$id].DisplayName
-                    State       = [string]$cMap[$id].State
+                    DisplayName = & $fv $cMap[$id] 'DisplayName'
+                    State       = & $fv $cMap[$id] 'State'
                 }
-            } elseif ([string]$bMap[$id].State -ne [string]$cMap[$id].State) {
+            } elseif ((& $fv $bMap[$id] 'State') -ne (& $fv $cMap[$id] 'State')) {
                 $drift.CAPoliciesStateChange += @{
                     Id          = $id
-                    DisplayName = [string]$cMap[$id].DisplayName
-                    From        = [string]$bMap[$id].State
-                    To          = [string]$cMap[$id].State
+                    DisplayName = & $fv $cMap[$id] 'DisplayName'
+                    From        = & $fv $bMap[$id] 'State'
+                    To          = & $fv $cMap[$id] 'State'
                 }
             }
         }
@@ -104,63 +123,87 @@ function Get-TPRawDataDrift {
             if (-not $cMap.ContainsKey($id)) {
                 $drift.CAPoliciesRemoved += @{
                     Id          = $id
-                    DisplayName = [string]$bMap[$id].DisplayName
-                    State       = [string]$bMap[$id].State
+                    DisplayName = & $fv $bMap[$id] 'DisplayName'
+                    State       = & $fv $bMap[$id] 'State'
                 }
             }
         }
     }
 
     # ── New admin role assignments ───────────────────────────────────────
-    $highPriv = @(
-        'Global Administrator', 'Privileged Role Administrator',
-        'Application Administrator', 'Cloud Application Administrator',
-        'Exchange Administrator', 'SharePoint Administrator',
-        'Security Administrator', 'User Administrator', 'Authentication Administrator'
-    )
-    $bRoles = @(& $getBag $Baseline 'AAD-DirectoryRoles' 'RoleAssignments')
-    $cRoles = @(& $getBag $Current  'AAD-DirectoryRoles' 'RoleAssignments')
-    if ((& $both 'AAD-DirectoryRoles') -and ($bRoles.Count -gt 0 -or $cRoles.Count -gt 0)) {
-        $assignKey = { param($r) "$([string]$r.PrincipalId)|$([string]$r.RoleDefinitionId)" }
+    # RoleAssignments are the active assignments (roleManagement/directory/
+    # roleAssignments) and RoleEligibilitySchedules the PIM-eligible ones; each
+    # is compared only when both runs read it. HighPrivilege uses the
+    # collector's two sources, as AAD-11.2 does: IsPriv (the tool's privileged
+    # role templates) and Microsoft's isPrivileged flag (PrivilegedRoleIds).
+    # It is $false only when IsPriv says no and Microsoft's flags were read;
+    # otherwise (an older results file, flags not read) it is unknown, never
+    # "standard".
+    $curRoles = Get-TPObjectField -Item $Current -Key 'AAD-DirectoryRoles'
+    $flagsRead = [string](Get-TPNestedProperty -Object $curRoles -Path 'Data.SectionStatus.PrivilegedRoleFlags' -Default '') -eq 'Collected'
+    $msPriv = @{}
+    foreach ($rid in @(Get-TPNestedProperty -Object $curRoles -Path 'Data.PrivilegedRoleIds' -Default @() | Where-Object { $_ })) { $msPriv[[string]$rid] = $true }
+    foreach ($src in @(@{ Section = 'RoleAssignments'; Type = 'Active' }, @{ Section = 'RoleEligibilitySchedules'; Type = 'Eligible' })) {
+        if (-not (& $both 'AAD-DirectoryRoles' $src.Section)) { continue }
+        $bRoles = @(& $getBag $Baseline 'AAD-DirectoryRoles' $src.Section)
+        $cRoles = @(& $getBag $Current  'AAD-DirectoryRoles' $src.Section)
+        $assignKey = { param($r) "$(& $fv $r 'PrincipalId')|$(& $fv $r 'RoleDefinitionId')" }
         $bSet = @{}; foreach ($r in $bRoles) { $bSet[(& $assignKey $r)] = $true }
         foreach ($r in $cRoles) {
-            $k = & $assignKey $r
-            if (-not $bSet.ContainsKey($k)) {
-                $roleName = [string]$r.RoleDisplayName
-                $drift.NewAdminAssignments += @{
-                    PrincipalUPN     = [string]$r.PrincipalUPN
-                    PrincipalName    = [string]$r.PrincipalDisplayName
-                    RoleDisplayName  = $roleName
-                    AssignmentType   = [string]$r.AssignmentType   # Eligible | Active
-                    HighPrivilege    = ($highPriv -contains $roleName)
-                }
+            if ($bSet.ContainsKey((& $assignKey $r))) { continue }
+            $roleName = & $fv $r 'RoleDefinitionName'
+            if (-not $roleName) { $roleName = & $fv $r 'RoleDefinitionId' }
+            $isPriv = Get-TPObjectField -Item $r -Key 'IsPriv' -Default $null
+            $high = if ($isPriv -eq $true -or $msPriv.ContainsKey((& $fv $r 'RoleDefinitionId'))) { $true }
+                    elseif ($isPriv -eq $false -and $flagsRead) { $false }
+                    else { $null }
+            $drift.NewAdminAssignments += @{
+                PrincipalUPN     = & $fv $r 'PrincipalUPN'
+                PrincipalName    = & $fv $r 'PrincipalDisplayName'
+                RoleDisplayName  = $roleName
+                AssignmentType   = $src.Type
+                HighPrivilege    = $high
             }
         }
     }
 
-    # ── New OAuth app registrations ──────────────────────────────────────
-    $bOAuth = @(& $getBag $Baseline 'AAD-Inventory' 'OAuthApps')
-    $cOAuth = @(& $getBag $Current  'AAD-Inventory' 'OAuthApps')
-    if ($bOAuth.Count -eq 0 -and $cOAuth.Count -eq 0) {
-        $bOAuth = @(& $getBag $Baseline 'AAD-Inventory' 'ServicePrincipals')
-        $cOAuth = @(& $getBag $Current  'AAD-Inventory' 'ServicePrincipals')
-    }
-    if ((& $both 'AAD-Inventory') -and ($bOAuth.Count -gt 0 -or $cOAuth.Count -gt 0)) {
-        $bSet = @{}; foreach ($a in $bOAuth) { if ($a.AppId) { $bSet[[string]$a.AppId] = $true } }
-        foreach ($a in $cOAuth) {
-            if ($a.AppId -and -not $bSet.ContainsKey([string]$a.AppId)) {
-                $scopes = @($a.OAuthScopes ?? $a.Scopes ?? @())
-                $risky  = @($scopes | Where-Object {
-                    $_ -match 'Mail\.|Files\.|Sites\.FullControl|Directory\.ReadWrite|RoleManagement\.|Application\.ReadWrite'
-                })
-                $drift.NewOAuthApps += @{
-                    AppId        = [string]$a.AppId
-                    DisplayName  = [string]$a.DisplayName
-                    Publisher    = [string]($a.PublisherName ?? '')
-                    Scopes       = $scopes
-                    RiskyScopes  = $risky
-                    HighRisk     = ($risky.Count -gt 0)
-                }
+    # ── New tenant-wide consent grants ───────────────────────────────────
+    # AAD-Inventory.OAuthGrantedApps holds the oauth2PermissionGrants with
+    # consentType AllPrincipals (admin consent for every user), one row per
+    # client and resource with the scopes space-separated. A scope is new when
+    # the baseline had no grant of it for the same client and resource, so an
+    # app that gains a scope is reported as well as an app that is new.
+    if (& $both 'AAD-Inventory' 'OAuthGrantedApps') {
+        $bOAuth = @(& $getBag $Baseline 'AAD-Inventory' 'OAuthGrantedApps')
+        $cOAuth = @(& $getBag $Current  'AAD-Inventory' 'OAuthGrantedApps')
+        $scopesOf = { param($g) @(([string](Get-TPObjectField -Item $g -Key 'Scope' -Default '')) -split '\s+' | Where-Object { $_ }) }
+        $bGrant = @{}; $bClient = @{}
+        foreach ($g in $bOAuth) {
+            $cl = & $fv $g 'ClientId'; if (-not $cl) { continue }
+            $bClient[$cl] = $true
+            foreach ($sc in (& $scopesOf $g)) { $bGrant["$cl|$(& $fv $g 'ResourceId')|$($sc.ToLowerInvariant())"] = $true }
+        }
+        $added = [ordered]@{}
+        foreach ($g in $cOAuth) {
+            $cl = & $fv $g 'ClientId'; if (-not $cl) { continue }
+            foreach ($sc in (& $scopesOf $g)) {
+                if ($bGrant.ContainsKey("$cl|$(& $fv $g 'ResourceId')|$($sc.ToLowerInvariant())")) { continue }
+                if (-not $added.Contains($cl)) { $added[$cl] = @{ Name = (& $fv $g 'AppName'); Scopes = [System.Collections.Generic.List[string]]::new() } }
+                if (-not $added[$cl].Scopes.Contains($sc)) { $added[$cl].Scopes.Add($sc) }
+            }
+        }
+        foreach ($cl in $added.Keys) {
+            $scopes = @($added[$cl].Scopes)
+            $risky  = @($scopes | Where-Object {
+                $_ -match 'Mail\.|Files\.|Sites\.FullControl|Directory\.ReadWrite|RoleManagement\.|Application\.ReadWrite'
+            })
+            $drift.NewOAuthApps += @{
+                ClientId     = $cl
+                DisplayName  = if ($added[$cl].Name) { $added[$cl].Name } else { $cl }
+                NewApp       = -not $bClient.ContainsKey($cl)
+                Scopes       = $scopes
+                RiskyScopes  = $risky
+                HighRisk     = ($risky.Count -gt 0)
             }
         }
     }
@@ -172,7 +215,7 @@ function Get-TPRawDataDrift {
     # would have one caller — over-extraction.
     $bDns = & $getBag $Baseline 'DNS-EmailRecords' 'Domains'
     $cDns = & $getBag $Current  'DNS-EmailRecords' 'Domains'
-    if ((& $both 'DNS-EmailRecords') -and $bDns -and $cDns) {
+    if ((& $both 'DNS-EmailRecords' 'Domains') -and $bDns -and $cDns) {
         $rank = @{ 'reject' = 2; 'quarantine' = 1; 'none' = 0 }
         $bKeys = if ($bDns -is [System.Collections.IDictionary]) { $bDns.Keys } else { $bDns.PSObject.Properties.Name }
         foreach ($dom in $bKeys) {
@@ -430,8 +473,9 @@ function Publish-TPDeltaReport {
         } else {
             $null = $sb.AppendLine("| Privilege | Role | Assigned to | Type |")
             $null = $sb.AppendLine("|---|---|---|---|")
-            foreach ($r in ($drift.NewAdminAssignments | Sort-Object @{Expression={if($_.HighPrivilege){0}else{1}}}, RoleDisplayName)) {
-                $tag = if ($r.HighPrivilege) { '&#x1F534; High' } else { 'Standard' }
+            foreach ($r in ($drift.NewAdminAssignments | Sort-Object @{Expression={if($_.HighPrivilege -eq $true){0}elseif($null -eq $_.HighPrivilege){1}else{2}}}, RoleDisplayName)) {
+                # Unknown: the row did not say whether the role is privileged (an older results file).
+                $tag = if ($r.HighPrivilege -eq $true) { '&#x1F534; High' } elseif ($null -eq $r.HighPrivilege) { 'Unknown' } else { 'Standard' }
                 $upnRaw = if ($r.PrincipalUPN) { $r.PrincipalUPN } else { $r.PrincipalName }
                 $null = $sb.AppendLine("| $tag | $(EscMdStrict $r.RoleDisplayName) | $(EscMdStrict $upnRaw) | $(EscMdStrict $r.AssignmentType) |")
             }
@@ -439,17 +483,20 @@ function Publish-TPDeltaReport {
         $null = $sb.AppendLine()
 
         # New OAuth apps
-        $null = $sb.AppendLine("### New OAuth App Registrations ($($drift.NewOAuthApps.Count))")
+        $null = $sb.AppendLine("### New Tenant-Wide Consent Grants ($($drift.NewOAuthApps.Count))")
         $null = $sb.AppendLine()
         if ($drift.NewOAuthApps.Count -eq 0) {
-            $null = $sb.AppendLine("*No new OAuth apps since baseline.*")
+            $null = $sb.AppendLine("*No app gained an admin-consented (all users) delegated permission since baseline.*")
         } else {
-            $null = $sb.AppendLine("| Risk | App | Publisher | Risky Scopes |")
+            $null = $sb.AppendLine("*Delegated permissions granted for every user (admin consent) that the baseline did not have, per app.*")
+            $null = $sb.AppendLine()
+            $null = $sb.AppendLine("| Risk | App | Change | Added scopes |")
             $null = $sb.AppendLine("|---|---|---|---|")
             foreach ($a in ($drift.NewOAuthApps | Sort-Object @{Expression={if($_.HighRisk){0}else{1}}}, DisplayName)) {
                 $tag = if ($a.HighRisk) { '&#x1F534; High' } else { 'Standard' }
-                $scopesRaw = if ($a.RiskyScopes.Count -gt 0) { ($a.RiskyScopes | ForEach-Object { EscMdStrict $_ }) -join ', ' } else { '—' }
-                $null = $sb.AppendLine("| $tag | $(EscMdStrict $a.DisplayName) | $(EscMdStrict $a.Publisher) | $scopesRaw |")
+                $change = if ($a.NewApp) { 'New app' } else { 'Scopes added' }
+                $scopesRaw = (@($a.Scopes) | ForEach-Object { EscMdStrict $_ }) -join ', '
+                $null = $sb.AppendLine("| $tag | $(EscMdStrict $a.DisplayName) | $change | $scopesRaw |")
             }
         }
         $null = $sb.AppendLine()
