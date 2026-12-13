@@ -479,20 +479,6 @@
     },
     {
       "Path": "Evaluators/Test-TPControlPurview.ps1",
-      "Function": "Test-TPControlPurviewAuditRetention",
-      "State": "Gap",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPurview.ps1",
-      "Function": "Test-TPControlPurviewAuditRetention",
-      "State": "Satisfied",
-      "Count": 1,
-      "Reason": "Unreviewed: seeded 2026-11-24 from the verdicts present when this check was added (#297). Pass -CurrentValue stating what was observed and remove this entry."
-    },
-    {
-      "Path": "Evaluators/Test-TPControlPurview.ps1",
       "Function": "Test-TPControlPurviewAutoLabel",
       "State": "Gap",
       "Count": 1,

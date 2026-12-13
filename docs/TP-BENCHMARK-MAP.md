@@ -229,7 +229,7 @@ CIS benchmark text is licensed and is not reproduced; only recommendation number
 | Control | Title | Benchmarks |
 |---|---|---|
 | SPO-1.1 | External Sharing Restricted | CIS M365 v7.0.0 7.2.3; ScubaGear 2.0.0 MS.SHAREPOINT.1.1v1 (Equivalent) |
-| SPO-1.2 | Default Sharing Link Not Anonymous | CIS M365 v7.0.0 7.2.7; ScubaGear 2.0.0 MS.SHAREPOINT.2.1v1 (Partial) |
+| SPO-1.2 | Default Sharing Link Not Anonymous | CIS M365 v7.0.0 7.2.7; ScubaGear 2.0.0 MS.SHAREPOINT.2.1v1 (Equivalent) |
 | SPO-1.3 | SharePoint Legacy Authentication Blocked | CIS M365 v7.0.0 7.2.1 |
 | SPO-1.4 | Guest Access Expiration Configured | CIS M365 v7.0.0 7.2.9 |
 | SPO-1.5 | Unmanaged Device Access Restricted | Microsoft Zero Trust: Recommended policies for Microsoft 365 workloads > Configure SharePoint access control to limit access by unmanaged devices, step 1 (Subset) |

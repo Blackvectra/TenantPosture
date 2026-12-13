@@ -364,17 +364,30 @@ function Invoke-TPCollectPurview {
         # (ThreeMonths/SixMonths/NineMonths/TwelveMonths/TenYears); anything
         # else maps to $null days and never counts toward long-term retention.
         # The default policy is not returned by this cmdlet (Microsoft docs).
+        # Priority, Operations and UserIds decide whom a policy covers and which
+        # policy wins (Learn, "Manage audit log retention policies": a blank
+        # Users, Record type or Activities box means all; a lower Priority wins,
+        # and every custom policy outranks the default). A field the cmdlet did
+        # not return is left out of the row, so "not read" stays apart from
+        # "blank" in this and every older results file. UserIds is kept as a
+        # count: whom it names is not needed to judge the scope.
         & $scc 'AuditRetentionPolicies' 'Get-UnifiedAuditLogRetentionPolicy' {
             param($rows)
             $days = @{ ThreeMonths = 90; SixMonths = 180; NineMonths = 270; TwelveMonths = 365; TenYears = 3650 }
+            $named = { param($o, [string] $k) @(@(Get-TPObjectField -Item $o -Key $k -Default @()) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ }) }
             $result.Data.AuditRetentionPolicies = @($rows | Where-Object { $_ } | ForEach-Object {
                 $dur = [string](Get-TPObjectField -Item $_ -Key 'RetentionDuration' -Default '')
-                @{
+                $row = [ordered]@{
                     Name              = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
                     RetentionDuration = $dur
                     RetentionDays     = $(if ($days.ContainsKey($dur)) { $days[$dur] } else { $null })
-                    RecordTypes       = @(Get-TPObjectField -Item $_ -Key 'RecordTypes' -Default @())
+                    RecordTypes       = @(& $named $_ 'RecordTypes')
                 }
+                $prio = 0
+                if ((Test-TPFieldPresent -Item $_ -Key 'Priority') -and [int]::TryParse([string](Get-TPObjectField -Item $_ -Key 'Priority' -Default ''), [ref]$prio)) { $row.Priority = $prio }
+                if (Test-TPFieldPresent -Item $_ -Key 'Operations') { $row.Operations = @(& $named $_ 'Operations') }
+                if (Test-TPFieldPresent -Item $_ -Key 'UserIds') { $row.UserCount = @(& $named $_ 'UserIds').Count }
+                $row
             })
         }
 

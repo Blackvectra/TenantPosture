@@ -14,8 +14,8 @@ Checked against the released **ScubaGear v2.0.0** (tag commit `6e5a1a4`, 2026-10
 
 | Relation | Meaning | Citations |
 |---|---|---|
-| Equivalent | The NRG evaluator checks the same requirement. | 25 |
-| Partial | The NRG evaluator covers part of the requirement, or a stricter or looser form of it. Read the note. | 55 |
+| Equivalent | The NRG evaluator checks the same requirement. | 26 |
+| Partial | The NRG evaluator covers part of the requirement, or a stricter or looser form of it. Read the note. | 54 |
 | Manual | The NRG control is manual or advisory; it asserts nothing about the rule. | 3 |
 | Unsupported | The NRG control does not establish this requirement. The citation stays only where the current id still exists, flagged; an obsolete id with no equivalent was removed. | 15 |
 
@@ -55,6 +55,7 @@ The old rule id no longer exists and the migrated range does not describe what t
 | PPL-1.1 Power Platform Tenant Isolation Enabled | `MS.POWERPLATFORM.3.1v1` | SHALL | same | Tenant isolation enabled. The released v2.0.0 baseline marks the rule SHALL (last modified April 2026) and CISA lists it as a BOD 25-01 required configuration. (The 2026-09-30 ScubaGear run reported this rule as "test results missing".) |
 | PPL-1.3 Power Platform Environment Creation Restricted | `MS.POWERPLATFORM.1.1v1` | SHALL | same | Environment creation restricted to admins. |
 | SPO-1.1 External Sharing Restricted | `MS.SHAREPOINT.1.1v1` | SHALL | same | External sharing limited to existing guests or organization only. |
+| SPO-1.2 Default Sharing Link Not Anonymous | `MS.SHAREPOINT.2.1v1` | SHALL | same | Satisfied only when the default link is "Specific people" (`DefaultSharingLinkType` Direct), which is what SCuBA requires; "People in your organization" is Partial, never a pass. Needs the SharePoint shell. |
 | SPO-2.2 External Sharing Link Expiration Configured | `MS.SHAREPOINT.3.1v1` | SHALL | same | Anyone-link expiry of 30 days or less. Needs the SharePoint shell. |
 | TMS-1.1 External Federation Access Restricted | `MS.TEAMS.2.1v2` | SHALL | same | External access per-domain only. |
 | TMS-1.4 External Participants Cannot Take Screen Control | `MS.TEAMS.1.1v1` | SHOULD | same | External participants cannot request control. |
@@ -109,7 +110,6 @@ The old rule id no longer exists and the migrated range does not describe what t
 | PPL-2.3 Power Apps Portal Creation Restricted | `MS.POWERPLATFORM.5.1v1` | SHOULD | same | Power Pages site creation restricted; NRG reads the tenant setting when returned. |
 | PVW-1.2 Audit Log Retention Minimum 90 Days | `MS.SECURITYSUITE.5.2v1` | SHALL | `MS.DEFENDER.6.3v1` (migrated) | SCuBA requires 3 months searchable and 12 months retrievable; NRG checks a 90-day minimum and (PVW-4.2) one year. |
 | PVW-4.2 Audit Log Retention Policy Extends to 1 Year or More | `MS.SECURITYSUITE.5.2v1` | SHALL | `MS.DEFENDER.6.3v1` (migrated) | Retention to one year overlaps "retrievable for 12 months" (5.2). |
-| SPO-1.2 Default Sharing Link Not Anonymous | `MS.SHAREPOINT.2.1v1` | SHALL | same | SCuBA requires the default link to be "Specific people"; NRG requires it not to be anonymous. |
 | SPO-2.7 Reauthentication Required for Sharing Links | `MS.SHAREPOINT.3.3v2` | SHALL | `MS.SHAREPOINT.3.3v1` (migrated) | Checked against the released v2 text (verification-code reauthentication 30 days or less; v2 also applies at Existing guests). SPO-2.7 reads `EmailAttestationRequired` / `EmailAttestationReAuthDays` (SharePoint shell) at every sharing level except "Only people in your organization", so the Existing guests case is judged. Stricter: Satisfied needs 15 days or fewer (CIS 7.2.10); every NRG pass meets v2, and 16 to 30 days is an NRG Partial that meets v2. Not assessed without the SharePoint shell. |
 | TMS-2.2 Unverified App Publisher Blocked | `MS.TEAMS.5.2v2` | SHOULD | same | SCuBA: only agency-approved third-party apps; NRG: unverified publishers blocked. |
 | TMS-2.7 External User Chat Restricted | `MS.TEAMS.2.3v2` | SHOULD | same | SCuBA: internal users should not initiate contact with unmanaged users; NRG: external user chat restricted. |

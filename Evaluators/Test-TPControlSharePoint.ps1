@@ -97,40 +97,67 @@ function Test-TPControlSharePoint {
     $noShell = 'Requires the SharePoint Online Management Shell (Get-SPOTenant); not connected. Not exposed by Graph. Re-run with -IncludeSharePointShell to read it.'
 
     # SPO-1.2 — Default sharing link restricted (Set-SPOTenant -DefaultSharingLinkType).
-    # CIS Microsoft 365 Foundations v7.0.0 7.2.7 audits DefaultSharingLinkType
-    # itself and passes only Direct (specific people) or Internal (people in
-    # the organization), whatever the sharing capability. Anyone links being
-    # off tenant-wide used to pass this control without the value being read;
-    # it no longer does: the setting is judged, and a value not read is not
-    # assessed. AnonymousAccess and None fail the audit and are a Gap.
+    # Only "Specific people" (Direct) passes, as CISA SCuBA MS.SHAREPOINT.2.1v1
+    # requires (ScubaGear passes only DefaultSharingLinkType 1). "People in your
+    # organization" (Internal) reaches everyone in the tenant and is part-way:
+    # Partial (owner's decision 2026-12-10). AnonymousAccess is a Gap. None
+    # follows the widest scope sharing allows (Set-SPOTenant: an Anyone link when
+    # Anyone links are on, an organization link when they are off), so it is a
+    # Gap that says which it is today. Anyone links being off tenant-wide does
+    # not by itself satisfy the control, and a value not read is not assessed.
+    # Set-SPOTenant documents CoreDefaultShareLinkScope (SharePoint sites) and
+    # OneDriveDefaultShareLinkScope as replacing DefaultSharingLinkType; how
+    # Get-SPOTenant reports a tenant where they differ is not documented, so a
+    # newer scope that disagrees with the legacy value is not assessed, never
+    # credited.
     $c = Get-TPControlById -ControlId 'SPO-1.2'
     if ($c) {
         $cit = Get-TPFrameworkCitations -ControlId 'SPO-1.2'
         $linkType = [string](Get-TPObjectField -Item $shell -Key 'DefaultSharingLinkType' -Default '')
         $anyoneOff = $cap -in @('disabled','existingExternalUserSharingOnly','externalUserSharingOnly')
+        $linkRequired = 'DefaultSharingLinkType = Direct (specific people), with CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope, where set, SpecificPeople'
+        $linkLevel = switch ($linkType) { 'Direct' { 'SpecificPeople' } 'Internal' { 'Organization' } 'AnonymousAccess' { 'Anyone' } 'None' { 'None' } default { $null } }
+        $linkScopes = [ordered]@{}
+        foreach ($k in 'CoreDefaultShareLinkScope', 'OneDriveDefaultShareLinkScope') {
+            $v = [string](Get-TPObjectField -Item $shell -Key $k -Default '')
+            if ($v -and $v -ne 'Uninitialized') { $linkScopes[$k] = $v }
+        }
+        $linkCurrent = (@("DefaultSharingLinkType = $linkType") + @($linkScopes.Keys | ForEach-Object { "$_ = $($linkScopes[$_])" })) -join '; '
+        $linkDisagree = @($linkScopes.Keys | Where-Object { $linkScopes[$_] -ne $linkLevel })
         if (-not $linkType) {
             $why = if ($anyoneOff) { "Anyone links are disabled tenant-wide (sharing capability '$cap'), but that is not the default link type, which was not read." }
                    else { 'The default sharing link type was not read.' }
             Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit `
                 -Detail "$why $noShell"
-        } elseif ($linkType -in @('Internal','Direct')) {
+        } elseif ($null -eq $linkLevel) {
+            Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit `
+                -Detail "Default sharing link type '$linkType' is not a recognized value; not assessed."
+        } elseif ($linkDisagree.Count -gt 0) {
+            Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit -CurrentValue $linkCurrent `
+                -Detail "The newer default link settings disagree with DefaultSharingLinkType ($linkCurrent). Set-SPOTenant documents CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope as replacing it for SharePoint sites and OneDrive, but not how Get-SPOTenant reports a tenant where they differ, so which default applies is not known; not assessed."
+        } elseif ($linkLevel -eq 'SpecificPeople') {
             Add-TPFinding -ControlId 'SPO-1.2' -State 'Satisfied' -Category 'SharePoint' -Title $c.Title -Severity 'Informational' `
-                -CurrentValue "DefaultSharingLinkType = $linkType" -FrameworkIds $cit
-        } elseif ($linkType -in @('AnonymousAccess','None')) {
+                -CurrentValue $linkCurrent -FrameworkIds $cit
+        } elseif ($linkLevel -eq 'Organization') {
+            Add-TPFinding -ControlId 'SPO-1.2' -State 'Partial' -Category 'SharePoint' -Title $c.Title -Severity $c.Severity `
+                -Detail 'The default sharing link is "People in your organization" (Internal): not anonymous, but it reaches everyone in the organization rather than only the people the user names. Only "Specific people" (Direct) meets the control.' `
+                -CurrentValue $linkCurrent -RequiredValue $linkRequired -Remediation $c.Remediation -FrameworkIds $cit
+        } else {
             $effect = if ($linkType -eq 'AnonymousAccess' -and -not $anyoneOff) {
                 'The default sharing link is "Anyone with the link": every share a user makes without changing the option creates an unauthenticated link.'
             } elseif ($linkType -eq 'AnonymousAccess') {
                 "The default sharing link is set to ""Anyone with the link"". Anyone links are disabled tenant-wide today (sharing capability '$cap'), but the default is not restricted to specific people or the organization and becomes an unauthenticated link the moment Anyone links are enabled."
+            } elseif ($cap -eq 'externalUserAndGuestSharing') {
+                "No default sharing link type is set (None), so the default is the widest link sharing allows. Anyone links are enabled (sharing capability '$cap'), so every share a user makes without changing the option creates an unauthenticated link."
+            } elseif ($anyoneOff) {
+                "No default sharing link type is set (None), so the default is the widest link sharing allows. Anyone links are disabled tenant-wide today (sharing capability '$cap'), so it is a link for people in the organization, and it becomes an unauthenticated link the moment Anyone links are enabled."
             } else {
-                'No default sharing link type is set (None), so the default link is not restricted to specific people or the organization.'
+                'No default sharing link type is set (None), so the default is the widest link sharing allows: an unauthenticated Anyone link when Anyone links are enabled, a link for people in the organization when they are off. The sharing capability was not read, so which it is today is not known.'
             }
             Add-TPFinding -ControlId 'SPO-1.2' -State 'Gap' -Category 'SharePoint' -Title $c.Title -Severity $c.Severity `
                 -Detail $effect `
-                -CurrentValue "DefaultSharingLinkType = $linkType" -RequiredValue 'DefaultSharingLinkType = Direct (specific people) or Internal (people in the organization)' `
+                -CurrentValue $linkCurrent -RequiredValue $linkRequired `
                 -Remediation $c.Remediation -FrameworkIds $cit
-        } else {
-            Add-TPFinding -ControlId 'SPO-1.2' -State 'NotApplicable' -Category 'SharePoint' -Title $c.Title -FrameworkIds $cit `
-                -Detail "Default sharing link type '$linkType' is not a recognized value; not assessed."
         }
     }
 
@@ -296,6 +323,15 @@ function Test-TPControlSPOLinkExpiration {
     $unread = Get-TPSpoShellUnread -Shell $sp -Keys 'RequireAnonymousLinksExpireInDays'
     if ($unread) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $unread; return }
     $days = [int](Get-TPObjectField -Item $sp -Key 'RequireAnonymousLinksExpireInDays' -Default -1)
+    # Anyone links exist only when the sharing capability allows them (SCuBA:
+    # "only applicable if the external sharing slider ... is set to Anyone").
+    # With the capability not read, a setting that passes still passes, but a
+    # shortfall may concern links nobody can create: not assessed.
+    if (-not $cap -and -not ($days -gt 0 -and $days -le 30)) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -CurrentValue "RequireAnonymousLinksExpireInDays = $days" `
+            -Detail "RequireAnonymousLinksExpireInDays = $days, but the tenant sharing capability was not read, so whether Anyone links can be created at all is not known; not assessed."
+        return
+    }
     # The control, CISA SCuBA MS.SHAREPOINT.3.1v1 ("Expiration days for Anyone
     # links SHALL be set to 30 days or less") and its Equivalent mapping in
     # Config/scuba-alignment.json all require 30 days or less. A finite expiry

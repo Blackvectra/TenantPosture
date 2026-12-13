@@ -597,13 +597,13 @@
       "Tier": "Minimum",
       "Cis": "3.2.1",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "Purview"
       ],
       "EvidenceSource": "Security & Compliance PowerShell: audit, retention, DLP, labels, alert policies (Invoke-TPCollectPurview)",
-      "ExpectedState": "CIS 3.2.1: Ensure DLP policies are enabled. Checked as: At least one enforced DLP policy (Mode Enable) covers Exchange, SharePoint, OneDrive or Teams and protects sensitive information types from unauthorized sharing.",
+      "ExpectedState": "CIS 3.2.1: Ensure DLP policies are enabled. Checked as: At least one enforced DLP policy (Mode Enable) covers Exchange, SharePoint, OneDrive or Teams and has an enabled rule, so it protects sensitive information types from unauthorized sharing. A policy with no rule, or only disabled rules, detects and blocks nothing and does not count; rules not read are not assessed.",
       "SlaClass": "Standard",
       "DependsOn": [
         "PVW-1.1"
@@ -1957,13 +1957,13 @@
       "Tier": "Minimum",
       "Cis": "7.2.7",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Collaboration & Data",
       "RawDataKeys": [
         "SharePoint"
       ],
       "EvidenceSource": "Assessment control SPO-1.2 (SharePoint)",
-      "ExpectedState": "CIS 7.2.7: Ensure link sharing is restricted in SharePoint and OneDrive. Checked as: Get-SPOTenant DefaultSharingLinkType is Direct or Internal; a value not read is not assessed.",
+      "ExpectedState": "CIS 7.2.7: Ensure link sharing is restricted in SharePoint and OneDrive. Checked as: Get-SPOTenant DefaultSharingLinkType is Direct (specific people), with the newer CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope, where set, SpecificPeople; Internal is Partial; a value not read, or newer scopes that disagree, is not assessed.",
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

@@ -46,16 +46,37 @@ Describe 'SharePoint settings are read for the control that names them' {
         }
         It 'SPO-1.2 (default link not Anyone) is decided by the default link type, not legacy auth' {
             (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ IsLegacyAuthProtocolsEnabled = $false } @{ DefaultSharingLinkType = 'AnonymousAccess' }).State | Should -Be 'Gap'
-            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal' }).State | Should -Be 'Satisfied'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct' }).State | Should -Be 'Satisfied'
             (Run 'Test-TPControlSharePoint' 'SPO-1.2').State | Should -Be 'NotApplicable' -Because 'Anyone links on and the link type was not read'
         }
-        It 'SPO-1.2 passes only what CIS v7.0.0 7.2.7 passes: DefaultSharingLinkType Direct or Internal, whatever the sharing capability' {
+        # Owner's decision 2026-12-10: only "Specific people" passes (CISA SCuBA
+        # MS.SHAREPOINT.2.1v1); "People in your organization" is part-way.
+        It 'SPO-1.2 passes only Direct (specific people); Internal is Partial; AnonymousAccess and None are a Gap, whatever the sharing capability (was: Internal passed)' {
             foreach ($cap in @('disabled','existingExternalUserSharingOnly','externalUserSharingOnly','externalUserAndGuestSharing')) {
                 (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'Direct' }).State   | Should -Be 'Satisfied' -Because "$cap with Direct"
-                (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'Internal' }).State | Should -Be 'Satisfied' -Because "$cap with Internal"
-                (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'AnonymousAccess' }).State | Should -Be 'Gap' -Because "$cap with AnonymousAccess fails 7.2.7"
-                (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'None' }).State | Should -Be 'Gap' -Because "$cap with None fails 7.2.7"
+                (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'Internal' }).State | Should -Be 'Partial' -Because "$cap with Internal reaches the whole organization"
+                (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'AnonymousAccess' }).State | Should -Be 'Gap' -Because "$cap with AnonymousAccess"
+                (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = $cap } @{ DefaultSharingLinkType = 'None' }).State | Should -Be 'Gap' -Because "$cap with None"
             }
+        }
+        # Set-SPOTenant: None "will default 'get a link' to the most permissive link
+        # available": an Anyone link when Anyone links are on, internal when off.
+        It 'SPO-1.2 None says what the default link is under each sharing capability (was: "not restricted" whatever the capability)' {
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = 'externalUserAndGuestSharing' } @{ DefaultSharingLinkType = 'None' }).Detail | Should -Match 'Anyone links are enabled.*unauthenticated link'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = 'disabled' } @{ DefaultSharingLinkType = 'None' }).Detail | Should -Match 'link for people in the organization, and it becomes an unauthenticated link the moment'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = '' } @{ DefaultSharingLinkType = 'None' }).Detail | Should -Match 'sharing capability was not read'
+        }
+        # Set-SPOTenant documents CoreDefaultShareLinkScope / OneDriveDefaultShareLinkScope
+        # as replacing DefaultSharingLinkType; how a tenant where they differ reads is not documented.
+        It 'SPO-1.2 judges the newer link scopes only when they agree with DefaultSharingLinkType; a disagreement is not assessed, never credited' {
+            $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct'; CoreDefaultShareLinkScope = 'Anyone'; OneDriveDefaultShareLinkScope = 'SpecificPeople' }
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'CoreDefaultShareLinkScope = Anyone'
+            $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct'; CoreDefaultShareLinkScope = 'SpecificPeople'; OneDriveDefaultShareLinkScope = 'Uninitialized' }
+            $f.State        | Should -Be 'Satisfied'
+            $f.CurrentValue | Should -Be 'DefaultSharingLinkType = Direct; CoreDefaultShareLinkScope = SpecificPeople'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal'; OneDriveDefaultShareLinkScope = 'Organization' }).State | Should -Be 'Partial'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal'; CoreDefaultShareLinkScope = 'SpecificPeople' }).State | Should -Be 'NotApplicable' -Because 'a stricter newer scope is not credited either: which applies is not known'
         }
         It 'SPO-1.2 does not pass from Anyone links being off: the link type unread is not assessed' {
             $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = 'externalUserSharingOnly' }
@@ -94,6 +115,13 @@ Describe 'SharePoint settings are read for the control that names them' {
         It 'SPO-2.2 applies only when Anyone links are enabled' {
             (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{ SharingCapability = 'externalUserSharingOnly' } @{ RequireAnonymousLinksExpireInDays = 0 }).State | Should -Be 'NotApplicable'
             (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{} @{ RequireAnonymousLinksExpireInDays = 0 }).State | Should -Be 'Gap'
+        }
+        It 'SPO-2.2 with the sharing capability not read: a shortfall is not assessed, a passing value still passes (was: 0 days was a Gap)' {
+            $f = Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{ SharingCapability = '' } @{ RequireAnonymousLinksExpireInDays = 0 }
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'sharing capability was not read'
+            (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{ SharingCapability = '' } @{ RequireAnonymousLinksExpireInDays = 60 }).State | Should -Be 'NotApplicable'
+            (Run 'Test-TPControlSPOLinkExpiration' 'SPO-2.2' @{ SharingCapability = '' } @{ RequireAnonymousLinksExpireInDays = 30 }).State | Should -Be 'Satisfied'
         }
         # CISA SCuBA MS.SHAREPOINT.3.1v1: "Expiration days for Anyone links SHALL
         # be set to 30 days or less" (mapped Equivalent in Config/scuba-alignment.json).
@@ -189,7 +217,8 @@ Describe 'SharePoint settings are read for the control that names them' {
                     # An older module: no EnableAutoExpirationVersionTrim at all.
                     [pscustomobject]@{ RequireAnonymousLinksExpireInDays = 30; EmailAttestationRequired = $false; EmailAttestationReAuthDays = 30
                                        NotifyOwnersWhenItemsReshared = $true; ExternalUserExpirationRequired = $true; ExternalUserExpireInDays = 60
-                                       DefaultSharingLinkType = 'Internal'; ConditionalAccessPolicy = 'AllowFullAccess'; MajorVersionLimit = 500; ExpireVersionsAfterDays = 0 }
+                                       DefaultSharingLinkType = 'Internal'; ConditionalAccessPolicy = 'AllowFullAccess'; MajorVersionLimit = 500; ExpireVersionsAfterDays = 0
+                                       CoreDefaultShareLinkScope = 'Organization' }
                 }
                 Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value { throw 'no Graph in this test' }
             }
@@ -202,6 +231,8 @@ Describe 'SharePoint settings are read for the control that names them' {
                 $sh['EmailAttestationRequired']      | Should -BeExactly $false
                 $sh['MajorVersionLimit']             | Should -Be 500
                 $null -eq $sh['EnableAutoExpirationVersionTrim'] | Should -BeTrue -Because 'not returned is not read, never $false'
+                $sh['CoreDefaultShareLinkScope']     | Should -Be 'Organization'
+                $null -eq $sh['OneDriveDefaultShareLinkScope'] | Should -BeTrue -Because 'not returned is not read'
             } finally {
                 & $mod { param($o)
                     Remove-Item -Path 'function:script:Get-SPOTenant' -ErrorAction SilentlyContinue
