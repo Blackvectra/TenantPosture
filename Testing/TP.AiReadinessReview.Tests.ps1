@@ -1065,6 +1065,17 @@ Describe 'AI readiness review: what stopped a read in a full run' {
         $i.ReadCode | Should -Be 'ReadFailed'
         (& $script:Mod { param($c) Get-TPAiReadinessEvidence -ReasonCode $c } $i.ReadCode) | Should -Not -BeNullOrEmpty
     }
+    It 'a section the collector left NotRun did not fail: it names what the read needs and carries no ReadFailed code' {
+        $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SectionStatus @{ 'Purview' = @{ AuditConfig = 'Collected'; DLPPolicies = 'Collected'; ProtectionAlerts = 'NotRun' } } `
+            -States @{ 'DEF-4.3' = 'NotApplicable' } -Details @{ 'DEF-4.3' = 'ProtectionAlerts was not collected; not assessed.' }
+        $r.Coverage['Purview'].Status | Should -Be 'Collected' -Because 'a NotRun section does not make the coverage Partial (Get-TPSectionCoverageStatus)'
+        $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results $r -Directory $script:StopDir -Name 'contoso-20261201-150150-results.json')
+        $m.Available | Should -BeTrue -Because $m.Note
+        $i = & $script:StopItem $m 'DEF-4.3'
+        $i.Group | Should -Be 'NotVerified'
+        $i.Text | Should -Match '^Not read in this run: .+ It needs the Purview role that exposes Get-ProtectionAlert'
+        $i.ReadCode | Should -Be '' -Because 'a NotRun section never ran, so "ran and did not complete" (ReadFailed) is not its reason'
+    }
     It 'a full run where an unrelated section failed in the key a control reads points to the assessment report, not the key''s permissions' {
         $r = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -SectionStatus @{ 'AAD-AuthPolicies' = @{ AgentBlueprintCreation = 'Collected'; RiskyUsers = 'Failed'; RiskyServicePrincipals = 'Failed' } } `
             -States @{ 'AAD-6.4' = 'NotApplicable' } -Details @{ 'AAD-6.4' = 'Microsoft Graph did not return the setting; not assessed.' }

@@ -921,8 +921,13 @@ function Get-TPAiReadinessReview {
                             $sectionFix.Add([string]$vocab.ShellFixes[$st])
                             if ($st -eq 'Failed') { $readCode = 'ReadFailed' }
                         } elseif ($st -in @('Failed', 'NotRun')) {
+                            # Both name what the read needs; only a read that ran
+                            # and stopped is ReadFailed. A section the collector
+                            # left NotRun never ran (its closed reasons are
+                            # Get-TPSectionNotRunReasonCode), so it carries no
+                            # per-account code: it is "Not read in this run".
                             $sectionFix.Add([string]$(if ($vocab.SectionFixes.Contains($r)) { $vocab.SectionFixes[$r] } else { $vocab.ReadFixes[$rk] }))
-                            $readCode = 'ReadFailed'
+                            if ($st -eq 'Failed') { $readCode = 'ReadFailed' }
                         } elseif ($st -eq 'Truncated' -and -not $readCode) { $readCode = 'ReadTruncated' }
                     }
                 }
