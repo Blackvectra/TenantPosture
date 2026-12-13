@@ -352,6 +352,98 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
         }
     }
 
+    Context 'Every "requires MFA" caller reads the rule (AAD-2.1, the CA view, AAD-1.3, PIM)' {
+
+        BeforeAll {
+            function script:StrengthGrant([string] $Requirement, [string[]] $Combos = @()) {
+                $g = (Grant -StrengthId $script:Custom -Requirement $Requirement).Policy.GrantControls
+                $g.AuthStrengthName = 'Frontline sign-in'; $g.AuthStrengthCombinations = $Combos; $g
+            }
+            function script:LegacyBlock {
+                $p = StoredPolicy 'block-legacy' @{ Operator = 'OR'; BuiltInControls = @('block'); CustomControls = @(); TermsOfUse = @() }
+                $p.Conditions.ClientAppTypes = @('exchangeActiveSync', 'other'); $p
+            }
+            function script:AdminPolicy([hashtable] $GrantControls) {
+                $p = StoredPolicy 'admins' $GrantControls
+                $p.Conditions.Users.IncludeUsers = @(); $p.Conditions.Users.IncludeRoles = @('62e90394-69f5-4237-9190-012177145e10'); $p
+            }
+            function script:Judge([object[]] $Policies, [string] $Function, [string] $Id) {
+                Clear-TPState
+                Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @($Policies) })
+                Set-RegisteredMembers
+                & $script:Mod { param($fn) & $fn 3>$null | Out-Null } $Function
+                @(Get-TPFindings | Where-Object ControlId -eq $Id)[0]
+            }
+            function script:ViewRow([object[]] $Policies, [string] $TemplateId) {
+                Clear-TPState
+                Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @($Policies) })
+                Set-RegisteredMembers
+                $v = & $script:Mod { Get-TPConditionalAccessView }
+                @($v.Baseline | Where-Object { $_.Id -eq $TemplateId })[0]
+            }
+            function script:ContextMfa([hashtable] $GrantControls) {
+                $p = StoredPolicy 'step-up' $GrantControls
+                $p.Conditions.Applications = @{ Include = @(); Exclude = @(); UserActions = @(); AuthenticationContext = @('c1') }
+                Clear-TPState
+                Set-TPRawData -Key 'AAD-CAPolicies' -Data (Bag @{ Policies = @($p); SectionStatus = @{ PolicyCompleteness = 'Collected' } })
+                & $script:Mod { Get-TPPIMAuthContextMfa -ClaimValue 'c1' }
+            }
+        }
+
+        It 'AAD-2.1: a strength that does not grant the MFA claim covers neither MFA track' {
+            $f = Judge @((LegacyBlock), (StoredPolicy 'everyone' (StrengthGrant 'none'))) 'Test-TPControlAADCA' 'AAD-2.1'
+            $f.State | Should -Be 'Partial' -Because "only the legacy block is covered (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match 'Missing track\(s\): mfa-all-users, mfa-admin-roles'
+        }
+        It 'AAD-2.1: tracks that hang on an unread strength are named, never credited; with one missing the Gap stands' {
+            $f = Judge @(StoredPolicy 'everyone' (StrengthGrant '')) 'Test-TPControlAADCA' 'AAD-2.1'
+            $f.State | Should -Be 'Gap' -Because "no track is established, and the legacy block is missing (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match 'Missing track\(s\): block-legacy-auth\.'
+            $f.Detail | Should -Match "Not assessed: whether mfa-all-users and mfa-admin-roles are covered, which hangs on whether 'everyone'"
+        }
+        It 'AAD-2.1: when the unread tracks could complete coverage, it is not assessed' {
+            # An approved set this fixture enforces, so only the unread tracks are open
+            # (TP.ComponentVerdicts.Tests.ps1 pins a known shortfall in the set).
+            Mock -ModuleName TenantPosture Get-TPStandards { [ordered]@{ DmarcReportingAddresses = @(); CommonAttachmentFileTypes = @(); PriorityUsers = @(); RequiredConditionalAccessTemplates = @('block-legacy-auth') } }
+            $f = Judge @((LegacyBlock), (StoredPolicy 'everyone' (StrengthGrant ''))) 'Test-TPControlAADCA' 'AAD-2.1'
+            $f.State | Should -Be 'NotApplicable' -Because "got: $($f.State): $($f.Detail)"
+            $f.Detail | Should -Match 'Verified: Coverage tracks satisfied: block-legacy-auth\.'
+            $f.Detail | Should -Match 'requirementsSatisfied'
+        }
+        It 'the CA view: a non-MFA strength does not enforce "MFA for all users"; an unread one is NotRead, naming the policy' {
+            (ViewRow @(StoredPolicy 'everyone' (StrengthGrant 'none')) 'mfa-all-users').Status | Should -Be 'Missing'
+            $row = ViewRow @(StoredPolicy 'everyone' (StrengthGrant '')) 'mfa-all-users'
+            $row.Status | Should -Be 'NotRead'
+            $row.Note | Should -Match "^Whether 'everyone' \(authentication strength 'Frontline sign-in'\) requires MFA"
+            (ViewRow @(StoredPolicy 'everyone' (StrengthGrant 'mfa')) 'mfa-all-users').Status | Should -Be 'Enforced'
+        }
+        It 'AAD-1.3: a single-factor strength for administrators is not "MFA that is not phishing-resistant" (Gap, not Partial)' {
+            $f = Judge @(AdminPolicy (StrengthGrant 'none' @('password', 'sms'))) 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3'
+            $f.State | Should -Be 'Gap' -Because "password or SMS sign-in alone is not MFA (got: $($f.State): $($f.Detail))"
+            $f = Judge @(AdminPolicy (StrengthGrant 'mfa' @('password,sms'))) 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3'
+            $f.State | Should -Be 'Partial' -Because 'an MFA strength that is not phishing-resistant is still the Partial'
+        }
+        It 'AAD-1.3: an administrator policy whose strength requirement was not returned is named in the Gap' {
+            $f = Judge @(AdminPolicy (StrengthGrant '' @('password,sms'))) 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3'
+            $f.State | Should -Be 'Gap' -Because "got: $($f.State): $($f.Detail)"
+            $f.Detail | Should -Match "Not assessed: whether 'admins' \(authentication strength 'Frontline sign-in'\) requires MFA"
+        }
+        It 'PIM authentication context (AAD-3.3): a non-MFA strength is no MFA, an unread one is not assessed' {
+            (ContextMfa (StrengthGrant 'mfa')).State | Should -Be 'Mfa'
+            (ContextMfa (StrengthGrant 'none')).State | Should -Be 'NoMfa'
+            $r = ContextMfa (StrengthGrant '')
+            $r.State | Should -Be 'Unknown'
+            $r.Why | Should -Match "authentication context 'c1', whether 'step-up'"
+        }
+        It 'no caller keeps a private "MFA or any strength" reading for the MFA question' {
+            foreach ($rel in @('Evaluators/Test-TPControlAADCA.ps1', 'Lib/Get-TPConditionalAccessView.ps1')) {
+                Get-Content -LiteralPath (Join-Path $script:Root $rel) -Raw | Should -Not -Match "-Any @\('mfa',\s*'authStrength'\)" -Because "$rel asks whether MFA is required"
+            }
+            $aad = Get-Content -LiteralPath (Join-Path $script:Root 'Evaluators/Test-TPControl-AAD.ps1') -Raw
+            $aad | Should -Not -Match "-Any @\('mfa',\s*'authStrength'\)\)" -Because 'AAD-1.3 and the PIM context check read the rule; AAD-1.4/1.5 ask whether the grant responds to risk'
+        }
+    }
+
     Context 'What If reads the same rule' {
 
         It 'a strength that does not grant the MFA claim does not require MFA; one that does, does' {
