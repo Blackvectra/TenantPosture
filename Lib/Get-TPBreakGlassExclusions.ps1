@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPBreakGlassExclusions.ps1  (v4.6.3)
 # TenantPosture

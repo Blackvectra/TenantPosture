@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControl-Inventory.ps1  (v4.5.5)
 # Named/per-object inventory evaluators — these produce findings with

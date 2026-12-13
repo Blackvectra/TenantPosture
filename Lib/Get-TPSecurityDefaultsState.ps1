@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPSecurityDefaultsState.ps1
 # TenantPosture

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
     TP.AssessmentPhases.Tests.ps1
     Purpose: Invoke-TPAssessment.ps1 runs an assessment as four phase functions

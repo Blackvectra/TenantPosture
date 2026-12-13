@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPAssessment.ps1
 # Entry point for TenantPosture (version read from module manifest at runtime)
@@ -2264,8 +2264,8 @@ if (-not $FromResults) {
 # ── Module prerequisite check ─────────────────────────────────────────────────
 # ExchangeOnlineManagement 3.7.2 added -DisableWAM, the supported way around
 # the WAM broker crash the old 3.2.0 pin worked around. The floor and ceiling
-# follow the PowerShell in use (Get-TPExoModuleFloor: 3.10.0+ on 7.6, 3.7.2
-# to 3.9.x on 7.4/7.5) so the preflight, the installer and Get-TPModuleHealth
+# follow the PowerShell in use (Get-TPExoModuleFloor: 3.10.0+ on 7.6, the
+# tool's floor; anything older is unsupported) so the preflight, the installer and Get-TPModuleHealth
 # agree; a version outside that range fails inside the module at connect time.
 # PowerShell's own support lifecycle (Get-TPPowerShellSupportStatus, dates from
 # Config/powershell-lifecycle.json): a warning, never a stop.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlEXO.ps1  (v4.5.6)
 # Evaluates Exchange Online security controls.

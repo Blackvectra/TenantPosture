@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADUsers.ps1  (v4.5.5)
 # Collects users and their MFA registration state, and how each user's

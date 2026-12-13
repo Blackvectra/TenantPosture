@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # ConvertTo-TPManualReviewAnswerPsd1.ps1
 # Dependencies: ConvertTo-TPSSPPsd1String (Lib/ConvertTo-TPSSPAnswerPsd1.ps1).

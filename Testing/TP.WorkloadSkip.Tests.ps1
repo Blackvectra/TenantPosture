@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.WorkloadSkip.Tests.ps1
 # TenantPosture
@@ -54,15 +54,20 @@ Describe 'Purview by default, -DisableWAM, and honest -Skip flags' {
             $f = Get-TPExoModuleFloor -PSVersion ([version]'7.6.6') -PSHomePath 'C:\Program Files\PowerShell\7'
             $f.Min | Should -Be '3.10.0'; $f.Max | Should -BeNullOrEmpty; $f.Supported | Should -BeTrue; $f.StoreBuild | Should -BeFalse
         }
-        It 'PowerShell 7.4 and 7.5 take 3.7.2 to 3.9.x' {
-            foreach ($v in '7.4.6', '7.5.2') {
+        It 'a PowerShell below the tool''s 7.6 floor is not supported, whatever Exchange module it could run, and is told to upgrade' {
+            # 7.4 and 7.5 could run ExchangeOnlineManagement 3.7.2 to 3.9.x, but
+            # the tool requires 7.6 (both lines ended support on 2026-11-10).
+            foreach ($v in '7.2.24', '7.4.6', '7.5.2') {
                 $f = Get-TPExoModuleFloor -PSVersion ([version]$v) -PSHomePath 'C:\Program Files\PowerShell\7'
-                $f.Min | Should -Be '3.7.2'; $f.Max | Should -Be '3.9.99'; $f.Supported | Should -BeTrue
+                $f.Supported | Should -BeFalse -Because $v
+                $f.Reason | Should -Match 'needs PowerShell 7\.6 or later' -Because $v
+                $f.Reason | Should -Match 'upgrade PowerShell' -Because $v
             }
         }
-        It 'PowerShell 7.2 cannot run the floor at all and says to upgrade PowerShell' {
-            $f = Get-TPExoModuleFloor -PSVersion ([version]'7.2.24') -PSHomePath 'C:\Program Files\PowerShell\7'
-            $f.Supported | Should -BeFalse; $f.Reason | Should -Match 'upgrade PowerShell'
+        It 'its supported threshold is the manifest''s PowerShellVersion' {
+            $floor = [version](Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psd1')).PowerShellVersion
+            (Get-TPExoModuleFloor -PSVersion ([version]('{0}.{1}.0' -f $floor.Major, $floor.Minor)) -PSHomePath 'C:\x').Supported | Should -BeTrue
+            (Get-TPExoModuleFloor -PSVersion ([version]('{0}.{1}.99' -f $floor.Major, ($floor.Minor - 1))) -PSHomePath 'C:\x').Supported | Should -BeFalse
         }
         It 'recognizes the Microsoft Store build by its WindowsApps home' {
             (Get-TPExoModuleFloor -PSVersion ([version]'7.6.6') -PSHomePath 'C:\Program Files\WindowsApps\Microsoft.PowerShell_7.6.6.0_x64__8wekyb3d8bbwe').StoreBuild | Should -BeTrue
@@ -92,7 +97,8 @@ Describe 'Purview by default, -DisableWAM, and honest -Skip flags' {
             $script:Install | Should -Match "Install-PSResource -Name \`$name -Version \`$range"
             $helper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Get-TPModuleInstallScope.ps1') -Raw
             $helper | Should -Match "\[version\]'7\.6\.0'"
-            $helper | Should -Match "\[version\]'7\.4\.0'"
+            # One threshold: the 7.4/7.5 branch went with the 7.6 floor.
+            $helper | Should -Not -Match "\[version\]'7\.4\.0'"
         }
     }
 

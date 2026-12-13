@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlDefender.ps1  (v4.5.5)
 # Evaluates Defender for Office 365 controls.

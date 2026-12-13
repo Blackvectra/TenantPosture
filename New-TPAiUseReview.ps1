@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Deprecated: forwards to New-TPAiReadinessReview.ps1, which writes the AI

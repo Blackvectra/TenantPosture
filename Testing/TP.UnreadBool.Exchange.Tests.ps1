@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.UnreadBool.Exchange.Tests.ps1
 # TenantPosture

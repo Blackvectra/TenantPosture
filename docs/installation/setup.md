@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- PowerShell 7.x (`pwsh`)
+- PowerShell 7.6 or later (`pwsh`; the module's floor)
 - Windows 10/11 or Windows Server 2019+
 - Internet access to Microsoft 365 APIs
 - Admin account with permissions listed in [permissions.md](../prerequisites/permissions.md)

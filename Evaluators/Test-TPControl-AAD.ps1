@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 
 # Safe property accessor — prevents throw on null nested object access
 

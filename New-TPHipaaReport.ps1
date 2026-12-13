@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Build the client-facing HIPAA Security Rule report (HTML and PDF) from a

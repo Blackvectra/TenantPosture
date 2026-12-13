@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPCAChecklist.ps1
 # Dependencies: Get-TPObjectField, Get-TPNestedProperty, Test-TPLicenseRequirementMet,

@@ -7,7 +7,7 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 [![CI](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/ci.yml)
 [![Secret Scan](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/Blackvectra/TenantPosture/actions/workflows/secret-scan.yml)
 [![Release](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml/badge.svg)](https://github.com/Blackvectra/TenantPosture/actions/workflows/release.yml)
-[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.4%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
+[![PowerShell 7](https://img.shields.io/badge/PowerShell-7.6%2B-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
 [![Controls](https://img.shields.io/badge/controls-256-0c7d8c)](Config/controls.json)
 
 [![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF_Best_Practices-Passing_(self--assessed)-blue)](docs/OPENSSF-BEST-PRACTICES.md)
@@ -25,7 +25,16 @@ GitHub: [Blackvectra/TenantPosture](https://github.com/Blackvectra/TenantPosture
 
 Connects to a Microsoft 365 tenant via delegated auth (or GDAP for MSP batch runs), collects raw configuration data across all M365 services, evaluates **256 security controls with license-aware scoring**, and produces client-ready HTML and Markdown reports with citations into six frameworks (CIS M365, CISA SCuBA, NIST 800-53r5, CMMC 2.0, ISO 27001, MITRE ATT&CK) plus CIS Controls v8.1, and a mapping to the ASD Essential Eight that names the requirements a control partly evidences and never states a maturity level ([mapping](docs/TP-ESSENTIAL-EIGHT.md)).
 
-**Zero writes to tenant. Read-only by design.**
+**An assessment run makes zero writes to the tenant. Read-only by design.** The few opt-in tools that do write (onboarding and the separate remediation script) live outside the assessment module; see [What writes, and what never does](#what-writes-and-what-never-does).
+
+```mermaid
+flowchart LR
+    A["Sign-in<br/>delegated · GDAP · app-only cert · managed identity"] --> C["Collectors<br/>GET-only Graph and Azure, read-only Exchange cmdlets, DNS"]
+    C -->|raw data, in memory| E["Evaluators<br/>controls.json, license-aware"]
+    E -->|findings| P["Publishers<br/>HTML · Markdown · XLSX · JSON"]
+    P --> O[("output/<br/>results JSON + reports")]
+    O -.->|offline, connects to nothing| V["Drift · fleet dashboard · proof of fix<br/>report viewer · MCP server"]
+```
 
 Four assessment entry points, and standalone offline tools that connect to nothing:
 
@@ -45,6 +54,20 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 | `Invoke-TPAIAnalysis.ps1` | **Offline, optional, off by default.** AI commentary on a saved `-results.json` with the operator's own Anthropic API key (ADR 0002): developer and performance commentary from run evidence, and with `-IncludeTenantData` tenant and framework commentary from control states and an explanation of the AI readiness review's Copilot deployment gate (the gate is the tool's outcome, never the model's). Sends an allowlisted extract with no tenant or user identifiers and no free text, writes the exact request as a manifest first, is a dry run without `-Send`, and never changes a finding, score or report. `-Category ledger` reads the run ledger instead of a results file: one Tier D request per collector, with its fingerprints, run summaries and the tracked source of the collector functions they name, and each validated proposal (a likely cause from a closed list, a hypothesis and a next check, never code) is recorded in the ledger as `Proposed` for you to accept or reject. See [`docs/TP-AI-COMMENTARY.md`](docs/TP-AI-COMMENTARY.md) |
 | `Invoke-TPRunLedger.ps1` | **Offline, internal.** The run ledger: reads the run logs (`run-*.jsonl`) into one ledger file outside the repository and lists the problems runs keep meeting, each as a fingerprint that counts the runs that showed it and the clean runs since. `-Action Promote` writes issue text for one to a file for you to review and post; nothing is filed automatically. `-Action Accept` and `-Action Reject` decide an AI proposal from `Invoke-TPAIAnalysis.ps1 -Category ledger`, and `List` shows each proposal's cause and state and whether a promoted fingerprint was seen again. Holds no tenant data. See [`DEPLOYMENT.md`](DEPLOYMENT.md) "The run ledger" |
 | `Compare-TPTenantBaseline.ps1` | **Offline, internal.** Compares two tenants (a prospect and an existing client, say) against the NRG Security Baseline from two `-results.json` files. Any tier; only controls required at both are compared. Markdown, HTML and CSV; `-Anonymize` labels the tenants A and B. See [`docs/TP-TENANT-COMPARISON.md`](docs/TP-TENANT-COMPARISON.md) |
+
+### What writes, and what never does
+
+The read-only rule covers the assessment: the module, its collectors, evaluators and publishers. A handful of tools outside that load do write, each only when an operator runs it on purpose.
+
+| Component | Writes to a tenant? | What it writes |
+|---|---|---|
+| `Invoke-TPAssessment.ps1`, `Invoke-TPBatchAssessment.ps1`, sign-in triage, Email-IR | **No** | Graph calls are GET only, with one documented exception: the Conditional Access What If call, an evaluation that changes nothing. Azure Resource Manager and Defender for Endpoint API calls are GET only. Exchange and Purview sessions load only read cmdlets (`-CommandName`, `Lib/Get-TPExoSessionCommand.ps1`). Output goes to local files. |
+| Offline tools (`New-TP*.ps1`, `Compare-TPTenantBaseline.ps1`), `Start-TPViewer.ps1` (the report viewer), `Start-TPMcpServer.ps1` | **No**, they connect to nothing | They read saved results files. The MCP server pseudonymizes identities by default and serves no incident-response output. |
+| `Sync-TPClientRegistry.ps1` | **No** | Reads GDAP relationships; writes only the local `clients.json` (with `-WhatIf` and a `.bak`). |
+| `Register-TPTenant.ps1` (and the deprecated `Invoke-TPAssessment.ps1 -RegisterApp`, which forwards to it), `Onboard/Register-TPTenantApp.ps1` | **Yes, once per tenant** | Creates the read-only app registration and certificate for app-only runs; grants consent only with `-GrantConsent`. |
+| `Onboard/Grant-TPManagedIdentityAccess.ps1` | **Yes, once per tenant** | Grants a managed identity the read permissions and Global Reader; `-WhatIf` supported. |
+| `Grant-TPGraphConsent.ps1` | No API writes itself | An administrator grants the read scopes in Microsoft's consent prompt. |
+| `Apply-TPBaseline.ps1` + `Apply/` | **Yes, by design** | Applies selected remediations from a results file. `-WhatIf` / `-Confirm` (ConfirmImpact High), a tenant-ID pin against the results file, a re-read before each change, and a JSON-lines rollback log. It is not part of the assessment and is never called by it. |
 
 ---
 
@@ -72,17 +95,18 @@ This installs or updates the required PowerShell modules, choosing the ExchangeO
 
 ### Prerequisites
 
-PowerShell 7.4 or later. The module refuses to import on an earlier version, because the Exchange Online module it needs does not run there. Microsoft's support for 7.4 and 7.5 ended on 2026-11-10, so the tool warns on them; 7.6 is the supported line.
+PowerShell 7.6 or later. The module refuses to import on an earlier version: Microsoft's support for 7.4 and 7.5 ended on 2026-11-10, and on 7.6 the Exchange Online module must be 3.10.0 or later (`Get-TPExoModuleFloor`).
 
 ```powershell
 # Install required modules. Versions match the manifest's ranges —
 # Graph.Authentication [2.20.0, <3.0) and ExchangeOnlineManagement [3.7.2, <4.0);
 # major-version bumps are adopted deliberately, never by surprise.
-# ExchangeOnlineManagement: on PowerShell 7.4/7.5 install 3.7.2 to 3.9.x; on 7.6 or later install 3.10.0 or later
-# (Microsoft's support table). Use the MSI build of PowerShell, not the Microsoft Store one.
+# The tool requires PowerShell 7.6 or later (TenantPosture.psd1 PowerShellVersion; every file says
+# #Requires -Version 7.6), and on 7.6 ExchangeOnlineManagement must be 3.10.0 or later (Microsoft's
+# support table). Use the MSI build of PowerShell, not the Microsoft Store one.
 # (Install-TPPrerequisites.ps1 picks the newest your PowerShell supports).
 Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.20.0,2.99.99]' -TrustRepository
-Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -TrustRepository   # 7.6+; use '[3.7.2,3.9.99]' on 7.4/7.5
+Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -TrustRepository
 Install-PSResource -Name MicrosoftTeams                 -TrustRepository   # optional — Teams collector
 Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -TrustRepository   # optional — SPO-2.x/3.x tenant controls
 Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository        # tests only
@@ -698,7 +722,7 @@ The assessment can run inside each client's own Azure subscription, on no operat
 
 What runs where:
 
-- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.4 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
+- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.6 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
 - `Onboard/Grant-TPManagedIdentityAccess.ps1` is run once per tenant by an administrator. It grants the identity the Microsoft Graph application permissions in `Lib/Get-TPAppPermissionList.ps1` (the same list `Register-TPTenant.ps1` requests, all read-only), `Exchange.ManageAsApp`, the WindowsDefenderATP application permission `Machine.Read.All` (from `Get-TPAppResourcePermissionList`; the role is read from the WindowsDefenderATP service principal only when Microsoft's first-party tenant owns it, and is otherwise reported as not found), and the Global Reader role. It grants only to a service principal of type ManagedIdentity, grants only what is missing, and supports `-WhatIf`. It writes role assignments and nothing else.
 
 Like the certificate app, a managed-identity run is app-only, so Purview, the SharePoint Online Management Shell and Power Platform are not assessed. Teams is not assessed either: this tool does not yet sign in to Teams as a managed identity. Those controls are listed as not assessed, never passed. The XLSX matrix and PDF need Python, which the sandbox does not have, so a run writes the results JSON, HTML and Markdown.
@@ -706,7 +730,7 @@ Like the certificate app, a managed-identity run is app-only, so Purview, the Sh
 Setup for one tenant, all in that tenant's own Azure subscription:
 
 1. Create a resource group and an Automation account. Under **Identity**, turn on the system-assigned identity and copy its Object (principal) ID.
-2. Create a PowerShell 7.4 runtime environment. Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.7.2 or later) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
+2. Create a PowerShell 7.6 runtime environment (the module requires 7.6; Azure Automation has offered it since July 2026). Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.10.0 or later, which PowerShell 7.6 needs) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
 3. Grant the identity its read access, signed in as an administrator who can assign app roles and directory roles (for example Privileged Role Administrator):
 
    ```powershell
@@ -717,7 +741,7 @@ Setup for one tenant, all in that tenant's own Azure subscription:
 
 4. Optional, for the Microsoft Sentinel and Azure Monitor reads: an Owner or User Access Administrator assigns the identity the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the subscriptions to read (`docs/prerequisites/permissions.md`). `Grant-TPManagedIdentityAccess.ps1` assigns no Azure role.
 5. Optional, to keep the results: create a storage account with public blob access off and shared-key access off, and a private container (default name `tenantposture`). Give the identity **Storage Blob Data Contributor** on that container alone.
-6. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.4 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
+6. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.6 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
 7. Start it once and read the job output: `ExitCode`, `Minutes`, `PeakMemoryMB`. A job near 400 MB, or one Azure stops for memory, means the sandbox is too small for that tenant.
 8. Link a monthly schedule, and set a budget alert on the subscription. Azure Automation includes 500 job minutes per subscription per month at no charge; check current Azure pricing for storage.
 
@@ -924,7 +948,7 @@ The first writes Markdown, HTML and, when Python reportlab is installed, a filla
 
 This tool is hardened against the threats it assesses. Every production file has:
 
-- `#Requires -Version 7.0` — blocks PS 5.1 MSHTML injection (CVE-2025-54100)
+- `#Requires -Version 7.6` — the module's PowerShell floor; blocks PS 5.1 MSHTML injection (CVE-2025-54100) and every PowerShell release Microsoft no longer supports
 - `Set-StrictMode -Version Latest` — catches uninitialized variables at runtime
 - `$ErrorActionPreference = 'Stop'` — no silent error swallowing
 - `-LiteralPath` on all file operations — no wildcard expansion (OWASP A01)
@@ -1017,7 +1041,7 @@ The framework-accuracy suite validates every SCuBA citation against the bundled 
 
 ## Security scanning (OSS Scanner)
 
-`.oss-scanner/` holds the enrollment for Anthropic's [OSS Scanner](https://red.anthropic.com/oss-scanner/): a `Dockerfile` that installs PowerShell 7.5, Pester, PSScriptAnalyzer and openpyxl, imports the module and runs the full test suite with no network, and a `threat_model.md` that tells the scanner where untrusted input enters (tenant data rendered into reports, DNS answers, replayed files, the local web GUI) and how to rate what it finds. `project.yaml` is the record submitted to the scanner's repository. The Dockerfile doubles as a reproducible test environment:
+`.oss-scanner/` holds the enrollment for Anthropic's [OSS Scanner](https://red.anthropic.com/oss-scanner/): a `Dockerfile` that starts from the .NET 10 SDK image (PowerShell 7.6) and installs Pester, PSScriptAnalyzer and openpyxl, imports the module and runs the full test suite with no network, and a `threat_model.md` that tells the scanner where untrusted input enters (tenant data rendered into reports, DNS answers, replayed files, the local web GUI) and how to rate what it finds. `project.yaml` is the record submitted to the scanner's repository. The Dockerfile doubles as a reproducible test environment:
 
 ```powershell
 docker build -f .oss-scanner/Dockerfile -t tenantposture .

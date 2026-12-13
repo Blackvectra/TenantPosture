@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPAssessmentHTML.ps1  (v4.5.5)
 # Premium client-deliverable HTML report. Self-contained, print-to-PDF ready.

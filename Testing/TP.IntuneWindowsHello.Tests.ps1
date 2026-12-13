@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.IntuneWindowsHello.Tests.ps1
 # Pins INT-4.2 (Windows Hello for Business Deployed) to the policies that set Use Windows

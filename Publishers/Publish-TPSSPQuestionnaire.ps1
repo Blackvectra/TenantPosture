@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Publish-TPSSPQuestionnaire.ps1
 # Dependencies: Get-TPSSPQuestionnaireItems, python3/python + reportlab

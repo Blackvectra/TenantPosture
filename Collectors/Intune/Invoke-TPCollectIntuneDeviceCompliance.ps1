@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectIntuneDeviceCompliance.ps1
 # Collects Intune device compliance, configuration, update rings, WHfB, enrollment

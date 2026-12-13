@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Generates a CycloneDX 1.5 SBOM for TenantPosture.

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.5.0' }
 #
 # TP.SectionHonesty.Tests.ps1

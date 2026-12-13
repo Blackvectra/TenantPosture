@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPControlAutomationAudit.ps1
 # Dependencies: Get-TPControlDefinitions (control list); the evaluator functions

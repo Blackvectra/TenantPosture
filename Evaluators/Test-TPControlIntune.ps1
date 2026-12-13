@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlIntune.ps1
 # Evaluates Intune controls. Reads from the three split raw-data keys produced by

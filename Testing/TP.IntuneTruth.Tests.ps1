@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.IntuneTruth.Tests.ps1
 # Pins the Intune verdicts to what each Graph object means, driving the REAL

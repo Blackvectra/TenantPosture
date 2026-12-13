@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
     TP.ModeScripts.Tests.ps1
     Purpose: -Web, -RegisterApp and -DistributionListsOnly moved out of Invoke-TPAssessment.ps1 into

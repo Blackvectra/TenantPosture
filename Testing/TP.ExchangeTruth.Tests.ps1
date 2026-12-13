@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.ExchangeTruth.Tests.ps1
 # Pins the Exchange, Defender-for-Office and identity-inventory verdicts to

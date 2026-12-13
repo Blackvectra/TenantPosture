@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Test-TPControlSharePoint.ps1
 # Evaluates SharePoint Online controls. Reads: Get-TPRawData -Key 'SharePoint'

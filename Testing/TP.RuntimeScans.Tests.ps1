@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.RuntimeScans.Tests.ps1
 # TenantPosture

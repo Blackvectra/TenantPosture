@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADInventory.ps1  (v4.5.5)
 # Collects per-object inventory data for named findings:

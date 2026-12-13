@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # TP.LicenseServicePlans.Tests.ps1
 # TenantPosture

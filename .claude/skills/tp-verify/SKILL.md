@@ -90,7 +90,7 @@ not the commit. Say so in the report.
 Stop a stage, and report it **blocked** (never passed), when its prerequisite is
 missing.
 
-- **PowerShell 7.4+** (`pwsh -v`) and **python3** (the Markdown check, and the
+- **PowerShell 7.6+** (`pwsh -v`; the manifest's floor) and **python3** (the Markdown check, and the
   Python-dependent tests).
 - **Pinned modules.** Compare each with `tools/pinned-modules.psd1`:
   `Get-Module -ListAvailable Pester, PSScriptAnalyzer, InjectionHunter, Pode`.

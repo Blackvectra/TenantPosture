@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectPurview.ps1
 # Collects Purview audit retention, DLP policy state, and retention configuration.
