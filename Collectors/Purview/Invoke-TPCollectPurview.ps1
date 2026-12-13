@@ -411,9 +411,14 @@ function Invoke-TPCollectPurview {
         & $scc 'LabelPolicies' 'Get-LabelPolicy' {
             param($rows)
             $result.Data.LabelPolicies = @($rows | Where-Object { $_ } | ForEach-Object {
+                # The labels the policy publishes; $null when it did not
+                # return Labels, which is "not read", never "publishes none"
+                # (Get-TPLabelPolicyPublishing counts only a policy listing one).
+                $lbl = $null
+                if ((Test-TPFieldPresent -Item $_ -Key 'Labels') -and $null -ne $_.Labels) { $lbl = @(@($_.Labels) | Where-Object { $null -ne $_ }) }
                 @{
                     Name   = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
-                    Labels = @(Get-TPObjectField -Item $_ -Key 'Labels' -Default @())
+                    Labels = $lbl
                 }
             })
         }

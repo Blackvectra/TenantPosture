@@ -123,7 +123,8 @@ function Test-TPControlAICopilotSensitivityLabels {
 
     # Labels and their publishing policies come from the Purview collector's sections. A label
     # no policy publishes cannot be applied by users, so it is counted only when a label policy
-    # exists (the rule PVW-1.4 and PVW-4.3 use). Not read is not assessed, never "no labels".
+    # lists one (Get-TPLabelPolicyPublishing, the rule PVW-1.4 and PVW-4.3 use). Not read is not
+    # assessed, never "no labels".
     if (-not (Test-TPCopilotPurviewSection 'SensitivityLabels')) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "$licensedPhrase, but sensitivity labels were not collected (the Purview SensitivityLabels section did not run); not assessed."
@@ -138,7 +139,14 @@ function Test-TPControlAICopilotSensitivityLabels {
                 -Detail "$labelCount sensitivity label(s) are defined, but label publishing policies were not collected, so whether users (and Copilot's label handling) can use them was not assessed."
             return
         }
-        $published = @(@(Get-TPObjectField -Item $pvwData -Key 'LabelPolicies' -Default @()) | Where-Object { $null -ne $_ }).Count -gt 0
+        # A label policy counts only when it publishes a label (Get-TPLabelPolicyPublishing, as PVW-1.4 and PVW-4.3).
+        $pub = Get-TPLabelPolicyPublishing -Policies @(Get-TPObjectField -Item $pvwData -Key 'LabelPolicies' -Default @())
+        if ($pub.Publishing.Count -eq 0 -and $pub.Unread.Count -gt 0) {
+            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+                -Detail "$labelCount sensitivity label(s) are defined, but $($pub.Unread.Count) label policy(ies) did not return the labels they publish, so whether users (and Copilot's label handling) can use them was not assessed."
+            return
+        }
+        $published = $pub.Publishing.Count -gt 0
     }
     $labelsEnabled  = ($labelCount -gt 0)
     $autoLabel      = [bool]($d.AutoLabelPoliciesEnabled ?? $false)
@@ -158,7 +166,7 @@ function Test-TPControlAICopilotSensitivityLabels {
     if ($labelsEnabled -and $published -eq $false) {
         Add-TPFinding -ControlId $cid -State $(if ($autoLabel -and $autoRead -eq $true) { 'Partial' } else { 'Gap' }) `
             -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -CurrentValue "Labels: $labelCount; label policies: none; Auto-label policies: $(if ($autoLabel) { 'enabled' } else { 'disabled' })" `
+            -CurrentValue "Labels: $labelCount; label policies publishing a label: none; Auto-label policies: $(if ($autoLabel) { 'enabled' } else { 'disabled' })" `
             -RequiredValue 'Sensitivity labels published with an auto-labeling policy turned on (Enabled True) in Mode Enable' `
             -Detail "$labelCount sensitivity label(s) are defined but no label policy publishes them, so users cannot apply them$(if ($autoLabel) { '; only the enforcing auto-labeling policy labels content' } else { ' and no auto-labeling policy is enforcing' }). Copilot can surface sensitive content that carries no label." `
             -Remediation $ctrl.Remediation

@@ -668,7 +668,7 @@
         "ItemTitle": "Sensitivity labels are configured",
         "Url": "https://raw.githubusercontent.com/microsoft/zerotrustassessment/main/src/powershell/tests/Test-Assessment.35003.ps1",
         "Relation": "Stricter",
-        "Why": "35003 passes when Get-Label returns at least one label. PPL-3.1's Satisfied requires SensitivityLabelCount > 0 from Get-Label (or from the Graph label list, whose labels are tenant labels Get-Label also returns), so 35003 passes; PPL-3.1 additionally requires an auto-labeling policy in Mode Enable, so 35003 can pass where PPL-3.1 fails."
+        "Why": "35003 passes when Get-Label returns at least one label. PPL-3.1's Satisfied requires at least one label from Get-Label (the Purview SensitivityLabels section), so 35003 passes; PPL-3.1 additionally requires a label policy that publishes a label and an auto-labeling policy turned on in Mode Enable, so 35003 can pass where PPL-3.1 fails."
       }
     ],
     "PVW-3.4": [

@@ -117,7 +117,7 @@ Create DLP policies in Purview > Data loss prevention using Microsoft-provided t
 **License required:** M365 Business Premium or E3+
 
 **Description:**
-At least one sensitivity label policy is published to users.
+At least one sensitivity label policy publishes one or more labels to users. A label policy that lists no label publishes nothing.
 
 **Business risk:**
 Without classification labels, sensitive data cannot be automatically protected or audited.
