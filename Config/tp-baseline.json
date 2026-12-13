@@ -1963,7 +1963,7 @@
         "SharePoint"
       ],
       "EvidenceSource": "Assessment control SPO-1.2 (SharePoint)",
-      "ExpectedState": "CIS 7.2.7: Ensure link sharing is restricted in SharePoint and OneDrive. Checked as: Get-SPOTenant DefaultSharingLinkType is Direct (specific people), with the newer CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope, where set, SpecificPeople; Internal is Partial; a value not read, or newer scopes that disagree, is not assessed.",
+      "ExpectedState": "CIS 7.2.7: Ensure link sharing is restricted in SharePoint and OneDrive. Checked as: Get-SPOTenant DefaultSharingLinkType is Direct (specific people), with the newer CoreDefaultShareLinkScope and OneDriveDefaultShareLinkScope, where set, SpecificPeople; Internal is Partial; newer scopes that differ from DefaultSharingLinkType are judged both ways and not assessed only when the two readings give different verdicts; a value not read is not assessed.",
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

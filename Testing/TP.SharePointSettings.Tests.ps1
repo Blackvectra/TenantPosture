@@ -67,16 +67,50 @@ Describe 'SharePoint settings are read for the control that names them' {
             (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = '' } @{ DefaultSharingLinkType = 'None' }).Detail | Should -Match 'sharing capability was not read'
         }
         # Set-SPOTenant documents CoreDefaultShareLinkScope / OneDriveDefaultShareLinkScope
-        # as replacing DefaultSharingLinkType; how a tenant where they differ reads is not documented.
-        It 'SPO-1.2 judges the newer link scopes only when they agree with DefaultSharingLinkType; a disagreement is not assessed, never credited' {
+        # as replacing DefaultSharingLinkType, and an Uninitialized scope as "not explicitly
+        # set"; how Get-SPOTenant reports a tenant where they differ is not documented. So
+        # the verdict is worked out under both readings: DefaultSharingLinkType alone, and
+        # the newer scope for each workload where one is set (the legacy value where not).
+        It 'SPO-1.2 reports the verdict both readings of the newer link scopes agree on and is not assessed only when they differ, naming both (was: any disagreement not assessed)' {
             $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct'; CoreDefaultShareLinkScope = 'Anyone'; OneDriveDefaultShareLinkScope = 'SpecificPeople' }
-            $f.State  | Should -Be 'NotApplicable'
+            $f.State  | Should -Be 'NotApplicable' -Because 'DefaultSharingLinkType alone passes; the newer settings give SharePoint sites an Anyone link'
             $f.Detail | Should -Match 'CoreDefaultShareLinkScope = Anyone'
+            $f.Detail | Should -Match 'by DefaultSharingLinkType alone [^;]*"Specific people"[^;]*, which meets the control'
+            $f.Detail | Should -Match 'by the newer settings[^.]*"Anyone with the link" on SharePoint sites[^.]*, which does not meet it'
             $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct'; CoreDefaultShareLinkScope = 'SpecificPeople'; OneDriveDefaultShareLinkScope = 'Uninitialized' }
             $f.State        | Should -Be 'Satisfied'
             $f.CurrentValue | Should -Be 'DefaultSharingLinkType = Direct; CoreDefaultShareLinkScope = SpecificPeople'
             (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal'; OneDriveDefaultShareLinkScope = 'Organization' }).State | Should -Be 'Partial'
-            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal'; CoreDefaultShareLinkScope = 'SpecificPeople' }).State | Should -Be 'NotApplicable' -Because 'a stricter newer scope is not credited either: which applies is not known'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal'; CoreDefaultShareLinkScope = 'Anyone' }).State | Should -Be 'NotApplicable' -Because 'Partial by DefaultSharingLinkType alone, a Gap by the newer settings'
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct'; OneDriveDefaultShareLinkScope = 'Organization' }).State | Should -Be 'NotApplicable' -Because 'Satisfied by DefaultSharingLinkType alone, Partial by the newer settings'
+        }
+        It 'SPO-1.2 Internal with SharePoint sites on Specific people is Partial either way: OneDrive keeps the organization link (was: not assessed)' {
+            $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Internal'; CoreDefaultShareLinkScope = 'SpecificPeople' }
+            $f.State        | Should -Be 'Partial' -Because 'Uninitialized or unset, the OneDrive scope keeps DefaultSharingLinkType Internal under the newer reading too'
+            $f.CurrentValue | Should -Be 'DefaultSharingLinkType = Internal; CoreDefaultShareLinkScope = SpecificPeople'
+            $f.Detail       | Should -Match 'People in your organization'
+            $f.Detail       | Should -Match 'the verdict is the same either way'
+            $f.Detail       | Should -Match '"Specific people" on SharePoint sites and "People in your organization" on OneDrive \(no OneDriveDefaultShareLinkScope set, so DefaultSharingLinkType applies\)'
+        }
+        It 'SPO-1.2 None with Anyone links on and SharePoint sites on Anyone is a Gap under either reading (was: not assessed)' {
+            $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = 'externalUserAndGuestSharing' } @{ DefaultSharingLinkType = 'None'; CoreDefaultShareLinkScope = 'Anyone' }
+            $f.State        | Should -Be 'Gap'
+            $f.CurrentValue | Should -Be 'DefaultSharingLinkType = None; CoreDefaultShareLinkScope = Anyone'
+            $f.Detail       | Should -Match 'No default sharing link type is set \(None\)'
+            $f.Detail       | Should -Match 'CoreDefaultShareLinkScope = Anyone'
+            $f.Detail       | Should -Match 'the verdict is the same either way'
+        }
+        It 'SPO-1.2 AnonymousAccess with SharePoint sites on Anyone and OneDrive on Specific people is a Gap under either reading (was: not assessed)' {
+            $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'AnonymousAccess'; CoreDefaultShareLinkScope = 'Anyone'; OneDriveDefaultShareLinkScope = 'SpecificPeople' }
+            $f.State        | Should -Be 'Gap'
+            $f.CurrentValue | Should -Be 'DefaultSharingLinkType = AnonymousAccess; CoreDefaultShareLinkScope = Anyone; OneDriveDefaultShareLinkScope = SpecificPeople'
+            $f.Detail       | Should -Match '"Anyone with the link" on SharePoint sites and "Specific people" on OneDrive'
+        }
+        It 'SPO-1.2 with a newer scope value it does not recognize is not assessed, unless the other settings fail under every reading' {
+            $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'Direct'; CoreDefaultShareLinkScope = 'Teammates' }
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match "CoreDefaultShareLinkScope = 'Teammates' is not a recognized value"
+            (Run 'Test-TPControlSharePoint' 'SPO-1.2' @{} @{ DefaultSharingLinkType = 'AnonymousAccess'; CoreDefaultShareLinkScope = 'Teammates' }).State | Should -Be 'Gap' -Because 'OneDrive keeps the Anyone link under the newer reading, and an Anyone link fails whatever the other workload gets'
         }
         It 'SPO-1.2 does not pass from Anyone links being off: the link type unread is not assessed' {
             $f = Run 'Test-TPControlSharePoint' 'SPO-1.2' @{ SharingCapability = 'externalUserSharingOnly' }
