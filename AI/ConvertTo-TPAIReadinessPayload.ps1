@@ -21,7 +21,7 @@
 Set-StrictMode -Version Latest
 
 $script:TPAIReadinessOutcomes = @('BlockersFound', 'NoBlockersInCheckedControls', 'NotDetermined', 'NotConfigured')
-$script:TPAIGateStates        = @('Approved', 'Proposed', 'Unreadable', 'NotConfigured')
+$script:TPAIGateStates        = @('Approved', 'Supplied', 'Proposed', 'Unreadable', 'NotConfigured')
 $script:TPAIReviewGroups      = @('Observed', 'Verified', 'Attention', 'Attested', 'NotVerified')
 $script:TPAIReviewReasons     = @('Satisfied', 'Shortfall', 'ThirdPartyDeclared', 'Observation', 'NoFinding', 'NotSelected', 'NotEvaluatedThisMode',
                                   'CheckErrored', 'EvidenceConflict', 'LicenseNotHeld', 'NotCollected', 'ManualReview', 'SkippedByOperator',
@@ -106,7 +106,9 @@ function ConvertTo-TPAIReadinessPayload {
         ref            = 'G1'
         outcome        = $outcome
         gateState      = $gateState
-        decidedBy      = 'TenantPosture (Get-TPAiReadinessReview over the approved blocker list in Config/tp-standards.json), not the model'
+        # A supplied list (-BlockerControlIds) has no approval record; say so.
+        decidedBy      = $(if ($gateState -eq 'Supplied') { 'TenantPosture (Get-TPAiReadinessReview over a blocker list supplied for this run, which has no recorded approval), not the model' }
+                           else { 'TenantPosture (Get-TPAiReadinessReview over the approved blocker list in Config/tp-standards.json), not the model' })
         blockers       = @(& $gateRows 'Blockers' $true)
         passed         = @(& $gateRows 'Passed' $false)
         notVerified    = @(& $gateRows 'NotVerified' $true)

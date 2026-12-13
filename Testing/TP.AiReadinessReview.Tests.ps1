@@ -1258,6 +1258,23 @@ Describe 'AI readiness review: section 2, the proposed blockers' {
         (@($s.Content.Items | Where-Object ControlId -eq 'AAD-6.2')[0]).State | Should -Be 'Gap'
         ($s | ConvertTo-Json -Depth 12) | Should -Not -Match $script:Verdict
     }
+    It 'a list supplied with -BlockerControlIds gates this run but is recorded and shown as supplied, never as approved' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full -BlockerControlIds @('AAD-6.2')
+        $m.Readiness.GateState | Should -Be 'Supplied'
+        $m.Readiness.Outcome | Should -Be 'BlockersFound' -Because 'the supplied list is still this run''s gate'
+        $s = & $script:S2 $m
+        $s.Title | Should -Be 'Fix before any rollout (proposed)' -Because 'the title says proposed until an approval is recorded'
+        $s.Content.ListState | Should -Be 'Supplied'
+        $s.Content.Note | Should -Match 'supplied for this run'
+        $s.Content.Note | Should -Not -Match '(?i)\bapproved\b'
+        @($s.Evidence.Declared).Count | Should -Be 0 -Because 'no approval was recorded'
+        @($s.Content.Items | ForEach-Object ControlId) | Should -Be @('AAD-6.2')
+        # An empty supplied list says so; it is not "no list is recorded".
+        $e = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full -BlockerControlIds @()
+        $e.Readiness.GateState | Should -Be 'Supplied'
+        $e.Readiness.Outcome | Should -Be 'NotConfigured'
+        $e.Readiness.Summary | Should -Match 'supplied for this run'
+    }
     It 'with ApprovedBy set the title drops "proposed" and still no verdict word is printed' {
         $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full -StandardsPath $script:Approved
         $s = & $script:S2 $m

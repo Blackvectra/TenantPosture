@@ -975,6 +975,13 @@ Describe 'AI commentary (BYOK)' {
             @($b.Payload.gate.blockers | ForEach-Object { $_.id }) | Should -Contain 'AAD-1.1'
             @($b.Payload.gate.passed) | Should -Contain 'AAD-1.2'
         }
+        It 'a list supplied for this run is restated as supplied, never as an approved list' {
+            $b = ConvertTo-TPAIReadinessPayload -Review (Get-Review @{ BlockerControlIds = @('AAD-1.1', 'AAD-1.2') } -Path $script:RdyOkFile) -Controls $script:Controls
+            $b.Payload.gate.gateState | Should -Be 'Supplied'
+            $b.Payload.gate.decidedBy | Should -Not -Match '(?i)\bapproved\b'
+            $b.Payload.gate.decidedBy | Should -Match 'not the model'
+            $b.Evidence['G1'] | Should -Match 'blocker list Supplied'
+        }
         It 'a recorded pass whose collector failed is not determined, never a pass' {
             $b = ConvertTo-TPAIReadinessPayload -Review (Get-Review @{ BlockerControlIds = @('AAD-1.2') }) -Controls $script:Controls
             $b.Payload.gate.outcome | Should -Be 'NotDetermined'

@@ -723,8 +723,9 @@ function Get-TPAiReadinessReview {
         # The standards file (Config/tp-standards.json by default) whose
         # CopilotReadinessBlockers section 2 lists.
         [AllowEmptyString()] [string] $StandardsPath = '',
-        # Overrides the standards file's list, as an approved list (tests and
-        # the AI commentary's -BlockerControlIds).
+        # A list supplied for this run, in place of the standards file's: it is
+        # this run's gate, recorded as GateState 'Supplied' and shown as
+        # supplied, never as approved (it has no approval record). Tests use it.
         [AllowNull()] [AllowEmptyCollection()] [string[]] $BlockerControlIds
     )
     Set-StrictMode -Version Latest
@@ -983,7 +984,9 @@ function Get-TPAiReadinessReview {
     $listState = [string](Get-TPObjectField -Item $std -Key 'CopilotReadinessBlockersState' -Default 'NotConfigured')
     $approval = Get-TPObjectField -Item $std -Key 'CopilotReadinessBlockersApproval' -Default $null
     if ($PSBoundParameters.ContainsKey('BlockerControlIds') -and $null -ne $BlockerControlIds) {
-        $gateIds = @($BlockerControlIds); $listIds = @($BlockerControlIds); $gateState = 'Approved'; $approval = $null
+        # Supplied, not Approved: an approval is reported only from its record
+        # (Get-TPStandards' CopilotReadinessBlockersApproval), and this list has none.
+        $gateIds = @($BlockerControlIds); $listIds = @($BlockerControlIds); $gateState = 'Supplied'; $approval = $null
     } else {
         $gateIds = @($std.CopilotReadinessBlockers)
         # @() around the if: an if-expression unrolls its array, so one id
@@ -1028,6 +1031,7 @@ function Get-TPAiReadinessReview {
         'NotDetermined'               { [string]::Format([cultureinfo]::InvariantCulture, 'No listed control was recorded as a shortfall, but {0} of the {1} produced no verdict. A missing verdict is never counted as a pass.', ($gate.NotVerified.Count + $gateJudged.Invalid.Count), ($gateTotal + $gateJudged.Invalid.Count)) }
         default                       { switch ($gateState) {
             'Proposed'   { 'The list of controls to fix before any rollout is proposed and has no recorded approval (Config/tp-standards.json, CopilotReadinessBlockers: ApprovedBy and ApprovedDate).' }
+            'Supplied'   { 'The list of controls to fix before any rollout supplied for this run is empty.' }
             'Unreadable' { 'The standards file (Config/tp-standards.json) is missing or could not be read, so no list of controls to fix before any rollout was loaded.' }
             default      { 'No list of controls to fix before any rollout is recorded (Config/tp-standards.json, CopilotReadinessBlockers).' }
         } }
@@ -1281,13 +1285,15 @@ function Get-TPAiReadinessReview {
     # 2: Fix before any rollout.
     $listJudged = & $judgeList $listIds
     $s2Items = @(& $byStanding @($listJudged.Items | ForEach-Object { [ordered]@{ ControlId = $_.ControlId; Title = $_.Title; Severity = $_.Severity; State = $_.State; Standing = $_.Standing; Gap = $_.Gap; Text = $_.Text; Why = $_.Why; Dependencies = $_.Dependencies } }))
-    $s2Approved = ($gateState -eq 'Approved')
+    # Approved only with its approval record; a supplied list is titled proposed.
+    $s2Approved = ($gateState -eq 'Approved' -and $null -ne $approval)
     $s2Title = 'Fix before any rollout' + $(if ($s2Approved) { '' } else { ' (proposed)' })
     $s2Keys = @($s2Items | ForEach-Object { @($_.Dependencies) } | Where-Object { $_ } | Select-Object -Unique)
     $s2Gap = $null
     if ($s2Items.Count -eq 0) { $s2Gap = Get-TPAiReadinessEvidence -Gap NotChecked -Subject 'The controls to fix before any rollout' -Fix 'propose the list in Config/tp-standards.json (CopilotReadinessBlockers) and record its approval' }
     $s2Note = switch ($gateState) {
-        'Approved'   { if ($null -ne $approval) { "The list was approved by $($approval.By) on $($approval.On)." } else { 'The list was supplied for this review.' } }
+        'Approved'   { if ($null -ne $approval) { "The list was approved by $($approval.By) on $($approval.On)." } else { 'The list is marked approved, but no approval record was read, so it is not shown as approved.' } }
+        'Supplied'   { 'This list was supplied for this run in place of Config/tp-standards.json; it has no recorded approval.' }
         'Proposed'   { 'This list is proposed: it has no recorded approval (Config/tp-standards.json, CopilotReadinessBlockers: ApprovedBy and ApprovedDate).' }
         'Unreadable' { 'The standards file (Config/tp-standards.json) is missing or could not be read.' }
         default      { 'No list is recorded (Config/tp-standards.json, CopilotReadinessBlockers).' }

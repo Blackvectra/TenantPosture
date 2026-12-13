@@ -69,7 +69,9 @@ read, with who and when). Appendix B is generated from these lines.
    web search setting, and retention for Copilot interactions. The title reads
    "Fix before any rollout (proposed)" until `ApprovedBy` and `ApprovedDate`
    are recorded, and the evidence line's Declared part names the approval once
-   it is. The page prints no verdict word, before or after approval: the list
+   it is. A list passed to `Get-TPAiReadinessReview -BlockerControlIds` (tests)
+   is that run's list, recorded as `Supplied` and titled proposed: it has no
+   approval record, so the page never calls it approved. The page prints no verdict word, before or after approval: the list
    is evidence, not a safety determination. The basis is Microsoft's guidance
    to verify each protection before assigning Copilot licenses; which
    controls are listed is the practice's standard, and the owner edits the
