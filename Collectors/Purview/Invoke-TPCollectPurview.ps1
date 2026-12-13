@@ -336,12 +336,12 @@ function Invoke-TPCollectPurview {
             # to say why.
             if (-not $cmd.Command -or $cmd.Source -eq 'ExchangeOnline') {
                 $result.Data.SectionStatus[$Section] = 'Failed'
-                $why = if (-not $cmd.Command) { 'is not available' } else { 'resolved only to the Exchange Online session' }
                     # Microsoft exposes each Security & Compliance cmdlet only to accounts holding the role that
                     # grants it, so when the session works (other sections collected) a single absent cmdlet
                     # usually means a missing Purview role, not a tool fault. Stated as a likely cause, not proven.
                 $hint = if (-not $cmd.Command) { ' The session itself works if other Purview sections collected; Microsoft exposes each cmdlet only to accounts holding the role that grants it, so this usually means the signed-in account lacks that Purview role (for example Information Protection or Compliance Administrator). Check with: Get-Command ' + $Cmdlet + ' in the Security & Compliance session.' } else { '' }
-                $result.Data.SectionErrors[$Section] = "$Cmdlet $why in the Security & Compliance session, so $Section was not collected.$hint"
+                $why = if (-not $cmd.Command) { Format-TPMissingCmdletMessage -Name $Cmdlet -Session SecurityCompliance -Section $Section } else { "$Cmdlet resolved only to the Exchange Online session in the Security & Compliance session, so $Section was not collected." }
+                $result.Data.SectionErrors[$Section] = "$why$hint"
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source "Purview-$Section" -Message $result.Data.SectionErrors[$Section]
                 }

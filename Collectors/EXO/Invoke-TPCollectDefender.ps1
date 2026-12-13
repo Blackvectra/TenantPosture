@@ -83,9 +83,9 @@ function Invoke-TPCollectDefender {
                     else { $false })
             }
         } catch {
-            $result.Data['SafeAttachments'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['SafeAttachments'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-SafeAttachments' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-SafeAttachments' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -133,9 +133,9 @@ function Invoke-TPCollectDefender {
                     else { @($slNonDef | Where-Object { (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'EnableSafeLinksForEmail' -Default $null)) -eq $true }).Count })
             }
         } catch {
-            $result.Data['SafeLinks'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['SafeLinks'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-SafeLinks' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-SafeLinks' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -150,9 +150,9 @@ function Invoke-TPCollectDefender {
                 EnableSafeDocs          = Get-TPObjectField -Item $atpO365 -Key 'EnableSafeDocs' -Default $null
             }
         } catch {
-            $result.Data['AtpPolicyForO365'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['AtpPolicyForO365'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-AtpPolicyForO365' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-AtpPolicyForO365' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -208,9 +208,9 @@ function Invoke-TPCollectDefender {
                 })
             }
         } catch {
-            $result.Data['AntiPhishing'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['AntiPhishing'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-AntiPhishing' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-AntiPhishing' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -227,7 +227,7 @@ function Invoke-TPCollectDefender {
         # pinned to Exchange Online like Get-Recipient.
         try {
             $getUserCmd = (Get-TPExoCommand -Name 'Get-User' -Session ExchangeOnline).Command
-            if (-not $getUserCmd) { throw 'Get-User is not available in the Exchange Online session.' }
+            if (-not $getUserCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-User' -Session ExchangeOnline) }
             $vips = @(& $getUserCmd -IsVIP -ResultSize Unlimited -ErrorAction Stop | Where-Object { $null -ne $_ })
             $accounts = @($vips | ForEach-Object {
                 [ordered]@{
@@ -239,17 +239,17 @@ function Invoke-TPCollectDefender {
             $protRead = $false; $protEnabled = $null; $protError = ''
             try {
                 $etsCmd = (Get-TPExoCommand -Name 'Get-EmailTenantSettings' -Session ExchangeOnline).Command
-                if (-not $etsCmd) { throw 'Get-EmailTenantSettings is not available in the Exchange Online session.' }
+                if (-not $etsCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-EmailTenantSettings' -Session ExchangeOnline) }
                 $ets = @(& $etsCmd -ErrorAction Stop | Where-Object { $null -ne $_ }) | Select-Object -First 1
                 $raw = Get-TPObjectField -Item $ets -Key 'EnablePriorityAccountProtection' -Default $null
                 if ($raw -is [bool]) { $protEnabled = $raw; $protRead = $true }
                 elseif ([string]$raw -in @('True', 'False')) { $protEnabled = ([string]$raw -eq 'True'); $protRead = $true }
                 else { $protError = 'EnablePriorityAccountProtection was not returned' }
             } catch {
-                $protError = $_.Exception.Message
+                $protError = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 $nestedFailed.Add('PriorityAccountProtection')
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'Defender-PriorityAccountProtection' -Message $_.Exception.Message
+                    Register-TPException -Source 'Defender-PriorityAccountProtection' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 }
             }
             $result.Data['PriorityAccounts'] = @{
@@ -261,9 +261,9 @@ function Invoke-TPCollectDefender {
                 ProtectionError   = $protError
             }
         } catch {
-            $result.Data['PriorityAccounts'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['PriorityAccounts'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-PriorityAccounts' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-PriorityAccounts' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -277,7 +277,7 @@ function Invoke-TPCollectDefender {
         # Online, where Microsoft documents the cmdlet.
         try {
             $rspCmd = (Get-TPExoCommand -Name 'Get-ReportSubmissionPolicy' -Session ExchangeOnline).Command
-            if (-not $rspCmd) { throw 'Get-ReportSubmissionPolicy is not available in the Exchange Online session.' }
+            if (-not $rspCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-ReportSubmissionPolicy' -Session ExchangeOnline) }
             $rsp = @(& $rspCmd -ErrorAction Stop | Where-Object { $null -ne $_ }) | Select-Object -First 1
             # A switch is True/False (bool, or the string form); anything else is not read ($null).
             $rspBool = { param([string] $k)
@@ -306,9 +306,9 @@ function Invoke-TPCollectDefender {
                 }
             }
         } catch {
-            $result.Data['ReportSubmissionPolicy'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['ReportSubmissionPolicy'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-ReportSubmissionPolicy' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-ReportSubmissionPolicy' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -339,9 +339,9 @@ function Invoke-TPCollectDefender {
             if (Get-Command Get-ATPProtectionPolicyRule -ErrorAction SilentlyContinue) { $atp = @(Get-ATPProtectionPolicyRule -ErrorAction Stop); $atpRead = $true }
             $result.Data['PresetRules'] = @{ Available = $true; EOP = @($eop | ForEach-Object { & $mkPr $_ }); ATP = @($atp | ForEach-Object { & $mkPr $_ }); ATPRead = $atpRead }
         } catch {
-            $result.Data['PresetRules'] = @{ Available = $false; EOP = @(); ATP = @(); ATPRead = $false; Error = $_.Exception.Message }
+            $result.Data['PresetRules'] = @{ Available = $false; EOP = @(); ATP = @(); ATPRead = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-PresetRules' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-PresetRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -356,7 +356,7 @@ function Invoke-TPCollectDefender {
             try { $mfRules = @(Get-MalwareFilterRule -ErrorAction Stop) } catch {
                 $nestedFailed.Add('MalwareFilterRules')
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'Defender-MalwareFilterRules' -Message $_.Exception.Message
+                    Register-TPException -Source 'Defender-MalwareFilterRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 }
             }
 
@@ -394,9 +394,9 @@ function Invoke-TPCollectDefender {
                 AdminAddressRead = $true
             }
         } catch {
-            $result.Data['MalwareFilter'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['MalwareFilter'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-MalwareFilter' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-MalwareFilter' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -410,7 +410,7 @@ function Invoke-TPCollectDefender {
             try { $tpRules = @(Get-TeamsProtectionPolicyRule -ErrorAction Stop) } catch {
                 $nestedFailed.Add('TeamsProtectionRules')
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'Defender-TeamsProtectionRule' -Message $_.Exception.Message
+                    Register-TPException -Source 'Defender-TeamsProtectionRule' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 }
             }
             $strs = { param($o, $k) @(@(Get-TPObjectField -Item $o -Key $k -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
@@ -432,9 +432,9 @@ function Invoke-TPCollectDefender {
                 }) })
             }
         } catch {
-            $result.Data['TeamsProtection'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['TeamsProtection'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-TeamsProtection' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-TeamsProtection' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -473,9 +473,9 @@ function Invoke-TPCollectDefender {
                 $result.Data['AttackSimulations'] = @{ Available = $false; Error = 'Graph proxy unavailable' }
             }
         } catch {
-            $result.Data['AttackSimulations'] = @{ Available = $false; Error = $_.Exception.Message }
+            $result.Data['AttackSimulations'] = @{ Available = $false; Error = (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline) }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Defender-AttackSimulations' -Message $_.Exception.Message
+                Register-TPException -Source 'Defender-AttackSimulations' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -501,10 +501,10 @@ function Invoke-TPCollectDefender {
 
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            Register-TPException -Source 'Defender-Collector' -Message $_.Exception.Message
+            Register-TPException -Source 'Defender-Collector' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'Defender' -Status 'Failed' -Note $_.Exception.Message
+            Register-TPCoverage -Family 'Defender' -Status 'Failed' -Note (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
     }
 

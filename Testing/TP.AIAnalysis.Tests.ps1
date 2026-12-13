@@ -653,15 +653,21 @@ Describe 'AI commentary (BYOK)' {
             Get-TPAIErrorClass -Message "The term 'Get-ThrottlingPolicy' is not recognized as a name of a cmdlet, function, script file, or executable program." | Should -Be 'cmdlet_missing'
             Get-TPAIErrorClass -Message 'Value not available in collected data' | Should -Be 'other'
         }
-        It 'classes the collectors'' own missing-cmdlet messages as cmdlet_missing, read from the source' {
-            # Every literal "<cmdlet> is not available ..." a collector throws,
-            # whatever follows, so a new wording is caught here rather than in a
-            # live run (the "from" wording was not, until it was matched here).
-            $root = Split-Path -Parent $PSScriptRoot
-            $msgs = @(Get-ChildItem -Path (Join-Path $root 'Collectors') -Recurse -Filter '*.ps1' |
-                Select-String -Pattern "throw '([A-Za-z-]+ is not available [^']+)'" -AllMatches |
-                ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-            $msgs.Count | Should -BeGreaterThan 0
+        It 'classes the collectors'' own missing-cmdlet messages as cmdlet_missing, built by the real function' {
+            # Every collector words a missing cmdlet through Format-TPMissingCmdletMessage
+            # (TP.MissingCmdletMessage.Tests.ps1 fails on a sentence written by hand), so
+            # its output for every session, with and without a section, is what a
+            # results file carries. The older wordings stay matched above for results
+            # files written before it.
+            $build = {
+                . (Join-Path $script:Root 'Lib' 'Format-TPMissingCmdletMessage.ps1')
+                foreach ($s in 'ExchangeOnline', 'SecurityCompliance', 'Teams') {
+                    Format-TPMissingCmdletMessage -Name 'Get-ThrottlingPolicy' -Session $s
+                    Format-TPMissingCmdletMessage -Name 'Get-ThrottlingPolicy' -Session $s -Section 'Throttling'
+                }
+            }
+            $msgs = @(& $build)
+            $msgs.Count | Should -Be 6
             foreach ($m in $msgs) { Get-TPAIErrorClass -Message $m | Should -Be 'cmdlet_missing' -Because $m }
         }
         It 'classes the record that a session lacks listed cmdlets as cmdlet_missing, from the real message (was: other)' {
@@ -674,6 +680,7 @@ Describe 'AI commentary (BYOK)' {
             # matches "foreach" anywhere in a command's first element, so an
             # inline "& { ... foreach ... }" read as a ForEach-Object call.
             $build = {
+                . (Join-Path $script:Root 'Lib' 'Format-TPMissingCmdletMessage.ps1')
                 . (Join-Path $script:Root 'Lib' 'Get-TPExoSessionCommand.ps1')
                 function Get-TPExoSessionMissingCommand { param($Session) [string[]]@('Get-ThrottlingPolicy', 'Get-ReportSubmissionPolicy', 'Get-TransportConfig') }
                 foreach ($s in 'ExchangeOnline', 'SecurityCompliance') { foreach ($o in 'Opened', 'Reused') { Register-TPExoSessionGap -Session $s -Origin $o } }

@@ -104,7 +104,7 @@ function Invoke-TPCollectTeams {
     $section = {
         param([string] $Name, [string] $Cmd, [hashtable] $CmdArgs, [scriptblock] $Shape)
         try {
-            if (-not (Get-Command $Cmd -ErrorAction SilentlyContinue)) { throw "$Cmd is not available in this session." }
+            if (-not (Get-Command $Cmd -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name $Cmd -Session Teams) }
             $o = @(& $Cmd @CmdArgs -ErrorAction Stop) | Select-Object -First 1
             if ($null -eq $o) { throw "$Cmd returned nothing." }
             $result.Data[$Name] = & $Shape $o
@@ -112,7 +112,7 @@ function Invoke-TPCollectTeams {
         } catch {
             $result.Data.SectionStatus[$Name] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source "Teams-$Name" -Message $_.Exception.Message
+                Register-TPException -Source "Teams-$Name" -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session Teams)
             }
         }
     }
@@ -125,7 +125,7 @@ function Invoke-TPCollectTeams {
     $policySection = {
         param([string] $Name, [string] $Cmd, [scriptblock] $Shape)
         try {
-            if (-not (Get-Command $Cmd -ErrorAction SilentlyContinue)) { throw "$Cmd is not available in this session." }
+            if (-not (Get-Command $Cmd -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name $Cmd -Session Teams) }
             $all = @(& $Cmd -ErrorAction Stop | Where-Object { $null -ne $_ })
             $list = [System.Collections.Generic.List[object]]::new()
             $glob = $null
@@ -143,7 +143,7 @@ function Invoke-TPCollectTeams {
         } catch {
             $result.Data.SectionStatus[$Name] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source "Teams-$Name" -Message $_.Exception.Message
+                Register-TPException -Source "Teams-$Name" -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session Teams)
             }
         }
     }
@@ -290,7 +290,7 @@ function Invoke-TPCollectTeams {
         # never "nobody assigned"; soft-deleted users govern nothing and are skipped.
         $typeMap = Get-TPTeamsPolicyTypeMap
         try {
-            if (-not (Get-Command 'Get-CsOnlineUser' -ErrorAction SilentlyContinue)) { throw 'Get-CsOnlineUser is not available in this session.' }
+            if (-not (Get-Command 'Get-CsOnlineUser' -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name 'Get-CsOnlineUser' -Session Teams) }
             $props = (@($typeMap.Values | ForEach-Object { $_.UserProperty }) + 'SoftDeletionTimestamp') -join ','
             $users = @(Get-CsOnlineUser -Properties $props -ErrorAction Stop | Where-Object { $null -ne $_ })
             if ($users.Count -eq 0) { throw 'Get-CsOnlineUser returned no users.' }
@@ -314,11 +314,11 @@ function Invoke-TPCollectTeams {
         } catch {
             $result.Data.SectionStatus.UserPolicyAssignments = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Teams-UserPolicyAssignments' -Message $_.Exception.Message
+                Register-TPException -Source 'Teams-UserPolicyAssignments' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session Teams)
             }
         }
         try {
-            if (-not (Get-Command 'Get-CsGroupPolicyAssignment' -ErrorAction SilentlyContinue)) { throw 'Get-CsGroupPolicyAssignment is not available in this session.' }
+            if (-not (Get-Command 'Get-CsGroupPolicyAssignment' -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name 'Get-CsGroupPolicyAssignment' -Session Teams) }
             # An empty answer from a completed read is "no group assignments".
             $assign = @(Get-CsGroupPolicyAssignment -ErrorAction Stop | Where-Object { $null -ne $_ })
             foreach ($t in $typeMap.Keys) {
@@ -335,7 +335,7 @@ function Invoke-TPCollectTeams {
         } catch {
             $result.Data.SectionStatus.GroupPolicyAssignments = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Teams-GroupPolicyAssignments' -Message $_.Exception.Message
+                Register-TPException -Source 'Teams-GroupPolicyAssignments' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session Teams)
             }
         }
 

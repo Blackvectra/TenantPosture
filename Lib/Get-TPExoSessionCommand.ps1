@@ -167,7 +167,7 @@ function Register-TPExoSessionGap {
     }
     $missing = @($missing)
     if ($missing.Count -eq 0) { return $null }
-    $name = if ($Session -eq 'ExchangeOnline') { 'Exchange Online' } else { 'Security & Compliance' }
+    $name = Get-TPSessionDisplayName -Session $Session
     $which = if ($Origin -eq 'Reused') { "The reused $name session" } else { "The $name session this run opened" }
     $cause = if ($Origin -eq 'Reused') {
         'A session opened elsewhere may have a narrower -CommandName: run Disconnect-ExchangeOnline and start again so TenantPosture opens its own. If they are still missing, the signed-in account''s roles do not grant them.'

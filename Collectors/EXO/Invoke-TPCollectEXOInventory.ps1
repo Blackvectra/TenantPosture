@@ -124,7 +124,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $acceptedDomainsFailed = $true
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-Inventory-AcceptedDomains' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-Inventory-AcceptedDomains' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -243,7 +243,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.ForwardingMailboxes = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-ForwardingMailboxes' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-ForwardingMailboxes' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -362,7 +362,7 @@ function Invoke-TPCollectEXOInventory {
                     $result.Data.Stats.MailboxesRuleScanFailed++
                     if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                         Register-TPException -Source 'EXO-InboxRule' `
-                            -Message "[$($mbx.UserPrincipalName)] $($_.Exception.Message)"
+                            -Message "[$($mbx.UserPrincipalName)] $(Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)"
                     }
                 }
             }
@@ -375,7 +375,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.InboxRulesForwarding = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-InboxRulesForwarding' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-InboxRulesForwarding' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -463,7 +463,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.SharedMailboxes = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-SharedMailbox' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-SharedMailbox' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -481,7 +481,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.AuditDisabledMailboxes = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-AuditDisabled' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-AuditDisabled' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -516,7 +516,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.AuditBypassAccounts = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-AuditBypass' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-AuditBypass' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -539,7 +539,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.SmtpAuthEnabledPerUser = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-SMTPAuthPerUser' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-SMTPAuthPerUser' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -577,7 +577,7 @@ function Invoke-TPCollectEXOInventory {
                 $orgHoldsRead = $true
             } catch {
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                    Register-TPException -Source 'EXO-OrgHolds' -Message $_.Exception.Message
+                    Register-TPException -Source 'EXO-OrgHolds' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
                 }
             }
             $noHold = @()
@@ -626,7 +626,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.MailboxRecoverability = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-MailboxRecoverability' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-MailboxRecoverability' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -639,7 +639,7 @@ function Invoke-TPCollectEXOInventory {
             $inb = @()
             # A missing cmdlet (EXO not connected, or the signed-in role cannot run it -
             # Exchange RBAC hides such cmdlets) is a FAILED read, never "none exist".
-            if (-not (Get-Command Get-InboundConnector -ErrorAction SilentlyContinue)) { throw 'Get-InboundConnector is not available in this session.' }
+            if (-not (Get-Command Get-InboundConnector -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name 'Get-InboundConnector' -Session ExchangeOnline) }
             $inb = @(Get-InboundConnector -ErrorAction Stop)
             $result.Data.InboundConnectors = @($inb | ForEach-Object {
                 @{
@@ -669,7 +669,7 @@ function Invoke-TPCollectEXOInventory {
             $outb = @()
             # A missing cmdlet (EXO not connected, or the signed-in role cannot run it -
             # Exchange RBAC hides such cmdlets) is a FAILED read, never "none exist".
-            if (-not (Get-Command Get-OutboundConnector -ErrorAction SilentlyContinue)) { throw 'Get-OutboundConnector is not available in this session.' }
+            if (-not (Get-Command Get-OutboundConnector -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name 'Get-OutboundConnector' -Session ExchangeOnline) }
             # Test-mode connectors are omitted unless asked for (Exchange warns
             # "at least one test mode connector which is not included"), and a
             # connector left out is a connector never reviewed.
@@ -691,7 +691,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.MailFlowConnectors = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-MailFlowConnectors' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-MailFlowConnectors' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -705,7 +705,7 @@ function Invoke-TPCollectEXOInventory {
             $rules = @()
             # A missing cmdlet (EXO not connected, or the signed-in role cannot run it -
             # Exchange RBAC hides such cmdlets) is a FAILED read, never "none exist".
-            if (-not (Get-Command Get-TransportRule -ErrorAction SilentlyContinue)) { throw 'Get-TransportRule is not available in this session.' }
+            if (-not (Get-Command Get-TransportRule -ErrorAction SilentlyContinue)) { throw (Format-TPMissingCmdletMessage -Name 'Get-TransportRule' -Session ExchangeOnline) }
             $rules = @(Get-TransportRule -ErrorAction Stop)
             $result.Data.TransportRules = @($rules | ForEach-Object {
                 @{
@@ -737,7 +737,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.TransportRules = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-TransportRules' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-TransportRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -755,7 +755,7 @@ function Invoke-TPCollectEXOInventory {
             # Exchange section: skipping it left the section 'NotRun', which coverage
             # does not count, with no exception, so DEF-5.1 was not assessed and the
             # run gave no reason. The throw lands in the catch below.
-            if (-not $tablCmd) { throw 'Get-TenantAllowBlockListItems is not available in the Exchange Online session.' }
+            if (-not $tablCmd) { throw (Format-TPMissingCmdletMessage -Name 'Get-TenantAllowBlockListItems' -Session ExchangeOnline) }
             if ($tablCmd) {
                 # Track how many of the six list-type/allow combinations actually
                 # succeeded. A per-combination failure used to be logged to
@@ -785,7 +785,7 @@ function Invoke-TPCollectEXOInventory {
                                 catch {
                                     $neverValues = $null
                                     if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                                        Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[$t/Allow -NoExpiration] $($_.Exception.Message)"
+                                        Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[$t/Allow -NoExpiration] $(Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)"
                                     }
                                 }
                             }
@@ -812,9 +812,9 @@ function Invoke-TPCollectEXOInventory {
                             # lose the others; the section only fails if the
                             # cmdlet itself is unusable, handled by the outer catch.
                             $tablFailures++
-                            Write-Verbose "TABL $t/$allow unavailable: $($_.Exception.Message)"
+                            Write-Verbose "TABL $t/$allow unavailable: $(Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)"
                             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                                Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[$t/$allow] $($_.Exception.Message)"
+                                Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[$t/$allow] $(Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)"
                             }
                         }
                     }
@@ -839,13 +839,13 @@ function Invoke-TPCollectEXOInventory {
                     } catch {
                         $tablFailures++
                         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                            Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[Spoof] $($_.Exception.Message)"
+                            Register-TPException -Source 'EXO-TenantAllowBlockList' -Message "[Spoof] $(Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)"
                         }
                     }
                 } else {
                     $tablFailures++
                     if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                        Register-TPException -Source 'EXO-TenantAllowBlockList' -Message '[Spoof] Get-TenantAllowBlockListSpoofItems is not available in the Exchange Online session.'
+                        Register-TPException -Source 'EXO-TenantAllowBlockList' -Message ('[Spoof] ' + (Format-TPMissingCmdletMessage -Name 'Get-TenantAllowBlockListSpoofItems' -Session ExchangeOnline))
                     }
                 }
                 $result.Data.TenantAllowBlockList = @($tabl)
@@ -858,7 +858,7 @@ function Invoke-TPCollectEXOInventory {
         } catch {
             $result.Data.SectionStatus.TenantAllowBlockList = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'EXO-TenantAllowBlockList' -Message $_.Exception.Message
+                Register-TPException -Source 'EXO-TenantAllowBlockList' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 
@@ -872,10 +872,10 @@ function Invoke-TPCollectEXOInventory {
         }
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            Register-TPException -Source 'EXO-Inventory' -Message $_.Exception.Message
+            Register-TPException -Source 'EXO-Inventory' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
         if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
-            Register-TPCoverage -Family 'EXO-Inventory' -Status 'Failed' -Note $_.Exception.Message
+            Register-TPCoverage -Family 'EXO-Inventory' -Status 'Failed' -Note (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
         }
     }
 
