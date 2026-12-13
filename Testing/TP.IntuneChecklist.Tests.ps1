@@ -140,6 +140,16 @@ Describe 'Tenant rows' {
         $raw['Intune-DeviceCompliance'].Data.SectionStatus.TenantSettings = 'Failed'
         (& $script:Check $raw 'MT.1054').Status | Should -Be 'NotAssessed'
     }
+    It 'MT.1105 not read says the reason the collector recorded (was: "not read" only)' {
+        $raw = & $script:Raw @()
+        $raw['Intune-DeviceCompliance'].Data.SectionStatus.MdmAuthority = 'Failed'
+        # A results file from before the collector recorded a reason: unchanged.
+        (& $script:Check $raw 'MT.1105').Detail | Should -Be 'The MDM authority was not read in this run.'
+        $raw['Intune-DeviceCompliance'].Data.SectionErrors = @{ MdmAuthority = 'The MDM authority (mobileDeviceManagementAuthority) was not read: beta/organization/{id}?$select=id,mobileDeviceManagementAuthority failed: HTTP 403 (Authorization_RequestDenied).' }
+        $row = & $script:Check $raw 'MT.1105'
+        $row.Status | Should -Be 'NotAssessed'
+        $row.Detail | Should -Be 'The MDM authority was not read in this run. Reason recorded by the collector: The MDM authority (mobileDeviceManagementAuthority) was not read: beta/organization/{id}?$select=id,mobileDeviceManagementAuthority failed: HTTP 403 (Authorization_RequestDenied).'
+    }
 }
 
 Describe 'ASR, LAPS and antivirus rows' {
@@ -307,15 +317,86 @@ Describe 'Collector reads' {
             } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
         }
     }
-    It 'reads the MDM authority from the organization with no $select, v1.0 first, then beta (2026-10-30 live run)' {
+    It 'says why when neither organization read returns the MDM authority, after trying v1.0 and then beta (was: Failed with no exception)' {
+        & $script:Mod {
+            Clear-TPState
+            $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
+            # Graph's shapes: the list answers with a value collection, the one
+            # organization with the object itself (here without the property).
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                $script:TPTestUris.Add($Uri)
+                if ($Uri -match '/organization$') { return @{ value = @(@{ id = 'o1'; displayName = 'Contoso' }) } }
+                if ($Uri -match '/organization/o1\?') { return @{ id = 'o1' } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $sel = @($script:TPTestUris | Where-Object { $_ -match '/organization/o1\?\$select=id,mobileDeviceManagementAuthority$' })
+                $sel.Count | Should -Be 2
+                $sel[0] | Should -Match '/v1\.0/'
+                $sel[1] | Should -Match '/beta/'
+                $d.SectionErrors.MdmAuthority | Should -Match 'v1\.0/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority answered without the property; beta/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority answered without the property'
+                $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
+                $e.Count | Should -Be 1
+                $e[0].Message | Should -Be $d.SectionErrors.MdmAuthority
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
+    It 'names only the reads that ran: a list with no organization id reads no organization (was: named two reads that never ran)' {
         & $script:Mod {
             Clear-TPState
             $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
             function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
                 $script:TPTestUris.Add($Uri)
-                if ($Uri -match 'organization\?\$select') { throw 'Response status code does not indicate success: BadRequest (Bad Request).' }
-                if ($Uri -match '/v1\.0/organization$') { return @{ value = @(@{ id = 'o1'; displayName = 'Contoso' }) } }
-                if ($Uri -match '/beta/organization$') { return @{ value = @(@{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' }) } }
+                if ($Uri -match '/organization$') { return @{ value = @() } }
+                if ($Uri -match '/organization/') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                @($script:TPTestUris | Where-Object { $_ -match '/organization/' }).Count | Should -Be 0
+                $d.SectionErrors.MdmAuthority | Should -Match 'returned no organization id'
+                $d.SectionErrors.MdmAuthority | Should -Not -Match 'organization/\{id\}'
+                $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
+                $e.Count | Should -Be 1
+                $e[0].Message | Should -Be $d.SectionErrors.MdmAuthority
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
+    It 'reads the organization list as a collection: an answer with no value collection is a failed read, not "no organization id"' {
+        & $script:Mod {
+            Clear-TPState
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                if ($Uri -match '/organization$') { return @{ id = 'o1' } }
+                if ($Uri -match '/organization/') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $d.SectionErrors.MdmAuthority | Should -Match 'v1\.0/organization failed: no HTTP status'
+                $d.SectionErrors.MdmAuthority | Should -Not -Match 'no organization id'
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
+    It 'a failed v1.0 read still tries beta: beta''s answer is used, and when beta fails too both errors are recorded (was: beta never tried)' {
+        & $script:Mod {
+            Clear-TPState
+            $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
+            $script:TPTestBeta = 'answer'
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                $script:TPTestUris.Add($Uri)
+                if ($Uri -match '/organization$') { return @{ value = @(@{ id = 'o1' }) } }
+                if ($Uri -match '/v1\.0/organization/o1\?') { throw 'Response status code does not indicate success: BadRequest (Bad Request).' }
+                if ($Uri -match '/beta/organization/o1\?') {
+                    if ($script:TPTestBeta -eq 'answer') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                    throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+                }
                 return @{ value = @() }
             }
             try {
@@ -323,7 +404,47 @@ Describe 'Collector reads' {
                 $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
                 $d.SectionStatus.MdmAuthority | Should -Be 'Collected'
                 $d.MdmAuthority | Should -Be 'intune'
-                @($script:TPTestUris | Where-Object { $_ -match 'organization' -and $_ -match '\$select' }).Count | Should -Be 0
+                @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' }).Count | Should -Be 0
+
+                Clear-TPState
+                $script:TPTestBeta = 'fail'
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $d.SectionErrors.MdmAuthority | Should -Match 'v1\.0/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority failed: HTTP 400; beta/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority failed: HTTP 403'
+                $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
+                $e.Count | Should -Be 1
+                $e[0].Message | Should -Be $d.SectionErrors.MdmAuthority
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Remove-Variable -Name TPTestBeta -Scope Script -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
+    It 'reads the MDM authority from the one organization with $select, in the shapes a 2026-12-12 probe saw' {
+        # Probe of one tenant, 2026-12-12: the list and organization/{id}
+        # without $select answered without mobileDeviceManagementAuthority, in
+        # v1.0 and beta; v1.0 organization/{id}?$select=id,mobileDeviceManagementAuthority
+        # returned it. The beta list with $select naming the property answered
+        # HTTP 400 on the 2026-10-30 live run, so the property is never asked
+        # of the list. Only the reads the collector sends are stubbed.
+        & $script:Mod {
+            Clear-TPState
+            $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                $script:TPTestUris.Add($Uri)
+                if ($Uri -match '/beta/organization\?\$select=id,mobileDeviceManagementAuthority') { throw 'Response status code does not indicate success: BadRequest (Bad Request).' }
+                if ($Uri -match '/organization$') { return @{ value = @(@{ id = 'o1'; displayName = 'Contoso' }) } }
+                if ($Uri -match '/v1\.0/organization/o1\?\$select=id,mobileDeviceManagementAuthority$') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Collected'
+                $d.MdmAuthority | Should -Be 'intune'
+                $d.Contains('SectionErrors') | Should -BeTrue
+                $d.SectionErrors.Contains('MdmAuthority') | Should -BeFalse
+                @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' }).Count | Should -Be 0
+                @($script:TPTestUris | Where-Object { $_ -match '/organization\?.*mobileDeviceManagementAuthority' }).Count | Should -Be 0
+                @($script:TPTestUris | Where-Object { $_ -match '/beta/organization/' }).Count | Should -Be 0
             } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
         }
     }

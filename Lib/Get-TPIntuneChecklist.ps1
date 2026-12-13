@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 #
 # Get-TPIntuneChecklist.ps1
-# Dependencies: Get-TPObjectField, Get-TPNestedProperty
+# Dependencies: Get-TPObjectField, Get-TPNestedProperty, Get-TPSectionNotCollectedReason
 #
 # Purpose: The Intune and endpoint checklist, the way Maester checks it (owner,
 #   2026-10-28: "follow the way Maester does it"): tenant settings (MT.1053,
@@ -230,7 +230,9 @@ function Get-TPIntuneChecklist {
                     if ($rules.Count) { $rows.Add((& $newRow $check 'Pass' ("Clean-up rule(s): " + (@($rules | ForEach-Object { "$((& $pname $_)) ($([string](Get-TPObjectField -Item $_ -Key 'Platform' -Default '')), $([string](Get-TPObjectField -Item $_ -Key 'InactiveDays' -Default '')) days)" }) -join '; ') + '.'))) }
                     else { $rows.Add((& $newRow $check 'Fail' 'No device clean-up rule is configured.')) }
                 } else {
-                    if ((& $section $dc 'MdmAuthority') -ne 'Collected') { $rows.Add((& $newRow $check 'NotAssessed' 'The MDM authority was not read in this run.')); break }
+                    # The reason the collector recorded (Data.SectionErrors.MdmAuthority),
+                    # when it recorded one; never this session's exceptions.
+                    if ((& $section $dc 'MdmAuthority') -ne 'Collected') { $rows.Add((& $newRow $check 'NotAssessed' ('The MDM authority was not read in this run.' + (Get-TPSectionNotCollectedReason -Raw $dc -Section 'MdmAuthority')))); break }
                     $auth = [string](& $field $dc 'Data.MdmAuthority' '')
                     if ($auth -eq 'intune') { $rows.Add((& $newRow $check 'Pass' 'The MDM authority is Intune.')) }
                     else { $rows.Add((& $newRow $check 'Fail' "The MDM authority is '$auth'.")) }
