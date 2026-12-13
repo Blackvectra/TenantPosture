@@ -367,6 +367,23 @@ Describe 'Collector reads' {
             } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
         }
     }
+    It 'reads the organization list as a collection: an answer with no value collection is a failed read, not "no organization id"' {
+        & $script:Mod {
+            Clear-TPState
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                if ($Uri -match '/organization$') { return @{ id = 'o1' } }
+                if ($Uri -match '/organization/') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $d.SectionErrors.MdmAuthority | Should -Match 'v1\.0/organization failed: no HTTP status'
+                $d.SectionErrors.MdmAuthority | Should -Not -Match 'no organization id'
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
     It 'a failed v1.0 read still tries beta: beta''s answer is used, and when beta fails too both errors are recorded (was: beta never tried)' {
         & $script:Mod {
             Clear-TPState

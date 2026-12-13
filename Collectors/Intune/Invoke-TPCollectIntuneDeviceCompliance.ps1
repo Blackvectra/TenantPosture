@@ -12,6 +12,13 @@
 #          for the priority-0 default platform restriction (DefaultPlatformRestriction, INT-3.1),
 #          because v1.0 does not return its Android Enterprise work profile row.
 #          Scope: DeviceManagementServiceConfig.Read.All (already requested).
+#          Tenant-wide settings for the Intune checklist (MT.1054, MT.1053, MT.1105):
+#          beta deviceManagement/settings, beta deviceManagement/managedDeviceCleanupRules,
+#          v1.0 organization (the list, for the organization id) and
+#          organization/{id}?$select=id,mobileDeviceManagementAuthority (v1.0, then beta).
+#          Scopes: DeviceManagementConfiguration.Read.All, DeviceManagementManagedDevices.Read.All,
+#          Organization.Read.All (all already requested).
+#          Data.SectionErrors.MdmAuthority: why the MDM authority was not read.
 #
 # NIST SP 800-53: CM-2 (baseline configuration), CM-6 (configuration settings),
 #                 CM-8 (component inventory), SI-2 (flaw remediation),
@@ -542,9 +549,10 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $tried = [System.Collections.Generic.List[string]]::new()
             $orgId = ''
             try {
-                $org = Invoke-TPGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization' -ErrorAction Stop
-                $first = @(Get-TPObjectField -Item $org -Key 'value' -Default @() | Where-Object { $null -ne $_ } | Select-Object -First 1)
-                $orgId = if ($first.Count) { [string](Get-TPObjectField -Item $first[0] -Key 'id' -Default '') } else { '' }
+                # A collection, so every page, and an answer with no value
+                # collection is a failed read, never "no organization".
+                $orgs = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/organization')
+                $orgId = if ($orgs.Count) { [string](Get-TPObjectField -Item $orgs[0] -Key 'id' -Default '') } else { '' }
                 if (-not $orgId) { $tried.Add('v1.0/organization returned no organization id, so no organization was read') }
             } catch {
                 $tried.Add("v1.0/organization failed: $(Format-TPGraphError $_)")
