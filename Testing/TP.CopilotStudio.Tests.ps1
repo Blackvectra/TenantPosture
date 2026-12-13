@@ -48,7 +48,8 @@ Describe 'Copilot Studio agents (PPL-4.x)' {
             Set-Item -Path 'function:script:Invoke-TPPowerPlatformApi' -Value {
                 param([string] $Uri, [string] $Token, [string] $Method = 'GET', [switch] $Paged)
                 $script:CS.BapCalls += $Uri
-                return @($script:CS.BapEnvs)
+                # The environment list as the real helper returns a paged read.
+                return [pscustomobject]@{ Rows = @($script:CS.BapEnvs); Truncated = [bool]$script:CS['BapTruncated']; Pages = 1 }
             }
             Set-Item -Path 'function:script:Invoke-TPDataverseApi' -Value {
                 param([string] $Uri, [string] $Token, [string] $Method = 'GET', [switch] $Paged, [int] $MaxPages = 50, [int] $PageSize = 100)
@@ -215,6 +216,16 @@ instructions: |
                 Set-TPRawData -Key 'PowerPlatform' -Data @{ Success = $true; Data = @{ SectionStatus = @{ Environments = 'Collected' }; Environments = @(@{ Id = $script:EnvA; DisplayName = 'x' }) } }
             }
             (Get-TPRawData -Key 'CopilotStudio').Data.EnvironmentListSource | Should -Be 'bap-api'
+        }
+        It 'an environment list it read that stopped at the page cap is Truncated with the reason, and no PPL-4 control passes on it (was: Collected)' {
+            $s = New-Scenario; $s.BapTruncated = $true
+            Invoke-Run $s
+            $raw = Get-TPRawData -Key 'CopilotStudio'
+            $raw.Data.SectionStatus.Environments | Should -Be 'Truncated' -Because 'a list cut off at the page cap is read in part, never in full'
+            $raw.Data.SectionErrors['Environments'] | Should -Match 'page cap'
+            @(Get-TPFindings | Where-Object { $_.ControlId -like 'PPL-4.*' -and $_.State -ne 'NotApplicable' }).Count | Should -Be 0 -Because 'environments past the cap were not read'
+            (F 'PPL-4.1')[0].Detail | Should -Match 'page cap'
+            (Get-TPCoverage)['CopilotStudio'].Status | Should -Be 'Partial'
         }
     }
 

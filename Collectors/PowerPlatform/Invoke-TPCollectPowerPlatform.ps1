@@ -59,10 +59,6 @@
 #
 
 $script:TPBapRoot               = 'https://api.bap.microsoft.com/providers'
-# Set by Invoke-TPPowerPlatformApi -Paged: $true when its last list stopped at
-# the page cap with a further page to read. Callers reset it before a paged
-# call and mark their section Truncated when it is set (principle 1).
-$script:TPPowerPlatformPageCapHit = $false
 
 function Invoke-TPCollectPowerPlatform {
     [CmdletBinding()] param()
@@ -133,11 +129,9 @@ function Invoke-TPCollectPowerPlatform {
 
         # Environments (documented)
         try {
-            $script:TPPowerPlatformPageCapHit = $false
-            $rows = @(Invoke-TPPowerPlatformApi -Token $token -Paged `
-                -Uri "$script:TPBapRoot/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01")
-            $envCapped = [bool]$script:TPPowerPlatformPageCapHit
-            $result.Data.Environments = @($rows | Where-Object { $_ } | ForEach-Object {
+            $page = Invoke-TPPowerPlatformApi -Token $token -Paged `
+                -Uri "$script:TPBapRoot/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01"
+            $result.Data.Environments = @(@($page.Rows) | Where-Object { $_ } | ForEach-Object {
                 [ordered]@{
                     Id          = [string](Get-TPObjectField -Item $_ -Key 'name' -Default '')
                     DisplayName = [string](Get-TPNestedProperty -Object $_ -Path 'properties.displayName' -Default '')
@@ -158,7 +152,7 @@ function Invoke-TPCollectPowerPlatform {
                     )
                 }
             })
-            if ($envCapped) {
+            if ($page.Truncated) {
                 $result.Data.SectionStatus.Environments = 'Truncated'
                 & $note 'PPL-Environments' "Power Platform environments list stopped at the page cap after $(@($result.Data.Environments).Count) environment(s); environments beyond it were not read."
             } else {
@@ -171,35 +165,47 @@ function Invoke-TPCollectPowerPlatform {
 
         # DLP policies
         try {
-            $script:TPPowerPlatformPageCapHit = $false
-            $rows = @(Invoke-TPPowerPlatformApi -Token $token -Paged -Uri "$script:TPBapRoot/PowerPlatform.Governance/v2/policies")
-            $dlpCapped = [bool]$script:TPPowerPlatformPageCapHit
-            $result.Data.DLPPolicies = @($rows | Where-Object { $_ } | ForEach-Object {
+            $page = Invoke-TPPowerPlatformApi -Token $token -Paged -Uri "$script:TPBapRoot/PowerPlatform.Governance/v2/policies"
+            $result.Data.DLPPolicies = @(@($page.Rows) | Where-Object { $_ } | ForEach-Object {
                 $cg = @(Get-TPObjectField -Item $_ -Key 'connectorGroups' -Default @())
                 # The environments a scoped policy lists (OnlyEnvironments and
                 # a single-environment policy cover them; ExceptEnvironments
                 # covers all others). Each element is { id, name, type } as the
-                # admin module returns it (not on Learn): read name, else the
-                # last segment of id. $null when the field was not returned,
+                # admin module returns it (not on Learn): each entry keeps its
+                # name and the last segment of its id, because which of the two
+                # holds the environment's name is not documented. $null when
+                # the field was not returned, or when an entry carries neither
+                # (an exclusion that cannot be matched leaves coverage unknown),
                 # which is "not read", never "lists none" (principle 2); it is
                 # decided with Test-TPFieldPresent because Get-TPObjectField
                 # returns an empty array as $null.
-                $envNames = $null
+                $envNames = $null; $envEntries = $null
                 if ((Test-TPFieldPresent -Item $_ -Key 'environments') -and $null -ne $_.environments) {
-                    $envNames = @(@($_.environments) | Where-Object { $null -ne $_ } | ForEach-Object {
-                        $n = if ($_ -is [string]) { '' } else { [string](Get-TPObjectField -Item $_ -Key 'name' -Default '') }
-                        if (-not $n) {
-                            $idv = if ($_ -is [string]) { $_ } else { [string](Get-TPObjectField -Item $_ -Key 'id' -Default '') }
-                            $n = ($idv -split '/')[-1]
+                    # A List keeps each entry its own array: @() would unwrap a
+                    # lone entry into separate identifiers.
+                    $entries = [System.Collections.Generic.List[object]]::new()
+                    @($_.environments) | Where-Object { $null -ne $_ } | ForEach-Object {
+                        $ids = [System.Collections.Generic.List[string]]::new()
+                        if ($_ -is [string]) { $ids.Add(($_ -split '/')[-1]) }
+                        else {
+                            $n = [string](Get-TPObjectField -Item $_ -Key 'name' -Default '')
+                            $idv = [string](Get-TPObjectField -Item $_ -Key 'id' -Default '')
+                            if ($n) { $ids.Add($n) }
+                            if ($idv) { $ids.Add(($idv -split '/')[-1]) }
                         }
-                        $n
-                    } | Where-Object { $_ })
+                        $entries.Add([string[]]@($ids | Where-Object { $_ } | Select-Object -Unique))
+                    }
+                    if (@($entries | Where-Object { @($_).Count -eq 0 }).Count -eq 0) {
+                        $envEntries = $entries.ToArray()
+                        $envNames = @($entries | ForEach-Object { $_ })
+                    }
                 }
                 [ordered]@{
                     PolicyName  = [string](Get-TPObjectField -Item $_ -Key 'name' -Default '')
                     DisplayName = [string](Get-TPObjectField -Item $_ -Key 'displayName' -Default '')
                     Type        = [string](Get-TPObjectField -Item $_ -Key 'environmentType' -Default '')
                     Environments = $envNames
+                    EnvironmentEntries = $envEntries
                     # The group a connector not listed in any group falls into
                     # (General, Confidential or Blocked); '' when not returned.
                     DefaultConnectorsClassification = [string](Get-TPObjectField -Item $_ -Key 'defaultConnectorsClassification' -Default '')
@@ -211,7 +217,7 @@ function Invoke-TPCollectPowerPlatform {
             })
             # Collected with zero policies is a real answer (PPL-1.2 Gap).
             $result.Data.DLPAvailable = $true
-            if ($dlpCapped) {
+            if ($page.Truncated) {
                 $result.Data.SectionStatus.DLPPolicies = 'Truncated'
                 & $note 'PPL-DLP' "Power Platform DLP policy list stopped at the page cap after $(@($result.Data.DLPPolicies).Count) policy(ies); policies beyond it were not read."
             } else {
@@ -283,7 +289,9 @@ function Invoke-TPCollectPowerPlatform {
             & $note 'PPL-TenantSettings' "Power Platform tenant settings query failed: $($_.Exception.Message)"
         }
 
-        $result.Success = @($result.Data.SectionStatus.Values | Where-Object { $_ -eq 'Collected' }).Count -gt 0
+        # A list stopped at the page cap was answered in part: it counts as
+        # answered, never as a failed query.
+        $result.Success = @($result.Data.SectionStatus.Values | Where-Object { $_ -in @('Collected', 'Truncated') }).Count -gt 0
         if (-not $result.Success) {
             & $note 'PowerPlatform-Collector' 'Power Platform not collected: signed in, but every admin API query failed (see the other PPL exceptions). The account may lack the Power Platform Administrator role in this tenant.'
         }
@@ -335,8 +343,12 @@ function Get-TPPowerPlatformToken {
     return Get-TPResourceToken -Resource PowerPlatform -Audience $Audience -SignIn $signIn -TimeoutSeconds $TimeoutSeconds
 }
 
-# One Power Platform admin API call. -Paged follows nextLink and returns the
-# concatenated 'value' rows; otherwise returns the response body.
+# One Power Platform admin API call. Without -Paged it returns the response
+# body. With -Paged it follows nextLink for at most 50 pages and returns
+# @{ Rows; Truncated; Pages }, the shape Invoke-TPDataverseApi returns:
+# Truncated is $true when a next page was left unread at the cap, so every
+# caller gets the truncation with the rows and records its section Truncated,
+# never Collected (principle 9).
 function Invoke-TPPowerPlatformApi {
     [CmdletBinding()]
     param(
@@ -349,7 +361,6 @@ function Invoke-TPPowerPlatformApi {
     if (-not $Paged) {
         return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop
     }
-    $script:TPPowerPlatformPageCapHit = $false
     $rows = [System.Collections.Generic.List[object]]::new()
     $next = $Uri; $pages = 0
     while ($next -and $pages -lt 50) {
@@ -362,8 +373,6 @@ function Invoke-TPPowerPlatformApi {
         $next = if ($link -match '^https://api\.bap\.microsoft\.com/') { $link } else { $null }
         $pages++
     }
-    # A next page still to read means the cap cut the list short: the caller
-    # marks its section Truncated, so an incomplete list is never read as all.
-    $script:TPPowerPlatformPageCapHit = [bool]$next
-    return $rows.ToArray()
+    # A next page still to read means the cap cut the list short.
+    return [pscustomobject]@{ Rows = $rows.ToArray(); Truncated = [bool]$next; Pages = $pages }
 }
