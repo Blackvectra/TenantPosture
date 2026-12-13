@@ -60,9 +60,9 @@ function Invoke-TPCollectAADPIM {
     }
 
     try {
-        # Probe whether PIM is available (P2 license check). The response body
-        # is intentionally discarded — only the fact that the call didn't
-        # throw matters (P2 licensing gates this endpoint with a 403).
+        # Probe whether PIM is available. The response body is intentionally
+        # discarded: only whether the call answered matters. How a refusal is
+        # read is in the catch below and in Get-TPPIMAvailability.
         try {
             $null = Invoke-TPGraphRequest -Method GET `
                 -Uri 'https://graph.microsoft.com/v1.0/roleManagement/directory/roleEligibilitySchedules?$top=1' `
@@ -77,8 +77,12 @@ function Invoke-TPCollectAADPIM {
             # with the directory roles and identity governance collectors: Graph's
             # license code AadPremiumLicenseRequired is a tenant without P2 or
             # Entra ID Governance, the only positive evidence of no license, so
-            # only it sets PimLicense; a 401, 403 or 404 is still "not available"
-            # but can also be a missing permission. Both are non-fatal.
+            # only it sets PimLicense, and it is reported as not licensed
+            # (Get-TPPIMNotLicensedDetail). A 401, 403 or 404 is reported as
+            # "PIM not available" by AAD-3.2, AAD-8.1 and AAD-8.2 (the owner's
+            # decision, 2026-12-13), although a 403 can also be a missing
+            # permission or delegated reader role (Microsoft Learn, "List
+            # roleEligibilitySchedules"). Both are non-fatal.
             $probe = Get-TPPIMReadFailure -ErrorRecord $_
             if ($probe.Kind -eq 'NotLicensed') { $result.Data.PimLicense = 'Absent' }
             if ($probe.Kind -ne 'Failed') {

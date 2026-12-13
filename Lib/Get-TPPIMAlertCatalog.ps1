@@ -9,7 +9,8 @@
 #   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
 #   The collector (Invoke-TPCollectAADPIM) and the evaluator
 #   (Test-TPControlAADPIMAlerts) both read it. Also the one reading of
-#   whether PIM is available (Get-TPPIMAvailability), of a failed PIM read
+#   whether PIM is available (Get-TPPIMAvailability), of the Detail a control
+#   gives when it is not (Get-TPPIMAvailabilityDetail), of a failed PIM read
 #   (Get-TPPIMReadFailure, shared by the PIM and identity governance
 #   collectors) and of a tenant Graph says holds no PIM license
 #   (Test-TPPIMLicenseAbsent, Get-TPPIMNotLicensedDetail), which AAD-3.1 to
@@ -75,9 +76,12 @@ function Get-TPPIMAvailability {
         'Available', 'NotAvailable' or 'Unknown'.
     .DESCRIPTION
         Invoke-TPCollectAADPIM starts PIMAvailable at $false. Its probe sets it
-        $true when the eligibility list answers, and on a 403 or 404 (what
-        Entra ID returns without a P2 license) it returns with Success $true
-        and PIMAvailable still $false. Any other probe error reaches the outer
+        $true when the eligibility list answers, and on a 401, 403 or 404, or
+        Graph's license code (Get-TPPIMNotLicensedDetail, which the controls
+        check first), it returns with Success $true and PIMAvailable still
+        $false. A 403 can also be a missing permission or reader role; the
+        owner's decision (2026-12-13) is that AAD-3.2, AAD-8.1 and AAD-8.2
+        report it as "PIM not available" all the same. Any other probe error reaches the outer
         catch with Success $false, so PIMAvailable $false alone does not mean
         "no P2": it is 'NotAvailable' only when Success is $true. Both fields
         are read only as booleans; absent, a string or a failed read is
@@ -92,6 +96,24 @@ function Get-TPPIMAvailability {
     if ($available -is [bool] -and $available) { return 'Available' }
     if ($available -is [bool] -and $success -is [bool] -and $success) { return 'NotAvailable' }
     return 'Unknown'
+}
+
+function Get-TPPIMAvailabilityDetail {
+    <#
+    .SYNOPSIS
+        The one Detail for a PIM control that stops because PIM is not
+        'Available' (Get-TPPIMAvailability): AAD-3.2, AAD-8.1 and AAD-8.2 say
+        the same thing for the same probe. $null when it is 'Available'.
+        Graph's license answer is Get-TPPIMNotLicensedDetail's, checked first.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [ValidateSet('Available', 'NotAvailable', 'Unknown')] [string] $Availability)
+    switch ($Availability) {
+        'Available'    { return $null }
+        'NotAvailable' { return 'PIM not available (requires a Microsoft Entra ID P2 or Microsoft Entra ID Governance license).' }
+        default        { return 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
+    }
 }
 
 function Get-TPPIMReadFailure {

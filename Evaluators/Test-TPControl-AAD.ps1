@@ -1050,13 +1050,17 @@ function Test-TPControlAADNoPermanentAdmins {
     $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
     # Graph said the tenant holds no PIM license: not scored, before any other read.
     if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'Replacing permanent admin role assignments with eligible ones') { return }
-    if (-not $pim -or -not $pim.Success) {
-        # A failed probe also leaves PIMAvailable $false; only a probe that
-        # answered 403 or 404 means no P2 (Get-TPPIMAvailability).
-        if ((Get-TPPIMAvailability -Raw $pim) -eq 'NotAvailable') {
-            Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM not available (requires Entra P2 license)'; return
-        }
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'PIM data not collected'; return
+    # Availability next, the same reading as AAD-8.1 and AAD-8.2. A probe that
+    # answered 401, 403 or 404 returns with Success $true, so this used to sit
+    # inside the "not Success" branch, where it could never run: AAD-3.2 went
+    # on to the role checks and reported a standing admin as a Gap for the
+    # probe the other two called "PIM not available". A failed collection is
+    # unknown, never "PIM not available".
+    $pimAvailability = Get-TPPIMAvailability -Raw $pim
+    if ($pimAvailability -eq 'NotAvailable' -or -not $pim -or -not $pim.Success) {
+        $why = if ($pimAvailability -eq 'Available') { 'The PIM probe answered, but the AAD-PIMSchedules collection then failed, so PIM eligibility was not read; not assessed.' }
+               else { Get-TPPIMAvailabilityDetail -Availability $pimAvailability }
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
     }
     # "No permanent privileged role assignments" is a claim about the ROLE data,
     # so it cannot be made without it. Previously $permanentPriv simply stayed
@@ -1167,8 +1171,14 @@ function Test-TPControlAADNoPermanentAdmins {
             -Detail 'No permanent privileged assignments were found, but the PIM eligible-schedule query did not complete, so PIM adoption could not be confirmed. Not assessed.'
     } elseif ($eligibleCount -gt 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail "No permanent privileged role assignments. $eligibleCount eligible (PIM) assignment(s) configured.$bgNote" -CurrentValue "0 permanent privileged assignments; $eligibleCount eligible (PIM) assignment(s)"
+    } elseif ($pimAvailability -ne 'Available') {
+        # An empty eligibility list says "PIM is in use for no role" only when
+        # the probe answered; a results file that did not record availability
+        # cannot tell that from a tenant where PIM never answered.
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "No permanent privileged assignments and no PIM-eligible assignments were found. $(Get-TPPIMAvailabilityDetail -Availability $pimAvailability)"
     } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM is available but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -CurrentValue '0 eligible (PIM) role assignments' -RequiredValue 'Privileged roles assigned as eligible through PIM' -Remediation $ctrl.Remediation
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'PIM answered the eligibility read, but no eligible (just-in-time) role assignments are configured. Privileged roles are not managed through PIM.' -CurrentValue '0 eligible (PIM) role assignments' -RequiredValue 'Privileged roles assigned as eligible through PIM' -Remediation $ctrl.Remediation
     }
 }
 
@@ -2207,10 +2217,8 @@ function Test-TPControlAADPIMAlerts {
     # available" (Get-TPPIMAvailability).
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
     if ($pimAvailability -ne 'Available') {
-        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available (requires Entra P2)' }
-               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -FrameworkIds $cit -Detail $why; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail (Get-TPPIMAvailabilityDetail -Availability $pimAvailability); return
     }
     $perm   = 'RoleManagementAlert.Read.Directory'
     $common = @{ Category = $ctrl.Category; Title = $ctrl.Title; FrameworkIds = $cit }
@@ -2321,10 +2329,8 @@ function Test-TPControlAADAccessReviews {
     if (Add-TPPIMNotLicensedFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Raw $pim -Feature 'Access reviews of privileged roles') { return }
     $pimAvailability = Get-TPPIMAvailability -Raw $pim
     if ($pimAvailability -ne 'Available') {
-        $why = if ($pimAvailability -eq 'NotAvailable') { 'PIM not available — access reviews require Entra P2' }
-               else { 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
-            -Title $ctrl.Title -Detail $why; return
+            -Title $ctrl.Title -FrameworkIds $cit -Detail (Get-TPPIMAvailabilityDetail -Availability $pimAvailability); return
     }
     # Access review definitions need the AccessReview.Read.All scope, which is a
     # re-consent scope (like AAD-11.3 / DEF-4.6). Until the enterprise app is
