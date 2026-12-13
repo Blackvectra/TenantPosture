@@ -287,6 +287,11 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
             Rule (Grant).Policy | Should -Be 'NotRequired'
             Rule $null | Should -Be 'NotRequired'
         }
+        It 'a missing operator over several controls is AND, the default Microsoft Learn documents; OR is read in any case' {
+            Rule (Grant -BuiltIn @('mfa', 'compliantDevice') -Op '').Policy | Should -Be 'Required' -Because '"By default, Conditional Access requires all selected controls" (Conditional Access: Grant)'
+            Rule (Grant -BuiltIn @('mfa', 'compliantDevice') -Op 'or').Policy | Should -Be 'NotRequired'
+            & $script:Mod { (Get-TPCAGrantAlternatives -Policy @{ GrantControls = @{ Operator = ''; BuiltInControls = @('mfa', 'compliantDevice') } }).Operator } | Should -Be 'AND'
+        }
         It '-Offered says whether MFA is one of the ways to satisfy the grant' {
             Rule (Grant -BuiltIn @('mfa', 'compliantDevice')).Policy -Offered | Should -Be 'Required'
             Rule (Grant -BuiltIn @('compliantDevice') -StrengthId $script:Custom -Requirement 'none').Policy -Offered | Should -Be 'NotRequired'
@@ -342,10 +347,24 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
             ($r | Where-Object Id -eq 'sf').RequiresMfa | Should -BeFalse
             ($r | Where-Object Id -eq 'mf').RequiresMfa | Should -BeTrue
         }
+        It 'What If reads a missing operator the way AAD-1.2 does (AND, the documented default)' {
+            $r = & $script:Mod {
+                function script:Invoke-MgGraphRequest { param($Method, $Uri, $Body, $ContentType, $OutputType)
+                    @{ value = @(@{ id = 'no-op'; displayName = 'MFA and device'; state = 'enabled'; policyApplies = $true
+                                    grantControls = @{ builtInControls = @('mfa', 'compliantDevice') } }) }
+                }
+                try { @(Invoke-TPCAWhatIfEvaluation -UserId '11111111-1111-1111-1111-111111111111' -ApplicationId '00000002-0000-0ff1-ce00-000000000000' -ClientAppType browser) }
+                finally { Remove-Item function:Invoke-MgGraphRequest -ErrorAction SilentlyContinue }
+            }
+            ($r | Where-Object Id -eq 'no-op').RequiresMfa | Should -BeTrue -Because 'every selected control, MFA among them, is required when no operator is returned'
+            $f = Aad12Stored @(StoredPolicy 'no-op' @{ Operator = ''; BuiltInControls = @('mfa', 'compliantDevice'); CustomControls = @(); TermsOfUse = @() })
+            $f.State | Should -Be 'Satisfied' -Because "AAD-1.2 reads the same grant the same way (got: $($f.State): $($f.Detail))"
+        }
         It 'AAD-1.2 and What If keep no private copy of the rule' {
             $whatIf = Get-Content -LiteralPath (Join-Path $script:Root 'Lib/Invoke-TPCAWhatIf.ps1') -Raw
             $whatIf | Should -Match 'Get-TPCAGrantMfaRequirement'
             $whatIf | Should -Not -Match '\$mfaAlts' -Because 'the OR/AND reading lives in the rule, not in What If'
+            $whatIf | Should -Not -Match '\$op -eq ''AND''' -Because 'a missing operator is read by Get-TPCAGrantOperator, not by What If'
             $aad12 = Get-Content -LiteralPath (Join-Path $script:Root 'Evaluators/Test-TPControlAADMFA.ps1') -Raw
             $aad12 | Should -Match 'Get-TPCAGrantMfaRequirement'
             $aad12 | Should -Not -Match "-Any @\('mfa',\s*'authStrength'\)" -Because 'an authentication strength is MFA only when its requirementsSatisfied is mfa'

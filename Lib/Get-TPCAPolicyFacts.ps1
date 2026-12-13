@@ -36,7 +36,22 @@ function Get-TPCAGrantAlternatives {
     foreach ($t in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.TermsOfUse' -Default @() | Where-Object { $_ })) { $alts.Add('termsOfUse') }
     foreach ($c in @(Get-TPNestedProperty -Object $Policy -Path 'GrantControls.CustomControls' -Default @() | Where-Object { $_ })) { $alts.Add('customControl') }
     $op = [string](Get-TPNestedProperty -Object $Policy -Path 'GrantControls.Operator' -Default '')
-    [pscustomobject]@{ Operator = $(if ($alts.Count -le 1) { 'AND' } else { $op.ToUpperInvariant() }); Controls = @($alts) }
+    [pscustomobject]@{ Operator = (Get-TPCAGrantOperator -Operator $op -ControlCount $alts.Count); Controls = @($alts) }
+}
+
+# The grant operator, read one way for every caller (Get-TPCAGrantAlternatives,
+# the MFA rule below and What If): 'OR' when the grant combines several
+# controls with OR, in any letter case, otherwise 'AND'. One control needs no
+# operator. With several, a missing operator is AND, the default Microsoft
+# Learn documents (Conditional Access: Grant: "By default, Conditional Access
+# requires all selected controls"); Graph documents no other value than AND
+# and OR (conditionalAccessGrantControls resource type).
+function Get-TPCAGrantOperator {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Operator, [int] $ControlCount)
+    if ($ControlCount -gt 1 -and ([string]$Operator).Trim() -eq 'OR') { return 'OR' }
+    return 'AND'
 }
 
 function Test-TPCAGrantRequires {
@@ -74,7 +89,8 @@ function Test-TPCAGrantRequires {
 # Returns 'Required', 'NotRequired' or 'NotRead'. -Policy takes the shape the
 # collector stores; -Grant takes Get-TPCAGrantAlternatives' shape (Operator,
 # Controls) with -StrengthRequirement, for a caller that reads Graph's own
-# shape (What If).
+# shape (What If), and the operator as Graph returned it: the rule reads it
+# through Get-TPCAGrantOperator.
 function Get-TPCAGrantMfaRequirement {
     [CmdletBinding(DefaultParameterSetName = 'Policy')]
     [OutputType([string])]
@@ -97,7 +113,7 @@ function Get-TPCAGrantMfaRequirement {
         }
         else { 'Other' }
     })
-    $isOr = ($controls.Count -gt 1 -and [string](Get-TPObjectField -Item $Grant -Key 'Operator' -Default '') -eq 'OR')
+    $isOr = ((Get-TPCAGrantOperator -Operator ([string](Get-TPObjectField -Item $Grant -Key 'Operator' -Default '')) -ControlCount $controls.Count) -eq 'OR')
     # "Some alternative must be satisfied" (OR, or -Offered) asks for every
     # alternative to be MFA; "every control must be satisfied" (AND) for one.
     if ($isOr -and -not $Offered) {

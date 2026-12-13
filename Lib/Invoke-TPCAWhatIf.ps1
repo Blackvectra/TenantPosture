@@ -90,8 +90,8 @@ function Invoke-TPCAWhatIfEvaluation {
         if ($strengthId -or $strength) { $alts.Add('authStrength') }
         foreach ($t in @(Get-TPNestedProperty -Object $r -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ })) { $alts.Add('termsOfUse') }
         foreach ($c in @(Get-TPNestedProperty -Object $r -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ })) { $alts.Add('customControl') }
-        # Several controls with no operator read as OR, the stricter reading.
-        $grant = [pscustomobject]@{ Operator = $(if ($alts.Count -le 1 -or $op -eq 'AND') { 'AND' } else { 'OR' }); Controls = @($alts) }
+        # The operator as returned; the rule reads a missing one (Get-TPCAGrantOperator).
+        $grant = [pscustomobject]@{ Operator = $op; Controls = @($alts) }
         $requiresMfa = ((Get-TPCAGrantMfaRequirement -Grant $grant -StrengthRequirement $strength) -eq 'Required')
         $rows.Add([ordered]@{
             Id           = [string](Get-TPObjectField -Item $r -Key 'id' -Default '')
