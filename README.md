@@ -819,7 +819,7 @@ Four rules the generator enforces, tested adversarially in `TP.SSP.Tests.ps1`:
 - **A status the client asserts never counts as one the tool verified.** It renders stamped *client-attested* and stays out of the tool-verified total. That separation is the difference between an SSP and a wish list.
 - **An undocumented operational impact renders as "not documented", never as "no impact."** "No impact" is the answer that gets a change approved without anyone checking.
 
-Rev 2, not Rev 3 — DoD Class Deviation 2023-O0006 makes Rev 2 the standard CMMC Level 2 is scored against, and publishing against Rev 3 would have the client assessed on the wrong one.
+Rev 2, not Rev 3 — 32 CFR 170.14(c)(3) makes CMMC Level 2 identical to NIST SP 800-171 R2 (and DFARS Class Deviation 2024-O0013, Revision 1 keeps DFARS 252.204-7012 contracts on Rev 2), so publishing against Rev 3 would have the client assessed on the wrong one.
 
 ### Device guide — reference material, no scanning
 

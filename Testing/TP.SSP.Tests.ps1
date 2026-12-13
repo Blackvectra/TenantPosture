@@ -128,10 +128,25 @@ Describe 'System Security Plan (NIST SP 800-171 Rev 2)' {
         }
 
         It 'is pinned to Rev 2, the revision CMMC Level 2 is assessed against' {
-            # DoD Class Deviation 2023-O0006. Rev 3 exists but is not authorized
-            # for CMMC scoring; publishing an SSP against it would be assessed
-            # against the wrong standard.
+            # 32 CFR 170.14(c)(3): CMMC Level 2 is identical to SP 800-171 R2.
+            # Rev 3 exists but is not the CMMC standard; publishing an SSP
+            # against it would be assessed against the wrong one.
             $script:Cat.framework | Should -Match 'Rev(ision)?\s*2'
+        }
+
+        It 'explains Rev 2 with the rule and the deviation that exist, and no target date that goes stale' {
+            # The note cited "Class Deviation 2023-O0006", which does not exist,
+            # and a July 2026 Rev 3 target that passed with no rule published
+            # (Blackvectra/TenantPosture#423). The DFARS deviation is
+            # 2024-O0013, Revision 1 (DPC memo); for CMMC the rule itself fixes
+            # Rev 2.
+            $note = [string]$script:Cat.note
+            $note | Should -Match '32 CFR 170\.14\(c\)\(3\)'
+            $note | Should -Match '2024-O0013, Revision 1'
+            $note | Should -Not -Match '2023-O0006'
+            $note | Should -Not -Match '(?i)\btarget' -Because 'a target date in a permanent file goes stale; the move happens when the rule is published'
+            $readme = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'README.md') -Raw -Encoding utf8
+            $readme | Should -Not -Match '2023-O0006'
         }
     }
 
