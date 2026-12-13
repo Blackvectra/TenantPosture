@@ -212,6 +212,43 @@ Describe 'Exchange controls read the setting they name' {
             & $setAp 'Disabled' 'Enabled'
             (Verdict 'Test-TPControlEXOPriorityAccountProtection' 'EXO-5.2').State | Should -Be 'Satisfied' -Because 'the preset''s Defender rule covers every accepted domain'
         }
+        # Learn ("Order and precedence of email protection"): the Strict preset is applied first, then
+        # Standard, then custom policies by priority, then the default, and only the first policy of a type
+        # applies to a recipient. A policy that lists the priority users behind a preset whose rule has no
+        # recipient condition protects none of them, and its rule may well be on: the reason names the
+        # preset, never "its rule is disabled".
+        It 'EXO-5.2 says the preset applies to the listed users instead when a preset with no recipient condition shadows the listing policy (was: "its rule is disabled")' {
+            $none = @{ RecipientDomainIs = @(); SentTo = @(); SentToMemberOf = @(); ExceptIfSentTo = @(); ExceptIfSentToMemberOf = @(); ExceptIfRecipientDomainIs = @(); HasExceptions = $false }
+            Set-TPRawData -Key 'Defender-Policies' -Data (Raw @{ AntiPhishing = @{ Available = $true; Rules = @()
+                    Policies = @(@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true; EnableTargetedUserProtection = $true
+                                    TargetedUsersToProtect = @('CEO;ceo@contoso.com'); TargetedUserProtectionAction = 'Quarantine' },
+                                 @{ Name = 'Strict Preset Security Policy1642034872546'; IsDefault = $false; RecommendedPolicyType = 'Strict'
+                                    EnableTargetedUserProtection = $false; TargetedUsersToProtect = @(); TargetedUserProtectionAction = 'NoAction' }) }
+                PresetRules = @{ Available = $true; ATPRead = $true
+                    EOP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled' } + $none)
+                    ATP = @(@{ Name = 'Strict Preset Security Policy'; State = 'Enabled' } + $none) } })
+            $f = Verdict 'Test-TPControlEXOPriorityAccountProtection' 'EXO-5.2'
+            $f.State  | Should -Be 'Gap' -Because 'the Strict preset applies to every recipient first, and it lists nobody'
+            $f.Detail | Should -Match 'users are listed in Office365 AntiPhish Default, but the Strict preset policy Strict Preset Security Policy1642034872546 applies to those users instead, because it covers every recipient and is applied first'
+            $f.Detail | Should -Not -Match 'rule is disabled'
+        }
+        It 'EXO-5.2 words every other cause by that cause: a disabled rule, and a custom rule ahead that covers every accepted domain (was: both "its rule is disabled")' {
+            $prot = @{ EnableTargetedUserProtection = $true; TargetedUsersToProtect = @('CEO;ceo@contoso.com'); TargetedUserProtectionAction = 'Quarantine' }
+            $nobody = @{ EnableTargetedUserProtection = $false; TargetedUsersToProtect = @(); TargetedUserProtectionAction = 'NoAction' }
+            $everyDomain = @{ RecipientDomainIs = @('contoso.com'); SentTo = @(); SentToMemberOf = @(); ExceptIfSentTo = @(); ExceptIfSentToMemberOf = @(); ExceptIfRecipientDomainIs = @(); HasExceptions = $false }
+            Set-TPRawData -Key 'Defender-Policies' -Data (Raw @{ AntiPhishing = @{ Available = $true
+                    Policies = @((@{ Name = 'Office365 AntiPhish Default'; IsDefault = $true } + $nobody), (@{ Name = 'All staff'; IsDefault = $false } + $nobody),
+                                 (@{ Name = 'Executives'; IsDefault = $false } + $prot), (@{ Name = 'Finance'; IsDefault = $false } + $prot))
+                    Rules = @((@{ Name = 'All staff'; AntiPhishPolicy = 'All staff'; State = 'Enabled'; Priority = 0 } + $everyDomain),
+                              @{ Name = 'Executives'; AntiPhishPolicy = 'Executives'; State = 'Disabled'; Priority = 1; SentToMemberOf = @('Executives'); HasExceptions = $false },
+                              @{ Name = 'Finance'; AntiPhishPolicy = 'Finance'; State = 'Enabled'; Priority = 2; SentToMemberOf = @('Finance'); HasExceptions = $false }) }
+                PresetRules = @{ Available = $true; ATPRead = $true; EOP = @(); ATP = @() } })
+            Set-TPRawData -Key 'EXO-MailboxConfig' -Data (Raw @{ AcceptedDomains = $script:Accepted; SectionStatus = @{ AcceptedDomains = 'Collected' } })
+            $f = Verdict 'Test-TPControlEXOPriorityAccountProtection' 'EXO-5.2'
+            $f.State  | Should -Be 'Gap' -Because 'All staff, ahead of Finance and covering every accepted domain, lists nobody'
+            $f.Detail | Should -Match 'users are listed in Executives, which applies to no one \(its rule is disabled\)'
+            $f.Detail | Should -Match 'users are listed in Finance, but All staff applies to those users instead, because its rule covers every accepted domain and is applied first'
+        }
         It 'EXO-4.3 reads EnableATPForSPOTeamsODB, not "some Safe Attachments mail policy is on" (was: Satisfied)' {
             Set-TPRawData -Key 'Defender-Policies' -Data (Raw @{ SafeAttachments = @{ Available = $true; Policies = @(@{ Name = 'SA'; Enable = $true; Action = 'Block' }) }
                 AtpPolicyForO365 = @{ Available = $true; EnableATPForSPOTeamsODB = $false } })
