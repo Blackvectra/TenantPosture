@@ -275,7 +275,7 @@ CA policy: Grant = Require device to be marked as compliant, or Require Microsof
 **License required:** Included (all plans)
 
 **Description:**
-The tenant has 2-4 Global Administrators (permanent and eligible together), all cloud-only (not synced from on-premises AD). A group holding the role counts as its assigned members. Who is eligible for that group through PIM for Groups is not read, so a count of 2-4 reached through a group is not assessed unless the tenant has no PIM license; more than 4, or a synchronized member, is still judged.
+The tenant has 2-4 Global Administrators (permanent and eligible together), all cloud-only (not synced from on-premises AD). A group holding the role counts as its assigned members. Who is eligible for that group through PIM for Groups is not read, so with a group holding the role a count of 2-4 is left for manual verification unless the tenant has no PIM license, and a group whose members could not be read makes the count a minimum; more than 4, or a synchronized member, is still judged.
 
 **Business risk:**
 More than 8 GAs increases attack surface. Synced GA accounts allow on-prem compromise to escalate directly to cloud tenant control.

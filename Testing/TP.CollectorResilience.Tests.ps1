@@ -114,10 +114,10 @@ Describe 'Directory roles collector resilience' {
 
     # Client run 2026-12-12: Global Administrator held by three users and two
     # role-assignable groups, so AAD-3.1 could not count who holds it. The
-    # assigned members of each group holding a privileged role are read, one
-    # group at a time, and a group that fails to read says so without costing
-    # the others.
-    It 'reads the assigned members of each group holding a privileged role, each group on its own' {
+    # assigned members of each group holding the role are read, one group at
+    # a time, and a group that fails to read says so without costing the
+    # others.
+    It 'reads the assigned members of each group holding Global Administrator, each group on its own' {
         $ga = $script:GA
         function Invoke-TPGraphRequest {
             param($Method, $Uri, $ErrorAction)
@@ -152,5 +152,51 @@ Describe 'Directory roles collector resilience' {
         @($g2.Members).Count | Should -Be 0
         $g2.Error | Should -Be 'HTTP 403' -Because 'the reason is the status, never the raw exception text'
         $r.Data.RoleGroupMembers.Contains('u1') | Should -BeFalse -Because 'only groups are expanded'
+    }
+
+    # Only AAD-3.1 reads the group members, and it counts Global
+    # Administrators only: reading the groups of the other sixteen privileged
+    # roles cost a request per group and could mark the section Failed (and the
+    # run partial) over a group AAD-3.1 never counts.
+    It 'reads only the groups holding Global Administrator, never a group holding another privileged role' {
+        $ga = $script:GA
+        $calls = [System.Collections.Generic.List[string]]::new()
+        function Invoke-TPGraphRequest {
+            param($Method, $Uri, $ErrorAction)
+            $calls.Add([string]$Uri)
+            if ($Uri -match 'roleDefinitions') {
+                return @{ value = @(
+                    @{ id = $ga; displayName = 'Global Administrator'; isBuiltIn = $true; isEnabled = $true }
+                    @{ id = '29232cdf-9323-42fd-ade2-1d097af3e4de'; displayName = 'Exchange Administrator'; isBuiltIn = $true; isEnabled = $true }
+                ) }
+            }
+            if ($Uri -match 'roleEligibilitySchedules') { return @{ value = @() } }
+            if ($Uri -match '/transitiveMembers') { return @{ value = @() } }
+            if ($Uri -match 'roleAssignments') {
+                return @{ value = @(
+                    @{ id = 'a1'; roleDefinitionId = $ga; principalId = 'g1'; principal = @{ '@odata.type' = '#microsoft.graph.group'; displayName = 'GA Group' } }
+                    @{ id = 'a2'; roleDefinitionId = '29232cdf-9323-42fd-ade2-1d097af3e4de'; principalId = 'gx'; principal = @{ '@odata.type' = '#microsoft.graph.group'; displayName = 'Exchange Group' } }
+                ) }
+            }
+            return @{ value = @() }
+        }
+        $r = Invoke-TPCollectAADRoles
+        @($r.Data.AllPrivilegedAssignments | Where-Object { $_.PrincipalId -eq 'gx' }).Count | Should -Be 1 -Because 'the Exchange Administrator group is still a privileged assignment'
+        @($r.Data.RoleGroupMembers.Keys) | Should -Be @('g1')
+        @($calls | Where-Object { $_ -match '/groups/gx/' }).Count | Should -Be 0
+        $r.Data.SectionStatus.RoleGroupMembers | Should -Be 'Collected'
+    }
+
+    It 'leaves the group member section NotRun when neither role list was read, never Collected' {
+        $ga = $script:GA
+        function Invoke-TPGraphRequest {
+            param($Method, $Uri, $ErrorAction)
+            if ($Uri -match 'roleDefinitions') { return @{ value = @(@{ id = $ga; displayName = 'Global Administrator'; isBuiltIn = $true; isEnabled = $true }) } }
+            if ($Uri -match 'roleAssignments|roleEligibilitySchedules') { throw [System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: Forbidden (Forbidden).') }
+            return @{ value = @() }
+        }
+        $r = Invoke-TPCollectAADRoles
+        $r.Success | Should -BeFalse
+        $r.Data.SectionStatus.RoleGroupMembers | Should -Be 'NotRun' -Because 'no group holding the role could be known, so none was read'
     }
 }
