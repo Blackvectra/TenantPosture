@@ -108,3 +108,11 @@ _Avoid_: AI finding, AI verdict, AI assessment, advisory (that word already name
 **Transmission allowlist**:
 The fields that may leave the operator's machine for AI commentary, by tier. Anything not on it stays local.
 _Avoid_: redaction (that is for the client copy), filter
+
+**Run ledger**:
+The operator's own record, kept on their machine across runs, of the problems the tool's runs keep meeting: how often each was seen, on which tool versions, when a run last went without it, and whether the operator promoted or dismissed it. It holds run diagnostics only, never tenant data or a verdict.
+_Avoid_: history, issue log, database
+
+**Fingerprint**:
+The identity of one kind of problem a run met (a read that failed, a section left partial, a run that stopped), named so that the same problem in different runs counts as one entry in the run ledger.
+_Avoid_: error ID, signature, hash
