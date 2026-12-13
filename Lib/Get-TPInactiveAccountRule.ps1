@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPInactiveAccountRule.ps1
 # The inactive member account rule AAD-12.3 applies, defined once: the day

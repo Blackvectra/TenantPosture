@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Find-TPAffectedTest.ps1: lists the Pester suites that read something a
