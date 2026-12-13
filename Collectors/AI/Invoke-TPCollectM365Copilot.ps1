@@ -108,7 +108,7 @@ function Invoke-TPCollectM365Copilot {
 
             # Copilot Studio external publishing
             CopilotStudioBots           = @()
-            ExternalPublishingEnabled   = $false
+            ExternalPublishingEnabled   = $null
 
             # Interaction data retention
             CopilotInteractionRetention = $null
@@ -414,10 +414,11 @@ function Invoke-TPCollectM365Copilot {
     # /applications for known Copilot Studio bot publisher patterns. If nothing
     # is found, downstream evaluator routes to NotApplicable.
     try {
-        $apps = Invoke-TPGraphRequest -Method GET `
-            -Uri "https://graph.microsoft.com/v1.0/applications?`$select=id,displayName,publisherDomain,tags&`$top=200" `
-            -ErrorAction Stop
-        $aValues = @($apps.value ?? @())
+        # Read to the last page: one page of 200 left a tenant with more
+        # applications reading "none found". Get-TPGraphAllPages throws on a
+        # failed later page or at its page cap, so the catch below marks the
+        # section Failed, never an empty list.
+        $aValues = @(Get-TPGraphAllPages -Uri "https://graph.microsoft.com/v1.0/applications?`$select=id,displayName,publisherDomain,tags&`$top=200")
 
         $studioBots = @()
         foreach ($app in $aValues) {
@@ -443,13 +444,11 @@ function Invoke-TPCollectM365Copilot {
         }
 
         $result.Data.CopilotStudioBots = $studioBots
-        # Without Power Platform admin API access, we cannot definitively
-        # determine ExternalPublishingEnabled. Leave $false unless a bot
-        # with a non-internal publisher domain is detected.
-        $externalDetected = @($studioBots | Where-Object {
-            $_.PublisherDomain -and $_.PublisherDomain -notmatch 'onmicrosoft\.com$'
-        }).Count -gt 0
-        $result.Data.ExternalPublishingEnabled = $externalDetected
+        # Whether an agent is published to an external channel is a Copilot
+        # Studio setting that /applications does not expose. publisherDomain is
+        # only the tenant's verified domain, so it says nothing about
+        # publishing: the value is not read ($null), never inferred.
+        $result.Data.ExternalPublishingEnabled = $null
         $result.Data.SectionStatus.CopilotStudioApps = 'Collected'
     } catch {
         $msg = "Copilot Studio enumeration inaccessible: $($_.Exception.Message)"

@@ -263,6 +263,51 @@ Describe 'Coverage is derived from what a collector read' {
         }
     }
 
+    # The Copilot Studio app list read one page of /applications ($top=200)
+    # and never followed @odata.nextLink, so a tenant with more apps could
+    # show none found; and it called a bot "externally published" when its
+    # publisherDomain was not *.onmicrosoft.com, which is only the tenant's
+    # verified domain. It is now read to the last page, and publishing is
+    # recorded as not read.
+    Context 'M365Copilot reads the Copilot Studio app list to the last page' {
+        It 'an app on the second page is found (was: page one only), and external publishing is not inferred' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'skiptoken=p2') {
+                    return @{ value = @(@{ id = 'a2'; displayName = 'HR Copilot Studio Agent'; publisherDomain = 'contoso.com'; tags = @() }) }
+                }
+                if ($Uri -match '/applications\?') {
+                    return @{ value = @(@{ id = 'a1'; displayName = 'Payroll App'; publisherDomain = 'contoso.com'; tags = @() })
+                              '@odata.nextLink' = 'https://graph.microsoft.com/v1.0/applications?$skiptoken=p2' }
+                }
+                if ($Uri -match 'subscribedSkus' -or $Uri -match '/users') { return @{ value = @() } }
+                throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+            }
+            $null = Run 'Invoke-TPCollectM365Copilot' 'M365Copilot'
+            $d = (Get-TPRawData -Key 'M365Copilot').Data
+            $d.SectionStatus['CopilotStudioApps'] | Should -BeExactly 'Collected'
+            @($d.CopilotStudioBots).Count | Should -Be 1
+            $d.CopilotStudioBots[0].Name | Should -BeExactly 'HR Copilot Studio Agent'
+            $null -eq $d.ExternalPublishingEnabled | Should -BeTrue -Because 'publisherDomain is the tenant''s verified domain, not a publishing channel'
+        }
+        It 'a later page that fails is a failed read, never "none found", and PPL-3.4 says the list was not read' {
+            Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
+                if ($Uri -match 'skiptoken=p2') { throw 'Response status code does not indicate success: TooManyRequests.' }
+                if ($Uri -match '/applications\?') {
+                    return @{ value = @(); '@odata.nextLink' = 'https://graph.microsoft.com/v1.0/applications?$skiptoken=p2' }
+                }
+                if ($Uri -match 'subscribedSkus' -or $Uri -match '/users') { return @{ value = @() } }
+                throw 'Response status code does not indicate success: TooManyRequests.'
+            }
+            $null = Run 'Invoke-TPCollectM365Copilot' 'M365Copilot'
+            $d = (Get-TPRawData -Key 'M365Copilot').Data
+            $d.SectionStatus['CopilotStudioApps'] | Should -BeExactly 'Failed'
+            & $script:Mod { Test-TPControlAICopilotStudio 3>$null | Out-Null }
+            $f = @(Get-TPFindings | Where-Object { $_.ControlId -eq 'PPL-3.4' })[0]
+            $f.State  | Should -BeExactly 'NotApplicable'
+            $f.Detail | Should -Match 'app registrations could not be read'
+        }
+    }
+
     # The 2026-12-10 developer report read the three M365Copilot sections a
     # skipped Purview collection leaves NotRun as unexplained. Each now records
     # why (Get-TPSectionNotRunReasonCode) and names the key it waited on.
