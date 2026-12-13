@@ -82,7 +82,15 @@ function Get-TPInForcePolicies {
         [Parameter(Mandatory)] [ValidateSet('EOP','ATP')] [string] $PresetKind,
         # The tenant's accepted domains, when the caller holds them itself (the -DistributionListsOnly run has no
         # EXO-MailboxConfig). Omitted: read from EXO-MailboxConfig, as before.
-        [AllowNull()] [string[]] $AcceptedDomains = $null
+        [AllowNull()] [string[]] $AcceptedDomains = $null,
+        # Receives every policy that is not in force, each as { Policy; Reason; By; ByPreset }, so a finding
+        # can say why a policy it names applies to nobody. Reason:
+        #   RuleDisabled  rules name it, and none of them is Enabled
+        #   NoRule        no rule names it, and it cannot be the default
+        #   PresetOff     its Standard or Strict preset's rule of this kind (PresetKind) is not Enabled
+        #   Shadowed      a policy ahead of it covers every recipient: By names that policy, and ByPreset is
+        #                 'Strict' or 'Standard' when it is a preset ('' for a custom policy)
+        [ref] $NotInForce
     )
     $def = Get-TPRawData -Key 'Defender-Policies'
     $pr  = Get-TPNestedProperty -Object $def -Path 'Data.PresetRules' -Default $null
@@ -120,7 +128,12 @@ function Get-TPInForcePolicies {
     $fallback = [System.Collections.Generic.List[object]]::new()
     $presetCovers = @{ Strict = $false; Standard = $false }
     $coverPriority = $null    # lowest Priority of an enabled custom rule that covers everyone
+    $coverName     = ''       # the custom policy that rule applies
+    $coverNames    = [System.Collections.Generic.List[string]]::new()   # every custom policy whose enabled rule covers everyone
     $customCovers  = $false
+    $leftOut = [System.Collections.Generic.List[object]]::new()       # what -NotInForce receives
+    $leaveOut = { param($p, [string] $Reason, [string] $By = '', [string] $ByPreset = '')
+        $leftOut.Add([pscustomobject]@{ Policy = $p; Reason = $Reason; By = $By; ByPreset = $ByPreset }) }
     # Microsoft documents no default Safe Links or Safe Attachments policy (the Built-in
     # protection policy plays that part) and their cmdlets return no IsDefault. Every other
     # kind has a default policy, so there an IsDefault that was not read leaves open that a
@@ -142,7 +155,7 @@ function Get-TPInForcePolicies {
             if (-not $prKnown -or $presetOn[$preset]) {
                 $presetTier[$preset].Add($p)
                 foreach ($r in $presetRules) { if ([string](Get-TPObjectField -Item $r -Key 'Name' -Default '') -match $preset -and (& $coversAll $r $true)) { $presetCovers[$preset] = $true } }
-            }
+            } else { & $leaveOut $p 'PresetOff' }
             continue
         }
         if ($null -eq $Rules) { $custom.Add(@{ Policy = $p; Priorities = $null }); continue }   # rules not collected: cannot tell, keep it
@@ -152,7 +165,7 @@ function Get-TPInForcePolicies {
         # as a policy that applies to nobody.
         if ($mine.Count -eq 0 -and $null -eq $isDefault -and $kindHasDefault) { $fallback.Add($p); continue }
         $on   = @($mine | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'Enabled' })
-        if ($on.Count -eq 0) { continue }
+        if ($on.Count -eq 0) { & $leaveOut $p $(if ($mine.Count -gt 0) { 'RuleDisabled' } else { 'NoRule' }); continue }
         $prios = [System.Collections.Generic.List[object]]::new()
         foreach ($r in $on) {
             $n = 0
@@ -160,27 +173,40 @@ function Get-TPInForcePolicies {
             $prios.Add($prio)
             if (& $coversAll $r $false) {
                 $customCovers = $true
-                if ($null -ne $prio -and ($null -eq $coverPriority -or $prio -lt $coverPriority)) { $coverPriority = $prio }
+                if (-not $coverNames.Contains($name)) { $coverNames.Add($name) }
+                if ($null -ne $prio -and ($null -eq $coverPriority -or $prio -lt $coverPriority)) { $coverPriority = $prio; $coverName = $name }
             }
         }
         $custom.Add(@{ Policy = $p; Priorities = $prios.ToArray() })
     }
 
     $inForce = [System.Collections.Generic.List[object]]::new()
-    foreach ($p in $presetTier.Strict) { $inForce.Add($p) }
-    if ($presetCovers.Strict) { return @($inForce) }
-    foreach ($p in $presetTier.Standard) { $inForce.Add($p) }
-    if ($presetCovers.Standard) { return @($inForce) }
+    # The first preset tier that covers everyone shadows every policy below it.
+    $presetCover = $null
+    foreach ($tier in @('Strict', 'Standard')) {
+        foreach ($p in $presetTier[$tier]) {
+            if ($null -ne $presetCover) { & $leaveOut $p 'Shadowed' $presetCover.By $presetCover.Tier } else { $inForce.Add($p) }
+        }
+        if ($null -eq $presetCover -and $presetCovers[$tier]) {
+            $presetCover = @{ Tier = $tier; By = (@($presetTier[$tier] | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '') }) -join ', ') }
+        }
+    }
     foreach ($c in $custom) {
+        if ($null -ne $presetCover) { & $leaveOut $c.Policy 'Shadowed' $presetCover.By $presetCover.Tier; continue }
         # Shadowed only when EVERY enabled rule of the policy is provably below
         # (higher Priority number than) a rule that covers everyone; an unknown
         # priority keeps it.
         $rulePriorities = $c.Priorities
         $shadowed = ($null -ne $coverPriority) -and ($null -ne $rulePriorities) -and @($rulePriorities).Count -gt 0 -and
                     (@(@($rulePriorities) | Where-Object { $null -eq $_ -or $_ -le $coverPriority }).Count -eq 0)
-        if (-not $shadowed) { $inForce.Add($c.Policy) }
+        if ($shadowed) { & $leaveOut $c.Policy 'Shadowed' $coverName } else { $inForce.Add($c.Policy) }
     }
-    if (-not $customCovers) { foreach ($f in $fallback) { $inForce.Add($f) } }
+    foreach ($f in $fallback) {
+        if ($null -ne $presetCover) { & $leaveOut $f 'Shadowed' $presetCover.By $presetCover.Tier }
+        elseif ($customCovers) { & $leaveOut $f 'Shadowed' ($coverNames -join ', ') }
+        else { $inForce.Add($f) }
+    }
+    if ($null -ne $NotInForce) { $NotInForce.Value = $leftOut.ToArray() }
     return @($inForce)
 }
 
