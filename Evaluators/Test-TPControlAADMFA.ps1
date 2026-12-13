@@ -155,14 +155,14 @@ function Test-TPControlAADMFA {
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA, and all $totalEnabled enabled member account(s) have registered.$sdSync $sdFrequency Legacy authentication, which cannot perform MFA, is blocked. MFA at every sign-in for all users requires a Conditional Access policy." `
                 -CurrentValue "Security Defaults enabled; 100% registered ($totalEnabled/$totalEnabled enabled members); MFA at every sign-in for the 16 named administrator roles only" -RequiredValue $req `
-                -Remediation 'Require MFA (or an authentication strength) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
+                -Remediation 'Require MFA (or an authentication strength that requires MFA) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
         } elseif ($unregisteredCnt -eq 0) {
             # No unregistered user among those read; registration is not known
             # for the rest, so "all registered" is not claimed.
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA. $registeredCnt of $totalEnabled enabled member account(s) have registered, and none was read as unregistered.$regUnreadNote$sdSync $sdFrequency Legacy authentication, which cannot perform MFA, is blocked. MFA at every sign-in for all users requires a Conditional Access policy." `
                 -CurrentValue "Security Defaults enabled; $registeredCnt/$totalEnabled enabled members registered, $($regUnread.Count) not read; MFA at every sign-in for the 16 named administrator roles only" -RequiredValue $req `
-                -Remediation 'Confirm the registered methods of the accounts not read on their Authentication methods page in the Microsoft Entra admin center, and require MFA (or an authentication strength) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
+                -Remediation 'Confirm the registered methods of the accounts not read on their Authentication methods page in the Microsoft Entra admin center, and require MFA (or an authentication strength that requires MFA) for All users on All cloud apps with a Conditional Access policy, excluding only emergency access accounts.' -NeedsConditionalAccess
         } else {
             Add-TPSecurityDefaultsFinding @sdCommon -State 'Partial' -Severity 'Critical' `
                 -Detail "Every user must register for MFA, but $unregisteredCnt of $totalEnabled enabled member account(s) $($script:TPSecurityDefaultsShortfallMarker). Security Defaults has had no registration grace period since July 29, 2024, so they are asked to register at their next sign-in, and whoever holds their password can enroll the second factor.$regUnreadNote$sdSync $sdFrequency" `
@@ -191,15 +191,20 @@ function Test-TPControlAADMFA {
     $caRaw  = Get-TPRawData -Key 'AAD-CAPolicies'
     $caRead = [bool]($caRaw -and $caRaw.Success)
     $enforcing = @()
+    $strengthUnread = @()
     if ($caRead) {
-        # Enabled, All users, All cloud apps, and MFA REQUIRED (the mfa control
-        # or an authentication strength; with OR, only when every alternative
-        # is MFA).
-        $enforcing = @(@($caRaw.Data['Policies']) | Where-Object {
-            [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
-            (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) -and
-            (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength'))
-        })
+        # Enabled, All users, All cloud apps, each judged once by the one rule
+        # (Get-TPCAGrantMfaRequirement): the mfa control, or an authentication
+        # strength whose requirementsSatisfied is 'mfa'; with OR, only when every
+        # alternative is MFA. A strength's id alone is not MFA: a custom strength
+        # can allow a password or SMS sign-in alone (issue #441). Required counts
+        # as enforcing; NotRead (a strength whose requirementsSatisfied was not
+        # returned) is never counted, and never read as a Gap either.
+        $allUsers = @(@($caRaw.Data['Policies']) | Where-Object {
+            [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_)
+        } | ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
+        $enforcing      = @($allUsers | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
+        $strengthUnread = @($allUsers | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
     }
     if (-not $caRead) {
         Add-TPFinding -ControlId 'AAD-1.2' -State 'NotApplicable' -Category 'Identity' -Title 'MFA Required for All Users' -FrameworkIds $cit `
@@ -220,31 +225,43 @@ function Test-TPControlAADMFA {
     # Part-way: MFA is asked for, but not of everyone on everything — report-
     # only (Audit mode), scoped to some users/apps, or offered as one
     # alternative beside a compliant device.
+    # A strength that does not grant the MFA claim does not ask for MFA, so a
+    # policy whose only MFA-like control is one is not part-way: it is the Gap.
     $partway = @()
+    $offerUnread = @()
     if ($enforcing.Count -eq 0) {
-        $partway = @(@($caRaw.Data['Policies']) | Where-Object {
-            $st = [string](Get-TPObjectField -Item $_ -Key 'State' -Default '')
-            $asks = @(Get-TPNestedProperty -Object $_ -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'mfa' -or
-                    [string](Get-TPNestedProperty -Object $_ -Path 'GrantControls.AuthStrengthId' -Default '')
-            $st -in @('enabled','enabledForReportingButNotEnforced') -and $asks
-        })
+        $offers = @(@($caRaw.Data['Policies']) | Where-Object {
+            [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced')
+        } | ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_ -Offered) } })
+        $partway     = @($offers | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
+        $offerUnread = @($offers | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
     }
-    if ($enforcing.Count -eq 0 -and $partway.Count -gt 0) {
-        $how = @($partway | ForEach-Object {
-            $why = if ([string]$_.State -ne 'enabled') { 'report-only (Audit mode)' }
-                   elseif (-not (Test-TPCAAllUsers $_) -or -not (Test-TPCAAllApps $_)) { 'not all users / all apps' }
-                   else { 'MFA is one alternative (OR)' }
-            "$($_.DisplayName) [$why]" })
-        Add-TPFinding -ControlId 'AAD-1.2' -State 'Partial' -Category 'Identity' -Title 'MFA Required for All Users' -Severity 'Critical' -FrameworkIds $cit `
-            -Detail "MFA is requested but not required of all users on all apps: $($how -join '; '). $secDefText" `
-            -CurrentValue "MFA partly enforced; $regText" -RequiredValue $req -Remediation 'Enforce MFA (or an authentication strength) for All users on All cloud apps, with MFA required rather than one alternative.'
-        return
-    }
-    if ($enforcing.Count -eq 0) {
+    $how = @($partway | ForEach-Object {
+        $why = if ([string]$_.State -ne 'enabled') { 'report-only (Audit mode)' }
+               elseif (-not (Test-TPCAAllUsers $_) -or -not (Test-TPCAAllApps $_)) { 'not all users / all apps' }
+               else { 'MFA is one alternative (OR)' }
+        "$($_.DisplayName) [$why]" })
+    $gapControl = [pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'
+                                     Remediation = 'Create a Conditional Access policy requiring MFA (or an authentication strength that requires MFA) for All users on All cloud apps, excluding only break-glass accounts. Stage it in report-only first.' }
+    $noPolicy = "No Conditional Access policy requires MFA for all users on all cloud apps. $secDefText $(if ($mfaRegCollected) { "$registeredPct% of users have registered MFA, but registration alone does not require it at sign-in." } else { 'MFA registration details were not collected, so registration was not assessed; registration alone would not require MFA at sign-in.' })"
+    if ($enforcing.Count -eq 0 -and $strengthUnread.Count -eq 0) {
+        if ($partway.Count -gt 0) {
+            Add-TPFinding -ControlId 'AAD-1.2' -State 'Partial' -Category 'Identity' -Title 'MFA Required for All Users' -Severity 'Critical' -FrameworkIds $cit `
+                -Detail "MFA is requested but not required of all users on all apps: $($how -join '; '). $secDefText" `
+                -CurrentValue "MFA partly enforced; $regText" -RequiredValue $req -Remediation 'Enforce MFA (or an authentication strength that requires MFA) for All users on All cloud apps, with MFA required rather than one alternative.'
+            return
+        }
+        if ($offerUnread.Count -gt 0) {
+            # No all-users policy could require MFA, so Satisfied is out of reach;
+            # whether these policies ask for MFA decides only Partial or Gap. The
+            # established Gap is reported, with them named as not assessed.
+            Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control $gapControl -FrameworkIds $cit -Shortfalls @($noPolicy) `
+                -NotEstablished @("$(Get-TPCAMfaNotReadText -Policies $offerUnread -Offered) If $(if ($offerUnread.Count -eq 1) { 'it does' } else { 'any does' }), MFA is asked for part-way and this is Partial rather than a Gap.") `
+                -CurrentValue "No enforcing policy; $regText" -RequiredValue $req
+            return
+        }
         Add-TPFinding -ControlId 'AAD-1.2' -State 'Gap' -Category 'Identity' -Title 'MFA Required for All Users' -Severity 'Critical' -FrameworkIds $cit `
-            -Detail "No Conditional Access policy requires MFA for all users on all cloud apps. $secDefText $(if ($mfaRegCollected) { "$registeredPct% of users have registered MFA, but registration alone does not require it at sign-in." } else { 'MFA registration details were not collected, so registration was not assessed; registration alone would not require MFA at sign-in.' })" `
-            -CurrentValue "No enforcing policy; $regText" -RequiredValue $req `
-            -Remediation 'Create a Conditional Access policy requiring MFA (or an authentication strength) for All users on All cloud apps, excluding only break-glass accounts. Stage it in report-only first.'
+            -Detail $noPolicy -CurrentValue "No enforcing policy; $regText" -RequiredValue $req -Remediation $gapControl.Remediation
         return
     }
     # Three separate questions, kept apart: is MFA REQUIRED (enforcement, judged across
@@ -253,36 +270,61 @@ function Test-TPControlAADMFA {
     # inferred here). Each verified half stays in the Detail. MFA has to reach every
     # interactive sign-in: a policy limited to the browser leaves the desktop and
     # mobile clients unprompted and is narrower scope, not all-user coverage.
+    # With no policy counted as enforcing, the all-users policies whose strength was
+    # not read stand in for them ($hinges): a shortfall they leave holds whichever
+    # way the strength reads, the coverage they would give is named as not assessed
+    # and never credited, and not assessed is the verdict only while Satisfied is
+    # still possible.
+    $hinges  = $enforcing.Count -eq 0
+    # @() around the if: a one-policy branch would otherwise assign the policy itself.
+    $counted = @(if ($hinges) { $strengthUnread } else { $enforcing })
     # A policy for all users that excludes guests or external users can be
     # complemented by an enabled policy requiring MFA of those guests on all
     # applications (Get-TPCAEffectiveCoverage credits it only where it establishes
-    # the coverage). Passed only when some enforcing policy excludes guests, so a
+    # the coverage). Passed only when some counted policy excludes guests, so a
     # tenant without such an exclusion reads exactly as before.
     $guestComplements = @()
-    $excludesGuests = @($enforcing | Where-Object { @(Get-TPCAPrincipalExclusions -Policy $_ | Where-Object { $_ -like 'guests:*' }).Count -gt 0 })
+    $excludesGuests = @($counted | Where-Object { @(Get-TPCAPrincipalExclusions -Policy $_ | Where-Object { $_ -like 'guests:*' }).Count -gt 0 })
     if ($excludesGuests.Count -gt 0) {
         $guestComplements = @(@($caRaw.Data['Policies']) | Where-Object {
             $null -ne $_ -and
             [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
             -not (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) -and
-            (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength')) -and
+            (Get-TPCAGrantMfaRequirement -Policy $_) -eq 'Required' -and
             ($null -ne (Get-TPNestedProperty -Object $_ -Path 'Conditions.Users.IncludeGuestsOrExternalUsers' -Default $null) -or
              @(Get-TPNestedProperty -Object $_ -Path 'Conditions.Users.IncludeUsers' -Default @()) -contains 'GuestsOrExternalUsers')
         })
     }
-    $cov = Get-TPCAEffectiveCoverage -Policies @($enforcing + $guestComplements) -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes)
+    $cov = Get-TPCAEffectiveCoverage -Policies @($counted + $guestComplements) -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes)
     $cv  = Get-TPCACoverageVerdict -Coverage $cov -What 'MFA is required'
     $verified = @($cv.Verified); $short = @($cv.Shortfalls); $unknown = @($cv.NotEstablished)
-    if ($cov.Kind -eq 'None') {
+    $narrower = (@($cov.Narrowed) | ForEach-Object { "$($_.Name) ($($_.Why))" }) -join '; '
+    if ($hinges) {
+        # What the coverage would verify if the strength requires MFA is not
+        # established, so it is named with the strength, never credited.
+        $unknown = @("$(Get-TPCAMfaNotReadText -Policies $strengthUnread)$(if ($verified.Count) { " If $(if ($strengthUnread.Count -eq 1) { 'it does' } else { 'they do' }): $($verified -join ' ')" })") + $unknown
+        $verified = @()
+        # Every one narrower: no policy requires MFA of everyone on everything,
+        # whatever the strength requires.
+        if ($cov.Kind -eq 'None') { $short = @("No Conditional Access policy requires MFA for all users on all cloud apps: even if the strength requires MFA, it would be required only under narrower scope: $narrower.") }
+        if ($partway.Count -gt 0) { $verified += "MFA is asked for part-way: $($how -join '; ')." }
+    } elseif ($cov.Kind -eq 'None') {
         # Every enforcing policy is narrower than all users on all apps.
-        $short += "MFA is required only under narrower scope: $(($cov.Narrowed | ForEach-Object { "$($_.Name) ($($_.Why))" }) -join '; ')."
+        $short += "MFA is required only under narrower scope: $narrower."
     }
+    # An all-users policy whose strength requirement was not read could close a
+    # shortfall the counted policies leave; it is named, never assumed.
+    if (-not $hinges -and $strengthUnread.Count -gt 0 -and $cov.Kind -ne 'Full') { $unknown += Get-TPCAMfaNotReadText -Policies $strengthUnread }
     if (-not $mfaRegCollected) { $unknown += 'whether every enabled member has registered an MFA method; the registration details were not collected.' }
     elseif ($unregisteredCnt -eq 0 -and $regUnread.Count -eq 0) { $verified += "All $totalEnabled enabled member account(s) have registered an MFA method.$syncNote" }
     elseif ($unregisteredCnt -gt 0) { $short += "$unregisteredCnt of $totalEnabled enabled member(s) have not registered a method. They will be asked to register at their next sign-in, so whoever holds their password can enroll the second factor - or they are excluded from the policy. Sample: $sample.$syncNote" }
     # A registration flag not read is neither a pass nor a shortfall: named.
     if ($mfaRegCollected -and $regUnread.Count -gt 0) { $unknown += "whether $($regUnread.Count) of $totalEnabled enabled member(s) have registered an MFA method; the registration report did not return isMfaRegistered for them. Sample: $unreadSample." }
-    Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control ([pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'; Remediation = 'Require MFA (or an authentication strength) for All users on All cloud apps, excluding only emergency access accounts, and run an MFA registration campaign so every enabled user registers.' }) `
+    # With the strength not read, a shortfall is a Gap, the lower of its two
+    # readings, unless MFA is established part-way elsewhere: then Partial, which
+    # is what the reading "not MFA" gives too.
+    Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control ([pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'; Remediation = 'Require MFA (or an authentication strength that requires MFA) for All users on All cloud apps, excluding only emergency access accounts, and run an MFA registration campaign so every enabled user registers.' }) `
         -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown -AffectedObjects $cv.AffectedObjects `
-        -CurrentValue "MFA enforcement: $($cov.Kind); $(if ($mfaRegCollected) { "$registeredPct% registered ($registeredCnt/$totalEnabled)$(if ($regUnread.Count) { ", $($regUnread.Count) not read" })" } else { $regText })" -RequiredValue $req
+        -ShortfallState $(if ($hinges -and $partway.Count -eq 0) { 'Gap' } else { 'Auto' }) `
+        -CurrentValue "MFA enforcement: $(if ($hinges) { "not read ($($cov.Kind) if the strength requires MFA)" } else { $cov.Kind }); $(if ($mfaRegCollected) { "$registeredPct% registered ($registeredCnt/$totalEnabled)$(if ($regUnread.Count) { ", $($regUnread.Count) not read" })" } else { $regText })" -RequiredValue $req
 }

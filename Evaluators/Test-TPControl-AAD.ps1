@@ -499,20 +499,28 @@ function Test-TPControlAADPhishResistantMFA {
     # role-targeted policies used to count, so a tenant enforcing
     # phishing-resistant MFA for everyone read "no MFA for admins".
     $coversAdmins = { param($p) @($p.Conditions.Users.IncludeRoles).Count -gt 0 -or (Test-TPCAAllUsers $p) }
+    # Whether the grant's strength is phishing-resistant is its own question
+    # (Test-TPAuthStrengthPhishResistant), so this list reads the strength the
+    # grant requires, not the MFA rule.
     $roleStrengthPolicies = @($caData.Data['Policies'] | Where-Object {
         $_.State -eq 'enabled' -and (& $coversAdmins $_) -and
         (-not [string]::IsNullOrEmpty($_.GrantControls.AuthStrengthId)) -and
         (Test-TPCAGrantRequires -Policy $_ -Any @('authStrength'))
     })
     $phishResistantPolicies = @($roleStrengthPolicies | Where-Object { (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) -eq $true })
-    $weakStrengthPolicies   = @($roleStrengthPolicies | Where-Object { (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) -eq $false })
+    # A strength that is not phishing-resistant earns the Partial below only when
+    # it requires MFA by the one rule (Get-TPCAGrantMfaRequirement): a strength
+    # that does not grant the MFA claim (a password or SMS sign-in alone) is not MFA.
+    $weakStrengthPolicies   = @($roleStrengthPolicies | Where-Object { (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) -eq $false -and (Get-TPCAGrantMfaRequirement -Policy $_) -eq 'Required' })
     $unknownStrengthPolicies = @($roleStrengthPolicies | Where-Object { $null -eq (Test-TPAuthStrengthPhishResistant -GrantControls $_.GrantControls) })
 
-    # Also check for policies targeting roles with MFA (lower bar — Partial)
-    $mfaForRolePolicies = @($caData.Data['Policies'] | Where-Object {
-        $_.State -eq 'enabled' -and (& $coversAdmins $_) -and
-        (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength'))
-    })
+    # Also check for policies targeting roles with MFA (lower bar — Partial).
+    # "Requires MFA" is the one rule; a policy whose strength requirement was not
+    # returned is named in the Gap, never credited.
+    $adminPolicies = @($caData.Data['Policies'] | Where-Object { $_.State -eq 'enabled' -and (& $coversAdmins $_) } |
+        ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
+    $mfaForRolePolicies = @($adminPolicies | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
+    $mfaRoleNotRead     = @($adminPolicies | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
 
     if ($phishResistantPolicies.Count -gt 0) {
         # Coverage of the administrator population, not just "a policy exists": an
@@ -592,7 +600,7 @@ function Test-TPControlAADPhishResistantMFA {
     } else {
         Add-TPFinding -ControlId $controlId -State 'Gap' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
-            -Detail 'No CA policy found that requires MFA for privileged directory roles.' `
+            -Detail "No CA policy found that requires MFA for privileged directory roles.$(if ($mfaRoleNotRead.Count) { " Not assessed: $(Get-TPCAMfaNotReadText -Policies $mfaRoleNotRead) If $(if ($mfaRoleNotRead.Count -eq 1) { 'it does' } else { 'any does' }), administrators have MFA that is not phishing-resistant, which is Partial." })" `
             -CurrentValue 'No phishing-resistant MFA for admins' `
             -RequiredValue 'CA policy with Authentication Strength targeting admin roles' `
             -Remediation $control.Remediation
@@ -618,6 +626,10 @@ function Test-TPControlAADSignInRisk {
     }
     $riskPolicies = @($ca.Data['Policies'] | Where-Object {
         # Block is the strongest response to a risky sign-in, not a miss.
+        # This asks whether the grant RESPONDS to the risk (MFA, a strength or
+        # block), not the MFA rule's question, so it still credits any
+        # authentication strength (Get-TPCAGrantMfaRequirement has no "or block"
+        # form yet; docs/agent/identity-conditional-access.md lists it).
         $_.State -eq 'enabled' -and @($_.Conditions.SignInRiskLevels).Count -gt 0 -and
         (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength','block'))
     })
@@ -887,7 +899,9 @@ function Test-TPControlAADUserRisk {
     $riskPolicies = @($ca.Data['Policies'] | Where-Object {
         # riskRemediation ("require risk remediation", Microsoft's current
         # template) arrives as unknownFutureValue from data collected without
-        # the Prefer header; block and auth strengths are responses too.
+        # the Prefer header; block and auth strengths are responses too. As for
+        # AAD-1.4 this asks whether the grant responds to the risk, not the MFA
+        # rule's question, so any authentication strength still counts.
         $_.State -eq 'enabled' -and @($_.Conditions.UserRiskLevels).Count -gt 0 -and
         (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength','passwordChange','riskRemediation','unknownFutureValue','block'))
     })
@@ -1164,12 +1178,13 @@ function Test-TPControlAADNoPermanentAdmins {
 # is only a label; what it requires is whatever the Conditional Access policy
 # targeting its claim value grants, which may be terms of use or a compliant
 # device. So the context route counts as MFA only when an enabled policy that
-# targets the claim value requires MFA (every grant alternative MFA or an
-# authentication strength) and reaches everyone (Get-TPCAEffectiveCoverage; an
-# authentication-context policy names no application, so that reason is
-# expected). A policy with neither route is a Gap; a context whose backing
-# policy could not be judged, or a results file from before the two routes
-# were recorded apart, is not assessed.
+# targets the claim value requires MFA by the one rule (Get-TPCAGrantMfaRequirement:
+# the mfa control, or a strength whose requirementsSatisfied is 'mfa') and reaches
+# everyone (Get-TPCAEffectiveCoverage; an authentication-context policy names no
+# application, so that reason is expected). A policy with neither route is a
+# Gap; a context whose backing policy could not be judged (its strength's
+# requirement not returned included), or a results file from before the two
+# routes were recorded apart, is not assessed.
 function Get-TPPIMAuthContextMfa {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $ClaimValue)
@@ -1185,12 +1200,19 @@ function Get-TPPIMAuthContextMfa {
     $targeting = @($pols | Where-Object {
         [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and
         @(Get-TPNestedProperty -Object $_ -Path 'Conditions.Applications.AuthenticationContext' -Default @()) -contains $ClaimValue })
-    $mfa = @($targeting | Where-Object { Test-TPCAGrantRequires -Policy $_ -Any @('mfa', 'authStrength') })
+    $byRule = @($targeting | ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
+    $mfa = @($byRule | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
+    $mfaNotRead = @($byRule | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
     $cov = Get-TPCAEffectiveCoverage -Policies $mfa -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -Ignore @('applies to no application')
     switch ($cov.Kind) {
         'Full' { return [pscustomobject]@{ State = 'Mfa'; Why = "authentication context '$ClaimValue' requires MFA for all users through $(@($cov.FullNames) -join ', ')" } }
         'Exceptions' { return [pscustomobject]@{ State = 'Unknown'; Why = "the policy requiring MFA for authentication context '$ClaimValue' excludes $(@($cov.Exceptions).Count) principal(s) ($(@($cov.Exceptions) -join ', ')); whether any of them is eligible for the role was not read" } }
         'Unproven' { return [pscustomobject]@{ State = 'Unknown'; Why = "the policies requiring MFA for authentication context '$ClaimValue' exclude different users or groups and group membership was not resolved" } }
+    }
+    # A targeting policy whose strength requirement was not returned could give
+    # what the counted ones do not: not assessed, never "does not require MFA".
+    if ($mfaNotRead.Count -gt 0) {
+        return [pscustomobject]@{ State = 'Unknown'; Why = "for authentication context '$ClaimValue', $(Get-TPCAMfaNotReadText -Policies $mfaNotRead)" }
     }
     $complete = Test-TPSectionCollected $ca 'PolicyCompleteness'
     $narrow = @($cov.Narrowed | ForEach-Object { "'$($_.Name)' $($_.Why)" })

@@ -55,6 +55,11 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
                 [string[]] $BuiltInControls = @(),
                 [string[]] $IncludeRoles    = @(),
                 [string]   $AuthStrengthId  = '',
+                # Graph returns requirementsSatisfied with every authentication
+                # strength (the collector stores it as AuthStrengthRequirementsSatisfied).
+                # Every strength these fixtures use allows only multifactor
+                # combinations, so it is 'mfa'; a test of an unread strength passes ''.
+                [string]   $AuthStrengthRequirementsSatisfied = $(if ($AuthStrengthId) { 'mfa' } else { '' }),
                 # Graph always returns conditions.users and conditions.applications;
                 # a policy with no users condition does not exist. All users /
                 # All apps unless the policy targets roles.
@@ -71,6 +76,7 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
                 GrantControls = [pscustomobject]@{
                     BuiltInControls = $BuiltInControls
                     AuthStrengthId  = $AuthStrengthId
+                    AuthStrengthRequirementsSatisfied = $AuthStrengthRequirementsSatisfied
                 }
             }
         }

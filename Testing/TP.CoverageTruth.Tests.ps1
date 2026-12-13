@@ -34,13 +34,16 @@ Describe 'Coverage is judged on who is protected, not on which policies exist' {
         function script:Pol {
             param([string] $Name = 'p', [string] $State = 'enabled', [string[]] $Users = @('All'), [string[]] $ExUsers = @(), [string[]] $ExGroups = @(),
                   [string[]] $Apps = @('All'), [string[]] $ExApps = @(), [string[]] $ClientApps = @('all'), [string[]] $Grant = @(), [string] $Op = 'OR',
-                  [string] $StrengthId = '', [string] $StrengthName = '', $AuthFlows = @(), [string[]] $Platforms = @(), [string[]] $IncludeRoles = @())
+                  [string] $StrengthId = '', [string] $StrengthName = '', $AuthFlows = @(), [string[]] $Platforms = @(), [string[]] $IncludeRoles = @(),
+                  # Graph returns requirementsSatisfied with every strength; the built-in
+                  # strengths these tests name all return 'mfa'.
+                  [string] $StrengthRequirement = $(if ($StrengthId) { 'mfa' } else { '' }))
             @{ DisplayName = $Name; State = $State
                Conditions = @{ ClientAppTypes = $ClientApps; SignInRiskLevels = @(); UserRiskLevels = @(); AuthFlows = @($AuthFlows); Platforms = $Platforms
                                Users = @{ IncludeUsers = $Users; IncludeGroups = @(); IncludeRoles = $IncludeRoles; ExcludeUsers = $ExUsers; ExcludeGroups = $ExGroups; ExcludeRoles = @() }
                                Applications = @{ Include = $Apps; Exclude = $ExApps; UserActions = @() }
                                Locations = @{ Include = @(); Exclude = @() }; Devices = @{ FilterMode = ''; FilterRule = '' }; ClientApplications = @{ IncludeServicePrincipals = @() } }
-               GrantControls = @{ Operator = $Op; BuiltInControls = $Grant; AuthStrengthId = $StrengthId; AuthStrengthName = $StrengthName; AuthStrengthCombinations = @(); TermsOfUse = @() }
+               GrantControls = @{ Operator = $Op; BuiltInControls = $Grant; AuthStrengthId = $StrengthId; AuthStrengthName = $StrengthName; AuthStrengthCombinations = @(); AuthStrengthRequirementsSatisfied = $StrengthRequirement; TermsOfUse = @() }
                SessionControls = @{} }
         }
         function script:Ca([object[]] $Policies) {

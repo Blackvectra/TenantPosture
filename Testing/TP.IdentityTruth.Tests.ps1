@@ -315,6 +315,7 @@ Describe 'Identity controls report what the tenant is configured to do' {
             Ca @(& $u @('passwordChange', 'mfa'));   (V 'Test-TPControlAADUserRisk' 'AAD-1.5').State | Should -Be 'Satisfied'
             $s1 = & $u @('passwordChange'); $s1.GrantControls.AuthStrengthId = '00000000-0000-0000-0000-000000000002'
             Ca @($s1);                                 (V 'Test-TPControlAADUserRisk' 'AAD-1.5').State | Should -Be 'Satisfied' -Because 'an authentication strength stands in for MFA'
+            Ca @(& $u @('passwordChange', 'mfa') '');  (V 'Test-TPControlAADUserRisk' 'AAD-1.5').State | Should -Be 'Satisfied' -Because 'a missing operator is AND, the default Microsoft Learn documents (Get-TPCAGrantOperator), never "operator OR"'
             foreach ($c in @(
                     @{ P = (& $u @('mfa')); Rx = 'does not require a password change' },
                     @{ P = (& $u @('passwordChange')); Rx = 'does not require MFA or an authentication strength' },
