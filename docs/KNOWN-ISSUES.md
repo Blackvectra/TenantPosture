@@ -204,6 +204,13 @@ These fixes passed their tests but have not been seen working against a real ten
   after the first live run on a real mailbox. Re-run on the same mailbox to confirm.
 - **Pode 2.10.0.** It is the minimum supported version. It warns that it has not been tested on
   PowerShell 7.6.6; the server started and listened. Try a newer Pode first if the GUI misbehaves.
+- **`-Environment` outside commercial.** The GCC High and DoD sign-ins (Graph, Exchange Online,
+  Purview, Teams, the SharePoint shell) and their Graph hosts use the values Microsoft Learn
+  documents, and were tested against stand-in modules only. The services set aside as "Not
+  available in this Microsoft cloud" (Power Platform and Defender for Endpoint in GCC, GCC High
+  and DoD; Azure Resource Manager in GCC High and DoD; Teams for an app-only run in GCC High and
+  DoD) follow Learn's pages, not a run. Confirm on the first run against each cloud that every
+  sign-in completes and that every Graph request reaches that cloud's host.
 
 ## Known, not yet examined
 
