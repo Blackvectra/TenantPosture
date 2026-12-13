@@ -307,22 +307,88 @@ Describe 'Collector reads' {
             } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
         }
     }
-    It 'says why when neither organization read returns the MDM authority (was: Failed with no exception)' {
+    It 'says why when neither organization read returns the MDM authority, after trying v1.0 and then beta (was: Failed with no exception)' {
         & $script:Mod {
             Clear-TPState
+            $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
+            # Graph's shapes: the list answers with a value collection, the one
+            # organization with the object itself (here without the property).
             function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
-                if ($Uri -match '/organization') { return @{ value = @(@{ id = 'o1'; displayName = 'Contoso' }) } }
+                $script:TPTestUris.Add($Uri)
+                if ($Uri -match '/organization$') { return @{ value = @(@{ id = 'o1'; displayName = 'Contoso' }) } }
+                if ($Uri -match '/organization/o1\?') { return @{ id = 'o1' } }
                 return @{ value = @() }
             }
             try {
                 Invoke-TPCollectIntuneDeviceCompliance
                 $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
                 $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $sel = @($script:TPTestUris | Where-Object { $_ -match '/organization/o1\?\$select=id,mobileDeviceManagementAuthority$' })
+                $sel.Count | Should -Be 2
+                $sel[0] | Should -Match '/v1\.0/'
+                $sel[1] | Should -Match '/beta/'
+                $d.SectionErrors.MdmAuthority | Should -Match 'v1\.0/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority answered without the property; beta/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority answered without the property'
                 $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
                 $e.Count | Should -Be 1
-                $e[0].Message | Should -Match 'mobileDeviceManagementAuthority'
-                $e[0].Message | Should -Match 'v1\.0.*beta'
+                $e[0].Message | Should -Be $d.SectionErrors.MdmAuthority
             } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
+    It 'names only the reads that ran: a list with no organization id reads no organization (was: named two reads that never ran)' {
+        & $script:Mod {
+            Clear-TPState
+            $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                $script:TPTestUris.Add($Uri)
+                if ($Uri -match '/organization$') { return @{ value = @() } }
+                if ($Uri -match '/organization/') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                @($script:TPTestUris | Where-Object { $_ -match '/organization/' }).Count | Should -Be 0
+                $d.SectionErrors.MdmAuthority | Should -Match 'returned no organization id'
+                $d.SectionErrors.MdmAuthority | Should -Not -Match 'organization/\{id\}'
+                $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
+                $e.Count | Should -Be 1
+                $e[0].Message | Should -Be $d.SectionErrors.MdmAuthority
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Clear-TPState }
+        }
+    }
+    It 'a failed v1.0 read still tries beta: beta''s answer is used, and when beta fails too both errors are recorded (was: beta never tried)' {
+        & $script:Mod {
+            Clear-TPState
+            $script:TPTestUris = [System.Collections.Generic.List[string]]::new()
+            $script:TPTestBeta = 'answer'
+            function script:Invoke-TPGraphRequest { param($Method, $Uri, $Headers, $OutputType)
+                $script:TPTestUris.Add($Uri)
+                if ($Uri -match '/organization$') { return @{ value = @(@{ id = 'o1' }) } }
+                if ($Uri -match '/v1\.0/organization/o1\?') { throw 'Response status code does not indicate success: BadRequest (Bad Request).' }
+                if ($Uri -match '/beta/organization/o1\?') {
+                    if ($script:TPTestBeta -eq 'answer') { return @{ id = 'o1'; mobileDeviceManagementAuthority = 'intune' } }
+                    throw 'Response status code does not indicate success: Forbidden (Forbidden).'
+                }
+                return @{ value = @() }
+            }
+            try {
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Collected'
+                $d.MdmAuthority | Should -Be 'intune'
+                @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' }).Count | Should -Be 0
+
+                Clear-TPState
+                $script:TPTestBeta = 'fail'
+                Invoke-TPCollectIntuneDeviceCompliance
+                $d = (Get-TPRawData -Key 'Intune-DeviceCompliance').Data
+                $d.SectionStatus.MdmAuthority | Should -Be 'Failed'
+                $d.SectionErrors.MdmAuthority | Should -Match 'v1\.0/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority failed: HTTP 400; beta/organization/\{id\}\?\$select=id,mobileDeviceManagementAuthority failed: HTTP 403'
+                $e = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-MdmAuthority' })
+                $e.Count | Should -Be 1
+                $e[0].Message | Should -Be $d.SectionErrors.MdmAuthority
+            } finally { Remove-Item function:Invoke-TPGraphRequest -ErrorAction SilentlyContinue; Remove-Variable -Name TPTestBeta -Scope Script -ErrorAction SilentlyContinue; Clear-TPState }
         }
     }
     It 'reads the MDM authority from the one organization with $select, as Graph returns it (client run 2026-12-12)' {

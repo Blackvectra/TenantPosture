@@ -204,6 +204,9 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                 DefaultPlatformRestriction = 'NotRun'
                 OSComplianceSummary    = 'Collected'
             }
+            # Why a section was not collected, for the views and findings that
+            # depend on it (Get-TPSectionNotCollectedReason). MdmAuthority only.
+            SectionErrors          = [ordered]@{}
         }
     }
 
@@ -531,28 +534,52 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             # (2026-10-30 live run). So: the list (no $select) for the id, then
             # organization/{id} with $select, v1.0 first, then beta. An answer
             # without the property stays Failed, never a value.
+            # Each read that runs adds what it answered to $tried, so the reason
+            # names only the reads that ran, and a failed v1.0 read still lets
+            # beta answer. Errors are kept as Format-TPGraphError text (status
+            # and Graph code, never a message or body).
             $authority = ''
-            $org = Invoke-TPGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization' -ErrorAction Stop
-            $first = @(Get-TPObjectField -Item $org -Key 'value' -Default @() | Where-Object { $null -ne $_ } | Select-Object -First 1)
-            $orgId = if ($first.Count) { [string](Get-TPObjectField -Item $first[0] -Key 'id' -Default '') } else { '' }
+            $tried = [System.Collections.Generic.List[string]]::new()
+            $orgId = ''
+            try {
+                $org = Invoke-TPGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization' -ErrorAction Stop
+                $first = @(Get-TPObjectField -Item $org -Key 'value' -Default @() | Where-Object { $null -ne $_ } | Select-Object -First 1)
+                $orgId = if ($first.Count) { [string](Get-TPObjectField -Item $first[0] -Key 'id' -Default '') } else { '' }
+                if (-not $orgId) { $tried.Add('v1.0/organization returned no organization id, so no organization was read') }
+            } catch {
+                $tried.Add("v1.0/organization failed: $(Format-TPGraphError $_)")
+            }
             if ($orgId) {
                 foreach ($ver in 'v1.0', 'beta') {
-                    $one = Invoke-TPGraphRequest -Method GET -Uri ("https://graph.microsoft.com/$ver/organization/{0}?`$select=id,mobileDeviceManagementAuthority" -f [uri]::EscapeDataString($orgId)) -ErrorAction Stop
-                    $authority = [string](Get-TPObjectField -Item $one -Key 'mobileDeviceManagementAuthority' -Default '')
-                    if ($authority) { break }
+                    $readName = "$ver/organization/{id}?`$select=id,mobileDeviceManagementAuthority"
+                    try {
+                        $selectedOrg = Invoke-TPGraphRequest -Method GET -Uri ("https://graph.microsoft.com/$ver/organization/{0}?`$select=id,mobileDeviceManagementAuthority" -f [uri]::EscapeDataString($orgId)) -ErrorAction Stop
+                        $authority = [string](Get-TPObjectField -Item $selectedOrg -Key 'mobileDeviceManagementAuthority' -Default '')
+                        if ($authority) { break }
+                        $tried.Add("$readName answered without the property")
+                    } catch {
+                        $tried.Add("$readName failed: $(Format-TPGraphError $_)")
+                    }
                 }
             }
             $result.Data.MdmAuthority = $authority
-            $result.Data.SectionStatus['MdmAuthority'] = if ($authority) { 'Collected' } else { 'Failed' }
-            # A read that answered without the property is a failed read, and the
-            # run says so: a Failed section with no exception left the operator
-            # nothing to act on (client run 2026-12-12).
-            if (-not $authority -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
-                Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message 'The organization read (v1.0, then beta) answered without mobileDeviceManagementAuthority, so the MDM authority was not read.'
+            if ($authority) {
+                $result.Data.SectionStatus['MdmAuthority'] = 'Collected'
+                if ($tried.Count) { Write-Verbose "MDM authority read from beta after: $($tried -join '; ')." }
+            } else {
+                # A read that answered without the property is a failed read, and
+                # the run says so: a Failed section with no reason left the
+                # operator nothing to act on (client run 2026-12-12).
+                $why = "The MDM authority (mobileDeviceManagementAuthority) was not read: $($tried -join '; ')."
+                $result.Data.SectionStatus['MdmAuthority'] = 'Failed'
+                $result.Data.SectionErrors['MdmAuthority'] = $why
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $why }
             }
         } catch {
+            $why = "The MDM authority (mobileDeviceManagementAuthority) was not read: $(Format-TPGraphError $_)."
             $result.Data.SectionStatus['MdmAuthority'] = 'Failed'
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $_.Exception.Message }
+            $result.Data.SectionErrors['MdmAuthority'] = $why
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $why }
         }
 
         $result.Success = $true
