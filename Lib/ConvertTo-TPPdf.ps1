@@ -40,6 +40,8 @@
 #     so the PDF gets the same owner-only protection as every other output.
 #   - Only a browser named msedge/chrome/chromium (or Microsoft Edge / Google
 #     Chrome on macOS) is accepted, including through TP_PDF_BROWSER.
+#   - Not verified on Windows: the tests drive fake browsers (shell scripts)
+#     and are skipped there, and Edge on Windows has not run them.
 #
 # Data consumed: one HTML file. Graph scopes / cmdlets used: none. No network.
 

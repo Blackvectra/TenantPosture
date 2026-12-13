@@ -110,6 +110,9 @@ missing.
   - the Pode web server on loopback (`TP.WebServer`, when Pode is present);
   - a headless browser with every host mapped to nothing (`TP.HipaaClientReport`
     and `TP.SecurityReview`, when one is present or `TP_PDF_BROWSER` names one);
+  - fake browsers (shell scripts) that leave short-lived background `sh` loops,
+    each stopped by its test or by the converter (`TP.HipaaClientReport`, not
+    on Windows);
   - Python with the current directory removed from `sys.path`.
 - **Network isolation is not enforced by the gate.** Unless the environment has
   no network, report "network not isolated".
