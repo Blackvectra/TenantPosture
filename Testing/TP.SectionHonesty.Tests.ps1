@@ -182,6 +182,15 @@ Describe 'Test-TPSectionCollected' {
         { Test-TPSectionCollected 'not-an-envelope' 'A' }           | Should -Not -Throw
         { Test-TPSectionCollected ([pscustomobject]@{}) 'A' }       | Should -Not -Throw
     }
+
+    It 'reads a generic Dictionary like a hashtable (was: threw, so the evaluator recorded Error)' {
+        # [Dictionary[string,object]] has no public Contains method, only the
+        # explicit IDictionary one; a direct .Contains() call throws.
+        $data = [System.Collections.Generic.Dictionary[string, object]]::new()
+        $data['A'] = @()
+        Test-TPSectionCollected @{ Success = $true; Data = $data } 'A' | Should -BeTrue
+        Test-TPSectionCollected @{ Success = $true; Data = $data } 'B' | Should -BeFalse
+    }
 }
 
 Describe 'Wording: not scored is not "does not apply", and application risk is stated per permission' {

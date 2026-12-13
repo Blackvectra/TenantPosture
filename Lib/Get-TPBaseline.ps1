@@ -366,7 +366,7 @@ function Get-TPBaselineCompliance {
 
     $raw = if ($PSBoundParameters.ContainsKey('RawData')) { $RawData } elseif (Get-Command Get-TPRawData -ErrorAction SilentlyContinue) { Get-TPRawData } else { $null }
     $cov = if ($PSBoundParameters.ContainsKey('Coverage')) { $Coverage } elseif (Get-Command Get-TPCoverage -ErrorAction SilentlyContinue) { Get-TPCoverage } else { @{} }
-    # Kept under its own name: $cov is reused for a finding's device coverage below.
+    # The coverage map as passed (may be $null); $cov is the same map with $null read as empty.
     $runCoverage = $cov
     if ($null -eq $cov) { $cov = @{} }
     $rawPopulated = ($null -ne $raw) -and (@($raw.Keys).Count -gt 0)
@@ -623,10 +623,10 @@ function Get-TPBaselineCompliance {
                     $covProblems = [System.Collections.Generic.List[string]]::new()
                     foreach ($d in $devIds) {
                         if (-not $byControl.ContainsKey($d)) { continue }
-                        $cov = Get-TPObjectField -Item (& $worst @($byControl[$d])) -Key 'Coverage' -Default $null
-                        if ($null -eq $cov) { $covProblems.Add("$d has no recorded coverage"); continue }
-                        if (-not [bool](Get-TPObjectField -Item $cov -Key 'Complete' -Default $false)) {
-                            $why = @(Get-TPObjectField -Item $cov -Key 'Reasons' -Default @()) -join '; '
+                        $deviceCoverage = Get-TPObjectField -Item (& $worst @($byControl[$d])) -Key 'Coverage' -Default $null
+                        if ($null -eq $deviceCoverage) { $covProblems.Add("$d has no recorded coverage"); continue }
+                        if (-not [bool](Get-TPObjectField -Item $deviceCoverage -Key 'Complete' -Default $false)) {
+                            $why = @(Get-TPObjectField -Item $deviceCoverage -Key 'Reasons' -Default @()) -join '; '
                             $covProblems.Add("$d`: $(if ($why) { $why } else { 'coverage incomplete' })")
                         }
                     }

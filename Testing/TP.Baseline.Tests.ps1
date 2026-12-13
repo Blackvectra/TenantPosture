@@ -398,6 +398,30 @@ Describe 'NRG Security Baseline — compliance view honesty' {
             (& $script:Row $c 'INT-2.1').EffectivenessState | Should -Be 'Ineffective'
             (& $script:Row $c 'INT-2.1').ObservedState | Should -Be 'Satisfied' -Because 'effectiveness is a separate answer, not a rewrite of the observed state'
         }
+        It 'a control judged after one with device evidence reads its own collector status (was: read the device coverage)' {
+            # The control loop reused $cov for a finding's device coverage, so
+            # every control judged after INT-2.1 looked up the run's collector
+            # status in that object and an operator-skipped collector read
+            # "produced no data".
+            $def = [ordered]@{}
+            foreach ($k in $script:MiniDef.Keys) { $def[$k] = $script:MiniDef[$k] }
+            $ctrls = [ordered]@{}
+            foreach ($k in $script:MiniDef.Controls.Keys) { $ctrls[$k] = $script:MiniDef.Controls[$k] }
+            $teams = [ordered]@{}
+            foreach ($k in $script:MiniDef.Controls['AAD-1.1'].Keys) { $teams[$k] = $script:MiniDef.Controls['AAD-1.1'][$k] }
+            $teams['ControlId'] = 'TMS-1.1'; $teams['Title'] = 'Teams external access'; $teams['Owner'] = 'Collaboration'
+            $teams['RawDataKeys'] = @('Teams'); $teams['DependsOn'] = @()
+            $ctrls['TMS-1.1'] = $teams
+            $def['Controls'] = $ctrls
+            $f = @((& $script:Finding 'INT-2.1' 'Satisfied'), (& $script:Finding 'DEV-2.8' 'Satisfied'), (& $script:Finding 'TMS-1.1' 'Satisfied'))
+            $f[1] | Add-Member -NotePropertyName Coverage -NotePropertyValue ([ordered]@{ Complete = $true; Reasons = @() }) -Force
+            $raw = @{ 'AAD-CAPolicies' = (& $script:Raw 'AAD-CAPolicies'); 'Intune-EndpointSecurity' = (& $script:Raw 'Intune-EndpointSecurity') }
+            $c = Get-TPBaselineCompliance -Findings $f -TargetTier Minimum -Definition $def -Exceptions $script:NoExc -RawData $raw -Coverage @{ 'Teams' = @{ Status = 'Skipped' } }
+            (& $script:Row $c 'INT-2.1').EffectivenessState | Should -Be 'Effective' -Because 'the device block must run for this test to mean anything'
+            $row = & $script:Row $c 'TMS-1.1'
+            $row.NotVerifiedCause | Should -Be 'Skipped by operator'
+            $row.Reason | Should -Match 'skipped .*by the operator' -Because 'a skipped collector is named as skipped, not as having produced no data'
+        }
         It 'every real baseline control marked NotCollected resolves Unknown, and the summary counts it' {
             $c = Get-TPBaselineCompliance -Findings @() -TargetTier Hardened -Definition $script:Def -Exceptions $script:NoExc -RawData @{} -Coverage @{}
             @($c.Controls | Where-Object { $_.EffectivenessCapability -eq 'NotCollected' -and $_.EffectivenessState -ne 'Unknown' }).Count | Should -Be 0
