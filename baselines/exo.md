@@ -152,13 +152,13 @@ Enable-DkimSigningConfig -Identity domain.com. Publish the CNAME records from M3
 **License required:** Included (M365 Business Standard+)
 
 **Description:**
-Default anti-phishing policy has user impersonation, organization domain protection, mailbox intelligence, and external sender tagging all enabled.
+Every anti-phishing policy in force (a Strict or Standard preset whose Defender for Office 365 rule covers the recipients, then custom policies by priority, then the default) detects and acts on impersonation of the organization's own domains (organization domain protection) and of each user's frequent contacts (mailbox intelligence with intelligence-based protection), and protects the approved priority users with user impersonation protection. With no priority users approved, that part is not assessed.
 
 **Business risk:**
 Impersonation attacks are the primary BEC vector. Without protection, lookalike domains and display name spoofs reach inboxes undetected.
 
 **Remediation:**
-Set-AntiPhishPolicy -Identity "Office365 AntiPhish Default" -EnableTargetedUserProtection $true -EnableOrganizationDomainsProtection $true -EnableMailboxIntelligence $true
+In every anti-phishing policy in force (Defender portal > Policies & rules > Threat policies > Anti-phishing), turn on "Enable domains to protect" including your own domains and "Enable mailbox intelligence" with "Enable intelligence for impersonation protection", and set each action to Quarantine or Move to Junk rather than Don't apply any action. Or: Set-AntiPhishPolicy -Identity <policy> -EnableOrganizationDomainsProtection $true -TargetedDomainProtectionAction Quarantine -EnableMailboxIntelligence $true -EnableMailboxIntelligenceProtection $true -MailboxIntelligenceProtectionAction MoveToJmf. The Standard or Strict preset security policy sets all of this.
 
 **Framework mappings:**
 

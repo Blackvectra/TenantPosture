@@ -293,7 +293,7 @@
     {
       "ControlId": "EXO-1.5",
       "Title": "Anti-Phishing Impersonation Protection Enabled",
-      "Description": "Default anti-phishing policy has user impersonation, organization domain protection, mailbox intelligence, and external sender tagging all enabled.",
+      "Description": "Every anti-phishing policy in force (a Strict or Standard preset whose Defender for Office 365 rule covers the recipients, then custom policies by priority, then the default) detects and acts on impersonation of the organization's own domains (organization domain protection) and of each user's frequent contacts (mailbox intelligence with intelligence-based protection), and protects the approved priority users with user impersonation protection. With no priority users approved, that part is not assessed.",
       "BusinessRisk": "Impersonation attacks are the primary BEC vector. Without protection, lookalike domains and display name spoofs reach inboxes undetected.",
       "Severity": "High",
       "Workload": "EXO",
