@@ -6,9 +6,10 @@
 # Requires Entra ID P2 license. Gracefully skips if PIM not available.
 # READ-ONLY.
 #
-# Sets:     AAD-PIMSchedules (Data.EligibleSchedules, ActiveSchedules,
-#           AccessReviews, PIMAlertConfigurations, PIMAlerts, SectionStatus,
-#           SectionErrors)
+# Sets:     AAD-PIMSchedules (PIMAvailable; Data.EligibleSchedules,
+#           ActiveSchedules, AccessReviews, PIMAlertConfigurations, PIMAlerts,
+#           SectionStatus, SectionErrors, and PimLicense = 'Absent' when
+#           Graph answers the probe with its license refusal)
 # Required Graph scopes: RoleManagement.Read.All, PrivilegedEligibilitySchedule.Read.AzureADGroup,
 #   AccessReview.Read.All (AAD-8.2), RoleManagementAlert.Read.Directory (AAD-8.1;
 #   beta GET /identityGovernance/roleManagementAlerts/alertConfigurations and /alerts)
@@ -57,16 +58,43 @@ function Invoke-TPCollectAADPIM {
     }
 
     try {
-        # Probe whether PIM is available (P2 license check). The response body
-        # is intentionally discarded — only the fact that the call didn't
-        # throw matters (P2 licensing gates this endpoint with a 403).
+        # Probe whether PIM is available. The response body is intentionally
+        # discarded: only whether the call answered matters. How a refusal is
+        # read is in the catch below and in Get-TPPIMAvailability.
         try {
             $null = Invoke-TPGraphRequest -Method GET `
                 -Uri 'https://graph.microsoft.com/v1.0/roleManagement/directory/roleEligibilitySchedules?$top=1' `
                 -ErrorAction Stop
             $result.PIMAvailable = $true
         } catch {
-            # 403 = no P2 license, 404 = not applicable — both are non-fatal
+            # Graph's own license answer: HTTP 400 with the AadPremiumLicenseRequired
+            # code (or the "premium license" text). A positive "not licensed",
+            # recorded as Data.PimLicense = 'Absent' and read by
+            # Get-TPPIMAvailability as 'NotLicensed'. Only the status and Graph
+            # code are read (Get-TPGraphErrorInfo); the response body is kept
+            # nowhere. Any other 400 is a failed read and falls through to throw.
+            # Microsoft Learn's page for this read ("List roleEligibilitySchedules",
+            # retrieved 2026-12-13) documents no status for a tenant without the
+            # license; this code is matched from a reported response.
+            $probeError = Get-TPGraphErrorInfo -ErrorRecord $_
+            if ($probeError.StatusCode -eq 400 -and
+                ($probeError.GraphCode -eq 'AadPremiumLicenseRequired' -or $_.Exception.Message -match '(?i)premium license')) {
+                $result.Data.PimLicense = 'Absent'
+                if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
+                    Register-TPCoverage -Family 'AAD-PIM' -Status 'NotCollected' `
+                        -Note 'PIM not available: Microsoft Graph answered that the tenant has no Microsoft Entra ID P2 or ID Governance license'
+                }
+                $result.Success = $true  # A definite answer, not a failed read
+                if (Get-Command Set-TPRawData -ErrorAction SilentlyContinue) {
+                    Set-TPRawData -Key 'AAD-PIMSchedules' -Data $result
+                }
+                return $result
+            }
+            # 401, 403 or 404: reported as "PIM not available" by AAD-3.2,
+            # AAD-8.1 and AAD-8.2 (the owner's decision, 2026-12-13). Microsoft
+            # Learn documents a 403 on this read as a missing permission or a
+            # delegated caller without a reader role, so this is not proof of a
+            # missing license; Graph's license answer is the 400 above.
             if ($_.Exception.Message -match '403|Forbidden|Unauthorized|NotFound') {
                 if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
                     Register-TPCoverage -Family 'AAD-PIM' -Status 'NotCollected' `

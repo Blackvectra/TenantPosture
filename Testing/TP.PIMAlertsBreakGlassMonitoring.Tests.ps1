@@ -100,6 +100,27 @@ return @{ value = @() }
             $g = @($all | Where-Object { $Without -notcontains $_ })
             & $script:Mod { param($g, $all) Set-TPGraphConsentState -Mode Delegated -GrantedScopes $g -RequestedScopes $all | Out-Null } $g $all
         }
+        # Every Graph read throws $Message, as the PIM probe sees a refusal.
+        function script:Set-ProbeError {
+            param([string] $Message)
+            $script:State['ProbeError'] = $Message
+            & $script:Mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+[CmdletBinding()]
+param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+$script:TPT.Uris.Add($Uri)
+throw $script:TPT.ProbeError
+} }
+        }
+        # One human holding a permanent privileged role, read in full: what
+        # AAD-3.2 reports as a Gap when it reaches the role checks.
+        function script:Set-StandingAdmin {
+            Set-TPRawData -Key 'AAD-DirectoryRoles' -Data @{ CollectorId = 'AAD-DirectoryRoles'; Success = $true
+                Data = @{ SectionStatus = @{ RoleAssignments = 'Collected' }
+                    RoleAssignments = @([pscustomobject]@{ IsPriv = $true; PrincipalType = 'user'; PrincipalId = 'u1'
+                        PrincipalDisplayName = 'Standing Admin'; RoleDefinitionName = 'Exchange Administrator'; RoleDefinitionId = 'r1' }) } }
+        }
+        # Get-TPPIMAvailability is not exported; read it where the evaluators do.
+        function script:Avail($Raw) { & $script:Mod { param($r) Get-TPPIMAvailability -Raw $r } $Raw }
         function script:Run-PIM { $null = Invoke-TPCollectAADPIM; Test-TPControlAADPIMAlerts; Find 'AAD-8.1' }
         function script:Find([string] $Cid) { @(Get-TPFindings | Where-Object { $_.ControlId -eq $Cid })[0] }
         function script:Uris([string] $Like) { @($script:State.Uris | Where-Object { $_ -like $Like }) }
@@ -273,6 +294,110 @@ throw 'Response status code does not indicate success: Forbidden (Forbidden).'
             $f.State  | Should -Be 'NotApplicable'
             $f.Detail | Should -Match 'PIM not available'
             (Uris '*roleManagementAlerts*').Count | Should -Be 0
+        }
+
+        # A probe that answers 401, 403 or 404 leaves Success $true and
+        # PIMAvailable $false. AAD-3.2 gated its "PIM not available" branch on
+        # Success being false, so it never ran: AAD-3.2 went on to the role
+        # checks and reported a standing admin as a Gap, while AAD-8.1 and
+        # AAD-8.2 said "PIM not available" for the same probe. The owner's
+        # decision (2026-12-13): a bare 401/403/404 is "PIM not available" on
+        # all three.
+        It 'a probe answering <Status> is "PIM not available" on AAD-3.2, AAD-8.1 and AAD-8.2, and AAD-3.2 runs no role check' -TestCases @(
+            @{ Status = 'Forbidden';    Message = 'Response status code does not indicate success: Forbidden (Forbidden).' }
+            @{ Status = 'NotFound';     Message = 'Response status code does not indicate success: NotFound (Not Found).' }
+            @{ Status = 'Unauthorized'; Message = 'Response status code does not indicate success: Unauthorized (Unauthorized).' }
+        ) {
+            param($Status, $Message)
+            Set-Scenario
+            Set-ProbeError $Message
+            Set-StandingAdmin
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Success      | Should -BeTrue
+            $raw.PIMAvailable | Should -BeFalse
+            Test-TPControlAADNoPermanentAdmins; Test-TPControlAADPIMAlerts; Test-TPControlAADAccessReviews
+            foreach ($cid in 'AAD-3.2', 'AAD-8.1', 'AAD-8.2') {
+                $f = Find $cid
+                $f.State  | Should -Be 'NotApplicable' -Because $cid
+                $f.Detail | Should -Match 'PIM not available' -Because $cid
+            }
+            $f = Find 'AAD-3.2'
+            $f.Detail | Should -Not -Match '(?<!Whether )PIM is available|permanent' -Because 'the role checks do not run when the probe says PIM is not available'
+            @(Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-3.2' }).Count | Should -Be 1
+        }
+
+        # Graph's positive license answer is its own state, recorded as
+        # Data.PimLicense = 'Absent', never by keeping the response body.
+        It 'Graph''s license refusal (400 AadPremiumLicenseRequired) is recorded as PimLicense Absent and reported as not licensed on all three' {
+            Set-Scenario
+            Set-ProbeError 'Response status code does not indicate success: BadRequest (Bad Request). {"error":{"code":"AadPremiumLicenseRequired","message":"SECRET-BODY-TEXT"}}'
+            Set-StandingAdmin
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Success          | Should -BeTrue
+            $raw.PIMAvailable     | Should -BeFalse
+            $raw.Data['PimLicense'] | Should -Be 'Absent'
+            ($raw | ConvertTo-Json -Depth 8) | Should -Not -Match 'SECRET-BODY-TEXT'
+            Avail $raw | Should -Be 'NotLicensed'
+            Test-TPControlAADNoPermanentAdmins; Test-TPControlAADPIMAlerts; Test-TPControlAADAccessReviews
+            foreach ($cid in 'AAD-3.2', 'AAD-8.1', 'AAD-8.2') {
+                $f = Find $cid
+                $f.State  | Should -Be 'NotApplicable' -Because $cid
+                $f.Detail | Should -Match 'PIM not available' -Because $cid
+                $f.Detail | Should -Match 'Microsoft Graph answered that this tenant has no Microsoft Entra ID P2 or Microsoft Entra ID Governance license' -Because $cid
+                $f.Detail | Should -Not -Match 'SECRET-BODY-TEXT' -Because $cid
+            }
+            (Uris '*roleManagementAlerts*').Count | Should -Be 0
+        }
+
+        It 'a 400 that is not the license refusal is a failed read, never "not licensed"' {
+            Set-Scenario
+            Set-ProbeError 'Response status code does not indicate success: BadRequest (Bad Request). {"error":{"code":"Request_UnsupportedQuery","message":"x"}}'
+            $null = Invoke-TPCollectAADPIM
+            $raw = Get-TPRawData -Key 'AAD-PIMSchedules'
+            $raw.Success | Should -BeFalse
+            $raw.Data['PimLicense'] | Should -BeNullOrEmpty
+            Avail $raw | Should -Be 'Unknown'
+        }
+
+        It 'PimLicense is read only as the exact string Absent beside a probe that did not answer' {
+            foreach ($case in @(
+                    @{ Lic = 'absent ';  Avail = $false; Want = 'NotAvailable' }
+                    @{ Lic = $true;      Avail = $false; Want = 'NotAvailable' }
+                    @{ Lic = 'Absent';   Avail = $true;  Want = 'Available' }
+                    @{ Lic = 'Absent';   Avail = $false; Want = 'NotLicensed' })) {
+                $raw = @{ Success = $true; PIMAvailable = $case.Avail; Data = @{ PimLicense = $case.Lic } }
+                Avail $raw | Should -Be $case.Want -Because "PimLicense = '$($case.Lic)', PIMAvailable = $($case.Avail)"
+            }
+            # A failed collection is unknown whatever it says about the license.
+            Avail @{ Success = $false; PIMAvailable = $false; Data = @{ PimLicense = 'Absent' } } | Should -Be 'Unknown'
+        }
+
+        # "PIM is available but no eligible ..." claimed PIM had answered. Only
+        # a probe that answered (PIMAvailable $true) supports the Gap; a results
+        # file that did not record availability is not assessed.
+        It 'AAD-3.2 says PIM answered only when it did; an unrecorded probe with no eligible assignment is not assessed' {
+            foreach ($avail in @($true, $null)) {
+                Clear-TPState
+                $envelope = [ordered]@{ CollectorId = 'AAD-PIMSchedules'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                    Data = @{ EligibleSchedules = @(); ActiveSchedules = @(); SectionStatus = @{ EligibleSchedules = 'Collected'; ActiveSchedules = 'Collected' } } }
+                if ($null -ne $avail) { $envelope['PIMAvailable'] = $avail }
+                Set-TPRawData -Key 'AAD-PIMSchedules' -Data $envelope
+                Set-TPRawData -Key 'AAD-DirectoryRoles' -Data @{ CollectorId = 'AAD-DirectoryRoles'; Success = $true
+                    Data = @{ RoleAssignments = @(); SectionStatus = @{ RoleAssignments = 'Collected' } } }
+                Test-TPControlAADNoPermanentAdmins
+                $f = Find 'AAD-3.2'
+                # The claim, not the question "whether PIM is available".
+                $f.Detail | Should -Not -Match '(?<!Whether )PIM is available' -Because "PIMAvailable = '$avail'"
+                if ($avail) {
+                    $f.State  | Should -Be 'Gap'
+                    $f.Detail | Should -Match 'PIM answered the eligibility read, but no eligible'
+                } else {
+                    $f.State  | Should -Be 'NotApplicable'
+                    $f.Detail | Should -Match 'Whether PIM is available was not read'
+                }
+            }
         }
 
         # The collector starts PIMAvailable at $false, and an unexpected probe

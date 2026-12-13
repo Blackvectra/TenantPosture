@@ -9,8 +9,9 @@
 #   Microsoft Entra admin center, and whether AAD-8.1 requires it enabled.
 #   The collector (Invoke-TPCollectAADPIM) and the evaluator
 #   (Test-TPControlAADPIMAlerts) both read it. Also the one reading of
-#   whether PIM is available (Get-TPPIMAvailability), which AAD-3.2, AAD-8.1
-#   and AAD-8.2 share.
+#   whether PIM is available (Get-TPPIMAvailability) and of the Detail a
+#   control gives when it is not (Get-TPPIMAvailabilityDetail), which AAD-3.2,
+#   AAD-8.1 and AAD-8.2 share.
 #
 # Sets:     nothing (pure functions)
 # Consumes: nothing.
@@ -68,16 +69,22 @@ function Get-TPPIMAvailability {
     <#
     .SYNOPSIS
         Whether PIM is available, from the AAD-PIMSchedules raw data:
-        'Available', 'NotAvailable' or 'Unknown'.
+        'Available', 'NotLicensed', 'NotAvailable' or 'Unknown'.
     .DESCRIPTION
         Invoke-TPCollectAADPIM starts PIMAvailable at $false. Its probe sets it
-        $true when the eligibility list answers, and on a 403 or 404 (what
-        Entra ID returns without a P2 license) it returns with Success $true
-        and PIMAvailable still $false. Any other probe error reaches the outer
-        catch with Success $false, so PIMAvailable $false alone does not mean
-        "no P2": it is 'NotAvailable' only when Success is $true. Both fields
-        are read only as booleans; absent, a string or a failed read is
-        'Unknown', never "PIM not available".
+        $true when the eligibility list answers. Two refusals return with
+        Success $true and PIMAvailable still $false:
+          - Graph's own license answer (HTTP 400 AadPremiumLicenseRequired),
+            recorded as Data.PimLicense = 'Absent': 'NotLicensed';
+          - a 401, 403 or 404: 'NotAvailable' (the owner's decision,
+            2026-12-13, is that AAD-3.2, AAD-8.1 and AAD-8.2 report it as
+            "PIM not available").
+        Any other probe error reaches the outer catch with Success $false, so
+        PIMAvailable $false alone does not mean "no P2": it is 'NotLicensed'
+        or 'NotAvailable' only when Success is $true. PIMAvailable and Success
+        are read only as booleans and PimLicense only as the exact string
+        'Absent'; absent, another type or a failed read is 'Unknown', never
+        "PIM not available".
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -86,6 +93,28 @@ function Get-TPPIMAvailability {
     $available = Get-TPObjectField -Item $Raw -Key 'PIMAvailable' -Default $null
     $success   = Get-TPObjectField -Item $Raw -Key 'Success' -Default $null
     if ($available -is [bool] -and $available) { return 'Available' }
-    if ($available -is [bool] -and $success -is [bool] -and $success) { return 'NotAvailable' }
+    if ($available -is [bool] -and $success -is [bool] -and $success) {
+        $license = Get-TPNestedProperty -Object $Raw -Path 'Data.PimLicense' -Default $null
+        if ($license -is [string] -and $license -ceq 'Absent') { return 'NotLicensed' }
+        return 'NotAvailable'
+    }
     return 'Unknown'
+}
+
+function Get-TPPIMAvailabilityDetail {
+    <#
+    .SYNOPSIS
+        The one Detail for a PIM control that stops because PIM is not
+        'Available' (Get-TPPIMAvailability): AAD-3.2, AAD-8.1 and AAD-8.2 all
+        say the same thing for the same probe. $null when it is 'Available'.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [ValidateSet('Available', 'NotLicensed', 'NotAvailable', 'Unknown')] [string] $Availability)
+    switch ($Availability) {
+        'Available'    { return $null }
+        'NotLicensed'  { return 'PIM not available: Microsoft Graph answered that this tenant has no Microsoft Entra ID P2 or Microsoft Entra ID Governance license, which PIM requires.' }
+        'NotAvailable' { return 'PIM not available (requires a Microsoft Entra ID P2 or Microsoft Entra ID Governance license).' }
+        default        { return 'Whether PIM is available was not read (the AAD-PIMSchedules collection is missing, failed or did not record it); not assessed.' }
+    }
 }
