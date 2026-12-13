@@ -140,6 +140,16 @@ Describe 'Tenant rows' {
         $raw['Intune-DeviceCompliance'].Data.SectionStatus.TenantSettings = 'Failed'
         (& $script:Check $raw 'MT.1054').Status | Should -Be 'NotAssessed'
     }
+    It 'MT.1105 not read says the reason the collector recorded (was: "not read" only)' {
+        $raw = & $script:Raw @()
+        $raw['Intune-DeviceCompliance'].Data.SectionStatus.MdmAuthority = 'Failed'
+        # A results file from before the collector recorded a reason: unchanged.
+        (& $script:Check $raw 'MT.1105').Detail | Should -Be 'The MDM authority was not read in this run.'
+        $raw['Intune-DeviceCompliance'].Data.SectionErrors = @{ MdmAuthority = 'The MDM authority (mobileDeviceManagementAuthority) was not read: beta/organization/{id}?$select=id,mobileDeviceManagementAuthority failed: HTTP 403 (Authorization_RequestDenied).' }
+        $row = & $script:Check $raw 'MT.1105'
+        $row.Status | Should -Be 'NotAssessed'
+        $row.Detail | Should -Be 'The MDM authority was not read in this run. Reason recorded by the collector: The MDM authority (mobileDeviceManagementAuthority) was not read: beta/organization/{id}?$select=id,mobileDeviceManagementAuthority failed: HTTP 403 (Authorization_RequestDenied).'
+    }
 }
 
 Describe 'ASR, LAPS and antivirus rows' {
