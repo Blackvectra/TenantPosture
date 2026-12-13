@@ -223,7 +223,7 @@ function Add-TPPIMPolicyUnreadFinding {
         [Parameter(Mandatory)] [string] $Feature
     )
     if (Add-TPPIMNotLicensedFinding -ControlId $ControlId -Control $Control -FrameworkIds $FrameworkIds -Raw $Raw -Feature $Feature -Section 'PIMRolePolicies') { return $true }
-    $ok = (Get-TPObjectField -Item $Raw -Key 'Success' -Default $false) -eq $true
+    $ok = (Get-TPObjectField -Item $Raw -Key 'Success' -Default $null) -eq $true
     $policies = @(Get-TPNestedProperty -Object $Raw -Path 'Data.PIMRolePolicies' -Default @() | Where-Object { $null -ne $_ })
     if ($ok -and $policies.Count -gt 0) { return $false }
     $detail = if (-not $ok) { 'PIM role management policies were not collected (the AAD-IdentityGovernance collection is missing or failed); not assessed.' }
