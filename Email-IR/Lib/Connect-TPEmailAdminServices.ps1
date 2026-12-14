@@ -4,9 +4,9 @@
 #
 # Purpose: Admin-scope Graph connection for the unified Email-IR workflow.
 #          Distinct from BOTH:
-#            * Connect-TPServices (21-scope posture assessment — keeps
-#              its scope set unchanged so existing posture clients don't
-#              suddenly see a Mail.Read.All consent prompt)
+#            * Connect-TPServices (posture assessment — never requests a
+#              mail scope, so posture clients never see a mail consent
+#              prompt)
 #            * Connect-TPEmailServices (3-scope user-credential IR for
 #              when the operator is signing in as the compromised user)
 #
@@ -16,20 +16,30 @@
 #          then auto-dive into each flagged user's mailbox without a
 #          per-user credential prompt.
 #
-# Scopes (7):
+# Scopes (6; 4 with -SkipMailDive):
 #   AuditLog.Read.All           — /auditLogs/signIns (the IoC source)
 #   IdentityRiskyUser.Read.All  — /identityProtection/riskyUsers
 #   Directory.Read.All          — tenant + user attribute reads, OAuth grants
 #   User.Read.All               — display names, UPNs, account-enabled state
 #   UserAuthenticationMethod.Read.All — registered MFA methods (EMAIL-4.2:
 #                                 attacker-added phone/authenticator detection)
-#   Mail.Read.All               — any user's mailbox under admin auth
-#   MailboxSettings.Read.All    — any user's inbox rules + forwarding
+#   Mail.Read.Shared            — messages in a flagged user's mailbox, ONLY
+#                                 where Exchange already grants the signed-in
+#                                 admin access to it (for example FullAccess);
+#                                 the delegated scope never widens Exchange
+#                                 permissions (Microsoft Graph permissions
+#                                 reference). It replaces Mail.Read.All and
+#                                 MailboxSettings.Read.All, which do not exist
+#                                 in Microsoft Graph.
 #
-# Note on Mail.Read.All: this is a sensitive, admin-tier scope. Some
-# clients restrict this in their BAAs / MSP contracts. The orchestrator
-# surfaces this clearly in its consent disclosure and supports
-# -SkipMailDive to run triage WITHOUT requesting the mail scopes.
+# Inbox rules and mailbox settings of ANOTHER user are not requested: Graph
+# has no delegated permission that reads them (List rules and Get
+# mailboxSettings take MailboxSettings.Read, which a delegated token holds
+# only for the signed-in user). The deep-dive records them as not read and
+# names the Exchange command that answers them (Get-InboxRule -Mailbox).
+#
+# Mail.Read.Shared is sensitive. Some clients restrict mailbox access in their
+# BAAs / MSP contracts; -SkipMailDive runs triage without requesting it.
 
 function Connect-TPEmailAdminServices {
     [CmdletBinding()]
@@ -64,8 +74,7 @@ function Connect-TPEmailAdminServices {
         'User.Read.All'
     )
     if (-not $SkipMailDive) {
-        $scopes += 'Mail.Read.All'
-        $scopes += 'MailboxSettings.Read.All'
+        $scopes += 'Mail.Read.Shared'
         # v4.12.1: deep-dive also checks attacker-added MFA methods (EMAIL-4.2).
         # Grouped with the mail scopes because it's only consumed by the
         # per-user deep-dive — triage-only runs shouldn't prompt for it.
@@ -77,10 +86,11 @@ function Connect-TPEmailAdminServices {
     foreach ($s in $scopes) { Write-Host "        - $s" -ForegroundColor DarkGray }
     Write-Host "      A browser sign-in window will open. Authenticate as a TENANT ADMIN." -ForegroundColor Yellow
     if (-not $SkipMailDive) {
-        Write-Host "      Mail.Read.All and MailboxSettings.Read.All are sensitive scopes." -ForegroundColor Yellow
-        Write-Host "      They allow this tool to read any user's mailbox in the tenant —" -ForegroundColor Yellow
-        Write-Host "      required for the deep-dive step. Use -SkipMailDive to triage" -ForegroundColor Yellow
-        Write-Host "      sign-ins only, then run per-user IR separately." -ForegroundColor Yellow
+        Write-Host "      Mail.Read.Shared reads a flagged user's messages only where Exchange" -ForegroundColor Yellow
+        Write-Host "      already grants your account access to that mailbox (for example" -ForegroundColor Yellow
+        Write-Host "      FullAccess). Inbox rules and mailbox settings are not readable this" -ForegroundColor Yellow
+        Write-Host "      way; check them with Get-InboxRule -Mailbox <upn>. Use -SkipMailDive" -ForegroundColor Yellow
+        Write-Host "      to triage sign-ins only, then run per-user IR separately." -ForegroundColor Yellow
     }
 
     $params = @{

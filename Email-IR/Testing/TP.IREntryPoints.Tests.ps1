@@ -342,10 +342,17 @@ function Invoke-MgGraphRequest {
             $upns | Should -Contain 'bob@corp.example'
             $aliceRuleFinding = @($r.Json.Findings | Where-Object { $_.ControlId -eq 'EMAIL-1.1' -and $_.Subject -eq 'alice@corp.example' })
             $aliceRuleFinding.Count | Should -Be 1
-            $aliceRuleFinding[0].State | Should -Be 'Gap'
+            # Another user's inbox rules are not readable with a delegated
+            # Graph permission, so each dive names that instead of a verdict,
+            # and the stubbed rule is never fetched or attributed to anyone.
+            $aliceRuleFinding[0].State | Should -Be 'NotApplicable'
+            $aliceRuleFinding[0].Detail | Should -Match 'not read'
+            $aliceRuleFinding[0].Detail | Should -Match 'Get-InboxRule -Mailbox'
             $bobRuleFinding = @($r.Json.Findings | Where-Object { $_.ControlId -eq 'EMAIL-1.1' -and $_.Subject -eq 'bob@corp.example' })
             $bobRuleFinding.Count | Should -Be 1
-            $bobRuleFinding[0].State | Should -Be 'Satisfied' -Because "alice's rule must not be attributed to bob"
+            $bobRuleFinding[0].State | Should -Be 'NotApplicable' -Because 'an unread mailbox is never reported clean'
+            ($r.Json | ConvertTo-Json -Depth 20) | Should -Not -Match 'attacker@evil\.example'
+            ($r.Console -join "`n") | Should -Match 'Mail\.Read\.Shared'
             $r.Html | Should -Match 'alice@corp.example'
             $r.Html | Should -Match 'bob@corp.example'
             $r.Html | Should -Match 'CRITICAL INDICATORS'

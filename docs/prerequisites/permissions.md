@@ -12,13 +12,12 @@ The complete delegated list is `Get-TPGraphScopeList` (`Lib/Connect-TPServices.p
 |---|---|---|
 | `Policy.Read.All` | Delegated | Conditional Access, auth policies |
 | `Directory.Read.All` | Delegated | Users, groups, roles, directory objects |
-| `RoleManagement.Read.Directory` | Delegated | Directory role assignments |
-| `IdentityRiskEvent.Read.All` | Delegated | Identity Protection risk detections |
+| `RoleManagement.Read.All` | Delegated | Directory role assignments, PIM schedules and policies (`RoleManagement.Read.Directory` is the application permission) |
+| `IdentityRiskyUser.Read.All` | Delegated and application | Identity Protection risky users |
 | `SecurityEvents.Read.All` | Delegated | Secure Score, security alerts |
 | `DeviceManagementConfiguration.Read.All` | Delegated | Intune compliance policies |
 | `Organization.Read.All` | Delegated | Tenant config, auth settings |
-| `ReportSettings.Read.All` | Delegated | Audit log settings |
-| `PrivilegedAccess.Read.AzureAD` | Delegated | PIM role assignments |
+| `AuditLog.Read.All` | Delegated and application | Sign-in activity, the MFA registration report (`userRegistrationDetails`) |
 | `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); a delegated sign-in also needs Security Reader or Global Reader |
 | `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); a delegated sign-in also needs Security Reader or Global Reader |
 

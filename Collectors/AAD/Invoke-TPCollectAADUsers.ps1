@@ -13,9 +13,10 @@
 # Graph (GET, v1.0): /users; /reports/authenticationMethods/userRegistrationDetails
 #   (Microsoft Entra ID P1 or P2 per Microsoft; up to 36 hours behind; omits
 #   disabled users).
-# Required Graph scopes: User.Read.All, UserAuthenticationMethod.Read.All,
-#                        Reports.Read.All, AuditLog.Read.All (the documented
-#                        least-privileged permission for userRegistrationDetails)
+# Required Graph scopes: User.Read.All, AuditLog.Read.All (signInActivity, and
+#                        the documented least-privileged and only permission
+#                        for userRegistrationDetails; Microsoft Learn lists no
+#                        higher one, so Reports.Read.All does not serve it)
 # Least-privileged operator role for the registration report: Reports Reader
 # or Security Reader.
 #
@@ -127,7 +128,7 @@ function Invoke-TPCollectAADUsers {
         $result.Data.TotalCount = $allUsers.Count
 
         # MFA Registration via reports/authenticationMethods/userRegistrationDetails
-        # (Reports.Read.All required).
+        # (AuditLog.Read.All required).
         # v4.12.2 FIX (High): this used to hit
         # /v1.0/reports/credentialUserRegistrationDetails, which only ever
         # existed under /beta and was deprecated (stopped returning data on
@@ -204,7 +205,8 @@ function Invoke-TPCollectAADUsers {
             }
             $result.Data.SectionStatus.MFARegistration = 'Collected'
         } catch {
-            # Reports.Read.All may not be consented — non-fatal, record exception
+            # AuditLog.Read.All may not be consented, or the tenant may lack
+            # Entra ID P1/P2 — non-fatal, record exception
             $result.Data.SectionStatus.MFARegistration = 'Failed'
             # Microsoft documents that this report requires Microsoft Entra ID
             # P1 or P2 and refuses it on other tenants ("Neither tenant is B2C

@@ -8,8 +8,14 @@
 #          "deleted items dumpster" where attackers hide the phish
 #          they used to compromise the account).
 #
-#          Single-user delegated scopes only (Mail.Read + MailboxSettings.Read).
-#          Does NOT read other users' mailboxes, does NOT touch tenant policy.
+#          Per-user mode (no -TargetUpn): the signed-in user's own mailbox
+#          (Mail.Read + MailboxSettings.Read). Admin mode (-TargetUpn, sign-in
+#          triage): another user's messages through Mail.Read.Shared, which
+#          works only where Exchange grants the signed-in admin access to
+#          that mailbox. Inbox rules and mailbox settings are NOT read in
+#          admin mode: no delegated Graph permission reads them for another
+#          user, so both sections record NotReadReason instead of calling
+#          Graph. Never touches tenant policy.
 #
 # Sets:    IR-MailboxSentItems     — recent sent messages (window-filtered)
 #          IR-MailboxInbox         — recent inbox (for phish ranking)
@@ -34,8 +40,9 @@ function Invoke-TPEmailCollectMailbox {
         [int] $WindowDays = 7,
 
         # v4.12.0 admin-scope IR triage: when supplied, read /users/<upn>/mailFolders/...
-        # instead of /me/mailFolders/... so an admin with Mail.Read.All can
-        # deep-dive into a flagged user's mailbox without that user's credentials.
+        # instead of /me/mailFolders/... so an admin holding Mail.Read.Shared and
+        # Exchange access to the mailbox can deep-dive into a flagged user's
+        # mailbox without that user's credentials.
         # When omitted, falls back to /me/ (delegated user-scope IR — original behavior).
         [Parameter(Mandatory = $false)]
         [ValidatePattern('^$|^[a-zA-Z0-9][a-zA-Z0-9._+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}$')]
@@ -276,13 +283,22 @@ function Invoke-TPEmailCollectMailbox {
     }
 
     # ── Inbox Rules (persistence + cover-tracks IoCs) ────────────────────────
+    # Admin mode cannot read another user's rules or settings with delegated
+    # Graph (Microsoft Learn, "List rules" and "Get mailboxSettings": only
+    # MailboxSettings.Read, which a delegated token holds for the signed-in
+    # user). The sections say so instead of producing a 403 per user.
+    $adminNotRead = if ($TargetUpn) {
+        'Not read: Microsoft Graph has no delegated permission that reads another user''s inbox rules or mailbox settings. Check them in Exchange Online: Get-InboxRule -Mailbox <upn>, and Get-Mailbox <upn> | Select ForwardingSmtpAddress,ForwardingAddress,DeliverToMailboxAndForward.'
+    } else { $null }
+
     $rulesOut = [ordered]@{
-        CollectorId = "$collectorId-Rules"
-        CollectedAt = (Get-Date -Format 'o')
-        Success     = $false
-        Data        = $null
+        CollectorId   = "$collectorId-Rules"
+        CollectedAt   = (Get-Date -Format 'o')
+        Success       = $false
+        Data          = $null
+        NotReadReason = $adminNotRead
     }
-    try {
+    if (-not $adminNotRead) { try {
         $rules = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/$userPrefix/mailFolders/Inbox/messageRules" -ErrorAction Stop
         # Bracket/helper access, not dot-access with ?? — a hashtable's dot
         # read of an absent key throws under StrictMode before ?? applies.
@@ -294,17 +310,18 @@ function Invoke-TPEmailCollectMailbox {
         $rulesOut.Success = $true
     } catch {
         Register-TPException -Source "$collectorId-Rules" -Message $_.Exception.Message
-    }
+    } }
     Set-TPRawData -Key 'IR-MailboxRules' -Data $rulesOut
 
     # ── Mailbox Settings (server-side forwarding, AutoReplies) ───────────────
     $settingsOut = [ordered]@{
-        CollectorId = "$collectorId-Forwarding"
-        CollectedAt = (Get-Date -Format 'o')
-        Success     = $false
-        Data        = $null
+        CollectorId   = "$collectorId-Forwarding"
+        CollectedAt   = (Get-Date -Format 'o')
+        Success       = $false
+        Data          = $null
+        NotReadReason = $adminNotRead
     }
-    try {
+    if (-not $adminNotRead) { try {
         $settings = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/$userPrefix/mailboxSettings" -ErrorAction Stop
         # The automatic-replies setting carries the reply TEXTS
         # (internalReplyMessage, externalReplyMessage): an out-of-office body,
@@ -337,7 +354,7 @@ function Invoke-TPEmailCollectMailbox {
         $settingsOut.Success = $true
     } catch {
         Register-TPException -Source "$collectorId-Forwarding" -Message $_.Exception.Message
-    }
+    } }
     Set-TPRawData -Key 'IR-MailboxForwarding' -Data $settingsOut
 
     # ── Coverage from what completed ─────────────────────────────────────────
@@ -347,7 +364,8 @@ function Invoke-TPEmailCollectMailbox {
     if ($mbxFailed.Count -eq $mbxRequired.Count) {
         Register-TPCoverage -Family 'Email-IR-Mailbox' -Status 'Failed' -Note "No mailbox read completed ($($mbxFailed -join ', '))."
     } elseif ($mbxFailed.Count -gt 0 -or $mbxPartial.Count -gt 0) {
-        Register-TPCoverage -Family 'Email-IR-Mailbox' -Status 'Partial' -Note "Did not complete: $($mbxFailed -join ', '). Stopped at the page cap: $($mbxPartial -join ', ')."
+        $why = if ($adminNotRead) { ' Inbox rules are not readable with delegated Graph for another user (admin deep-dive).' } else { '' }
+        Register-TPCoverage -Family 'Email-IR-Mailbox' -Status 'Partial' -Note "Did not complete: $($mbxFailed -join ', '). Stopped at the page cap: $($mbxPartial -join ', ').$why"
     } else {
         Register-TPCoverage -Family 'Email-IR-Mailbox' -Status 'Collected'
     }

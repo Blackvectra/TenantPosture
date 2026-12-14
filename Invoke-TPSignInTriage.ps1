@@ -13,9 +13,13 @@
         for indicators of compromise — failed->success bursts, anonymous-IP /
         Tor sign-ins, impossible travel, Entra Identity Protection risky users,
         and out-of-(home)-state logins — then ranks users by IoC score.
-      Phase 1 (Deep-dive): for each top-ranked user, uses Mail.Read.All to pull
-        the mailbox and run the per-user Email-IR checks (inbox rules,
-        forwarding, outbound, phish origin). Skip with -SkipMailDive.
+      Phase 1 (Deep-dive): for each top-ranked user, uses Mail.Read.Shared
+        to read the mailbox's messages (only where Exchange already grants
+        your account access to it, for example FullAccess) and runs the
+        per-user Email-IR checks (outbound, phish origin). Inbox rules and
+        mailbox settings are not readable with delegated Graph for another
+        user, so those checks report "not read" and name the Exchange
+        command to run. Skip with -SkipMailDive.
       Phase 2 (Response): produces one unified triage report to drive
         containment and recovery per finding.
 
@@ -35,12 +39,12 @@
     5000). The IoC heuristics still work on the most recent events.
 
 .PARAMETER SkipMailDive
-    Triage only — never request Mail.Read.All and never read a mailbox. Use when
+    Triage only — never request Mail.Read.Shared and never read a mailbox. Use when
     a client BAA prohibits mailbox reads or you just want a fast ranking pass.
 
 .PARAMETER DeepDive
     Auto-dive the top N users by IoC score (0-50, default 5; 0 = triage only but
-    still request Mail.Read.All so you can dive interactively afterwards).
+    still request Mail.Read.Shared so you can dive interactively afterwards).
 
 .PARAMETER DeepDiveMinScore
     Minimum IoC score a user must reach to qualify for a deep-dive (0-500,
@@ -88,7 +92,7 @@
 .NOTES
     Read-only: all Graph and Exchange calls are GET/read-only.
     Required scopes: AuditLog.Read.All, IdentityRiskyUser.Read.All, and
-    Mail.Read.All (only when a deep-dive runs).
+    Mail.Read.Shared (only when a deep-dive runs).
     Exit codes: 0 clean | 1 auth failure | 2 no findings | 10 critical IoC found.
 #>
 
@@ -107,13 +111,13 @@ param(
     [ValidateRange(100, 25000)]
     [int] $MaxSignInEvents = 5000,
 
-    # Triage only — skip the Mail.Read.All consent prompt and don't deep-dive
+    # Triage only — skip the Mail.Read.Shared consent prompt and don't deep-dive
     # the top users' mailboxes. Useful when client BAA prohibits mailbox reads
     # by the assessment tool or when operator wants a quick triage pass.
     [switch] $SkipMailDive,
 
     # Auto-dive the top N users by IoC score. -DeepDive 5 = top 5; -DeepDive 0
-    # = triage only (same as -SkipMailDive but still requests Mail.Read.All in
+    # = triage only (same as -SkipMailDive but still requests Mail.Read.Shared in
     # case the operator wants to dive interactively after). Default 5.
     [ValidateRange(0, 50)]
     [int] $DeepDive = 5,
@@ -190,7 +194,7 @@ if (-not $NonInteractive) {
     Write-Host '    2. Request: AuditLog.Read.All, IdentityRiskyUser.Read.All,' -ForegroundColor Yellow
     Write-Host '       Directory.Read.All, User.Read.All' -ForegroundColor Yellow
     if (-not $SkipMailDive) {
-        Write-Host '       + Mail.Read.All, MailboxSettings.Read.All (for the deep-dive).' -ForegroundColor Yellow
+        Write-Host '       + Mail.Read.Shared (for the deep-dive; inbox rules are checked in Exchange).' -ForegroundColor Yellow
     }
     Write-Host '    3. Read sign-in logs, score users, rank by IoC.' -ForegroundColor Yellow
     if (-not $SkipMailDive -and $DeepDive -gt 0) {

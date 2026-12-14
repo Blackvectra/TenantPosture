@@ -290,7 +290,10 @@ Output: `.\output\<upn>\<timestamp>-email-incident.html` + `-email-incident.md` 
 **Admin sign-in.** Pulls the tenant sign-in logs, scores every user for IoCs
 (failed→success bursts, anonymous-IP / Tor, impossible travel, Identity
 Protection risky users, out-of-state), ranks them, then auto deep-dives the top
-users' mailboxes in the same session (`Mail.Read.All`).
+users' mailboxes in the same session (`Mail.Read.Shared`, which reads a mailbox only
+where Exchange already grants your account access to it; inbox rules and mailbox
+settings are not readable that way and are reported as not read, with the
+`Get-InboxRule -Mailbox` command to check them).
 
 ```powershell
 # Full triage: rank users, then deep-dive the top 5 scoring >= 30
@@ -303,7 +306,7 @@ users' mailboxes in the same session (`Mail.Read.All`).
 .\Invoke-TPSignInTriage.ps1 -DeepDive 10 -WindowDays 14
 ```
 Output goes to `.\output\IR-Triage\`. Required admin scopes: `AuditLog.Read.All`,
-`IdentityRiskyUser.Read.All`, and `Mail.Read.All` (only when deep-diving).
+`IdentityRiskyUser.Read.All`, and `Mail.Read.Shared` (only when deep-diving).
 
 **3. Morning sweep across every GDAP client** — `Invoke-TPBatchSignInTriage.ps1`
 Runs the sign-in triage across all active clients in `Config\clients.json`, one
