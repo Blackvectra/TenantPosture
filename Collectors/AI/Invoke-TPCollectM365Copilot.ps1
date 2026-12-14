@@ -186,7 +186,7 @@ function Invoke-TPCollectM365Copilot {
         }
         $result.Data.SectionStatus.Licensing = 'Collected'
     } catch {
-        $msg = "subscribedSkus query failed: $($_.Exception.Message)"
+        $msg = "subscribedSkus query failed: $(Format-TPGraphError $_)"
         $result.Errors += $msg
         $result.Data.SectionStatus.Licensing = 'Failed'
         $result.Data.SectionErrors['Licensing'] = $msg
@@ -231,7 +231,7 @@ function Invoke-TPCollectM365Copilot {
             }
         }
     } catch {
-        $msg = "users query failed: $($_.Exception.Message)"
+        $msg = "users query failed: $(Format-TPGraphError $_)"
         if ($uValues.Count -gt 0) { $msg += " (after $($uValues.Count) account(s) on $($enum.PagesRead) page(s) were read; those are kept as an incomplete count)" }
         $result.Errors += $msg
         $usersStatus = 'Failed'
@@ -343,7 +343,9 @@ function Invoke-TPCollectM365Copilot {
                 $result.Data.AutoLabelPoliciesRead = $true
                 $result.Data.SectionStatus.AutoLabelPolicies = 'Collected'
             } catch {
-                $msg = "AutoLabelPolicy query failed: $($_.Exception.Message)"
+                # A Purview cmdlet, not a Graph request: only the error type is kept, since its
+                # message can name labels or policies.
+                $msg = "AutoLabelPolicy query failed: $($_.Exception.GetType().Name)"
                 $result.Errors += $msg
                 $result.Data.SectionStatus.AutoLabelPolicies = 'Failed'
                 $result.Data.SectionErrors['AutoLabelPolicies'] = $msg
@@ -458,7 +460,7 @@ function Invoke-TPCollectM365Copilot {
         $result.Data.ExternalPublishingEnabled = $null
         $result.Data.SectionStatus.CopilotStudioApps = 'Collected'
     } catch {
-        $msg = "Copilot Studio enumeration inaccessible: $($_.Exception.Message)"
+        $msg = "Copilot Studio enumeration inaccessible: $(Format-TPGraphError $_)"
         $result.Errors += $msg
         $result.Data.SectionStatus.CopilotStudioApps = 'Failed'
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
@@ -523,9 +525,12 @@ function Invoke-TPCollectM365Copilot {
             }
             $result.Data.SectionStatus.WebSearchSetting = 'Collected'
         } catch {
-            $msg = "Copilot web search setting error: $($_.Exception.Message)"
+            # Format-TPGraphError: the status and Graph error code only, never
+            # the response message (docs/agent/collection-and-evaluation.md).
+            $why = Format-TPGraphError $_
+            $msg = "Copilot web search setting error: $why"
             $result.Data.SectionStatus.WebSearchSetting = 'Failed'
-            $result.Data.SectionErrors['WebSearchSetting'] = $_.Exception.Message
+            $result.Data.SectionErrors['WebSearchSetting'] = $why
             $result.Errors += $msg
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'M365Copilot-WebSearch' -Message $msg

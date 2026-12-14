@@ -1761,14 +1761,14 @@ function Test-TPControlIntuneMultiAdminApproval {
     $missing = @(); if (-not $wipe) { $missing += 'device wipe' }; if (-not $scriptCovered) { $missing += 'scripts' }
     # Retire and delete policies protect their own action only; say so when
     # they are the reason a wipe looked protected.
-    $otherDevice = @($types | Where-Object { $_ -in @('deviceRetire', 'deviceDelete') })
-    $otherNote = if (-not $wipe -and $otherDevice.Count) { " The $($otherDevice -join ' and ') polic(ies) protect only that action, not a wipe." } else { '' }
+    $retireOrDeleteTypes = @($types | Where-Object { $_ -in @('deviceRetire', 'deviceDelete') })
+    $notWipeNote = if (-not $wipe -and $retireOrDeleteTypes.Count) { " The $($retireOrDeleteTypes -join ' and ') polic(ies) protect only that action, not a wipe." } else { '' }
     if ($missing.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
             -Detail "Multi Admin Approval covers device wipe and scripts ($($pols.Count) polic(ies)). Who can approve is set by each policy's approver groups, which this assessment counts but does not judge.$roleNote" -CurrentValue $cur
     } else {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "Multi Admin Approval exists ($($pols.Count) polic(ies)) but does not cover $($missing -join ' or ').$otherNote$roleNote" `
+            -Detail "Multi Admin Approval exists ($($pols.Count) polic(ies)) but does not cover $($missing -join ' or ').$notWipeNote$roleNote" `
             -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
     }
 }

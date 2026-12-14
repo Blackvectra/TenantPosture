@@ -262,7 +262,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                     if ($pageCount -eq 0 -and $actionsExpanded) {
                         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                             Register-TPException -Source 'Intune-DeviceCompliance-Actions' `
-                                -Message "The non-compliance actions could not be read with the policies (scheduledActionsForRule expand refused: $($_.Exception.Message)); policies were read without them."
+                                -Message "The non-compliance actions could not be read with the policies (scheduledActionsForRule expand refused: $(Format-TPGraphError $_)); policies were read without them."
                         }
                         $actionsExpanded = $false
                         $next = $plainUri
@@ -317,7 +317,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['CompliancePolicies'] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Intune-DeviceCompliance-Policies' -Message $_.Exception.Message
+                Register-TPException -Source 'Intune-DeviceCompliance-Policies' -Message "Compliance policies were not read: $(Format-TPGraphError $_)."
             }
         }
 
@@ -363,7 +363,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $result.Data.SectionStatus['ConfigurationProfiles'] = 'Failed'
             $result.Data.SectionStatus['UpdatePolicies'] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Intune-DeviceCompliance-Config' -Message $_.Exception.Message
+                Register-TPException -Source 'Intune-DeviceCompliance-Config' -Message "Configuration profiles and update policies were not read: $(Format-TPGraphError $_)."
             }
         }
 
@@ -436,7 +436,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $result.Data.SectionStatus['WindowsHelloPolicies'] = 'Failed'
             $result.Data.SectionStatus['EnrollmentRestrictions'] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Intune-DeviceCompliance-Enrollment' -Message $_.Exception.Message
+                Register-TPException -Source 'Intune-DeviceCompliance-Enrollment' -Message "Enrollment configurations were not read: $(Format-TPGraphError $_)."
             }
         }
 
@@ -449,7 +449,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['DefaultPlatformRestriction'] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Intune-DeviceCompliance-DefaultPlatformRestriction' -Message $_.Exception.Message
+                Register-TPException -Source 'Intune-DeviceCompliance-DefaultPlatformRestriction' -Message "The default platform restriction was not read: $(Format-TPGraphError $_)."
             }
         }
 
@@ -513,7 +513,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['OSComplianceSummary'] = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                Register-TPException -Source 'Intune-DeviceCompliance-Devices' -Message $_.Exception.Message
+                Register-TPException -Source 'Intune-DeviceCompliance-Devices' -Message "Managed devices were not read: $(Format-TPGraphError $_)."
             }
         }
 
@@ -535,7 +535,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $result.Data.SectionStatus['TenantSettings'] = 'Collected'
         } catch {
             $result.Data.SectionStatus['TenantSettings'] = 'Failed'
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-TenantSettings' -Message $_.Exception.Message }
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-TenantSettings' -Message "Intune tenant settings were not read: $(Format-TPGraphError $_)." }
         }
         try {
             # Every page, and a response with no value collection fails the
@@ -551,7 +551,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $result.Data.SectionStatus['CleanupRules'] = 'Collected'
         } catch {
             $result.Data.SectionStatus['CleanupRules'] = 'Failed'
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-CleanupRules' -Message $_.Exception.Message }
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-CleanupRules' -Message "Device cleanup rules were not read: $(Format-TPGraphError $_)." }
         }
         try {
             # What was observed, no more: on a read-only probe of one tenant
@@ -629,7 +629,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['ApprovalPolicies'] = 'Failed'
             $result.Data.SectionErrors['ApprovalPolicies'] = "Multi Admin Approval policies were not read: $(Format-TPGraphError $_)."
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-ApprovalPolicies' -Message $_.Exception.Message }
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-ApprovalPolicies' -Message $result.Data.SectionErrors['ApprovalPolicies'] }
         }
         try {
             $ra = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/deviceManagement/roleAssignments' | Where-Object { $null -ne $_ })
@@ -644,13 +644,13 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['RoleAssignments'] = 'Failed'
             $result.Data.SectionErrors['RoleAssignments'] = "Intune role assignments were not read: $(Format-TPGraphError $_)."
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-RoleAssignments' -Message $_.Exception.Message }
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-RoleAssignments' -Message $result.Data.SectionErrors['RoleAssignments'] }
         }
 
         $result.Success = $true
     } catch {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            Register-TPException -Source 'Intune-DeviceCompliance-Collector' -Message $_.Exception.Message
+            Register-TPException -Source 'Intune-DeviceCompliance-Collector' -Message "The Intune collector stopped: $(Format-TPGraphError $_)."
         }
     }
 
