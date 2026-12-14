@@ -629,7 +629,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['ApprovalPolicies'] = 'Failed'
             $result.Data.SectionErrors['ApprovalPolicies'] = "Multi Admin Approval policies were not read: $(Format-TPGraphError $_)."
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-ApprovalPolicies' -Message $_.Exception.Message }
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-ApprovalPolicies' -Message $result.Data.SectionErrors['ApprovalPolicies'] }
         }
         try {
             $ra = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/deviceManagement/roleAssignments' | Where-Object { $null -ne $_ })
@@ -644,7 +644,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         } catch {
             $result.Data.SectionStatus['RoleAssignments'] = 'Failed'
             $result.Data.SectionErrors['RoleAssignments'] = "Intune role assignments were not read: $(Format-TPGraphError $_)."
-            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-RoleAssignments' -Message $_.Exception.Message }
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-RoleAssignments' -Message $result.Data.SectionErrors['RoleAssignments'] }
         }
 
         $result.Success = $true

@@ -523,9 +523,12 @@ function Invoke-TPCollectM365Copilot {
             }
             $result.Data.SectionStatus.WebSearchSetting = 'Collected'
         } catch {
-            $msg = "Copilot web search setting error: $($_.Exception.Message)"
+            # Format-TPGraphError: the status and Graph error code only, never
+            # the response message (docs/agent/collection-and-evaluation.md).
+            $why = Format-TPGraphError $_
+            $msg = "Copilot web search setting error: $why"
             $result.Data.SectionStatus.WebSearchSetting = 'Failed'
-            $result.Data.SectionErrors['WebSearchSetting'] = $_.Exception.Message
+            $result.Data.SectionErrors['WebSearchSetting'] = $why
             $result.Errors += $msg
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'M365Copilot-WebSearch' -Message $msg
