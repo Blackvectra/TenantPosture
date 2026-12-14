@@ -3,7 +3,8 @@
 # TP.GraphConsent.Tests.ps1
 # TenantPosture
 #
-# AAD-8.1, AAD-8.2, AAD-10.3, AAD-11.3 and DEF-4.6 need a Graph permission that each client
+# AAD-8.1, AAD-8.2, AAD-10.3, AAD-11.3, DEF-4.6 and the Tier 2 reads (AAD-17.7,
+# AAD-17.8, AAD-17.9, INT-4.5, PPL-3.6) need a Graph permission that each client
 # tenant must consent to once. Without it they reported a generic "not
 # collected" that did not say which permission, why, or how to fix it.
 # Connect-TPServices now records the token's granted scopes, and these
@@ -38,7 +39,18 @@ Describe 'Graph consent is named, never guessed' {
                     DetectionRules = $null; DetectionRulesCheckedIds = @()
                     SectionStatus = @{ BreakGlassIndicators = 'Collected'; DetectionRules = 'Failed' } } })
             Set-TPRawData -Key 'AAD-AuthPolicies' -Data ([ordered]@{
-                CollectorId = 'AAD-AuthPolicies'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true; Data = @{} })
+                CollectorId = 'AAD-AuthPolicies'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                Data = @{ Domains = @(@{ Id = 'fed.contoso.example'; AuthenticationType = 'Federated' }); DomainFederation = @()
+                          SectionStatus = @{ Domains = 'Collected'; DomainFederation = 'Failed' } } })
+            Set-TPRawData -Key 'AAD-DirectorySettings' -Data ([ordered]@{
+                CollectorId = 'AAD-DirectorySettings'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                Data = @{ AppsAndServices = $null; Forms = $null; SectionStatus = @{ AppsAndServices = 'Failed'; Forms = 'Failed' } } })
+            Set-TPRawData -Key 'Intune-DeviceCompliance' -Data ([ordered]@{
+                CollectorId = 'Intune-DeviceCompliance'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                Data = @{ ApprovalPolicies = $null; SectionStatus = @{ ApprovalPolicies = 'Failed' } } })
+            Set-TPRawData -Key 'M365Copilot' -Data ([ordered]@{
+                CollectorId = 'M365Copilot'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
+                Data = @{ WebSearchSetting = $null; SectionStatus = @{ WebSearchSetting = 'Failed' } } })
             Set-TPRawData -Key 'Defender-Policies' -Data ([ordered]@{
                 CollectorId = 'Defender'; CollectedAt = '2026-09-24T00:00:00Z'; Success = $true
                 Data = @{ AttackSimulations = @{ Available = $false } } })
@@ -57,7 +69,15 @@ Describe 'Graph consent is named, never guessed' {
         @{ Cid = 'DEF-4.6';  Fn = 'Test-TPControlDefenderAttackSim';         Scope = 'AttackSimulation.Read.All' }
         @{ Cid = 'AAD-8.1';  Fn = 'Test-TPControlAADPIMAlerts';              Scope = 'RoleManagementAlert.Read.Directory' }
         @{ Cid = 'AAD-10.3'; Fn = 'Test-TPControlAADBreakGlassMonitoring';   Scope = 'CustomDetection.Read.All' }
+        @{ Cid = 'AAD-17.7'; Fn = 'Test-TPControlFederatedDomainsReviewed';  Scope = 'Domain-InternalFederation.Read.All' }
+        @{ Cid = 'AAD-17.8'; Fn = 'Test-TPControlOrgUserOwnedApps';          Scope = 'OrgSettings-AppsAndServices.Read.All' }
+        @{ Cid = 'AAD-17.9'; Fn = 'Test-TPControlOrgFormsPhishingScan';      Scope = 'OrgSettings-Forms.Read.All' }
+        @{ Cid = 'INT-4.5';  Fn = 'Test-TPControlIntuneMultiAdminApproval';  Scope = 'DeviceManagementRBAC.Read.All' }
+        @{ Cid = 'PPL-3.6';  Fn = 'Test-TPControlCopilotWebSearchSetting';   Scope = 'CopilotPolicySettings.Read' }
     )
+    # CopilotPolicySettings.Read is delegated only (Learn: "Application: Not
+    # supported"); an app-only run reports the section NotRun, never a consent gap.
+    $appCases = @($cases | Where-Object { $_.Cid -ne 'PPL-3.6' })
 
     It '<Cid>: names the missing consent and how to fix it when the token lacks <Scope>' -TestCases $cases {
         Set-Consent -Granted @($script:AllScopes | Where-Object { $_ -ne $Scope })
@@ -68,7 +88,7 @@ Describe 'Graph consent is named, never guessed' {
         $f.Detail | Should -Match 'not a pass'
     }
 
-    It '<Cid>: app-only mode points at the app registration, not the delegated script' -TestCases $cases {
+    It '<Cid>: app-only mode points at the app registration, not the delegated script' -TestCases $appCases {
         Set-Consent -Mode AppOnly -Granted @('Directory.Read.All')
         $f = Get-Detail $Fn $Cid
         $f.Detail | Should -Match 'APPLICATION permission'
@@ -91,15 +111,21 @@ Describe 'Graph consent is named, never guessed' {
         (@((Get-Detail $Fn $Cid).FrameworkIds) -join ' ') | Should -Match 'NIST:'
     }
 
-    It 'the scope-to-control map covers exactly the five consent controls' {
+    It 'PPL-3.6 in an app-only run never advises an application permission that does not exist' {
+        Set-Consent -Mode AppOnly -Granted @('Directory.Read.All')
+        (Get-Detail 'Test-TPControlCopilotWebSearchSetting' 'PPL-3.6').Detail | Should -Not -Match 'APPLICATION permission'
+    }
+
+    It 'the scope-to-control map covers exactly the consent controls' {
         $map = @(& $script:Mod { Get-TPConsentScopeMap })
-        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-10.3,AAD-11.3,AAD-8.1,AAD-8.2,DEF-4.6'
+        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-10.3,AAD-11.3,AAD-17.7,AAD-17.8,AAD-17.9,AAD-8.1,AAD-8.2,DEF-4.6,INT-4.5,PPL-3.6'
         foreach ($m in $map) { $script:AllScopes | Should -Contain $m.Scope }
     }
 
     It 'app-only adds the application-only permission and the five device registration controls it blocks' {
         $map = @(& $script:Mod { Get-TPConsentScopeMap -Mode AppOnly })
-        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-10.3,AAD-11.3,AAD-16.3,AAD-16.4,AAD-16.5,AAD-16.6,AAD-16.7,AAD-8.1,AAD-8.2,DEF-4.6'
+        ($map.ControlId | Sort-Object) -join ',' | Should -Be 'AAD-10.3,AAD-11.3,AAD-16.3,AAD-16.4,AAD-16.5,AAD-16.6,AAD-16.7,AAD-17.7,AAD-17.8,AAD-17.9,AAD-8.1,AAD-8.2,DEF-4.6,INT-4.5'
+        $map.Scope | Should -Not -Contain 'CopilotPolicySettings.Read' -Because 'it has no application permission'
         $app = @(& $script:Mod { Get-TPAppPermissionList })
         foreach ($m in $map) { $app | Should -Contain $m.Scope -Because 'app-only onboarding grants every scope it compares' }
         $script:AllScopes | Should -Not -Contain 'Policy.Read.DeviceConfiguration' -Because 'a delegated token reads the policy under Policy.Read.All'
@@ -137,11 +163,14 @@ Describe 'Graph consent is named, never guessed' {
     It 'the application permission list asks only to read' {
         $perms = @(& $script:Mod { Get-TPAppPermissionList })
         $perms.Count | Should -BeGreaterThan 0
-        $perms | Where-Object { $_ -notmatch '\.Read(\.|$)' } | Should -BeNullOrEmpty
+        # ReadBasic (LAPS, BitLocker) is narrower than Read: metadata only, never the secret.
+        $perms | Where-Object { $_ -notmatch '\.Read(Basic)?(\.|$)' } | Should -BeNullOrEmpty
+        $perms | Should -Not -Contain 'CopilotPolicySettings.Read' -Because 'Learn lists no application permission for it'
     }
 
     It 'the delegated list asks only to read, and the PIM alert and detection rule reads use the Read permissions' {
-        $script:AllScopes | Where-Object { $_ -notmatch '\.Read(\.|$)' } | Should -BeNullOrEmpty
+        $script:AllScopes | Where-Object { $_ -notmatch '\.Read(Basic)?(\.|$)' } | Should -BeNullOrEmpty
+        foreach ($s in 'DeviceLocalCredential.ReadBasic.All', 'BitlockerKey.ReadBasic.All') { $script:AllScopes | Should -Contain $s -Because 'the Basic variants never return a password or a recovery key' }
         foreach ($s in 'RoleManagementAlert.Read.Directory', 'CustomDetection.Read.All') { $script:AllScopes | Should -Contain $s }
         foreach ($list in @($script:AllScopes), @(& $script:Mod { Get-TPAppPermissionList })) {
             $list | Where-Object { $_ -match '^(RoleManagementAlert|CustomDetection)\.ReadWrite' } | Should -BeNullOrEmpty

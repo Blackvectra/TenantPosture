@@ -6,11 +6,11 @@
 # AUTH MODES:
 #   1. App-only / certificate-based — UNATTENDED, recommended for scheduled runs.
 #      Pass -TenantId, -AppId, -CertificateThumbprint. Required Graph app permissions
-#      (read-only): Directory.Read.All, Policy.Read.All, Reports.Read.All,
-#      SecurityEvents.Read.All, AuditLog.Read.All, RoleManagement.Read.All,
-#      Organization.Read.All, Sites.Read.All, DeviceManagementConfiguration.Read.All,
-#      DeviceManagementApps.Read.All, UserAuthenticationMethod.Read.All,
-#      IdentityRiskyServicePrincipal.Read.All, AttackSimulation.Read.All,
+#      (read-only): the list in Get-TPAppPermissionList (Lib/Get-TPAppPermissionList.ps1),
+#      for example Directory.Read.All, Policy.Read.All, SecurityEvents.Read.All,
+#      AuditLog.Read.All, RoleManagement.Read.Directory, Organization.Read.All,
+#      Sites.Read.All, DeviceManagementConfiguration.Read.All,
+#      DeviceManagementApps.Read.All, IdentityRiskyServicePrincipal.Read.All, AttackSimulation.Read.All,
 #      AccessReview.Read.All, RoleManagementAlert.Read.Directory,
 #      CustomDetection.Read.All.
 #      EXO: Exchange.ManageAsApp + Global Reader role. See README, "Unattended runs
@@ -67,7 +67,7 @@
 # not vulnerable.
 #
 
-# The delegated Microsoft Graph scopes the assessment requests (26). One list,
+# The delegated Microsoft Graph scopes the assessment requests (29). One list,
 # used by Connect-TPServices and Grant-TPGraphConsent.ps1; the batch runner
 # carries a copy (it signs in before the module loads) that
 # TP.TenantPinning.Tests.ps1 pins to this one.
@@ -77,18 +77,21 @@ function Get-TPGraphScopeList {
         'User.Read.All','Group.Read.All','Directory.Read.All',
         'Policy.Read.All','AuditLog.Read.All','Application.Read.All',
         'RoleManagement.Read.All','SecurityEvents.Read.All',
-        'IdentityRiskyUser.Read.All','Reports.Read.All',
+        'IdentityRiskyUser.Read.All',
         'Organization.Read.All','Sites.Read.All',
         'DeviceManagementConfiguration.Read.All',
         'DeviceManagementApps.Read.All',
-        'UserAuthenticationMethod.Read.All',
-        # ── v4.6.4 added (6) ─────────────────────────────────────────
+        # Not requested (no call needs them): Reports.Read.All (the one
+        # /reports read, userRegistrationDetails, takes AuditLog.Read.All),
+        # UserAuthenticationMethod.Read.All (no /authentication/methods read in
+        # the assessment; sign-in triage requests it itself),
+        # PrivilegedAccess.Read.AzureAD (the retired /privilegedAccess API; PIM
+        # is read through /roleManagement) and TeamSettings.Read.All (Teams is
+        # read with the Get-Cs* cmdlets, not Graph /teams).
         'SharePointTenantSettings.Read.All',
         'DeviceManagementManagedDevices.Read.All',
         'DeviceManagementServiceConfig.Read.All',
         'Policy.Read.PermissionGrant',
-        'PrivilegedAccess.Read.AzureAD',
-        'TeamSettings.Read.All',
         # ── require client re-consent ────────────────────────────────
         #   IdentityRiskyServicePrincipal.Read.All → AAD-11.3 (risky
         #     workload identities; needs Entra ID P2 + Workload IDs add-on)
@@ -104,11 +107,30 @@ function Get-TPGraphScopeList {
         #   Until re-consented each read gets 403, its section is Failed
         #   naming the permission, and the control reports NotApplicable.
         #   Read variants only: never the ReadWrite permissions.
+        #   Tier 2 reads (each the least-privileged permission Learn lists):
+        #   Domain-InternalFederation.Read.All → AAD-17.7 (federation
+        #     configuration of federated domains)
+        #   DeviceManagementRBAC.Read.All → INT-4.5 (Multi Admin Approval
+        #     policies, Intune role assignments)
+        #   DeviceLocalCredential.ReadBasic.All, BitlockerKey.ReadBasic.All →
+        #     evidence on AAD-16.7 / AAD-16.8 (backup counts; ReadBasic
+        #     returns no password or key)
+        #   OrgSettings-AppsAndServices.Read.All → AAD-17.8 (CIS 1.3.4)
+        #   OrgSettings-Forms.Read.All → AAD-17.9 (CIS 1.3.5)
+        #   CopilotPolicySettings.Read → PPL-3.6 (delegated only; not in the
+        #     app-only list)
         'IdentityRiskyServicePrincipal.Read.All',
         'AttackSimulation.Read.All',
         'AccessReview.Read.All',
         'RoleManagementAlert.Read.Directory',
-        'CustomDetection.Read.All'
+        'CustomDetection.Read.All',
+        'Domain-InternalFederation.Read.All',
+        'DeviceManagementRBAC.Read.All',
+        'DeviceLocalCredential.ReadBasic.All',
+        'BitlockerKey.ReadBasic.All',
+        'OrgSettings-AppsAndServices.Read.All',
+        'OrgSettings-Forms.Read.All',
+        'CopilotPolicySettings.Read'
     )
     return $scopes
 }
@@ -353,9 +375,6 @@ function Connect-TPServices {
         #   - Intune managed devices and service config (separate scopes
         #     from DeviceManagementConfiguration.Read.All)
         #   - OAuth permission grant inspection (Policy.Read.PermissionGrant)
-        #   - PIM read on PIM-managed tenants (PrivilegedAccess.Read.AzureAD)
-        #   - Teams settings (TeamSettings.Read.All; previously relied on
-        #     module-side Connect-MicrosoftTeams permissions)
         $scopes = Get-TPGraphScopeList
 
         # ── Reuse an existing Graph context if the caller already established one ──

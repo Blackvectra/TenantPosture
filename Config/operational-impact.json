@@ -412,6 +412,7 @@
     "INT-4.2": "auth-hardware",
     "INT-4.3": "device-gate",
     "INT-4.4": "device-config-change",
+    "INT-4.5": "admin-elevation-friction",
     "PPL-1.1": "power-platform-restriction",
     "PPL-1.2": "power-platform-restriction",
     "PPL-1.3": "power-platform-restriction",
@@ -423,6 +424,7 @@
     "PPL-3.3": "copilot-restriction",
     "PPL-3.4": "copilot-restriction",
     "PPL-3.5": "none-visible",
+    "PPL-3.6": "copilot-restriction",
     "EXO-8.1": "admin-review-workload",
     "EXO-8.2": "admin-review-workload",
     "AAD-14.1": "admin-elevation-friction",
@@ -450,6 +452,9 @@
     "AAD-17.4": "auth-prompt",
     "AAD-17.5": "external-collab-friction",
     "AAD-17.6": "auth-prompt",
+    "AAD-17.7": "inventory-only",
+    "AAD-17.8": "app-consent-friction",
+    "AAD-17.9": "none-visible",
     "EXO-10.1": "external-collab-friction",
     "EXO-10.2": "external-collab-friction",
     "EXO-10.3": "mail-flow-quarantine",
@@ -760,6 +765,16 @@
     "PPL-4.2": {
       "Summary": "Users must sign in before the agent answers; an agent embedded on a public website stops answering anonymous visitors.",
       "Watchouts": "An agent built for anonymous public use is a deliberate design: move it to an environment and data policy meant for public agents rather than leaving it unauthenticated beside internal ones."
+    },
+    "AAD-17.8": {
+      "Summary": "Users can no longer buy or start trials of Microsoft apps and services themselves, or get add-ins from the Office Store; requests go to an administrator.",
+      "Watchouts": "Users who relied on self-service trials or Store add-ins need a request path. Self-service purchase of some products is controlled separately (MSCommerce policies) and this setting does not cover it.",
+      "Reversible": "Yes."
+    },
+    "INT-4.5": {
+      "Summary": "A protected Intune action (a wipe, retire or delete, or a script deployment) waits for a second administrator to approve it.",
+      "Watchouts": "Urgent wipes of lost devices need an approver available; name approvers across time zones before switching it on.",
+      "Reversible": "Yes."
     }
   }
 }

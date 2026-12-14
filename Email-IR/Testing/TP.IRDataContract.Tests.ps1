@@ -257,6 +257,13 @@ Describe 'IR data contract' {
                     return @{ id = 'u1'; displayName = 'Alice'; mail = 'alice@corp.example'; userPrincipalName = 'alice@corp.example' }
                 }
             }
+            # Mailbox settings are read only for the signed-in user's own
+            # mailbox (no delegated Graph permission reads another user's), so
+            # the automatic-reply minimization is driven in per-user mode first.
+            & $script:Mod { Clear-TPState }
+            Invoke-TPEmailCollectMailbox -WindowDays 7 3>$null | Out-Null
+            $script:SelfForwarding = Get-TPRawData -Key 'IR-MailboxForwarding'
+            $script:SelfRawJson = Get-TPRawData | ConvertTo-Json -Depth 12
             & $script:Mod { Clear-TPState }
             Invoke-TPEmailCollectMailbox -WindowDays 7 -TargetUpn 'alice@corp.example' 3>$null | Out-Null
             Invoke-TPEmailCollectUserSecurity -TargetUpn 'alice@corp.example' 3>$null | Out-Null
@@ -297,13 +304,22 @@ Describe 'IR data contract' {
         }
 
         It 'the automatic-reply texts are not stored; their state, audience and presence are' {
-            $auto = (Get-TPRawData -Key 'IR-MailboxForwarding').Data.AutomaticRepliesSetting
+            $auto = $script:SelfForwarding.Data.AutomaticRepliesSetting
             $auto.status | Should -Be 'alwaysEnabled'
             $auto.externalAudience | Should -Be 'all'
             $auto.hasInternalReplyMessage | Should -BeTrue
             $auto.hasExternalReplyMessage | Should -BeTrue
-            $script:RawJson | Should -Not -Match 'OOO-INTERNAL-BODY-SECRET'
-            $script:RawJson | Should -Not -Match 'OOO-EXTERNAL-BODY-SECRET'
+            $script:SelfRawJson | Should -Not -Match 'OOO-INTERNAL-BODY-SECRET'
+            $script:SelfRawJson | Should -Not -Match 'OOO-EXTERNAL-BODY-SECRET'
+        }
+
+        It 'admin mode does not read another user''s inbox rules or mailbox settings, and says why (was: read with scopes Graph does not have)' {
+            foreach ($key in 'IR-MailboxRules', 'IR-MailboxForwarding') {
+                $r = Get-TPRawData -Key $key
+                $r.Success | Should -BeFalse -Because $key
+                $r.NotReadReason | Should -Match 'no delegated permission' -Because $key
+                $r.NotReadReason | Should -Match 'Get-InboxRule -Mailbox'
+            }
         }
     }
 

@@ -158,8 +158,12 @@ function Test-TPEmailControlInboxRules {
 
     $rulesRaw = Get-TPRawData -Key 'IR-MailboxRules'
     if (-not $rulesRaw -or -not $rulesRaw.Success) {
+        # An admin deep-dive records why it did not read the rules (no delegated
+        # Graph permission reads another user's rules); say that, never "clean".
+        $why = [string](Get-TPObjectField -Item $rulesRaw -Key 'NotReadReason' -Default '')
+        $detail = if ($why) { "Inbox rules were not read. $why" } else { 'Inbox-rules collection did not succeed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $cat `
-            -Title $title -Severity 'High' -Detail 'Inbox-rules collection did not succeed.'
+            -Title $title -Severity 'High' -Detail $detail
         return
     }
 
@@ -309,9 +313,11 @@ function Test-TPEmailControlForwarding {
     # already does. Here we just note the gap.
     $settingsRaw = Get-TPRawData -Key 'IR-MailboxForwarding'
     if (-not $settingsRaw -or -not $settingsRaw.Success) {
+        $why = [string](Get-TPObjectField -Item $settingsRaw -Key 'NotReadReason' -Default '')
+        $detail = if ($why) { "Mailbox settings were not read. $why" } else { 'Mailbox-settings collection did not succeed.' }
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $cat `
             -Title $title -Severity 'High' `
-            -Detail 'Mailbox-settings collection did not succeed.'
+            -Detail $detail
         return
     }
 

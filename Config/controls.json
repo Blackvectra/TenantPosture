@@ -5532,6 +5532,37 @@
       }
     },
     {
+      "ControlId": "INT-4.5",
+      "Title": "Multi Admin Approval Protects Destructive Intune Actions",
+      "Description": "Intune Multi Admin Approval requires a second administrator to approve device wipe-class actions (deviceAction, deviceWipe, deviceRetire, deviceDelete or deviceErase policies) and scripts (beta deviceManagement/operationApprovalPolicies). No approval policy is a Gap; policies that miss either class are Partial. Intune role assignments are listed as evidence and not judged.",
+      "BusinessRisk": "Without a second approval, one compromised Intune administrator account can wipe every managed device or push a script that runs on every device, the pattern of destructive attacks that abused endpoint management consoles.",
+      "Severity": "Medium",
+      "Workload": "INT",
+      "Category": "Endpoint",
+      "Automated": true,
+      "CollectorDependency": "Intune-DeviceCompliance",
+      "EvaluatorFunction": "Test-TPControlIntuneMultiAdminApproval",
+      "Remediation": "Intune admin center > Tenant administration > Multi Admin Approval > Access policies > Create: add a policy for Device actions (wipe, retire, delete) and one for Scripts, each with an approver group that does not include the administrators who request the change.",
+      "LicenseRequirement": "M365 Business Premium or Intune Plan 1",
+      "References": {
+        "CISControls": [
+          "6.8"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "AC-5, CM-3",
+        "CMMC": "AC.L2-3.1.4",
+        "ISO27001": "A.5.3",
+        "SOC2": "CC6.3",
+        "HIPAA": "§164.308(a)(3)(ii)(A)",
+        "MITRE": [
+          "T1485",
+          "T1072"
+        ],
+        "PCIDSS": "Req 7.2"
+      }
+    },
+    {
       "ControlId": "PVW-4.1",
       "Title": "Microsoft Purview Audit (Premium) Enabled",
       "Description": "Advanced Audit (now Microsoft Purview Audit Premium) is enabled for all users, capturing high-value events including MailItemsAccessed.",
@@ -5805,6 +5836,36 @@
           "T1562.008"
         ],
         "PCIDSS": "Req 10.2"
+      }
+    },
+    {
+      "ControlId": "PPL-3.6",
+      "Title": "Copilot Web Search Setting Reviewed",
+      "Description": "Advisory: reports the tenant-level Microsoft 365 Copilot policy setting microsoft.copilot.allowwebsearch (beta /copilot/admin/policySettings, delegated sign-in only). Whether Copilot may use web search is an organization's data-handling decision, so this control is never scored; an app-only run does not read it.",
+      "BusinessRisk": "When Copilot may ground answers in web search, parts of a user's prompt are sent to Bing as search queries, outside the Microsoft 365 service boundary. An organization that has not decided this may be sending sensitive terms to the web without knowing it.",
+      "Severity": "Low",
+      "Workload": "PPL",
+      "Category": "Governance",
+      "Automated": true,
+      "CollectorDependency": "M365Copilot",
+      "EvaluatorFunction": "Test-TPControlCopilotWebSearchSetting",
+      "Remediation": "Decide whether Microsoft 365 Copilot may use web search, then set it in the Microsoft 365 admin center (Copilot > Settings) or the Cloud Policy service setting 'Allow web search in Copilot', and record the decision.",
+      "LicenseRequirement": "Included (all plans)",
+      "References": {
+        "CISControls": [
+          "3.3"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "AC-4",
+        "CMMC": "AC.L2-3.1.3",
+        "ISO27001": "A.5.14",
+        "SOC2": "CC6.7",
+        "HIPAA": "§164.312(e)(1)",
+        "MITRE": [
+          "T1567"
+        ],
+        "PCIDSS": "Req 7.2"
       }
     },
     {
@@ -7209,6 +7270,97 @@
         "PCIDSS": "Req 8.5"
       },
       "LicenseRequirement": "Included (all plans)"
+    },
+    {
+      "ControlId": "AAD-17.7",
+      "Title": "Federated Domains Reviewed",
+      "Description": "Advisory: lists every federated domain with the issuer it trusts, its federatedIdpMfaBehavior and its signing-certificate validity (GET /domains/{id}/federationConfiguration). Federating a domain is a legitimate design, so no value is judged on its own and this control is never scored; an unexpected federated domain or issuer is for the organization to investigate.",
+      "BusinessRisk": "A federated domain hands sign-in for its users to another identity provider. An attacker with Global Administrator rights can federate a domain to an identity provider they control, or add a signing certificate, and then mint tokens for any user of that domain (Golden SAML, federation backdoor) without a password or MFA.",
+      "Severity": "Medium",
+      "Workload": "AAD",
+      "Category": "Identity",
+      "Automated": true,
+      "CollectorDependency": "AAD-AuthPolicies",
+      "EvaluatorFunction": "Test-TPControlFederatedDomainsReviewed",
+      "Remediation": "Review each federated domain the finding lists (Entra admin center > Settings > Domain names, or Get-MgDomainFederationConfiguration -DomainId <domain>). Confirm the issuer is the organization's identity provider and the signing certificate is current. Convert a domain that no longer needs federation to managed authentication, and investigate any issuer or certificate nobody recognizes.",
+      "LicenseRequirement": "Included (all plans)",
+      "References": {
+        "CISControls": [
+          "6.7"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "IA-2, IA-5",
+        "CMMC": "IA.L2-3.5.3",
+        "ISO27001": "A.5.17",
+        "SOC2": "CC6.1",
+        "HIPAA": "§164.312(d)",
+        "MITRE": [
+          "T1484.002",
+          "T1606.002"
+        ],
+        "PCIDSS": "Req 8.3"
+      }
+    },
+    {
+      "ControlId": "AAD-17.8",
+      "Title": "User-Owned Apps and Services Restricted",
+      "Description": "In the Microsoft 365 admin center (Settings > Org settings > User owned apps and services), 'Let users access the Office Store' and 'Let users start trials on behalf of your organization' are both off (beta /admin/appsAndServices: isOfficeStoreEnabled = False and isAppAndServicesTrialEnabled = False). One of the two off is Partial; a setting not returned is not assessed.",
+      "BusinessRisk": "Users who can install Office Store add-ins or start trials bring apps and services into the organization that no administrator reviewed, some of which can read mailbox or document content.",
+      "Severity": "Medium",
+      "Workload": "AAD",
+      "Category": "Governance",
+      "Automated": true,
+      "CollectorDependency": "AAD-DirectorySettings",
+      "EvaluatorFunction": "Test-TPControlOrgUserOwnedApps",
+      "Remediation": "Microsoft 365 admin center > Settings > Org settings > Services > User owned apps and services: clear 'Let users access the Office Store' and 'Let users start trials on behalf of your organization', then Save.",
+      "LicenseRequirement": "Included (all plans)",
+      "References": {
+        "CISControls": [
+          "2.5"
+        ],
+        "CIS": "1.3.4",
+        "SCuBA": "",
+        "NIST": "CM-7, CM-11",
+        "CMMC": "CM.L2-3.4.9",
+        "ISO27001": "A.8.19",
+        "SOC2": "CC6.8",
+        "HIPAA": "§164.308(a)(1)(ii)(B)",
+        "MITRE": [
+          "T1176"
+        ],
+        "PCIDSS": "Req 6.4.3"
+      }
+    },
+    {
+      "ControlId": "AAD-17.9",
+      "Title": "Internal Phishing Protection for Forms Enabled",
+      "Description": "In the Microsoft 365 admin center (Settings > Org settings > Microsoft Forms), 'Add internal phishing protection' is on (beta /admin/forms: isInOrgFormsPhishingScanEnabled = True). A setting not returned is not assessed.",
+      "BusinessRisk": "Without the scan, an attacker or careless user can build a form inside the organization that asks for passwords or other credentials, and it is sent from a trusted Microsoft domain without being detected or blocked.",
+      "Severity": "Medium",
+      "Workload": "AAD",
+      "Category": "Email",
+      "Automated": true,
+      "CollectorDependency": "AAD-DirectorySettings",
+      "EvaluatorFunction": "Test-TPControlOrgFormsPhishingScan",
+      "Remediation": "Microsoft 365 admin center > Settings > Org settings > Services > Microsoft Forms: select 'Add internal phishing protection', then Save.",
+      "LicenseRequirement": "Included (all plans)",
+      "References": {
+        "CISControls": [
+          "9.7"
+        ],
+        "CIS": "1.3.5",
+        "SCuBA": "",
+        "NIST": "SI-8",
+        "CMMC": "SI.L2-3.14.6",
+        "ISO27001": "A.8.23",
+        "SOC2": "CC6.8",
+        "HIPAA": "§164.308(a)(5)(ii)(B)",
+        "MITRE": [
+          "T1566.002"
+        ],
+        "PCIDSS": "Req 5.4.1"
+      }
     },
     {
       "ControlId": "EXO-10.1",

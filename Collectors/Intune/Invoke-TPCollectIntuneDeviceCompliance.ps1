@@ -19,6 +19,11 @@
 #          Scopes: DeviceManagementConfiguration.Read.All, DeviceManagementManagedDevices.Read.All,
 #          Organization.Read.All (all already requested).
 #          Data.SectionErrors.MdmAuthority: why the MDM authority was not read.
+#          Multi Admin Approval and Intune RBAC (INT-4.5): beta
+#          deviceManagement/operationApprovalPolicies (ApprovalPolicies) and
+#          v1.0 deviceManagement/roleAssignments (RoleAssignments: names and
+#          member-group counts only). Scope: DeviceManagementRBAC.Read.All.
+#          https://learn.microsoft.com/graph/api/resources/intune-rbac-operationapprovalpolicy?view=graph-rest-beta
 #
 # NIST SP 800-53: CM-2 (baseline configuration), CM-6 (configuration settings),
 #                 CM-8 (component inventory), SI-2 (flaw remediation),
@@ -222,6 +227,8 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                 EnrollmentConfig       = 'Collected'
                 DefaultPlatformRestriction = 'NotRun'
                 OSComplianceSummary    = 'Collected'
+                ApprovalPolicies       = 'NotRun'
+                RoleAssignments        = 'NotRun'
             }
             # Why a section was not collected, for the views and findings that
             # depend on it (Get-TPSectionNotCollectedReason). MdmAuthority only.
@@ -602,6 +609,41 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $result.Data.SectionStatus['MdmAuthority'] = 'Failed'
             $result.Data.SectionErrors['MdmAuthority'] = $why
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-MdmAuthority' -Message $why }
+        }
+
+        # ── Multi Admin Approval policies (beta) and Intune role assignments.
+        # Each its own section: a refused read is Failed, never "no policy".
+        $result.Data.SectionStatus['ApprovalPolicies'] = 'NotRun'
+        $result.Data.SectionStatus['RoleAssignments'] = 'NotRun'
+        try {
+            $maa = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/beta/deviceManagement/operationApprovalPolicies' | Where-Object { $null -ne $_ })
+            $result.Data.ApprovalPolicies = @($maa | ForEach-Object {
+                [ordered]@{
+                    DisplayName        = [string](Get-TPObjectField -Item $_ -Key 'displayName' -Default '')
+                    PolicyType         = [string](Get-TPObjectField -Item $_ -Key 'policyType' -Default '')
+                    PolicyPlatform     = [string](Get-TPObjectField -Item $_ -Key 'policyPlatform' -Default '')
+                    ApproverGroupCount = @(Get-TPObjectField -Item $_ -Key 'approverGroupIds' -Default @() | Where-Object { $_ }).Count
+                }
+            })
+            $result.Data.SectionStatus['ApprovalPolicies'] = 'Collected'
+        } catch {
+            $result.Data.SectionStatus['ApprovalPolicies'] = 'Failed'
+            $result.Data.SectionErrors['ApprovalPolicies'] = "Multi Admin Approval policies were not read: $(Format-TPGraphError $_)."
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-ApprovalPolicies' -Message $_.Exception.Message }
+        }
+        try {
+            $ra = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/deviceManagement/roleAssignments' | Where-Object { $null -ne $_ })
+            $result.Data.RoleAssignments = @($ra | ForEach-Object {
+                [ordered]@{
+                    DisplayName      = [string](Get-TPObjectField -Item $_ -Key 'displayName' -Default '')
+                    MemberGroupCount = @(Get-TPObjectField -Item $_ -Key 'members' -Default @() | Where-Object { $_ }).Count
+                    ScopeCount       = @(Get-TPObjectField -Item $_ -Key 'resourceScopes' -Default @() | Where-Object { $_ }).Count
+                }
+            })
+            $result.Data.SectionStatus['RoleAssignments'] = 'Collected'
+        } catch {
+            $result.Data.SectionStatus['RoleAssignments'] = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-RoleAssignments' -Message $_.Exception.Message }
         }
 
         $result.Success = $true

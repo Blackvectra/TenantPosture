@@ -1317,6 +1317,9 @@
       "Reason": "Microsoft's iOS/iPadOS and Android security configuration framework pages set 'Require a password' in DEVICE RESTRICTION profiles (for example iOS personal Level 1, Password > Require a password = Yes), a different setting from a compliance-policy passcode rule. The Zero Trust page's compliance table covers Windows only ('Require a password to unlock mobile devices: Require' is in the Windows table). In addition, platforms are taken from the policies, not the enrolled devices, so a tenant with enrolled iOS devices and only Android policies is Satisfied.",
       "EarnBy": "Derive the platforms from enrolled-device counts (as INT-1.1 does) so every enrolled mobile platform needs a passcode-requiring compliance policy; even then a citation would need a Microsoft item that audits the compliance rule rather than the device restriction."
     },
+    "INT-4.5": {
+      "Reason": "No CIS Microsoft 365 Foundations v7.0.0 recommendation covers Intune Multi Admin Approval, and the CIS Intune for Windows 11 v5.0.0 items in Config/framework-baselines/ are device settings, not Intune administration. Microsoft Learn ('Use Multi Admin Approval in Intune') documents the feature and the protected actions it judges against, as guidance, not as a benchmark item."
+    },
     "PPL-3.3": {
       "Reason": "The 95% threshold is the tool's own heuristic. No ScubaGear 2.0.0 item, DISA STIG rule or Microsoft-published recommended configuration sets a limit on the share of users licensed for Microsoft 365 Copilot; Microsoft's Copilot deployment guidance describes per-user licensing, not a recommended scope. Not cited."
     },
@@ -1401,6 +1404,9 @@
       "Reason": "No configuration benchmark covers agent identity blueprints yet: CIS Microsoft 365 v7.0.0, ScubaGear 2.0.0, the DISA Entra ID STIG and the Zero Trust Assessment checks predate Microsoft Entra Agent ID. Microsoft documents the setting and how to turn it off but states no recommended value; the open-source Maester test MT.1225 checks the same property, but it is a test suite, not a benchmark.",
       "EarnBy": ""
     },
+    "AAD-17.7": {
+      "Reason": "Advisory: the control lists each federated domain's issuer, MFA behavior and signing certificate for review and scores nothing. No CIS Microsoft 365 Foundations v7.0.0 recommendation covers federated domain configuration (Config/framework-baselines/cis-m365-v7.0.0.txt)."
+    },
     "PPL-4.1": {
       "Reason": "Microsoft Learn's automatic security scan describes an agent shared with no one as the secure default and warns when an agent is shared with everyone in the organization, but states no recommended access control value; ScubaGear 2.0.0 Power Platform baselines (MS.POWERPLATFORM.1.1-6.1) have no Copilot Studio agent item. Not cited."
     },
@@ -1427,6 +1433,9 @@
     },
     "PPL-4.10": {
       "Reason": "No benchmark sets a dormancy period for Copilot Studio agents; the 180 days Maester uses is that tool's own threshold and the NRG value is not approved. Not cited."
+    },
+    "PPL-3.6": {
+      "Reason": "Advisory: the control reports the tenant-level Copilot web search setting for review and scores nothing. No CIS Microsoft 365 Foundations v7.0.0 recommendation covers Copilot web search."
     }
   }
 }

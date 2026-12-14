@@ -24,15 +24,19 @@ For MSP fleets, `Invoke-TPBatchSignInTriage.ps1` (v4.12.1) loops the triage acro
 .\Invoke-TPSignInTriage.ps1 -DeepDive 5
 ```
 
-One admin login (requests `Mail.Read.All` for the deep-dive). Triage scores
-every user's sign-in IoCs, ranks them, then reads the top N users' mailboxes
+One admin login (requests `Mail.Read.Shared` for the deep-dive). Triage scores
+every user's sign-in IoCs, ranks them, then reads the top N users' messages
 in the same session and runs the per-user `EMAIL-*` evaluators. One unified
-report.
+report. `Mail.Read.Shared` reads a mailbox only where Exchange already grants
+the signed-in admin access to it (for example FullAccess). Inbox rules and
+mailbox settings of another user have no delegated Graph permission, so in
+this workflow `EMAIL-1.1` and the forwarding check report "not read" and name
+`Get-InboxRule -Mailbox <upn>`; workflow B reads them as the user.
 
 ### B — Triage, then per-user with a Temporary Access Pass
 
 ```powershell
-# 1. Admin triage only — no Mail.Read.All consent
+# 1. Admin triage only — no Mail.Read.Shared consent
 .\Invoke-TPSignInTriage.ps1 -SkipMailDive
 
 # 2. For each flagged user, issue a Temporary Access Pass in
@@ -53,7 +57,7 @@ issue the TAP yourself in the Admin Center.
 
 `Invoke-TPSignInTriage.ps1` reads tenant-wide sign-in logs (admin scopes:
 `AuditLog.Read.All`, `IdentityRiskyUser.Read.All`, `Directory.Read.All`,
-`User.Read.All`, plus `Mail.Read.All` + `MailboxSettings.Read.All` +
+`User.Read.All`, plus `Mail.Read.Shared` +
 `UserAuthenticationMethod.Read.All` unless
 `-SkipMailDive`). It scores every user against these IoCs:
 

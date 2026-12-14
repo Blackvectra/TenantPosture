@@ -16,8 +16,8 @@
 
     Prerequisites:
     - Active GDAP relationships to all target tenants in Microsoft Partner Center
-    - Graph scopes: Policy.Read.All, Directory.Read.All, Reports.Read.All,
-                    RoleManagement.Read.All, User.Read.All, UserAuthenticationMethod.Read.All
+    - Graph scopes: the delegated list in Get-TPGraphScopeList (Lib/Connect-TPServices.ps1),
+                    which $batchScopes below copies
     - Exchange Online: must hold an admin role in each client via GDAP
 
     Output per client: output\<tenantdomain>\<timestamp>-assessment.html + -results.json
@@ -290,25 +290,29 @@ $batchScopes = @(
     'User.Read.All','Group.Read.All','Directory.Read.All',
     'Policy.Read.All','AuditLog.Read.All','Application.Read.All',
     'RoleManagement.Read.All','SecurityEvents.Read.All',
-    'IdentityRiskyUser.Read.All','Reports.Read.All',
+    'IdentityRiskyUser.Read.All',
     'Organization.Read.All','Sites.Read.All',
     'DeviceManagementConfiguration.Read.All',
     'DeviceManagementApps.Read.All',
-    'UserAuthenticationMethod.Read.All',
     'SharePointTenantSettings.Read.All',
     'DeviceManagementManagedDevices.Read.All',
     'DeviceManagementServiceConfig.Read.All',
     'Policy.Read.PermissionGrant',
-    'PrivilegedAccess.Read.AzureAD',
-    'TeamSettings.Read.All',
     'IdentityRiskyServicePrincipal.Read.All',
     'AttackSimulation.Read.All',
     'AccessReview.Read.All',
     'RoleManagementAlert.Read.Directory',
-    'CustomDetection.Read.All'
+    'CustomDetection.Read.All',
+    'Domain-InternalFederation.Read.All',
+    'DeviceManagementRBAC.Read.All',
+    'DeviceLocalCredential.ReadBasic.All',
+    'BitlockerKey.ReadBasic.All',
+    'OrgSettings-AppsAndServices.Read.All',
+    'OrgSettings-Forms.Read.All',
+    'CopilotPolicySettings.Read'
 )
 try {
-    # Request the SAME 26 scopes as Connect-TPServices / CLAUDE.md. This one
+    # Request the SAME 29 scopes as Connect-TPServices / CLAUDE.md. This one
     # login must cover everything the per-client orchestrator needs, because the
     # orchestrator now REUSES this context instead of reconnecting (reconnecting
     # with a superset of scopes would trigger MSAL incremental-consent re-auth on

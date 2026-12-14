@@ -2719,6 +2719,11 @@ Describe 'Benchmark gap fixes (AAD)' {
                 $script:T_Dir = @{ Auth = $Auth; Groups = $Groups; Drp = $Drp }
                 Set-Graph {
                     param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, [string] $OutputType = 'HashTable')
+                    # The same collector's other reads (org settings, LAPS
+                    # backups, BitLocker keys) answer empty, as Graph does for
+                    # a tenant with none, so they do not fail the section check.
+                    if ($Uri -match '/beta/admin/(appsAndServices|forms)$') { return @{} }
+                    if ($Uri -match '/v1\.0/(directory/deviceLocalCredentials|informationProtection/bitlocker/recoveryKeys)') { return @{ value = @() } }
                     $k = if ($Uri -match '/v1\.0/policies/authorizationPolicy$') { 'Auth' } elseif ($Uri -match '/v1\.0/groupSettings$') { 'Groups' } elseif ($Uri -match '/v1\.0/policies/deviceRegistrationPolicy$') { 'Drp' } else { throw "no route: $Uri" }
                     $j = $script:T_Dir[$k]
                     if ($null -eq $j) { throw 'Graph 403 Forbidden: Authorization_RequestDenied' }

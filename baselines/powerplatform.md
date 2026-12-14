@@ -354,6 +354,36 @@ Ensure Unified Audit Log is enabled (Set-AdminAuditLogConfig -UnifiedAuditLogIng
 
 ---
 
+### PPL-3.6 — Copilot Web Search Setting Reviewed
+
+**Severity:** Low  |  **Category:** Governance  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+Advisory: reports the tenant-level Microsoft 365 Copilot policy setting microsoft.copilot.allowwebsearch (beta /copilot/admin/policySettings, delegated sign-in only). Whether Copilot may use web search is an organization's data-handling decision, so this control is never scored; an app-only run does not read it.
+
+**Business risk:**
+When Copilot may ground answers in web search, parts of a user's prompt are sent to Bing as search queries, outside the Microsoft 365 service boundary. An organization that has not decided this may be sending sensitive terms to the web without knowing it.
+
+**Remediation:**
+Decide whether Microsoft 365 Copilot may use web search, then set it in the Microsoft 365 admin center (Copilot > Settings) or the Cloud Policy service setting 'Allow web search in Copilot', and record the decision.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-4 |
+| CIS Controls v8.1 | 3.3 |
+| CMMC 2.0 | AC.L2-3.1.3 |
+| ISO/IEC 27001:2022 | A.5.14 |
+| SOC 2 | CC6.7 |
+| HIPAA | §164.312(e)(1) |
+| PCI DSS v4.0 | Req 7.2 |
+| MITRE ATT&CK | T1567 |
+
+---
+
 ### PPL-4.1 — Copilot Studio Agents Not Open to Everyone or Any Tenant
 
 **Severity:** High  |  **Category:** Data  |  **Automated:** Yes

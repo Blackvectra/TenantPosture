@@ -129,7 +129,7 @@ function Get-TPAiReadinessEvidence {
         'AAD-IdentityGovernance' = 'Policy.Read.All, RoleManagement.Read.All and Policy.Read.PermissionGrant on Microsoft Graph'
         'AAD-Inventory'          = 'Organization.Read.All (the subscription list) and SecurityEvents.Read.All with the Security Reader or Global Reader role (Secure Score) on Microsoft Graph'
         'AAD-SignInEvidence'     = 'AuditLog.Read.All on Microsoft Graph, with a role that reads sign-in logs (Global Reader, Reports Reader or Security Reader)'
-        'AAD-Users'              = 'User.Read.All and Reports.Read.All on Microsoft Graph, with the Reports Reader role for the registration report'
+        'AAD-Users'              = 'User.Read.All and AuditLog.Read.All on Microsoft Graph, with the Reports Reader role for the registration report'
         'CopilotStudio'          = 'a Dataverse security role that can read the agent tables in each environment (for example System Administrator)'
         'M365Copilot'            = 'Organization.Read.All and User.Read.All on Microsoft Graph'
         'PowerPlatform'          = 'the Power Platform admin sign-in (a run without -SkipPowerPlatform, by an account with the Power Platform administrator role)'

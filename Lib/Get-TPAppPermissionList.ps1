@@ -35,13 +35,18 @@ function Get-TPAppPermissionList {
         'User.Read.All', 'Group.Read.All', 'Directory.Read.All',
         'Policy.Read.All', 'AuditLog.Read.All', 'Application.Read.All',
         'RoleManagement.Read.Directory', 'SecurityEvents.Read.All', 'IdentityRiskyUser.Read.All',
-        'Reports.Read.All', 'Organization.Read.All', 'Sites.Read.All',
+        'Organization.Read.All', 'Sites.Read.All',
         'DeviceManagementConfiguration.Read.All', 'DeviceManagementApps.Read.All', 'DeviceManagementManagedDevices.Read.All',
-        'DeviceManagementServiceConfig.Read.All', 'UserAuthenticationMethod.Read.All', 'SharePointTenantSettings.Read.All',
-        'PrivilegedAccess.Read.AzureAD', 'TeamSettings.Read.All', 'Policy.Read.PermissionGrant',
+        'DeviceManagementServiceConfig.Read.All', 'SharePointTenantSettings.Read.All',
+        'Policy.Read.PermissionGrant',
         'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All',
         'RoleManagementAlert.Read.Directory', 'CustomDetection.Read.All',
-        'Policy.Read.DeviceConfiguration'
+        'Policy.Read.DeviceConfiguration',
+        # Tier 2 reads. CopilotPolicySettings.Read is left out: the Copilot
+        # policy settings API supports delegated sign-in only.
+        'Domain-InternalFederation.Read.All', 'DeviceManagementRBAC.Read.All',
+        'DeviceLocalCredential.ReadBasic.All', 'BitlockerKey.ReadBasic.All',
+        'OrgSettings-AppsAndServices.Read.All', 'OrgSettings-Forms.Read.All'
     )
 }
 

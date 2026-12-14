@@ -22,6 +22,8 @@
 #   User.Read.All             — /users?$select=assignedLicenses
 #   Policy.Read.All           — /security/dataLossPreventionPolicies (when accessible)
 #   Application.Read.All      — /applications (Copilot Studio bot apps detection)
+#   CopilotPolicySettings.Read — beta /copilot/admin/policySettings/{id}
+#                               (web search setting; delegated sign-in only)
 #
 # Optional / fallback dependencies:
 #   - IPPS session (Get-Label, Get-AutoSensitivityLabelPolicy, Get-DlpCompliancePolicy)
@@ -74,7 +76,7 @@ function Invoke-TPCollectM365Copilot {
             # source (the Purview collector) did not run stays NotRun, except DLP,
             # which records the missing session as a failed read.
             SectionStatus               = [ordered]@{ Licensing = 'NotRun'; Users = 'NotRun'; SensitivityLabels = 'NotRun'; AutoLabelPolicies = 'NotRun'
-                                                      CopilotDLP = 'NotRun'; CopilotStudioApps = 'NotRun'; AuditRetention = 'NotRun' }
+                                                      CopilotDLP = 'NotRun'; CopilotStudioApps = 'NotRun'; AuditRetention = 'NotRun'; WebSearchSetting = 'NotRun' }
             SectionErrors               = [ordered]@{}
             LicensingMeasurements       = [ordered]@{
                 RecognizedSkuCount     = (New-TPCopilotMeasurement -Kind 'RecognizedProducts' -Source $srcRecognized)
@@ -488,6 +490,47 @@ function Invoke-TPCollectM365Copilot {
     } catch {
         $result.Errors += "Audit/retention collection error: $($_.Exception.Message)"
         $result.Data.SectionStatus.AuditRetention = 'Failed'
+    }
+
+    # ── Copilot web search policy setting (PPL-3.6, advisory) ────────────────
+    # GET beta /copilot/admin/policySettings/microsoft.copilot.allowwebsearch,
+    # CopilotPolicySettings.Read, delegated only (Learn: "Application: Not
+    # supported"), Global service only. An app-only or managed-identity run
+    # does not call it: the section stays NotRun with that reason. value and
+    # policyId are $null when no tenant-level policy sets the setting
+    # (Microsoft's default then applies); that is recorded, never read as on
+    # or off. A group-scoped setting returns 422 and fails the section.
+    # https://learn.microsoft.com/microsoft-365/copilot/extensibility/api/admin-settings/copilotpolicysetting-get
+    $result.Data['WebSearchSetting'] = $null
+    $signIn = $null
+    if (Get-Command Get-TPSignInContext -ErrorAction SilentlyContinue) { $signIn = Get-TPSignInContext }
+    $mode = if ($signIn) { [string]$signIn.Mode } else { '' }
+    if ($mode -eq 'Delegated') {
+        try {
+            $ws = Invoke-TPGraphRequest -Method GET -Uri 'https://graph.microsoft.com/beta/copilot/admin/policySettings/microsoft.copilot.allowwebsearch' -ErrorAction Stop
+            $wsValue = Get-TPObjectField -Item $ws -Key 'value' -Default $null
+            $wsPolicy = Get-TPObjectField -Item $ws -Key 'policyId' -Default $null
+            $result.Data['WebSearchSetting'] = [ordered]@{
+                Id         = [string](Get-TPObjectField -Item $ws -Key 'id' -Default 'microsoft.copilot.allowwebsearch')
+                Value      = $(if ($null -ne $wsValue) { [string]$wsValue } else { $null })
+                PolicyId   = $(if ($null -ne $wsPolicy) { [string]$wsPolicy } else { $null })
+                Configured = ($null -ne $wsValue)
+            }
+            $result.Data.SectionStatus.WebSearchSetting = 'Collected'
+        } catch {
+            $result.Data.SectionStatus.WebSearchSetting = 'Failed'
+            $result.Data.SectionErrors['WebSearchSetting'] = $_.Exception.Message
+            $result.Errors += "Copilot web search setting error: $($_.Exception.Message)"
+        }
+    } else {
+        # Closed-set reason (Get-TPSectionNotRunReasonCode): a sign-in mode
+        # this read cannot use, or one that is not known.
+        if (-not $result.Data.Contains('SectionNotRunReason')) {
+            $result.Data['SectionNotRunReason'] = [ordered]@{}
+            $result.Data['SectionPrerequisite'] = [ordered]@{}
+        }
+        $result.Data.SectionNotRunReason['WebSearchSetting'] = 'SignInMode'
+        $result.Data.SectionErrors['WebSearchSetting'] = if ($mode) { "Not read: the Copilot policy settings API supports delegated sign-in only, and this run signed in as $mode." } else { 'Not read: the Graph sign-in mode is not known, and the Copilot policy settings API supports delegated sign-in only.' }
     }
 
     # ── Why a Purview-fed section did not run ────────────────────────────────

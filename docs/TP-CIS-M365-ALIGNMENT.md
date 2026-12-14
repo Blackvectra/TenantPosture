@@ -12,11 +12,11 @@ A control cites recommendation R only when (1) its evaluator judges the setting 
 
 | Relation | Meaning | Controls |
 |---|---|---|
-| Equivalent | The evaluator checks what R audits, and every pass meets R. | 56 |
+| Equivalent | The evaluator checks what R audits, and every pass meets R. | 58 |
 | Subset | The evaluator checks some of the settings R lists, and every pass meets R for those settings. R can still fail on a setting the tool does not read. | 19 |
-| Not cited | No v7.0.0 recommendation describes the check, or the evaluator passes something R fails. | 134 |
+| Not cited | No v7.0.0 recommendation describes the check, or the evaluator passes something R fails. | 137 |
 
-119 controls cite 99 of the 160 recommendations. The CIS card in the report scores only those controls, so it is a narrower number than before, and an honest one: it covers what the tool verified against this benchmark.
+121 controls cite 101 of the 160 recommendations. The CIS card in the report scores only those controls, so it is a narrower number than before, and an honest one: it covers what the tool verified against this benchmark.
 
 **Scope differences kept as citations.** EXO-1.3, EXO-5.3, EXO-8.2 and DEF-2.3 judge the policies and rules in force (`Get-TPInForcePolicies`; enabled transport rules), while the CIS audit reads every policy, or only the Default malware policy. A disabled rule or a policy no recipient falls under changes nothing about what happens to mail, so the judgment is the same requirement; it is recorded here because a CIS audit run by hand can disagree with the tool on such a tenant.
 
@@ -68,6 +68,8 @@ A control cites recommendation R only when (1) its evaluator judges the setting 
 | AAD-17.4 System-Preferred MFA Enabled for All Users | 5.2.3.6 | Ensure system-preferred multifactor authentication is enabled (Automated) | Equivalent | Satisfied when systemCredentialPreferences state = enabled with includeTargets containing all_users, which is 5.2.3.6's audit; a value not returned, a failed read or an older results file is not assessed. |
 | AAD-17.5 Email OTP Authentication Method Disabled | 5.2.3.7 | Ensure the email OTP authentication method is disabled (Automated) | Equivalent | Satisfied when authentication methods policy Email state = disabled, which is 5.2.3.7's audit; a value not returned, a failed read or an older results file is not assessed. |
 | AAD-17.6 Authenticator on Companion Applications Disabled | 5.2.3.10 | Ensure Microsoft Authenticator on companion applications is disabled (Automated) | Stricter | Satisfied when MicrosoftAuthenticator featureSettings.companionAppAllowedState state = disabled for all users, no excluded group, which is 5.2.3.10's audit (judged on every policy, or on more than the audit reads, so it can fail where the audit passes); a value not returned, a failed read or an older results file is not assessed. |
+| AAD-17.8 User-Owned Apps and Services Restricted | 1.3.4 | Ensure 'User owned apps and services' is restricted (Automated) | Equivalent | Satisfied when isOfficeStoreEnabled = False and isAppAndServicesTrialEnabled = False (Graph beta /admin/appsAndServices), the two settings on the admin center's User owned apps and services page; one on is Partial, both on a Gap, a value not returned or a failed read not assessed. |
+| AAD-17.9 Internal Phishing Protection for Forms Enabled | 1.3.5 | Ensure internal phishing protection for Forms is enabled (Automated) | Equivalent | Satisfied when isInOrgFormsPhishingScanEnabled = True (Graph beta /admin/forms), the admin center's internal phishing protection setting for Forms; False is a Gap, a value not returned or a failed read not assessed. |
 | DEF-1.1 Safe Attachments Enabled with Block Action | 2.1.4 | Ensure Safe Attachments policy is enabled (Automated) | Subset | Satisfied requires Enable = True and Action = Block in every Safe Attachments policy in force, meeting 2.1.4's Enable/Action values; QuarantineTag = AdminOnlyAccessPolicy is not judged. |
 | DEF-1.2 Safe Links Enabled and Hardened | 2.1.1 | Ensure Safe Links for Office Applications is Enabled (Automated) | Subset | Satisfied requires EnableSafeLinksForEmail True, AllowClickThrough False, TrackClicks True, EnableForInternalSenders True and DisableUrlRewrite False in every policy in force, matching 2.1.1's values for those five; a switch that was not read leaves the control not assessed unless a value that was read falls short; EnableSafeLinksForTeams/Office, ScanUrls and DeliverMessageAfterScan are not judged. |
 | DEF-1.3 Spoof Intelligence Enabled | 2.1.7 | Ensure that an anti-phishing policy has been created (Automated) | Subset | Satisfied requires EnableSpoofIntelligence = True in every anti-phishing policy in force, matching 2.1.7's EnableSpoofIntelligence True. |
@@ -158,15 +160,13 @@ The reasons are in `Config/cis-m365-uncited-controls.json`. Several are one chan
 
 ## Recommendations no control checks
 
-61 of the 160 recommendations have no citing control. Some are settings the collectors already read and no evaluator scores (5.2.3.3 on-premises password protection, 2.1.12 the connection filter IP allow list); the rest need a new read. Section 9 (Microsoft Fabric) is outside what the tool assesses.
+59 of the 160 recommendations have no citing control. Some are settings the collectors already read and no evaluator scores (5.2.3.3 on-premises password protection, 2.1.12 the connection filter IP allow list); the rest need a new read. Section 9 (Microsoft Fabric) is outside what the tool assesses.
 
-**1. Microsoft 365 admin center** (8)
+**1. Microsoft 365 admin center** (6)
 
 - 1.1.4 Ensure administrative accounts use licenses with a reduced application footprint (Automated)
 - 1.2.1 Ensure that only organizationally managed/approved public groups exist (Automated)
 - 1.3.2 Ensure 'Idle session timeout' is set to '3 hours (or less)' for unmanaged devices (Automated)
-- 1.3.4 Ensure 'User owned apps and services' is restricted (Automated)
-- 1.3.5 Ensure internal phishing protection for Forms is enabled (Automated)
 - 1.3.7 Ensure 'third-party storage services' are restricted in 'Microsoft 365 on the web' (Automated)
 - 1.3.8 Ensure that Sways cannot be shared with people outside of your organization (Manual)
 - 1.3.9 Ensure shared bookings pages are restricted to select users (Automated)

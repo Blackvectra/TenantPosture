@@ -212,46 +212,46 @@
       "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.3.1 (E3 Level 1 / E5 Level 1), the profile this tier adopts."
     },
     {
-      "ControlId": "CIS-1.3.4",
-      "Title": "Ensure 'User owned apps and services' is restricted",
+      "ControlId": "AAD-17.8",
+      "Title": "User-Owned Apps and Services Restricted",
       "Tier": "Minimum",
       "Cis": "1.3.4",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Manual",
+      "CisRelation": "Equivalent",
       "Owner": "Identity",
-      "RawDataKeys": [],
-      "EvidenceSource": "Manual: CIS Microsoft 365 Foundations v7.0.0 1.3.4 audit procedure.",
-      "ExpectedState": "CIS 1.3.4: Ensure 'User owned apps and services' is restricted, verified by hand against the CIS audit procedure.",
+      "RawDataKeys": [
+        "AAD-DirectorySettings"
+      ],
+      "EvidenceSource": "Assessment control AAD-17.8 (AAD-DirectorySettings)",
+      "ExpectedState": "CIS 1.3.4: Ensure 'User owned apps and services' is restricted. Checked as: isOfficeStoreEnabled = False and isAppAndServicesTrialEnabled = False (Graph beta /admin/appsAndServices).",
       "SlaClass": "High",
       "DependsOn": [],
-      "FreshnessClass": "Monthly",
+      "FreshnessClass": "Weekly",
       "EffectivenessCheck": "No effectiveness check is defined for this requirement; configuration only.",
       "EffectivenessCapability": "NotCollected",
-      "Reason": "Part of the CIS E3 Level 1 / E5 Level 1 profile this tier adopts.",
-      "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.3.4 (E3 Level 1 / E5 Level 1), the profile this tier adopts.",
-      "Notes": "No assessment control checks this recommendation yet, so it always resolves NotVerified. That is the honest state, not a pass.",
-      "Automated": false
+      "Reason": "Users who can start trials or add Store apps bring services into the tenant that no administrator reviewed.",
+      "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.3.4 (E3 Level 1 / E5 Level 1), the profile this tier adopts."
     },
     {
-      "ControlId": "CIS-1.3.5",
-      "Title": "Ensure internal phishing protection for Forms is enabled",
+      "ControlId": "AAD-17.9",
+      "Title": "Internal Phishing Protection for Forms Enabled",
       "Tier": "Minimum",
       "Cis": "1.3.5",
       "CisProfile": "E3 Level 1 / E5 Level 1",
-      "CisRelation": "Manual",
+      "CisRelation": "Equivalent",
       "Owner": "Identity",
-      "RawDataKeys": [],
-      "EvidenceSource": "Manual: CIS Microsoft 365 Foundations v7.0.0 1.3.5 audit procedure.",
-      "ExpectedState": "CIS 1.3.5: Ensure internal phishing protection for Forms is enabled, verified by hand against the CIS audit procedure.",
+      "RawDataKeys": [
+        "AAD-DirectorySettings"
+      ],
+      "EvidenceSource": "Assessment control AAD-17.9 (AAD-DirectorySettings)",
+      "ExpectedState": "CIS 1.3.5: Ensure internal phishing protection for Forms is enabled. Checked as: isInOrgFormsPhishingScanEnabled = True (Graph beta /admin/forms).",
       "SlaClass": "High",
       "DependsOn": [],
-      "FreshnessClass": "Monthly",
+      "FreshnessClass": "Weekly",
       "EffectivenessCheck": "No effectiveness check is defined for this requirement; configuration only.",
       "EffectivenessCapability": "NotCollected",
-      "Reason": "Part of the CIS E3 Level 1 / E5 Level 1 profile this tier adopts.",
-      "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.3.5 (E3 Level 1 / E5 Level 1), the profile this tier adopts.",
-      "Notes": "No assessment control checks this recommendation yet, so it always resolves NotVerified. That is the honest state, not a pass.",
-      "Automated": false
+      "Reason": "Forms is used to host credential-harvesting pages inside the trusted Microsoft domain; the scan finds and blocks them.",
+      "WhyMspOwnsThis": "CIS Microsoft 365 Foundations v7.0.0 1.3.5 (E3 Level 1 / E5 Level 1), the profile this tier adopts."
     },
     {
       "ControlId": "CIS-1.3.9",

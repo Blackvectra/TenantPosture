@@ -4,10 +4,14 @@
 #
 # Purpose:  Evaluates the Entra ID group-creation and device-registration settings
 #           of CIS Microsoft 365 Foundations v7.0.0 5.1.3.1, 5.1.3.4 and 5.1.4.1
-#           to 5.1.4.6 (AAD-16.1 to AAD-16.8).
+#           to 5.1.4.6 (AAD-16.1 to AAD-16.8), the Microsoft 365 org settings of
+#           CIS 1.3.4 and 1.3.5 (AAD-17.8, AAD-17.9), and lists federated
+#           domains for review (AAD-17.7, advisory: never scored).
 # Consumes: AAD-DirectorySettings (Invoke-TPCollectAADDirectorySettings):
 #           Data.AuthorizationPolicy, Data.GroupUnified, Data.DeviceRegistration,
-#           Data.SectionStatus, Data.SectionErrors
+#           Data.AppsAndServices, Data.Forms, Data.LapsBackups,
+#           Data.BitLockerKeys, Data.SectionStatus, Data.SectionErrors;
+#           AAD-AuthPolicies: Data.Domains, Data.DomainFederation
 # Scopes:   none directly (the collector reads under Policy.Read.All and
 #           Directory.Read.All)
 #
@@ -237,6 +241,33 @@ function Test-TPControlEntraJoinRegisteringUserLocalAdmin {
     }
 }
 
+# One sentence of backup evidence for AAD-16.7 (Kind Laps) or AAD-16.8 (Kind
+# BitLocker): how many devices have a Windows LAPS password or a BitLocker
+# recovery key stored in Microsoft Entra ID. Evidence only, never part of the
+# verdict: the count of devices that should have one is not read, so it is no
+# coverage ratio. Returns '' when the read did not complete or the results
+# file predates it.
+function Get-TPEntraBackupEvidenceText {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][ValidateSet('Laps', 'BitLocker')][string] $Kind)
+    $raw = Get-TPRawData -Key 'AAD-DirectorySettings'
+    $section = if ($Kind -eq 'Laps') { 'LapsBackups' } else { 'BitLockerKeys' }
+    if (-not $raw -or -not (Test-TPSectionCollected $raw $section)) { return '' }
+    $d = Get-TPNestedProperty -Object $raw -Path "Data.$section" -Default $null
+    if ($null -eq $d) { return '' }
+    if ($Kind -eq 'Laps') {
+        $n = Get-TPObjectField -Item $d -Key 'DeviceCount' -Default $null
+        if ($null -eq $n) { return '' }
+        $newest = [string](Get-TPObjectField -Item $d -Key 'NewestBackupUtc' -Default '')
+        $tail = if ($newest) { " The most recent backup is dated $($newest.Substring(0, [Math]::Min(10, $newest.Length)))." } else { '' }
+        return " Evidence (not scored): $n device(s) have a local administrator password backed up to Microsoft Entra ID.$tail The number of devices that should have one is not read."
+    }
+    $k = Get-TPObjectField -Item $d -Key 'KeyCount' -Default $null
+    $n = Get-TPObjectField -Item $d -Key 'DeviceCount' -Default $null
+    if ($null -eq $k -or $null -eq $n) { return '' }
+    return " Evidence (not scored): $k BitLocker recovery key(s) for $n device(s) are stored in Microsoft Entra ID. The number of devices that should have one is not read."
+}
+
 # ── AAD-16.7 Microsoft Entra LAPS enabled (CIS 5.1.4.5) ───────────────────────
 function Test-TPControlEntraLapsEnabled {
     [CmdletBinding()] param()
@@ -244,17 +275,18 @@ function Test-TPControlEntraLapsEnabled {
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $drp = Get-TPEntraDirectorySettingsSection -ControlId $cid -Control $ctrl -Citations $cit -Section 'DeviceRegistrationPolicy'
     if ($null -eq $drp) { return }
+    $ev = Get-TPEntraBackupEvidenceText -Kind Laps
     $v = Get-TPObjectField -Item $drp -Key 'LocalAdminPasswordEnabled' -Default $null
     if ($v -isnot [bool]) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'The device registration policy did not return localAdminPassword.isEnabled; not assessed.'
+            -Detail "The device registration policy did not return localAdminPassword.isEnabled; not assessed.$ev"
     } elseif ($v) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'Microsoft Entra Local Administrator Password Solution is enabled for the tenant. The tenant switch alone rotates no password: the Intune LAPS policy that does is judged by INT-4.1.' `
+            -Detail "Microsoft Entra Local Administrator Password Solution is enabled for the tenant. The tenant switch alone rotates no password: the Intune LAPS policy that does is judged by INT-4.1.$ev" `
             -CurrentValue 'localAdminPassword.isEnabled = True'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'Microsoft Entra LAPS is off for the tenant (Microsoft''s default), so devices cannot back up their local administrator password to Microsoft Entra ID and a LAPS policy has nowhere to store it.' `
+            -Detail "Microsoft Entra LAPS is off for the tenant (Microsoft's default), so devices cannot back up their local administrator password to Microsoft Entra ID and a LAPS policy has nowhere to store it.$ev" `
             -CurrentValue 'localAdminPassword.isEnabled = False' -RequiredValue 'localAdminPassword.isEnabled = True' -Remediation $ctrl.Remediation
     }
 }
@@ -266,17 +298,153 @@ function Test-TPControlEntraBitLockerKeyRecovery {
     $cit = Get-TPFrameworkCitations -ControlId $cid
     $pol = Get-TPEntraDirectorySettingsSection -ControlId $cid -Control $ctrl -Citations $cit -Section 'AuthorizationPolicy'
     if ($null -eq $pol) { return }
+    $ev = Get-TPEntraBackupEvidenceText -Kind BitLocker
     $v = Get-TPObjectField -Item $pol -Key 'AllowedToReadBitlockerKeysForOwnedDevice' -Default $null
     if ($v -isnot [bool]) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail 'The tenant did not return defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice on the authorization policy; not assessed.'
+            -Detail "The tenant did not return defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice on the authorization policy; not assessed.$ev"
     } elseif (-not $v) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail 'Non-admin users cannot read the BitLocker recovery keys of the devices they own; recovery goes through an administrator.' `
+            -Detail "Non-admin users cannot read the BitLocker recovery keys of the devices they own; recovery goes through an administrator.$ev" `
             -CurrentValue 'allowedToReadBitlockerKeysForOwnedDevice = False'
     } else {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail 'Device owners can read their own BitLocker recovery keys, so an attacker holding a user''s credentials and the device can retrieve the key and decrypt the drive.' `
+            -Detail "Device owners can read their own BitLocker recovery keys, so an attacker holding a user's credentials and the device can retrieve the key and decrypt the drive.$ev" `
             -CurrentValue 'allowedToReadBitlockerKeysForOwnedDevice = True' -RequiredValue 'allowedToReadBitlockerKeysForOwnedDevice = False' -Remediation $ctrl.Remediation
     }
+}
+
+# ── AAD-17.8 User-owned apps and services restricted (CIS 1.3.4) ──────────────
+# Microsoft 365 admin center > Settings > Org settings > User owned apps and
+# services: "Let users access the Office Store" and "Let users start trials on
+# behalf of your organization", read as isOfficeStoreEnabled and
+# isAppAndServicesTrialEnabled (beta /admin/appsAndServices). Both off is the
+# expected state; one off is part-way (Partial).
+function Test-TPControlOrgUserOwnedApps {
+    [CmdletBinding()] param()
+    $cid = 'AAD-17.8'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $raw = Get-TPRawData -Key 'AAD-DirectorySettings'
+    if (-not $raw -or -not (Test-TPSectionCollected $raw 'AppsAndServices') -or $null -eq (Get-TPNestedProperty -Object $raw -Path 'Data.AppsAndServices' -Default $null)) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail (Get-TPSectionNotReadDetail -Raw $raw -Section 'AppsAndServices' -Scope 'OrgSettings-AppsAndServices.Read.All' -What 'The user-owned apps and services settings (beta /admin/appsAndServices) were')
+        return
+    }
+    $d = $raw.Data.AppsAndServices
+    $store = Get-TPObjectField -Item $d -Key 'isOfficeStoreEnabled' -Default $null
+    $trial = Get-TPObjectField -Item $d -Key 'isAppAndServicesTrialEnabled' -Default $null
+    $cur = "isOfficeStoreEnabled = $(if ($store -is [bool]) { $store } else { 'not returned' }); isAppAndServicesTrialEnabled = $(if ($trial -is [bool]) { $trial } else { 'not returned' })"
+    $req = 'isOfficeStoreEnabled = False; isAppAndServicesTrialEnabled = False'
+    if ($store -isnot [bool] -or $trial -isnot [bool]) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "The org setting did not return both values; not assessed. $cur." -CurrentValue $cur
+        return
+    }
+    $on = @(); if ($store) { $on += 'users can access the Office Store' }; if ($trial) { $on += 'users can start trials on behalf of the organization' }
+    if ($on.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail 'Users cannot access the Office Store or start trials on behalf of the organization.' -CurrentValue $cur
+    } elseif ($on.Count -eq 2) {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "In User owned apps and services, $($on -join ' and '), so users can acquire apps and services outside administrator review." `
+            -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "In User owned apps and services, $($on -join ' and '), so users can acquire apps and services outside administrator review." `
+            -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
+    }
+}
+
+# ── AAD-17.9 Internal phishing protection for Forms (CIS 1.3.5) ───────────────
+# Microsoft 365 admin center > Settings > Org settings > Microsoft Forms >
+# "Add internal phishing protection", read as isInOrgFormsPhishingScanEnabled
+# (beta /admin/forms).
+function Test-TPControlOrgFormsPhishingScan {
+    [CmdletBinding()] param()
+    $cid = 'AAD-17.9'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $raw = Get-TPRawData -Key 'AAD-DirectorySettings'
+    if (-not $raw -or -not (Test-TPSectionCollected $raw 'Forms') -or $null -eq (Get-TPNestedProperty -Object $raw -Path 'Data.Forms' -Default $null)) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail (Get-TPSectionNotReadDetail -Raw $raw -Section 'Forms' -Scope 'OrgSettings-Forms.Read.All' -What 'The Microsoft Forms org settings (beta /admin/forms) were')
+        return
+    }
+    $v = Get-TPObjectField -Item $raw.Data.Forms -Key 'isInOrgFormsPhishingScanEnabled' -Default $null
+    if ($v -isnot [bool]) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The Microsoft Forms settings did not return isInOrgFormsPhishingScanEnabled; not assessed.'
+    } elseif ($v) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail 'Microsoft Forms scans forms created inside the organization for phishing questions.' -CurrentValue 'isInOrgFormsPhishingScanEnabled = True'
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail 'Internal phishing protection for Microsoft Forms is off, so a form built inside the organization that asks for passwords or other credentials is not detected or blocked.' `
+            -CurrentValue 'isInOrgFormsPhishingScanEnabled = False' -RequiredValue 'isInOrgFormsPhishingScanEnabled = True' -Remediation $ctrl.Remediation
+    }
+}
+
+# ── AAD-17.7 Federated domains reviewed (advisory) ────────────────────────────
+# A federated domain hands sign-in for its users to another identity provider,
+# which is a legitimate design and also the Golden SAML / federation-backdoor
+# persistence path (MITRE T1484.002). No setting value is wrong on its own, so
+# this never scores: it lists each federated domain with its issuer, MFA
+# behavior and signing-certificate validity and asks for a review.
+function Test-TPControlFederatedDomainsReviewed {
+    [CmdletBinding()] param()
+    $cid = 'AAD-17.7'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $raw = Get-TPRawData -Key 'AAD-AuthPolicies'
+    if (-not $raw -or -not (Test-TPSectionCollected $raw 'Domains')) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The domain list was not read, so which domains are federated is not known; not assessed.'
+        return
+    }
+    # Get-TPRuleList returns the list as one object: assign it before
+    # enumerating, never wrap the call in @() (that nests the list).
+    $domList = Get-TPRuleList -Item $raw.Data -Key 'Domains'
+    $fed = @(@($domList) | Where-Object { $_ -and (Get-TPObjectField -Item $_ -Key 'AuthenticationType' -Default '') -eq 'Federated' })
+    if ($fed.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'Advisory: no domain is federated; every domain signs in through Microsoft Entra ID. Nothing to review.' -CurrentValue 'Federated domains: 0'
+        return
+    }
+    $rowList = Get-TPRuleList -Item $raw.Data -Key 'DomainFederation'
+    $rows = @($rowList)
+    $status = [string](Get-TPNestedProperty -Object $raw -Path 'Data.SectionStatus.DomainFederation' -Default '')
+    $now = (Get-Date).ToUniversalTime()
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $affected = [System.Collections.Generic.List[object]]::new()
+    foreach ($d in $fed) {
+        $name = [string](Get-TPObjectField -Item $d -Key 'Id' -Default '')
+        $row = $rows | Where-Object { $_ -and [string](Get-TPObjectField -Item $_ -Key 'Domain' -Default '') -eq $name } | Select-Object -First 1
+        if (-not $row -or -not (Get-TPObjectField -Item $row -Key 'Read' -Default $null)) {
+            $lines.Add("$name (federation configuration not read)")
+            $affected.Add([ordered]@{ Domain = $name; Issuer = $null; MfaBehavior = $null; SigningCertificateNotAfter = $null; Note = 'not read' })
+            continue
+        }
+        $cfgList = Get-TPRuleList -Item $row -Key 'Configurations'
+        foreach ($c in @($cfgList)) {
+            if ($null -eq $c) { continue }
+            $issuer = [string](Get-TPObjectField -Item $c -Key 'IssuerUri' -Default '')
+            $mfa = [string](Get-TPObjectField -Item $c -Key 'FederatedIdpMfaBehavior' -Default '')
+            $cert = Get-TPObjectField -Item $c -Key 'SigningCertificate' -Default $null
+            $notAfter = [string](Get-TPObjectField -Item $cert -Key 'NotAfterUtc' -Default '')
+            $certText = 'signing certificate not returned or not parsed'
+            if ($notAfter) {
+                $na = ConvertTo-TPUtcDateTime $notAfter
+                if ($na) {
+                    $certText = if ($na -lt $now) { "signing certificate EXPIRED $($na.ToString('yyyy-MM-dd'))" } else { "signing certificate valid until $($na.ToString('yyyy-MM-dd'))" }
+                }
+            }
+            $mfaText = if ($mfa) { $mfa } else { 'federatedIdpMfaBehavior not returned (Microsoft: unset means acceptIfMfaDoneByFederatedIdp unless the older SupportsMfa setting applies)' }
+            $lines.Add("$name (issuer $(if ($issuer) { $issuer } else { 'not returned' }); $mfaText; $certText)")
+            $affected.Add([ordered]@{ Domain = $name; Issuer = $issuer; MfaBehavior = $mfa; SigningCertificateNotAfter = $notAfter; Note = $certText })
+        }
+    }
+    $partial = if ($status -eq 'Failed' -and (Test-TPGraphScopeMissing -Scope 'Domain-InternalFederation.Read.All')) {
+        ' ' + (Get-TPConsentMissingDetail -Scope 'Domain-InternalFederation.Read.All')
+    } elseif ($status -ne 'Collected') { ' The federation configuration of at least one domain was not read, so this list is incomplete.' } else { '' }
+    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Remediation $ctrl.Remediation `
+        -Detail "Advisory, manual review required: $($fed.Count) federated domain(s). Confirm each is expected, its issuer is your identity provider and its signing certificate is current: $($lines -join '; ').$partial" `
+        -CurrentValue "Federated domains: $($fed.Count)" -AffectedObjects @($affected)
 }

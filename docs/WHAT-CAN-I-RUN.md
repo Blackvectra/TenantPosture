@@ -36,7 +36,7 @@ coming back to this after six months, start here.
 
 ### `Invoke-TPAssessment.ps1` — the main one
 
-One tenant, 258 controls, client-ready report. Everything else orbits this.
+One tenant, 263 controls, client-ready report. Everything else orbits this.
 
 ```powershell
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
@@ -423,7 +423,7 @@ docs/            this file, and the policy docs
 | File | What it holds |
 |---|---|
 | `clients.json` | Your client list — TenantId, DelegatedOrg, skip flags |
-| `controls.json` | The 258 tenant controls and every framework citation |
+| `controls.json` | The 263 tenant controls and every framework citation |
 | `device-controls.json` | The 39 endpoint checks (`DEV-*`) |
 | `device-baseline.json` | The 29-item build standard |
 | `nist-physical.json` | The 31 physical / media / device controls |

@@ -16,7 +16,13 @@
 # Also reads the cross-tenant access default and partner configurations
 # (AAD-11.6): /policies/crossTenantAccessPolicy/default and /partners.
 #
+# Also reads, for each federated domain, its federation configuration
+# (AAD-17.7, advisory): GET /v1.0/domains/{id}/federationConfiguration
+# (Data.DomainFederation, section DomainFederation). The signing
+# certificates are kept only as subject, thumbprint and validity dates.
+#
 # Required Graph scopes: Policy.Read.All, Directory.Read.All,
+#                        Domain-InternalFederation.Read.All (federation),
 #                        IdentityRiskyServicePrincipal.Read.All,
 #                        IdentityRiskyUser.Read.All (risky users)
 # Least-privileged operator role for risky users: Security Reader or Global Reader
@@ -121,7 +127,8 @@ function Invoke-TPCollectAADAuthPolicies {
             Domains                 = @()
             AgentBlueprintCreation  = $null
             AuthMethodsPolicyBeta   = $null
-            SectionStatus           = @{ Domains = 'NotRun'; AgentBlueprintCreation = 'NotRun'; AuthMethodsPolicyBeta = 'NotRun'; RiskyUsers = 'NotRun' }
+            DomainFederation        = $null
+            SectionStatus           = @{ Domains = 'NotRun'; DomainFederation = 'NotRun'; AgentBlueprintCreation = 'NotRun'; AuthMethodsPolicyBeta = 'NotRun'; RiskyUsers = 'NotRun' }
         }
     }
 
@@ -439,6 +446,46 @@ function Invoke-TPCollectAADAuthPolicies {
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'AAD-Domains' -Message $_.Exception.Message
             }
+        }
+
+        # Federation configuration of each federated domain (AAD-17.7). Read
+        # only when the domain list completed: without it, which domains are
+        # federated is unknown. One domain's failed read fails the section
+        # (its row keeps the error), so a partial list never reads as complete.
+        # https://learn.microsoft.com/graph/api/domain-list-federationconfiguration
+        if ($result.Data.SectionStatus.Domains -eq 'Collected') {
+            $fedRows = [System.Collections.Generic.List[object]]::new()
+            $fedFailed = $false
+            foreach ($d in @($result.Data.Domains | Where-Object { $_.AuthenticationType -eq 'Federated' })) {
+                $row = [ordered]@{ Domain = $d.Id; Read = $false; Configurations = @(); Error = $null }
+                try {
+                    $cfgs = @(Get-TPGraphAllPages -Uri "https://graph.microsoft.com/v1.0/domains/$([uri]::EscapeDataString($d.Id))/federationConfiguration")
+                    $row.Configurations = @($cfgs | Where-Object { $null -ne $_ } | ForEach-Object {
+                        [ordered]@{
+                            DisplayName                           = [string](Get-TPObjectField -Item $_ -Key 'displayName' -Default '')
+                            IssuerUri                             = [string](Get-TPObjectField -Item $_ -Key 'issuerUri' -Default '')
+                            PassiveSignInUri                      = [string](Get-TPObjectField -Item $_ -Key 'passiveSignInUri' -Default '')
+                            PreferredAuthenticationProtocol       = [string](Get-TPObjectField -Item $_ -Key 'preferredAuthenticationProtocol' -Default '')
+                            FederatedIdpMfaBehavior               = [string](Get-TPObjectField -Item $_ -Key 'federatedIdpMfaBehavior' -Default '')
+                            IsSignedAuthenticationRequestRequired = (ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'isSignedAuthenticationRequestRequired' -Default $null))
+                            PromptLoginBehavior                   = [string](Get-TPObjectField -Item $_ -Key 'promptLoginBehavior' -Default '')
+                            SigningCertificate                    = (ConvertTo-TPCertificateSummary -Base64 (Get-TPObjectField -Item $_ -Key 'signingCertificate' -Default $null))
+                            NextSigningCertificate                = (ConvertTo-TPCertificateSummary -Base64 (Get-TPObjectField -Item $_ -Key 'nextSigningCertificate' -Default $null))
+                            CertificateUpdateResult               = [string](Get-TPNestedProperty -Object $_ -Path 'signingCertificateUpdateStatus.certificateUpdateResult')
+                        }
+                    })
+                    $row.Read = $true
+                } catch {
+                    $fedFailed = $true
+                    $row.Error = $_.Exception.Message
+                    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                        Register-TPException -Source 'AAD-DomainFederation' -Message "$($d.Id): $($_.Exception.Message)"
+                    }
+                }
+                $fedRows.Add($row)
+            }
+            $result.Data.DomainFederation = @($fedRows)
+            $result.Data.SectionStatus.DomainFederation = if ($fedFailed) { 'Failed' } else { 'Collected' }
         }
 
         # Cross-Tenant Access Policy

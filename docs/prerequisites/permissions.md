@@ -12,15 +12,21 @@ The complete delegated list is `Get-TPGraphScopeList` (`Lib/Connect-TPServices.p
 |---|---|---|
 | `Policy.Read.All` | Delegated | Conditional Access, auth policies |
 | `Directory.Read.All` | Delegated | Users, groups, roles, directory objects |
-| `RoleManagement.Read.Directory` | Delegated | Directory role assignments |
-| `IdentityRiskEvent.Read.All` | Delegated | Identity Protection risk detections |
+| `RoleManagement.Read.All` | Delegated | Directory role assignments, PIM schedules and policies (`RoleManagement.Read.Directory` is the application permission) |
+| `IdentityRiskyUser.Read.All` | Delegated and application | Identity Protection risky users |
 | `SecurityEvents.Read.All` | Delegated | Secure Score, security alerts |
 | `DeviceManagementConfiguration.Read.All` | Delegated | Intune compliance policies |
 | `Organization.Read.All` | Delegated | Tenant config, auth settings |
-| `ReportSettings.Read.All` | Delegated | Audit log settings |
-| `PrivilegedAccess.Read.AzureAD` | Delegated | PIM role assignments |
+| `AuditLog.Read.All` | Delegated and application | Sign-in activity, the MFA registration report (`userRegistrationDetails`) |
 | `RoleManagementAlert.Read.Directory` | Delegated and application | PIM security alert configurations and alert states (AAD-8.1); a delegated sign-in also needs Security Reader or Global Reader |
 | `CustomDetection.Read.All` | Delegated and application | Defender XDR custom detection rules matched against the emergency access accounts (AAD-10.3); a delegated sign-in also needs Security Reader or Global Reader |
+| `Domain-InternalFederation.Read.All` | Delegated and application | Each federated domain's federation configuration: issuer, MFA behavior, signing certificate (AAD-17.7, advisory) |
+| `DeviceManagementRBAC.Read.All` | Delegated and application | Intune Multi Admin Approval policies (beta) and Intune role assignments (INT-4.5) |
+| `DeviceLocalCredential.ReadBasic.All` | Delegated and application | Count and backup dates of Windows LAPS passwords backed up to Entra ID, as evidence on AAD-16.7; metadata only, never a password |
+| `BitlockerKey.ReadBasic.All` | Delegated and application | Count of BitLocker recovery keys escrowed to Entra ID, as evidence on AAD-16.8; metadata only, never a key |
+| `OrgSettings-AppsAndServices.Read.All` | Delegated and application | User owned apps and services settings (beta, AAD-17.8, CIS 1.3.4) |
+| `OrgSettings-Forms.Read.All` | Delegated and application | Microsoft Forms internal phishing protection (beta, AAD-17.9, CIS 1.3.5) |
+| `CopilotPolicySettings.Read` | Delegated only | Tenant-level Copilot web search setting (beta, PPL-3.6, advisory); Microsoft Learn lists no application permission, so an app-only run does not read it |
 
 ---
 

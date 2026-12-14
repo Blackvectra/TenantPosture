@@ -48,7 +48,7 @@
     Minimum IoC score for a user to qualify for deep-dive (default 30).
 
 .PARAMETER SkipMailDive
-    Triage only — never request Mail.Read.All in any tenant.
+    Triage only — never request Mail.Read.Shared in any tenant.
 
 .PARAMETER EnableThreatIntel
     IP threat-intel enrichment (rdap.org + Tor exit list). Default on.

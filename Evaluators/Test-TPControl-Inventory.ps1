@@ -44,7 +44,7 @@ function Test-TPControlInventoryMFAUsers {
     }
     $regDetails = @(Get-TPNestedProperty -Object $users -Path 'Data.MFARegistration.RegistrationDetails' -Default @())
     if ($regDetails.Count -eq 0) {
-        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'MFA registration details not available (requires Reports.Read.All)'; return
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'MFA registration details not available (requires AuditLog.Read.All and Microsoft Entra ID P1 or P2)'; return
     }
 
     # Population = enabled MEMBER accounts, the same one AAD-1.2 uses. The

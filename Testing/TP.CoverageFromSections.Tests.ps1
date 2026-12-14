@@ -347,7 +347,13 @@ Describe 'Coverage is derived from what a collector read' {
             $d = (Get-TPRawData -Key 'M365Copilot').Data
             $d.SectionStatus['SensitivityLabels'] | Should -BeExactly 'Collected'
             $d.SectionStatus['AuditRetention']    | Should -BeExactly 'Collected'
-            $d.Contains('SectionNotRunReason')    | Should -BeFalse
+            # The only reason left is the Copilot web search read, which this
+            # run skips for its sign-in mode (it is not signed in delegated);
+            # nothing records a Purview prerequisite.
+            if ($d.Contains('SectionNotRunReason')) {
+                @($d.SectionNotRunReason.Keys) | Should -BeExactly @('WebSearchSetting')
+                $d.SectionNotRunReason['WebSearchSetting'] | Should -BeExactly 'SignInMode'
+            }
         }
     }
 
