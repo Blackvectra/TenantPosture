@@ -290,6 +290,10 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             '{ "clients": [ { "ClientName": "Contoso", "TenantDomain": "contoso.com", "TenantId": "00000000-0000-0000-0000-00000000c10d", "DelegatedOrg": "contoso.onmicrosoft.com", "Environment": "gcchigh" } ] }' |
                 Set-Content -LiteralPath $script:CloudClients -Encoding utf8
             $script:NoClients = Join-Path $script:Tmp 'no-clients.json'
+            # A record onboarded before clients.json carried Environment: its tenant ID, no cloud.
+            $script:OldClients = Join-Path $script:Tmp 'old-clients.json'
+            '{ "clients": [ { "ClientName": "Contoso", "TenantDomain": "contoso.com", "TenantId": "00000000-0000-0000-0000-00000000c10d", "DelegatedOrg": "contoso.onmicrosoft.com" } ] }' |
+                Set-Content -LiteralPath $script:OldClients -Encoding utf8
             '{ "clients": [] }' | Set-Content -LiteralPath $script:NoClients -Encoding utf8
             # The tenant-ID lookup answers with a tenant_region_scope (Learn: USG or USGov is
             # Azure Government); any other request stops, so nothing reaches a network.
@@ -339,6 +343,22 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             $r.Output | Should -Match $Says
             @(& $script:LogValue $r 'Rest').Count | Should -Be 1 -Because 'the cloud signal comes from the tenant-ID lookup, not a second request'
             @(& $script:LogValue $r 'Connect-MgGraph') | Should -BeNullOrEmpty
+        }
+
+        It 'a record from before Environment existed is checked against the tenant''s metadata, with one request' {
+            $label = 'old-rec-usg'
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'USG')& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:OldClients' -Environment commercial -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match 'Azure Government tenant'
+            @(& $script:LogValue $r 'Rest').Count | Should -Be 1
+            @(& $script:LogValue $r 'Connect-MgGraph') | Should -BeNullOrEmpty
+        }
+
+        It 'a record that names its cloud needs no lookup' {
+            $label = 'rec-no-lookup'
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'NA')& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:CloudClients' -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
+            @(& $script:LogValue $r 'Rest') | Should -BeNullOrEmpty
         }
 
         It 'a tenant whose metadata fits the cloud is signed in to as usual' {
@@ -642,6 +662,10 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
         $r.Error | Should -BeExactly ''
         $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -Environment commercial -EnvironmentBound -TenantDomain contoso.com } $rec
         $r.Error | Should -Match '^-Environment commercial was given, but clients\.json records contoso\.com as gcchigh'
+        # A hand-edited value in another case is the same cloud.
+        $mixed = [pscustomobject]@{ TenantDomain = 'contoso.com'; Environment = 'GCCHigh' }
+        $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -Environment gcchigh -EnvironmentBound -TenantDomain contoso.com } $mixed
+        $r.Environment | Should -BeExactly 'gcchigh'; $r.Error | Should -BeExactly ''
         # A record written before the field existed leaves -Environment as it is.
         $old = [pscustomobject]@{ TenantDomain = 'contoso.com' }
         $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -Environment gcc -EnvironmentBound -TenantDomain contoso.com } $old
@@ -689,6 +713,17 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
         (& $m { Resolve-TPTenantId -Domain contoso.com }) | Should -BeExactly '00000000-0000-0000-0000-00000000c10d'
         $t = & $m { Resolve-TPClientTarget -TenantDomain contoso.com -ClientRecord $null }
         $t.TenantRegionScope | Should -BeExactly 'USG'
+        # A record without Environment is looked up once; the signal is kept only for the record's tenant.
+        $old = [pscustomobject]@{ TenantDomain = 'contoso.com'; TenantId = '00000000-0000-0000-0000-00000000c10d' }
+        (& $m { param($r) Resolve-TPClientTarget -TenantDomain contoso.com -ClientRecord $r } $old).TenantRegionScope | Should -BeExactly 'USG'
+        $other = [pscustomobject]@{ TenantDomain = 'contoso.com'; TenantId = '11111111-1111-1111-1111-111111111111' }
+        $t = & $m { param($r) Resolve-TPClientTarget -TenantDomain contoso.com -ClientRecord $r } $other
+        $t.TenantRegionScope | Should -BeExactly ''
+        $t.TargetTenantId | Should -BeExactly '11111111-1111-1111-1111-111111111111'
+        $named = [pscustomobject]@{ TenantDomain = 'contoso.com'; TenantId = '00000000-0000-0000-0000-00000000c10d'; Environment = 'gcchigh' }
+        (& $m { param($r) Resolve-TPClientTarget -TenantDomain contoso.com -ClientRecord $r } $named).TenantRegionScope | Should -BeExactly ''
+        # Three calls above, one per record without Environment, none for the record that names it.
+        Should -Invoke -ModuleName TenantPosture Invoke-RestMethod -Times 5 -Exactly
         # A response without the field is unknown, never worldwide.
         Mock -ModuleName TenantPosture Invoke-RestMethod { [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0' } }
         (& $m { Resolve-TPTenantId -Domain contoso.com -IncludeCloudSignal }).RegionScope | Should -BeExactly ''

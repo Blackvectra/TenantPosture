@@ -155,7 +155,6 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 # A selection (-ControlId / -ExcludeControlId) is judged once, before the first sign-in, by the
 # same resolver each client's run uses: a pattern that matches no control stops the batch here.
 if ($ControlId -or $ExcludeControlId) {
-    . (Join-Path $scriptDir 'Lib' 'Get-TPObjectField.ps1')
     . (Join-Path $scriptDir 'Lib' 'Resolve-TPControlSelection.ps1')
     $selCatalog = @((Get-Content -LiteralPath (Join-Path $scriptDir 'Config' 'controls.json') -Raw -Encoding utf8 | ConvertFrom-Json -Depth 30).controls)
     $batchSelection = Resolve-TPControlSelection -Include $ControlId -Exclude $ExcludeControlId -Controls $selCatalog -SkipKeyDerivation

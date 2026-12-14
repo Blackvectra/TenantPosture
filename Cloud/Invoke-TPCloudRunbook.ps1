@@ -107,7 +107,9 @@ if (-not $OrganizationDomain) {
 # ── The assessment, from the imported module package ────────────────────────
 $mod = Get-Module -ListAvailable -Name TenantPosture | Sort-Object Version -Descending | Select-Object -First 1
 if (-not $mod) { throw 'The TenantPosture module package is not imported into this runbook''s runtime environment.' }
-Import-Module -Name $mod.Path -ErrorAction Stop
+# The module object imported here, so a later call reaches this version even when the
+# Automation account has loaded another one.
+$tpModule = Import-Module -Name $mod.Path -ErrorAction Stop -PassThru
 
 # ── Which cloud ──────────────────────────────────────────────────────────────
 # -Environment, else the Automation variable TPEnvironment, else commercial. The
@@ -123,7 +125,7 @@ if (-not $Environment) {
         try { $null = Get-TPCloudEnvironment -Name $fromVariable -ErrorAction Stop }
         catch {
             # The value is shown only when it is a plain word (the module's one rule for it).
-            $shown = & (Get-Module -Name TenantPosture) { param($v) Format-TPCloudValueForMessage -Value $v } $fromVariable
+            $shown = & $tpModule { param($v) Format-TPCloudValueForMessage -Value $v } $fromVariable
             throw "The Automation variable TPEnvironment is $shown, which is not a cloud name. Set it to commercial, gcc, gcchigh or dod, or pass -Environment. Nothing was run."
         }
         $Environment = $fromVariable.ToLowerInvariant()

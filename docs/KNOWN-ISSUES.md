@@ -221,7 +221,8 @@ These fixes passed their tests but have not been seen working against a real ten
   GCC and the reverse. Microsoft documents no signal that separates GCC from commercial or DoD
   from GCC High, so `-Environment gcc` on a commercial tenant (or `dod` on a GCC High tenant) is
   not refused; the record written at onboarding (`clients.json` `Environment`) is what keeps a
-  client's later runs in its cloud.
+  client's later runs in its cloud. A run with explicit `-AppId`, `-TenantId` and
+  `-CertificateThumbprint` makes no lookup, so it is not checked either.
 
 ## Known, not yet examined
 

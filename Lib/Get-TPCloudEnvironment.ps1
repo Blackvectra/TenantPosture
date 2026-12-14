@@ -301,6 +301,8 @@ function Resolve-TPClientEnvironment {
     $recorded = [string](Get-TPObjectField -Item $ClientRecord -Key 'Environment' -Default '')
     if (-not $recorded) { return $out }
     $names = Get-TPCloudEnvironmentName
+    # A hand-edited record may differ in case ("GCCHigh"); the name is the same cloud.
+    $recorded = $recorded.ToLowerInvariant()
     if ($recorded -cnotin $names) {
         $out.Error = "clients.json records Environment $(Format-TPCloudValueForMessage $recorded) for $TenantDomain, which is not a cloud name ($($names -join ', ')). Fix the record."
         return $out
