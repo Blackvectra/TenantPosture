@@ -67,7 +67,7 @@
 # not vulnerable.
 #
 
-# The delegated Microsoft Graph scopes the assessment requests (22). One list,
+# The delegated Microsoft Graph scopes the assessment requests (29). One list,
 # used by Connect-TPServices and Grant-TPGraphConsent.ps1; the batch runner
 # carries a copy (it signs in before the module loads) that
 # TP.TenantPinning.Tests.ps1 pins to this one.
@@ -107,11 +107,30 @@ function Get-TPGraphScopeList {
         #   Until re-consented each read gets 403, its section is Failed
         #   naming the permission, and the control reports NotApplicable.
         #   Read variants only: never the ReadWrite permissions.
+        #   Tier 2 reads (each the least-privileged permission Learn lists):
+        #   Domain-InternalFederation.Read.All → AAD-17.7 (federation
+        #     configuration of federated domains)
+        #   DeviceManagementRBAC.Read.All → INT-4.5 (Multi Admin Approval
+        #     policies, Intune role assignments)
+        #   DeviceLocalCredential.ReadBasic.All, BitlockerKey.ReadBasic.All →
+        #     evidence on AAD-16.7 / AAD-16.8 (backup counts; ReadBasic
+        #     returns no password or key)
+        #   OrgSettings-AppsAndServices.Read.All → AAD-17.8 (CIS 1.3.4)
+        #   OrgSettings-Forms.Read.All → AAD-17.9 (CIS 1.3.5)
+        #   CopilotPolicySettings.Read → PPL-3.6 (delegated only; not in the
+        #     app-only list)
         'IdentityRiskyServicePrincipal.Read.All',
         'AttackSimulation.Read.All',
         'AccessReview.Read.All',
         'RoleManagementAlert.Read.Directory',
-        'CustomDetection.Read.All'
+        'CustomDetection.Read.All',
+        'Domain-InternalFederation.Read.All',
+        'DeviceManagementRBAC.Read.All',
+        'DeviceLocalCredential.ReadBasic.All',
+        'BitlockerKey.ReadBasic.All',
+        'OrgSettings-AppsAndServices.Read.All',
+        'OrgSettings-Forms.Read.All',
+        'CopilotPolicySettings.Read'
     )
     return $scopes
 }

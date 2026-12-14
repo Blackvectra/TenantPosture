@@ -41,7 +41,12 @@ function Get-TPAppPermissionList {
         'Policy.Read.PermissionGrant',
         'IdentityRiskyServicePrincipal.Read.All', 'AttackSimulation.Read.All', 'AccessReview.Read.All',
         'RoleManagementAlert.Read.Directory', 'CustomDetection.Read.All',
-        'Policy.Read.DeviceConfiguration'
+        'Policy.Read.DeviceConfiguration',
+        # Tier 2 reads. CopilotPolicySettings.Read is left out: the Copilot
+        # policy settings API supports delegated sign-in only.
+        'Domain-InternalFederation.Read.All', 'DeviceManagementRBAC.Read.All',
+        'DeviceLocalCredential.ReadBasic.All', 'BitlockerKey.ReadBasic.All',
+        'OrgSettings-AppsAndServices.Read.All', 'OrgSettings-Forms.Read.All'
     )
 }
 

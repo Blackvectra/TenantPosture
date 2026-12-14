@@ -498,3 +498,31 @@ function Test-TPControlAICopilotInteractionData {
             -Detail 'Unified audit logging is active and a retention policy covers Copilot interactions. Audit records who used Copilot, when and which resources it reached; the prompt and response text is reached through eDiscovery or DSPM for AI.'
     }
 }
+
+# ── PPL-3.6 Copilot web search setting reviewed (advisory) ────────────────────
+# Whether Microsoft 365 Copilot may ground answers in web search is an
+# organization's choice, so this never scores. It reports the tenant-level
+# setting microsoft.copilot.allowwebsearch (beta Copilot policy settings API,
+# delegated sign-in only) for review. value and policyId $null mean no
+# tenant-level policy sets it, so Microsoft's default applies; this does not
+# state what that default is.
+function Test-TPControlCopilotWebSearchSetting {
+    [CmdletBinding()] param()
+    $cid = 'PPL-3.6'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $raw = Get-TPRawData -Key 'M365Copilot'
+    if (-not $raw -or -not $raw.Success) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Microsoft 365 Copilot data not collected'; return }
+    $status = [string](Get-TPNestedProperty -Object $raw -Path 'Data.SectionStatus.WebSearchSetting' -Default '')
+    if ($status -ne 'Collected') {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail (Get-TPSectionNotReadDetail -Raw $raw -Section 'WebSearchSetting' -Scope 'CopilotPolicySettings.Read' -Mode Delegated -What 'The Copilot web search setting was')
+        return
+    }
+    $ws = $raw.Data.WebSearchSetting
+    $val = Get-TPObjectField -Item $ws -Key 'Value' -Default $null
+    $policyRef = Get-TPObjectField -Item $ws -Key 'PolicyId' -Default $null
+    $cur = if ($null -ne $val) { "microsoft.copilot.allowwebsearch = $val (tenant-level policy $policyRef)" } elseif ($null -ne $policyRef) { "microsoft.copilot.allowwebsearch not set in tenant-level policy $policyRef" } else { 'microsoft.copilot.allowwebsearch not set (no tenant-level policy)' }
+    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Remediation $ctrl.Remediation `
+        -Detail "Advisory, manual review required: $cur. Confirm that whether Copilot may use web search matches the organization's data-handling decision. A setting in a group-level policy is not read by this API." `
+        -CurrentValue $cur
+}

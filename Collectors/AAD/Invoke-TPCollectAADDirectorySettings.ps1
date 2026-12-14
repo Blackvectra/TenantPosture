@@ -9,12 +9,24 @@
 #           recommendations audit, for the AAD-16.x controls, and the
 #           Group.Unified naming policy values (PrefixSuffixNamingRequirement,
 #           CustomBlockedWordsList) the group hygiene view shows.
+#           It also reads, as evidence and for CIS 1.3.4 and 1.3.5, the
+#           Microsoft 365 admin center org settings for user-owned apps and
+#           services and for Microsoft Forms (beta /admin/appsAndServices and
+#           /admin/forms), and counts the Windows LAPS passwords and BitLocker
+#           recovery keys backed up to Entra ID (metadata only: never a
+#           password, a key, a device name or a device ID).
 # Sets:     AAD-DirectorySettings (Data.AuthorizationPolicy, Data.GroupUnified,
-#           Data.DeviceRegistration, Data.SectionStatus)
+#           Data.DeviceRegistration, Data.AppsAndServices, Data.Forms,
+#           Data.LapsBackups, Data.BitLockerKeys, Data.SectionStatus)
 # Consumes: nothing
 # Scopes:   Policy.Read.All (authorizationPolicy; deviceRegistrationPolicy lists
 #           it as a higher-privileged delegated permission), Directory.Read.All
-#           (groupSettings). All already in the tool's scope list; no re-consent.
+#           (groupSettings), OrgSettings-AppsAndServices.Read.All,
+#           OrgSettings-Forms.Read.All, DeviceLocalCredential.ReadBasic.All
+#           and BitlockerKey.ReadBasic.All (each the least-privileged
+#           permission Learn lists for its read; ReadBasic returns no
+#           credential). The org-settings reads are available in the Global
+#           service only.
 #           The signed-in account needs a role Microsoft lists for the device
 #           registration policy read (Global Reader among them).
 #
@@ -27,6 +39,10 @@
 #   https://learn.microsoft.com/graph/api/resources/defaultuserrolepermissions
 #   https://learn.microsoft.com/graph/group-directory-settings  (Group.Unified)
 #   https://learn.microsoft.com/graph/api/deviceregistrationpolicy-get
+#   https://learn.microsoft.com/graph/api/adminappsandservices-get?view=graph-rest-beta
+#   https://learn.microsoft.com/graph/api/adminforms-get?view=graph-rest-beta
+#   https://learn.microsoft.com/graph/api/directory-list-devicelocalcredentials
+#   https://learn.microsoft.com/graph/api/bitlocker-list-recoverykeys
 
 function Invoke-TPCollectAADDirectorySettings {
     [CmdletBinding()] param()
@@ -39,10 +55,18 @@ function Invoke-TPCollectAADDirectorySettings {
             AuthorizationPolicy = $null
             GroupUnified        = $null
             DeviceRegistration  = $null
+            AppsAndServices     = $null
+            Forms               = $null
+            LapsBackups         = $null
+            BitLockerKeys       = $null
             SectionStatus       = [ordered]@{
                 AuthorizationPolicy      = 'NotRun'
                 GroupSettings            = 'NotRun'
                 DeviceRegistrationPolicy = 'NotRun'
+                AppsAndServices          = 'NotRun'
+                Forms                    = 'NotRun'
+                LapsBackups              = 'NotRun'
+                BitLockerKeys            = 'NotRun'
             }
             SectionErrors       = [ordered]@{}
         }
@@ -157,6 +181,76 @@ function Invoke-TPCollectAADDirectorySettings {
         $result.Data.SectionErrors.DeviceRegistrationPolicy = $_.Exception.Message
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
             Register-TPException -Source 'AAD-DirectorySettings-DeviceRegistrationPolicy' -Message $_.Exception.Message
+        }
+    }
+
+    # ── Org settings (beta). Learn's example response wraps the object in a
+    # "value" property; the object itself is read when it is not wrapped, so
+    # either shape parses. A setting the response did not carry is $null.
+    $orgSettings = {
+        param($resp)
+        $obj = Get-TPObjectField -Item $resp -Key 'value' -Default $null
+        if ($null -eq $obj -or $obj -is [string] -or $null -eq (Get-TPObjectField -Item $obj -Key 'settings' -Default $null)) { $obj = $resp }
+        Get-TPObjectField -Item $obj -Key 'settings' -Default $null
+    }
+    $orgReads = @(
+        @{ Section = 'AppsAndServices'; Uri = 'https://graph.microsoft.com/beta/admin/appsAndServices'
+           Keys = @('isOfficeStoreEnabled', 'isAppAndServicesTrialEnabled') }
+        @{ Section = 'Forms'; Uri = 'https://graph.microsoft.com/beta/admin/forms'
+           Keys = @('isInOrgFormsPhishingScanEnabled', 'isExternalSendFormEnabled', 'isExternalShareCollaborationEnabled',
+                    'isExternalShareResultEnabled', 'isExternalShareTemplateEnabled', 'isRecordIdentityByDefaultEnabled', 'isBingImageSearchEnabled') }
+    )
+    foreach ($r in $orgReads) {
+        try {
+            $settings = & $orgSettings (Invoke-TPGraphRequest -Method GET -Uri $r.Uri -ErrorAction Stop)
+            $row = [ordered]@{ SettingsReturned = ($null -ne $settings) }
+            foreach ($k in $r.Keys) { $row[$k] = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $settings -Key $k -Default $null) }
+            $result.Data[$r.Section] = $row
+            $result.Data.SectionStatus[$r.Section] = 'Collected'
+        } catch {
+            $result.Data.SectionStatus[$r.Section] = 'Failed'
+            $result.Data.SectionErrors[$r.Section] = $_.Exception.Message
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source "AAD-DirectorySettings-$($r.Section)" -Message $_.Exception.Message
+            }
+        }
+    }
+
+    # ── Backups in Entra ID: how many devices have a Windows LAPS password and
+    # how many have a BitLocker recovery key stored. Counts and dates only;
+    # the list reads return no credential (ReadBasic) and nothing per device
+    # is kept. A paged read that stops at the cap throws and is Failed: a
+    # partial count is never reported.
+    try {
+        $rows = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/directory/deviceLocalCredentials?$select=id,lastBackupDateTime' -MaxPages 500)
+        $dates = @($rows | ForEach-Object { Get-TPObjectField -Item $_ -Key 'lastBackupDateTime' -Default $null } | Where-Object { $_ } |
+            ForEach-Object { ConvertTo-TPUtcDateTime $_ } | Where-Object { $_ })
+        $result.Data.LapsBackups = [ordered]@{
+            DeviceCount      = $rows.Count
+            OldestBackupUtc  = $(if ($dates.Count) { ($dates | Measure-Object -Minimum).Minimum.ToString('o') } else { $null })
+            NewestBackupUtc  = $(if ($dates.Count) { ($dates | Measure-Object -Maximum).Maximum.ToString('o') } else { $null })
+        }
+        $result.Data.SectionStatus.LapsBackups = 'Collected'
+    } catch {
+        $result.Data.SectionStatus.LapsBackups = 'Failed'
+        $result.Data.SectionErrors.LapsBackups = $_.Exception.Message
+        if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+            Register-TPException -Source 'AAD-DirectorySettings-LapsBackups' -Message $_.Exception.Message
+        }
+    }
+    try {
+        $rows = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys' -MaxPages 500)
+        $devices = @($rows | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'deviceId' -Default '') } | Where-Object { $_ } | Sort-Object -Unique)
+        $result.Data.BitLockerKeys = [ordered]@{
+            KeyCount    = $rows.Count
+            DeviceCount = $devices.Count
+        }
+        $result.Data.SectionStatus.BitLockerKeys = 'Collected'
+    } catch {
+        $result.Data.SectionStatus.BitLockerKeys = 'Failed'
+        $result.Data.SectionErrors.BitLockerKeys = $_.Exception.Message
+        if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+            Register-TPException -Source 'AAD-DirectorySettings-BitLockerKeys' -Message $_.Exception.Message
         }
     }
 

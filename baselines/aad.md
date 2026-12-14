@@ -2115,4 +2115,96 @@ Microsoft Entra admin center > Entra ID > Authentication methods > Policies > Mi
 
 ---
 
+### AAD-17.7 — Federated Domains Reviewed
+
+**Severity:** Medium  |  **Category:** Identity  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+Advisory: lists every federated domain with the issuer it trusts, its federatedIdpMfaBehavior and its signing-certificate validity (GET /domains/{id}/federationConfiguration). Federating a domain is a legitimate design, so no value is judged on its own and this control is never scored; an unexpected federated domain or issuer is for the organization to investigate.
+
+**Business risk:**
+A federated domain hands sign-in for its users to another identity provider. An attacker with Global Administrator rights can federate a domain to an identity provider they control, or add a signing certificate, and then mint tokens for any user of that domain (Golden SAML, federation backdoor) without a password or MFA.
+
+**Remediation:**
+Review each federated domain the finding lists (Entra admin center > Settings > Domain names, or Get-MgDomainFederationConfiguration -DomainId <domain>). Confirm the issuer is the organization's identity provider and the signing certificate is current. Convert a domain that no longer needs federation to managed authentication, and investigate any issuer or certificate nobody recognizes.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | IA-2, IA-5 |
+| CIS Controls v8.1 | 6.7 |
+| CMMC 2.0 | IA.L2-3.5.3 |
+| ISO/IEC 27001:2022 | A.5.17 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.312(d) |
+| PCI DSS v4.0 | Req 8.3 |
+| MITRE ATT&CK | T1484.002, T1606.002 |
+
+---
+
+### AAD-17.8 — User-Owned Apps and Services Restricted
+
+**Severity:** Medium  |  **Category:** Governance  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+In the Microsoft 365 admin center (Settings > Org settings > User owned apps and services), 'Let users access the Office Store' and 'Let users start trials on behalf of your organization' are both off (beta /admin/appsAndServices: isOfficeStoreEnabled = False and isAppAndServicesTrialEnabled = False). One of the two off is Partial; a setting not returned is not assessed.
+
+**Business risk:**
+Users who can install Office Store add-ins or start trials bring apps and services into the organization that no administrator reviewed, some of which can read mailbox or document content.
+
+**Remediation:**
+Microsoft 365 admin center > Settings > Org settings > Services > User owned apps and services: clear 'Let users access the Office Store' and 'Let users start trials on behalf of your organization', then Save.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | CM-7, CM-11 |
+| CIS Microsoft 365 Foundations Benchmark v7.0.0 | 1.3.4 |
+| CIS Controls v8.1 | 2.5 |
+| CMMC 2.0 | CM.L2-3.4.9 |
+| ISO/IEC 27001:2022 | A.8.19 |
+| SOC 2 | CC6.8 |
+| HIPAA | §164.308(a)(1)(ii)(B) |
+| PCI DSS v4.0 | Req 6.4.3 |
+| MITRE ATT&CK | T1176 |
+
+---
+
+### AAD-17.9 — Internal Phishing Protection for Forms Enabled
+
+**Severity:** Medium  |  **Category:** Email  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+In the Microsoft 365 admin center (Settings > Org settings > Microsoft Forms), 'Add internal phishing protection' is on (beta /admin/forms: isInOrgFormsPhishingScanEnabled = True). A setting not returned is not assessed.
+
+**Business risk:**
+Without the scan, an attacker or careless user can build a form inside the organization that asks for passwords or other credentials, and it is sent from a trusted Microsoft domain without being detected or blocked.
+
+**Remediation:**
+Microsoft 365 admin center > Settings > Org settings > Services > Microsoft Forms: select 'Add internal phishing protection', then Save.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | SI-8 |
+| CIS Microsoft 365 Foundations Benchmark v7.0.0 | 1.3.5 |
+| CIS Controls v8.1 | 9.7 |
+| CMMC 2.0 | SI.L2-3.14.6 |
+| ISO/IEC 27001:2022 | A.8.23 |
+| SOC 2 | CC6.8 |
+| HIPAA | §164.308(a)(5)(ii)(B) |
+| PCI DSS v4.0 | Req 5.4.1 |
+| MITRE ATT&CK | T1566.002 |
+
+---
+
 *Generated from `Config/controls.json`*

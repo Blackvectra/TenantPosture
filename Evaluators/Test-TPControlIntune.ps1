@@ -1714,3 +1714,54 @@ function Test-TPControlIntuneMobilePIN {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'Mobile compliance policies do not require a device passcode. A lost or stolen unlocked device exposes corporate data.' -Remediation $ctrl.Remediation
     }
 }
+
+# ── INT-4.5 Multi Admin Approval protects destructive Intune actions ──────────
+# Multi Admin Approval (beta deviceManagement/operationApprovalPolicies) makes a
+# second administrator approve a protected change before Intune runs it. The
+# destructive actions an attacker with one Intune admin account would use are
+# device wipe-class actions (deviceAction, deviceWipe, deviceRetire,
+# deviceDelete, deviceErase) and scripts (script). No policy is a Gap; a policy
+# set that misses either class is Partial; both covered is Satisfied. A read
+# that did not complete is not assessed. Intune role assignments are listed as
+# evidence only.
+function Test-TPControlIntuneMultiAdminApproval {
+    [CmdletBinding()] param()
+    $cid = 'INT-4.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $raw = Get-TPRawData -Key 'Intune-DeviceCompliance'
+    if (-not $raw -or -not $raw.Success) { Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'Intune data not collected'; return }
+    $statusVal = [string](Get-TPNestedProperty -Object $raw -Path 'Data.SectionStatus.ApprovalPolicies' -Default '')
+    if ($statusVal -ne 'Collected') {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail (Get-TPSectionNotReadDetail -Raw $raw -Section 'ApprovalPolicies' -Scope 'DeviceManagementRBAC.Read.All' -What 'Multi Admin Approval policies were')
+        return
+    }
+    $polList = Get-TPRuleList -Item $raw.Data -Key 'ApprovalPolicies'   # assigned first: @() around the call nests the list
+    $pols = @(@($polList) | Where-Object { $null -ne $_ })
+    $roleNote = ''
+    if ([string](Get-TPNestedProperty -Object $raw -Path 'Data.SectionStatus.RoleAssignments' -Default '') -eq 'Collected') {
+        $raList = Get-TPRuleList -Item $raw.Data -Key 'RoleAssignments'
+        $ra = @(@($raList) | Where-Object { $null -ne $_ })
+        $roleNote = " Evidence: $($ra.Count) Intune role assignment(s)$(if ($ra.Count) { ': ' + (($ra | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?')) ($([int](Get-TPObjectField -Item $_ -Key 'MemberGroupCount' -Default 0)) member group(s))" }) -join '; ') } else { '' })."
+    }
+    $types = @($pols | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'PolicyType' -Default '') } | Where-Object { $_ } | Sort-Object -Unique)
+    $cur = if ($pols.Count) { 'Approval policies: ' + (($pols | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?')) ($([string](Get-TPObjectField -Item $_ -Key 'PolicyType' -Default '?')))" }) -join '; ') } else { 'Approval policies: none' }
+    $req = 'At least one approval policy for device wipe-class actions and one for scripts'
+    if ($pols.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "No Multi Admin Approval policy exists, so one Intune administrator account can wipe every device or push a script to every device without a second approval.$roleNote" `
+            -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
+        return
+    }
+    $wipe = @($types | Where-Object { $_ -in @('deviceAction', 'deviceWipe', 'deviceRetire', 'deviceDelete', 'deviceErase') }).Count -gt 0
+    $scriptCovered = $types -contains 'script'
+    $missing = @(); if (-not $wipe) { $missing += 'device wipe-class actions' }; if (-not $scriptCovered) { $missing += 'scripts' }
+    if ($missing.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Multi Admin Approval covers device wipe-class actions and scripts ($($pols.Count) polic(ies)). Who can approve is set by each policy's approver groups, which this assessment counts but does not judge.$roleNote" -CurrentValue $cur
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "Multi Admin Approval exists ($($pols.Count) polic(ies)) but does not cover $($missing -join ' or ').$roleNote" `
+            -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
+    }
+}

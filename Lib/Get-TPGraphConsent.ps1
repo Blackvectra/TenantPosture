@@ -26,6 +26,20 @@ $script:TPConsentScopes = [ordered]@{
     'AttackSimulation.Read.All'              = @('DEF-4.6')
     'RoleManagementAlert.Read.Directory'     = @('AAD-8.1')
     'CustomDetection.Read.All'               = @('AAD-10.3')
+    'Domain-InternalFederation.Read.All'     = @('AAD-17.7')
+    'DeviceManagementRBAC.Read.All'          = @('INT-4.5')
+    'OrgSettings-AppsAndServices.Read.All'   = @('AAD-17.8')
+    'OrgSettings-Forms.Read.All'             = @('AAD-17.9')
+    # DeviceLocalCredential.ReadBasic.All and BitlockerKey.ReadBasic.All are
+    # not listed: they feed evidence on AAD-16.7 / AAD-16.8, and without them
+    # those controls are still judged (the evidence sentence is left out).
+}
+
+# Delegated-only permissions: compared on a delegated token, never on an
+# app-only one (the API refuses application access, so an app-only run does
+# not request or read them).
+$script:TPDelegatedOnlyConsentScopes = [ordered]@{
+    'CopilotPolicySettings.Read' = @('PPL-3.6')
 }
 
 # Application permissions with no delegated counterpart in the scope list,
@@ -46,7 +60,7 @@ function Get-TPConsentScopeMap {
     [CmdletBinding()]
     param([ValidateSet('Delegated', 'AppOnly')] [string] $Mode = 'Delegated')
     $maps = @($script:TPConsentScopes)
-    if ($Mode -eq 'AppOnly') { $maps += $script:TPAppOnlyConsentScopes }
+    if ($Mode -eq 'AppOnly') { $maps += $script:TPAppOnlyConsentScopes } else { $maps += $script:TPDelegatedOnlyConsentScopes }
     foreach ($map in $maps) {
         foreach ($k in $map.Keys) {
             foreach ($cid in @($map[$k])) { [pscustomobject]@{ Scope = $k; ControlId = $cid } }
@@ -110,4 +124,26 @@ function Get-TPConsentMissingDetail {
         "A Global Administrator of the tenant runs .\Grant-TPGraphConsent.ps1 -TenantDomain <tenant> once and accepts the consent prompt for the organization."
     }
     "Not assessed: this tenant has not granted admin consent for the $Scope Graph permission, so the data could not be read. This is not a pass. One-time fix: $fix The control is assessed on the next run."
+}
+
+# The finding text for a section a collector did not read: the missing consent
+# when the read failed and the token lacks the scope, otherwise the collector's
+# own error text. One definition for every consent-mapped section.
+function Get-TPSectionNotReadDetail {
+    [CmdletBinding()]
+    param(
+        [AllowNull()] $Raw,
+        [Parameter(Mandatory)] [string] $Section,
+        [Parameter(Mandatory)] [string] $What,
+        [string] $Scope,
+        # Delegated for a permission with no application counterpart, so an
+        # app-only run never advises granting an application permission that
+        # does not exist.
+        [ValidateSet('Delegated', 'AppOnly')] [string] $Mode
+    )
+    $status = [string](Get-TPNestedProperty -Object $Raw -Path "Data.SectionStatus.$Section" -Default '')
+    $missingArgs = @{ Scope = $Scope }; if ($Mode) { $missingArgs.Mode = $Mode }
+    if ($Scope -and $status -eq 'Failed' -and (Test-TPGraphScopeMissing @missingArgs)) { return (Get-TPConsentMissingDetail -Scope $Scope) }
+    $why = [string](Get-TPNestedProperty -Object $Raw -Path "Data.SectionErrors.$Section" -Default '')
+    "$What not read; not assessed." + $(if ($why) { " $why" } else { '' })
 }

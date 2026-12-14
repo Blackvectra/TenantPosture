@@ -73,12 +73,12 @@ plus a `BaselineCompliance` summary (counts by observed state, constraint and di
 
 | Tier | Rows | Checked by the tool | Manual (CIS-<number>) |
 |---|---|---|---|
-| Minimum | 116 | 73 | 43 |
+| Minimum | 116 | 75 | 41 |
 | Standard | 16 | 7 | 9 |
 | Hardened | 59 | 39 | 20 |
-| Assessment-only controls | 138 | | |
+| Assessment-only controls | 141 | | |
 
-All 160 v7.0.0 recommendations are represented; 119 rows are tool-checked controls and 72 are manual. Effectiveness is read for five rows, from the sign-in log (`AAD-SignInEvidence`, the last 30 days): AAD-1.2 and CIS-5.2.2.1 (no successful interactive sign-in that needed only one factor, for all users and for privileged-role holders), CIS-5.2.2.3, EXO-1.6 and SPO-1.3 (no successful sign-in through a legacy authentication client, tenant-wide, to Exchange Online and to SharePoint Online). Every other row's `EffectivenessCapability` is `NotCollected`.
+All 160 v7.0.0 recommendations are represented; 121 rows are tool-checked controls and 70 are manual. Effectiveness is read for five rows, from the sign-in log (`AAD-SignInEvidence`, the last 30 days): AAD-1.2 and CIS-5.2.2.1 (no successful interactive sign-in that needed only one factor, for all users and for privileged-role holders), CIS-5.2.2.3, EXO-1.6 and SPO-1.3 (no successful sign-in through a legacy authentication client, tenant-wide, to Exchange Online and to SharePoint Online). Every other row's `EffectivenessCapability` is `NotCollected`.
 
 ## Every assessment control
 
@@ -273,6 +273,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | INT-4.2 | Windows Hello for Business Deployed | Medium | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
 | INT-4.3 | Device OS Version Compliance Enforced | High | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
 | INT-4.4 | Mobile Device Compliance Requires PIN or Biometric | High | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
+| INT-4.5 | Multi Admin Approval Protects Destructive Intune Actions | Medium | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
 | PVW-4.1 | Microsoft Purview Audit (Premium) Enabled | High | M365 E5 or E5 Compliance add-on | — | **Assessment-only** |
 | PVW-4.2 | Audit Log Retention Policy Extends to 1 Year or More | High | M365 E5 or E5 Compliance add-on | — | **Assessment-only** |
 | PVW-4.3 | Sensitivity Labels Defined and Published | High | M365 Business Premium or E3+ | 3.3.1 | **Minimum** |
@@ -282,6 +283,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | PPL-3.3 | Copilot Access Restricted to Licensed Users | Medium | M365 Copilot add-on license | — | **Assessment-only** |
 | PPL-3.4 | Copilot Studio Agent Publishing Governed | High | Power Platform + Copilot Studio license | — | **Assessment-only** |
 | PPL-3.5 | Copilot Interaction Audit Logging Active | High | Included (all plans) | 3.1.1 | **Minimum** |
+| PPL-3.6 | Copilot Web Search Setting Reviewed | Low | Included (all plans) | — | **Assessment-only** |
 | PPL-4.1 | Copilot Studio Agents Not Open to Everyone or Any Tenant | High | Included (all plans) | — | **Assessment-only** |
 | PPL-4.2 | Copilot Studio Agents Require User Authentication | High | Included (all plans) | — | **Assessment-only** |
 | PPL-4.3 | Copilot Studio HTTP Requests Use HTTPS on Port 443 | Medium | Included (all plans) | — | **Assessment-only** |
@@ -326,6 +328,9 @@ One row per control in `controls.json`; the tier column is what the test compare
 | AAD-17.4 | System-Preferred MFA Enabled for All Users | Low | Included (all plans) | 5.2.3.6 | **Minimum** |
 | AAD-17.5 | Email OTP Authentication Method Disabled | Medium | Included (all plans) | 5.2.3.7 | **Hardened** |
 | AAD-17.6 | Authenticator on Companion Applications Disabled | Low | Included (all plans) | 5.2.3.10 | **Minimum** |
+| AAD-17.7 | Federated Domains Reviewed | Medium | Included (all plans) | — | **Assessment-only** |
+| AAD-17.8 | User-Owned Apps and Services Restricted | Medium | Included (all plans) | 1.3.4 | **Minimum** |
+| AAD-17.9 | Internal Phishing Protection for Forms Enabled | Medium | Included (all plans) | 1.3.5 | **Minimum** |
 | DEF-5.1 | Tenant Allow/Block List Entries Time-Boxed | High | Included (EOP) | — | **Assessment-only** |
 | DEF-6.1 | Administrators Notified When Internal Users Send Malware | Low | Included (EOP) | 2.1.3 | **Minimum** |
 | DEF-6.2 | Outbound Spam Policies Notify Administrators | Low | Included (EOP) | 2.1.6 | **Minimum** |
@@ -353,8 +358,6 @@ Required at their tier, always NotVerified until a control checks them.
 |---|---|---|---|
 | `CIS-1.1.2` | Ensure two emergency access accounts have been defined: the settings AAD-7.2 do not check | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-1.1.4` | Ensure administrative accounts use licenses with a reduced application footprint | E3 Level 1 / E5 Level 1 | Minimum |
-| `CIS-1.3.4` | Ensure 'User owned apps and services' is restricted | E3 Level 1 / E5 Level 1 | Minimum |
-| `CIS-1.3.5` | Ensure internal phishing protection for Forms is enabled | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-1.3.9` | Ensure shared bookings pages are restricted to select users | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-2.1.10` | Ensure DMARC records for all Exchange Online domains are published | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-4.1` | Ensure devices without a compliance policy are marked 'not compliant' | E3 Level 1 / E5 Level 1 | Minimum |

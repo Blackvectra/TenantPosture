@@ -106,6 +106,9 @@ BeforeAll {
                     if ($page + 1 -lt $pages.Count) { $resp['@odata.nextLink'] = "https://graph.microsoft.com/v1.0/groups/$id/members?`$select=id&`$skiptoken=$($page + 1)" }
                     return $resp
                 }
+                # The directory-settings collector's LAPS and BitLocker reads
+                # answer empty, as Graph does for a tenant with none.
+                if ($Uri -match '/v1\.0/(directory/deviceLocalCredentials|informationProtection/bitlocker/recoveryKeys)') { return @{ value = @() } }
                 if ($Uri -match '/v1\.0/groups\?') {
                     $resp = @{ value = @($fx.GroupPages[$page]) }
                     if ($page + 1 -lt @($fx.GroupPages).Count) { $resp['@odata.nextLink'] = "https://graph.microsoft.com/v1.0/groups?`$skiptoken=$($page + 1)" }
