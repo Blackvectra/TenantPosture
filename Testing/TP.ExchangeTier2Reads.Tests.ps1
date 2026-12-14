@@ -133,6 +133,17 @@ Describe 'Exchange quarantine, journal and mailbox audit action reads' {
                 @($got.Types) | Should -Contain 'SharedMailbox'
             } finally { Remove 'Get-EXOMailbox' }
         }
+        It 'a dictionary-shaped mailbox is read the same as an object (was: every field missed)' {
+            Inject 'Get-EXOMailbox' { param([Parameter(ValueFromRemainingArguments)] $Rest)
+                [ordered]@{ UserPrincipalName = 'e@contoso.com'; DefaultAuditSet = @('Owner'); AuditAdmin = @('Update'); AuditDelegate = @('SendAs'); AuditOwner = @('Update') } }
+            try {
+                $a = (Invoke-TPCollectEXOMailboxConfig 3>$null).Data.MailboxAuditActions
+                $e = @($a.Customized)[0]
+                $e.Mailbox | Should -Be 'e@contoso.com'
+                $e.DefaultAuditSetRead | Should -BeTrue
+                $e.AuditDelegate | Should -Be @('SendAs')
+            } finally { Remove 'Get-EXOMailbox' }
+        }
         It 'a blank DefaultAuditSet means every sign-in type is customized' {
             Inject 'Get-EXOMailbox' { param([Parameter(ValueFromRemainingArguments)] $Rest)
                 [pscustomobject]@{ UserPrincipalName = 'd@contoso.com'; DefaultAuditSet = ''; AuditAdmin = @(); AuditDelegate = @(); AuditOwner = @() } }
@@ -239,6 +250,13 @@ Describe 'Exchange quarantine, journal and mailbox audit action reads' {
     }
 
     Context 'EXO-11.1 audited mailbox actions' {
+        It 'a read that returned no mailbox is not assessed, never Satisfied (was: Satisfied with 0 of 0)' {
+            Exo @{ MailboxAuditActions = @{ MailboxesRead = 0; ManagedCount = 0; Cap = 5000; Truncated = $false; Customized = @() }
+                   SectionStatus = @{ MailboxAuditActions = 'Collected' } }
+            $f = Verdict 'Test-TPControlEXOMailboxAuditActions' 'EXO-11.1'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'no user or shared mailbox'
+        }
         It 'every mailbox Microsoft-managed is Satisfied' {
             Exo @{ MailboxAuditActions = @{ MailboxesRead = 40; ManagedCount = 40; Cap = 5000; Truncated = $false; Customized = @() }
                    SectionStatus = @{ MailboxAuditActions = 'Collected' } }

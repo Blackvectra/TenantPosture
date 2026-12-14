@@ -573,12 +573,12 @@ function Invoke-TPCollectEXOMailboxConfig {
             if ($truncated) { $mbx = @($mbx | Select-Object -First $auditCap) }
             $types = @('Admin', 'Delegate', 'Owner')
             $list = { param($m, $k)
-                if (-not ($m.PSObject.Properties.Name -contains $k)) { return $null }
+                if (-not (Test-TPFieldPresent -Item $m -Key $k)) { return $null }
                 ,[string[]]@(@(Get-TPObjectField -Item $m -Key $k -Default @()) | Where-Object { $null -ne $_ -and [string]$_ -ne '' } | ForEach-Object { [string]$_ }) }
             $managed = 0
             $customized = [System.Collections.Generic.List[object]]::new()
             foreach ($m in $mbx) {
-                $setRead = $m.PSObject.Properties.Name -contains 'DefaultAuditSet'
+                $setRead = Test-TPFieldPresent -Item $m -Key 'DefaultAuditSet'
                 # DefaultAuditSet comes back as one string ("Admin, Delegate, Owner") or
                 # as a list; blank means every sign-in type is customized.
                 $set = @(if ($setRead) { (@(Get-TPObjectField -Item $m -Key 'DefaultAuditSet' -Default @()) | ForEach-Object { [string]$_ }) -join ',' -split '[,\s]+' | Where-Object { $_ } })

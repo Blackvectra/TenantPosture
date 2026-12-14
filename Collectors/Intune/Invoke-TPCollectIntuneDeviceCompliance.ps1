@@ -231,7 +231,8 @@ function Invoke-TPCollectIntuneDeviceCompliance {
                 RoleAssignments        = 'NotRun'
             }
             # Why a section was not collected, for the views and findings that
-            # depend on it (Get-TPSectionNotCollectedReason). MdmAuthority only.
+            # depend on it (Get-TPSectionNotCollectedReason): MdmAuthority,
+            # ApprovalPolicies and RoleAssignments.
             SectionErrors          = [ordered]@{}
         }
     }
@@ -612,9 +613,8 @@ function Invoke-TPCollectIntuneDeviceCompliance {
         }
 
         # ── Multi Admin Approval policies (beta) and Intune role assignments.
-        # Each its own section: a refused read is Failed, never "no policy".
-        $result.Data.SectionStatus['ApprovalPolicies'] = 'NotRun'
-        $result.Data.SectionStatus['RoleAssignments'] = 'NotRun'
+        # Each its own section (initialized NotRun above): a refused read is
+        # Failed, never "no policy".
         try {
             $maa = @(Get-TPGraphAllPages -Uri 'https://graph.microsoft.com/beta/deviceManagement/operationApprovalPolicies' | Where-Object { $null -ne $_ })
             $result.Data.ApprovalPolicies = @($maa | ForEach-Object {
@@ -643,6 +643,7 @@ function Invoke-TPCollectIntuneDeviceCompliance {
             $result.Data.SectionStatus['RoleAssignments'] = 'Collected'
         } catch {
             $result.Data.SectionStatus['RoleAssignments'] = 'Failed'
+            $result.Data.SectionErrors['RoleAssignments'] = "Intune role assignments were not read: $(Format-TPGraphError $_)."
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'Intune-DeviceCompliance-RoleAssignments' -Message $_.Exception.Message }
         }
 

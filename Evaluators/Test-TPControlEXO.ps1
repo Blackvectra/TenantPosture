@@ -1914,6 +1914,15 @@ function Test-TPControlEXOMailboxAuditActions {
         return
     }
     $read      = [int](Get-TPObjectField -Item $sec -Key 'MailboxesRead' -Default 0)
+    # A read that returned no mailbox judged nothing: every Exchange Online
+    # tenant with a licensed user has at least one, so zero is a read that saw
+    # nothing (or a missing count), never a pass.
+    if ($read -le 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The audited mailbox actions read returned no user or shared mailbox, so no mailbox was judged; not assessed.' `
+            -CurrentValue '0 mailboxes read'
+        return
+    }
     $managed   = [int](Get-TPObjectField -Item $sec -Key 'ManagedCount' -Default 0)
     $truncFlag = Get-TPObjectField -Item $sec -Key 'Truncated' -Default $null
     $truncated = ($status -eq 'Truncated') -or (($truncFlag -is [bool]) -and $truncFlag)
