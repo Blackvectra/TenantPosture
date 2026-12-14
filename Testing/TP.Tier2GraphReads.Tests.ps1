@@ -234,6 +234,22 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
             (Get-Finding 'Test-TPControlFederatedDomainsReviewed' 'AAD-17.7').Detail | Should -Match 'not known'
         }
 
+        It 'a federation row whose Read is the string ''True'' (an edited file) is not read, never listed as reviewed' {
+            Clear-TPState
+            Set-TPRawData -Key 'AAD-AuthPolicies' -Data ([ordered]@{
+                CollectorId = 'AAD-AuthPolicies'; CollectedAt = '2026-12-14T00:00:00Z'; Success = $true
+                Data = [ordered]@{
+                    SectionStatus    = [ordered]@{ Domains = 'Collected'; DomainFederation = 'Collected' }
+                    Domains          = @([ordered]@{ Id = 'contoso.example'; AuthenticationType = 'Federated' })
+                    DomainFederation = @([ordered]@{ Domain = 'contoso.example'; Read = 'True'; Configurations = @([ordered]@{ IssuerUri = 'http://sts.contoso.example/adfs/services/trust'; FederatedIdpMfaBehavior = 'enforceMfaByFederatedIdp' }) })
+                }
+            })
+            $f = Get-Finding 'Test-TPControlFederatedDomainsReviewed' 'AAD-17.7'
+            $f.State  | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'contoso\.example \(federation configuration not read\)'
+            $f.Detail | Should -Not -Match 'enforceMfaByFederatedIdp'
+        }
+
         It 'a failed federation read fails the section and the list says it is incomplete' {
             Set-Graph @{
                 '*/v1.0/domains[?]*' = @{ value = @(@{ id = 'contoso.example'; isVerified = $true; authenticationType = 'Federated' }) }
@@ -277,6 +293,48 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
             $f.Detail | Should -Match 'Help desk'
         }
 
+        # Learn, "operationApprovalPolicyType enum type": a deviceRetire or
+        # deviceDelete policy protects only that action, so it never counts as
+        # protecting a wipe (was: credited as wipe-class coverage).
+        It 'retire and delete policies with scripts are Partial, never Satisfied; wipe is named as missing' {
+            Set-Graph @{ '*/beta/deviceManagement/operationApprovalPolicies*' = @{ value = @(
+                @{ id = 'p1'; displayName = 'Retire needs approval'; policyType = 'deviceRetire'; policyPlatform = 'notApplicable'; approverGroupIds = @('g1') }
+                @{ id = 'p2'; displayName = 'Delete needs approval'; policyType = 'deviceDelete'; policyPlatform = 'notApplicable'; approverGroupIds = @('g1') }
+                @{ id = 'p3'; displayName = 'Scripts need approval'; policyType = 'script'; policyPlatform = 'windows10AndLater'; approverGroupIds = @('g1') }
+            ) } }
+            $null = Invoke-TPCollectIntuneDeviceCompliance
+            $f = Get-Finding 'Test-TPControlIntuneMultiAdminApproval' 'INT-4.5'
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'does not cover device wipe'
+            $f.Detail | Should -Match 'deviceDelete and deviceRetire polic\(ies\) protect only that action'
+        }
+
+        It 'a failed role-assignment read is Failed with the status and code only, and registers that reason' {
+            Set-Graph @{ '*/v1.0/deviceManagement/roleAssignments*' = 'throw:Response status code does not indicate success: 403 (Forbidden). {"error":{"code":"Forbidden","message":"stand-in detail"}}' }
+            $null = Invoke-TPCollectIntuneDeviceCompliance
+            $raw = Get-TPRawData -Key 'Intune-DeviceCompliance'
+            $raw.Data.SectionStatus.RoleAssignments | Should -Be 'Failed'
+            $raw.Data.SectionErrors.RoleAssignments | Should -BeExactly 'Intune role assignments were not read: HTTP 403 (Forbidden).'
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-RoleAssignments' })
+            $ex.Count | Should -Be 1
+            $ex[0].Message | Should -BeExactly $raw.Data.SectionErrors.RoleAssignments
+        }
+
+        It 'every other failed Intune Graph read registers the status and code, never the response body' {
+            $body = 'Response status code does not indicate success: 403 (Forbidden). {"error":{"code":"Forbidden","message":"stand-in detail"}}'
+            Set-Graph @{
+                '*/deviceManagement/deviceCompliancePolicies*'    = "throw:$body"
+                '*/deviceManagement/deviceManagementPartners*'    = "throw:$body"
+                '*/deviceManagement/managedDevices*'              = "throw:$body"
+                '*/deviceManagement/deviceEnrollmentConfigurations*' = "throw:$body"
+            }
+            $null = Invoke-TPCollectIntuneDeviceCompliance
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -like 'Intune-DeviceCompliance-*' })
+            $ex.Count | Should -BeGreaterThan 0
+            foreach ($e in $ex) { $e.Message | Should -Not -Match 'stand-in detail' -Because $e.Source }
+            @($ex | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-Policies' })[0].Message | Should -BeExactly 'Compliance policies were not read: HTTP 403 (Forbidden).'
+        }
+
         It 'a failed read is not assessed, never a Gap' {
             Set-Graph @{ '*/beta/deviceManagement/operationApprovalPolicies*' = 'throw:Forbidden (403)' }
             $null = Invoke-TPCollectIntuneDeviceCompliance
@@ -302,6 +360,35 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
                 id = 'microsoft.copilot.allowwebsearch'; value = $null; policyId = $null } }
             $null = Invoke-TPCollectM365Copilot
             (Get-Finding 'Test-TPControlCopilotWebSearchSetting' 'PPL-3.6').Detail | Should -Match 'not set \(no tenant-level policy\)'
+        }
+
+        # docs/agent/collection-and-evaluation.md: a Graph failure is kept as its
+        # status and Graph error code (Format-TPGraphError), never its message.
+        It 'a failed delegated read is Failed with the status and code only, and registers an exception (was: no exception)' {
+            Set-Graph -Mode Delegated @{ '*/copilot/admin/policySettings/microsoft.copilot.allowwebsearch' = 'throw:Response status code does not indicate success: 403 (Forbidden). {"error":{"code":"Authorization_RequestDenied","message":"stand-in detail for admin@contoso.example"}}' }
+            $null = Invoke-TPCollectM365Copilot
+            $raw = Get-TPRawData -Key 'M365Copilot'
+            $raw.Data.SectionStatus.WebSearchSetting | Should -Be 'Failed'
+            $raw.Data.SectionErrors.WebSearchSetting | Should -BeExactly 'HTTP 403 (Authorization_RequestDenied)'
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -eq 'M365Copilot-WebSearch' })
+            $ex.Count | Should -Be 1
+            ($ex[0].Message + ($raw | ConvertTo-Json -Depth 8)) | Should -Not -Match 'stand-in detail'
+            (Get-Finding 'Test-TPControlCopilotWebSearchSetting' 'PPL-3.6').State | Should -Be 'NotApplicable'
+        }
+
+        It 'a failed auto-label policy read is Failed and registers an exception' {
+            Set-Graph -Mode AppOnly @{}
+            & $script:Mod { function script:Get-AutoSensitivityLabelPolicy { [CmdletBinding()] param() throw 'stand-in: the Purview session is not connected' } }
+            try {
+                $null = Invoke-TPCollectM365Copilot
+                $raw = Get-TPRawData -Key 'M365Copilot'
+                $raw.Data.SectionStatus.AutoLabelPolicies | Should -Be 'Failed'
+                $raw.Data.SectionErrors.AutoLabelPolicies | Should -BeExactly 'AutoLabelPolicy query failed: RuntimeException'
+                $raw.Data.SectionErrors.AutoLabelPolicies | Should -Not -Match 'stand-in'
+                @(Get-TPExceptions | Where-Object { $_.Source -eq 'M365Copilot-AutoLabel' }).Count | Should -Be 1
+            } finally {
+                & $script:Mod { Remove-Item -LiteralPath 'function:Get-AutoSensitivityLabelPolicy' -ErrorAction SilentlyContinue }
+            }
         }
 
         It 'an app-only run never calls the API and names the reason' {

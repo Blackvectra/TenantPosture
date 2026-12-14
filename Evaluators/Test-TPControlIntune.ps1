@@ -1719,11 +1719,14 @@ function Test-TPControlIntuneMobilePIN {
 # Multi Admin Approval (beta deviceManagement/operationApprovalPolicies) makes a
 # second administrator approve a protected change before Intune runs it. The
 # destructive actions an attacker with one Intune admin account would use are
-# device wipe-class actions (deviceAction, deviceWipe, deviceRetire,
-# deviceDelete, deviceErase) and scripts (script). No policy is a Gap; a policy
-# set that misses either class is Partial; both covered is Satisfied. A read
-# that did not complete is not assessed. Intune role assignments are listed as
-# evidence only.
+# device wipe and scripts. Each operationApprovalPolicy protects one type
+# (Learn, "operationApprovalPolicyType enum type"): only deviceWipe protects a
+# wipe, so a retire-only or delete-only policy set leaves wipe open and is not
+# credited. deviceErase and deviceAction, which Learn lists as "Not in use at
+# this time", are accepted too so the rule holds if Microsoft starts using
+# them. No policy is a Gap; a policy set that misses wipe or scripts is
+# Partial; both covered is Satisfied. A read that did not complete is not
+# assessed. Intune role assignments are listed as evidence only.
 function Test-TPControlIntuneMultiAdminApproval {
     [CmdletBinding()] param()
     $cid = 'INT-4.5'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
@@ -1746,22 +1749,26 @@ function Test-TPControlIntuneMultiAdminApproval {
     }
     $types = @($pols | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'PolicyType' -Default '') } | Where-Object { $_ } | Sort-Object -Unique)
     $cur = if ($pols.Count) { 'Approval policies: ' + (($pols | ForEach-Object { "$([string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?')) ($([string](Get-TPObjectField -Item $_ -Key 'PolicyType' -Default '?')))" }) -join '; ') } else { 'Approval policies: none' }
-    $req = 'At least one approval policy for device wipe-class actions and one for scripts'
+    $req = 'At least one approval policy for device wipe (deviceWipe) and one for scripts'
     if ($pols.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
             -Detail "No Multi Admin Approval policy exists, so one Intune administrator account can wipe every device or push a script to every device without a second approval.$roleNote" `
             -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
         return
     }
-    $wipe = @($types | Where-Object { $_ -in @('deviceAction', 'deviceWipe', 'deviceRetire', 'deviceDelete', 'deviceErase') }).Count -gt 0
+    $wipe = @($types | Where-Object { $_ -in @('deviceWipe', 'deviceErase', 'deviceAction') }).Count -gt 0
     $scriptCovered = $types -contains 'script'
-    $missing = @(); if (-not $wipe) { $missing += 'device wipe-class actions' }; if (-not $scriptCovered) { $missing += 'scripts' }
+    $missing = @(); if (-not $wipe) { $missing += 'device wipe' }; if (-not $scriptCovered) { $missing += 'scripts' }
+    # Retire and delete policies protect their own action only; say so when
+    # they are the reason a wipe looked protected.
+    $retireOrDeleteTypes = @($types | Where-Object { $_ -in @('deviceRetire', 'deviceDelete') })
+    $notWipeNote = if (-not $wipe -and $retireOrDeleteTypes.Count) { " The $($retireOrDeleteTypes -join ' and ') polic(ies) protect only that action, not a wipe." } else { '' }
     if ($missing.Count -eq 0) {
         Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail "Multi Admin Approval covers device wipe-class actions and scripts ($($pols.Count) polic(ies)). Who can approve is set by each policy's approver groups, which this assessment counts but does not judge.$roleNote" -CurrentValue $cur
+            -Detail "Multi Admin Approval covers device wipe and scripts ($($pols.Count) polic(ies)). Who can approve is set by each policy's approver groups, which this assessment counts but does not judge.$roleNote" -CurrentValue $cur
     } else {
         Add-TPFinding -ControlId $cid -State 'Partial' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "Multi Admin Approval exists ($($pols.Count) polic(ies)) but does not cover $($missing -join ' or ').$roleNote" `
+            -Detail "Multi Admin Approval exists ($($pols.Count) polic(ies)) but does not cover $($missing -join ' or ').$notWipeNote$roleNote" `
             -CurrentValue $cur -RequiredValue $req -Remediation $ctrl.Remediation
     }
 }

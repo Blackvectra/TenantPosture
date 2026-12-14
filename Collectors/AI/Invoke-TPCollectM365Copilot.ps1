@@ -186,7 +186,7 @@ function Invoke-TPCollectM365Copilot {
         }
         $result.Data.SectionStatus.Licensing = 'Collected'
     } catch {
-        $msg = "subscribedSkus query failed: $($_.Exception.Message)"
+        $msg = "subscribedSkus query failed: $(Format-TPGraphError $_)"
         $result.Errors += $msg
         $result.Data.SectionStatus.Licensing = 'Failed'
         $result.Data.SectionErrors['Licensing'] = $msg
@@ -231,7 +231,7 @@ function Invoke-TPCollectM365Copilot {
             }
         }
     } catch {
-        $msg = "users query failed: $($_.Exception.Message)"
+        $msg = "users query failed: $(Format-TPGraphError $_)"
         if ($uValues.Count -gt 0) { $msg += " (after $($uValues.Count) account(s) on $($enum.PagesRead) page(s) were read; those are kept as an incomplete count)" }
         $result.Errors += $msg
         $usersStatus = 'Failed'
@@ -343,8 +343,15 @@ function Invoke-TPCollectM365Copilot {
                 $result.Data.AutoLabelPoliciesRead = $true
                 $result.Data.SectionStatus.AutoLabelPolicies = 'Collected'
             } catch {
-                $result.Errors += "AutoLabelPolicy query failed: $($_.Exception.Message)"
+                # A Purview cmdlet, not a Graph request: only the error type is kept, since its
+                # message can name labels or policies.
+                $msg = "AutoLabelPolicy query failed: $($_.Exception.GetType().Name)"
+                $result.Errors += $msg
                 $result.Data.SectionStatus.AutoLabelPolicies = 'Failed'
+                $result.Data.SectionErrors['AutoLabelPolicies'] = $msg
+                if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                    Register-TPException -Source 'M365Copilot-AutoLabel' -Message $msg
+                }
             }
         }
     } catch {
@@ -453,7 +460,7 @@ function Invoke-TPCollectM365Copilot {
         $result.Data.ExternalPublishingEnabled = $null
         $result.Data.SectionStatus.CopilotStudioApps = 'Collected'
     } catch {
-        $msg = "Copilot Studio enumeration inaccessible: $($_.Exception.Message)"
+        $msg = "Copilot Studio enumeration inaccessible: $(Format-TPGraphError $_)"
         $result.Errors += $msg
         $result.Data.SectionStatus.CopilotStudioApps = 'Failed'
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
@@ -518,17 +525,23 @@ function Invoke-TPCollectM365Copilot {
             }
             $result.Data.SectionStatus.WebSearchSetting = 'Collected'
         } catch {
+            # Format-TPGraphError: the status and Graph error code only, never
+            # the response message (docs/agent/collection-and-evaluation.md).
+            $why = Format-TPGraphError $_
+            $msg = "Copilot web search setting error: $why"
             $result.Data.SectionStatus.WebSearchSetting = 'Failed'
-            $result.Data.SectionErrors['WebSearchSetting'] = $_.Exception.Message
-            $result.Errors += "Copilot web search setting error: $($_.Exception.Message)"
+            $result.Data.SectionErrors['WebSearchSetting'] = $why
+            $result.Errors += $msg
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'M365Copilot-WebSearch' -Message $msg
+            }
         }
     } else {
         # Closed-set reason (Get-TPSectionNotRunReasonCode): a sign-in mode
         # this read cannot use, or one that is not known.
-        if (-not $result.Data.Contains('SectionNotRunReason')) {
-            $result.Data['SectionNotRunReason'] = [ordered]@{}
-            $result.Data['SectionPrerequisite'] = [ordered]@{}
-        }
+        # No prerequisite key: the read waits on a sign-in mode, not on
+        # another collector's raw data.
+        if (-not (Test-TPFieldPresent -Item $result.Data -Key 'SectionNotRunReason')) { $result.Data['SectionNotRunReason'] = [ordered]@{} }
         $result.Data.SectionNotRunReason['WebSearchSetting'] = 'SignInMode'
         $result.Data.SectionErrors['WebSearchSetting'] = if ($mode) { "Not read: the Copilot policy settings API supports delegated sign-in only, and this run signed in as $mode." } else { 'Not read: the Graph sign-in mode is not known, and the Copilot policy settings API supports delegated sign-in only.' }
     }
@@ -554,10 +567,8 @@ function Invoke-TPCollectM365Copilot {
             foreach ($sec in @('SensitivityLabels', 'AutoLabelPolicies', 'AuditRetention')) {
                 if ([string]$result.Data.SectionStatus[$sec] -cne 'NotRun') { continue }
                 if ($sec -ceq 'AutoLabelPolicies' -and $purviewRan) { continue }
-                if (-not $result.Data.Contains('SectionNotRunReason')) {
-                    $result.Data['SectionNotRunReason'] = [ordered]@{}
-                    $result.Data['SectionPrerequisite'] = [ordered]@{}
-                }
+                if (-not (Test-TPFieldPresent -Item $result.Data -Key 'SectionNotRunReason')) { $result.Data['SectionNotRunReason'] = [ordered]@{} }
+                if (-not (Test-TPFieldPresent -Item $result.Data -Key 'SectionPrerequisite')) { $result.Data['SectionPrerequisite'] = [ordered]@{} }
                 if ($purviewRan) { $result.Data.SectionNotRunReason[$sec] = 'PrerequisiteFailed' }
                 else             { $result.Data.SectionNotRunReason[$sec] = 'PrerequisiteNotRun' }
                 $result.Data.SectionPrerequisite[$sec] = 'Purview'
