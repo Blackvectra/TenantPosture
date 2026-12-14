@@ -136,7 +136,11 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             param([string] $Label, [string] $Cloud, [string] $Controls, [string] $SignIn = '')
             $out = Join-Path $script:Tmp $Label
             $envArg = if ($Cloud) { "-Environment $Cloud" } else { '' }
-            $r = & $script:Child $Label "& '$(Join-Path $script:Root 'Invoke-TPAssessment.ps1')' -NonInteractive $envArg $SignIn -ControlId $Controls -JsonOnly -OutputPath '$out'"
+            # A certificate run asks the tenant's cloud by tenant ID before signing in; the
+            # stand-in refuses that one request (no answer is no conclusion) and passes every
+            # other call through, so nothing reaches a network.
+            $noLookup = if ($SignIn) { 'function global:Invoke-RestMethod { if (($args -join '' '') -like ''*/.well-known/openid-configuration*'') { throw ''stand-in: no tenant lookup in this test'' }; Microsoft.PowerShell.Utility\Invoke-RestMethod @args }; ' } else { '' }
+            $r = & $script:Child $Label "$noLookup& '$(Join-Path $script:Root 'Invoke-TPAssessment.ps1')' -NonInteractive $envArg $SignIn -ControlId $Controls -JsonOnly -OutputPath '$out'"
             $file = Get-ChildItem -LiteralPath $out -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
             $r | Add-Member -NotePropertyName Results -NotePropertyValue $(if ($file) { Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 40 } else { $null })
             $r
@@ -359,6 +363,43 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             $r = & $script:Child $label "$(& $script:OidcPrelude 'NA')& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:CloudClients' -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
             $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
             @(& $script:LogValue $r 'Rest') | Should -BeNullOrEmpty
+        }
+
+        It 'explicit app-only credentials for an Azure Government tenant run as commercial are refused before any sign-in (exit 4)' {
+            $label = 'cred-usg-commercial'
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'USG')& '$script:Entry' -NonInteractive $script:AppOnly -Environment commercial -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match 'Tenant 00000000-0000-0000-0000-00000000c10d: .*Azure Government tenant'
+            $rest = @(& $script:LogValue $r 'Rest')
+            $rest.Count | Should -Be 1 -Because 'one OpenID request, asked by the tenant ID the run was given'
+            $rest[0] | Should -BeExactly 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0/.well-known/openid-configuration'
+            @(& $script:LogValue $r 'Connect-MgGraph') | Should -BeNullOrEmpty
+        }
+
+        It 'explicit app-only credentials whose tenant fits the cloud sign in as usual' {
+            $label = 'cred-usg-gcchigh'
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'USG')& '$script:Entry' -NonInteractive $script:AppOnly -Environment gcchigh -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
+            @(& $script:LogValue $r 'Rest').Count | Should -Be 1
+            & $script:LogValue $r 'Connect-MgGraph' | Should -Be @('Environment=USGov') -Because $r.Output
+        }
+
+        It 'an answer about another tenant is no conclusion, so the run is not refused' {
+            $label = 'cred-other-tenant'
+            $other = $script:AppOnly.Replace('00000000-0000-0000-0000-00000000c10d', '22222222-2222-4222-8222-222222222222')
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'USG')& '$script:Entry' -NonInteractive $other -Environment commercial -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
+            @(& $script:LogValue $r 'Rest').Count | Should -Be 1
+            @(& $script:LogValue $r 'Connect-MgGraph').Count | Should -Be 1 -Because $r.Output
+        }
+
+        It 'the distribution-list scan refuses explicit credentials for a tenant in another cloud before any sign-in (exit 4)' {
+            $label = 'dl-cred-usg'
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'USG')& '$(Join-Path $script:Root 'Invoke-TPDistributionListAssessment.ps1')' $script:AppOnly -Environment commercial -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match 'Azure Government tenant'
+            @(& $script:LogValue $r 'Rest').Count | Should -Be 1
+            @(& $script:LogValue $r 'Connect-ExchangeOnline') | Should -BeNullOrEmpty
         }
 
         It 'a tenant whose metadata fits the cloud is signed in to as usual' {
@@ -724,6 +765,21 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
         (& $m { param($r) Resolve-TPClientTarget -TenantDomain contoso.com -ClientRecord $r } $named).TenantRegionScope | Should -BeExactly ''
         # Three calls above, one per record without Environment, none for the record that names it.
         Should -Invoke -ModuleName TenantPosture Invoke-RestMethod -Times 5 -Exactly
+        # Asked by tenant ID: the same endpoint with the ID in place of the domain, and the
+        # answer kept only when its issuer is that ID.
+        Mock -ModuleName TenantPosture Invoke-RestMethod {
+            [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000C10D/v2.0'; tenant_region_scope = 'USGov' }
+        } -ParameterFilter { $Uri -eq 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0/.well-known/openid-configuration' }
+        Mock -ModuleName TenantPosture Invoke-RestMethod {
+            [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0'; tenant_region_scope = 'USG' }
+        } -ParameterFilter { $Uri -like '*/22222222-2222-4222-8222-222222222222/*' }
+        $byId = & $m { Resolve-TPTenantId -TenantId 00000000-0000-0000-0000-00000000C10D -IncludeCloudSignal }
+        $byId.TenantId | Should -BeExactly '00000000-0000-0000-0000-00000000c10d'
+        $byId.RegionScope | Should -BeExactly 'USGov'
+        $wrong = & $m { Resolve-TPTenantId -TenantId 22222222-2222-4222-8222-222222222222 -IncludeCloudSignal }
+        $wrong.TenantId | Should -BeNullOrEmpty
+        $wrong.RegionScope | Should -BeExactly '' -Because 'an answer about another tenant says nothing about this one'
+        { & $m { Resolve-TPTenantId -TenantId 'contoso.com' } } | Should -Throw
         # A response without the field is unknown, never worldwide.
         Mock -ModuleName TenantPosture Invoke-RestMethod { [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0' } }
         (& $m { Resolve-TPTenantId -Domain contoso.com -IncludeCloudSignal }).RegionScope | Should -BeExactly ''

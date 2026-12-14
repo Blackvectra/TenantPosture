@@ -52,7 +52,10 @@ function Get-ConnectionInformation { @() }
             $old = $env:PSModulePath
             try {
                 $env:PSModulePath = $script:Mods + [System.IO.Path]::PathSeparator + (Join-Path $PSHOME 'Modules')
-                $cmd = "& '$(Join-Path $script:Root $ScriptName)' $ArgText; exit `$LASTEXITCODE"
+                # A run with explicit app-only credentials asks the tenant's cloud by tenant ID;
+                # the stand-in refuses that one request (no conclusion), so nothing reaches a network.
+                $noLookup = 'function global:Invoke-RestMethod { if (($args -join '' '') -like ''*/.well-known/openid-configuration*'') { throw ''stand-in: no tenant lookup in this test'' }; Microsoft.PowerShell.Utility\Invoke-RestMethod @args }; '
+                $cmd = "$noLookup& '$(Join-Path $script:Root $ScriptName)' $ArgText; exit `$LASTEXITCODE"
                 $text = (& (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
                 $code = $LASTEXITCODE
             } finally { $env:PSModulePath = $old }

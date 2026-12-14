@@ -877,6 +877,24 @@ if (-not $FromResults -and $clientLookup -and $clientLookup.Status -eq 'Found') 
     }
     $Environment = $recordCloud.Environment
 }
+# ── The tenant's cloud for explicit app-only credentials ────────────────────
+# A run given -AppId, -TenantId and -CertificateThumbprint makes no domain lookup, so
+# its tenant's cloud is read here, before any sign-in: the same anonymous OpenID
+# request, asked by tenant ID and kept only when its issuer is that tenant
+# (Resolve-TPTenantId). A cloud that does not fit stops the run (exit 4); no answer is
+# no conclusion (Test-TPTenantCloudMatch).
+if (-not $FromResults -and -not $ManagedIdentity -and $AppId -and $TenantId -and $CertificateThumbprint -and
+    $TenantId -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+    $credLookup = Resolve-TPTenantId -TenantId $TenantId -IncludeCloudSignal
+    $credScope = if ($credLookup -is [System.Collections.IDictionary]) { [string]$credLookup['RegionScope'] } else { '' }
+    if ($credScope) {
+        $cloudFit = Test-TPTenantCloudMatch -Environment $Environment -RegionScope $credScope
+        if ($cloudFit.Status -eq 'Mismatch') {
+            Write-Host "  [!] Tenant ${TenantId}: $($cloudFit.Detail) Nothing was run." -ForegroundColor Red
+            exit 4
+        }
+    }
+}
 
 # -TenantDomain convenience: if the operator gave a domain but no explicit
 # app-only credentials, look up a previously-onboarded record in clients.json
