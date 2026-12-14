@@ -1915,7 +1915,8 @@ function Test-TPControlEXOMailboxAuditActions {
     }
     $read      = [int](Get-TPObjectField -Item $sec -Key 'MailboxesRead' -Default 0)
     $managed   = [int](Get-TPObjectField -Item $sec -Key 'ManagedCount' -Default 0)
-    $truncated = ($status -eq 'Truncated') -or ((Get-TPObjectField -Item $sec -Key 'Truncated' -Default $false) -eq $true)
+    $truncFlag = Get-TPObjectField -Item $sec -Key 'Truncated' -Default $null
+    $truncated = ($status -eq 'Truncated') -or (($truncFlag -is [bool]) -and $truncFlag)
     $defaults  = Get-TPMailboxAuditDefaultAction
     $short = [System.Collections.Generic.List[string]]::new()
     $unread = [System.Collections.Generic.List[string]]::new()
@@ -1923,7 +1924,10 @@ function Test-TPControlEXOMailboxAuditActions {
     foreach ($m in @($custom)) {
         if ($null -eq $m) { continue }
         $name = [string](Get-TPObjectField -Item $m -Key 'Mailbox' -Default '?')
-        $setRead = (Get-TPObjectField -Item $m -Key 'DefaultAuditSetRead' -Default $false) -eq $true
+        # Only a returned [bool] True counts; an absent flag means the
+        # DefaultAuditSet was not read, so it covers no type.
+        $setFlag = Get-TPObjectField -Item $m -Key 'DefaultAuditSetRead' -Default $null
+        $setRead = ($setFlag -is [bool]) -and $setFlag
         $set = @(Get-TPObjectField -Item $m -Key 'DefaultAuditSet' -Default @() | ForEach-Object { [string]$_ })
         $gaps = @(); $unk = @()
         foreach ($t in @('Admin', 'Delegate', 'Owner')) {
