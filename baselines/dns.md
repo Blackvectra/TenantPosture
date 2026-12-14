@@ -30,7 +30,7 @@ All sending domains have a valid SPF record ending in -all or ~all.
 Without SPF, anyone can send email claiming to be from the domain. SPF is required for DMARC alignment.
 
 **Remediation:**
-Publish: v=spf1 include:spf.protection.outlook.com -all. Add include: for all third-party senders before the -all qualifier.
+Publish: v=spf1 include:spf.protection.outlook.com -all (GCC High and DoD: include:spf.protection.office365.us). Add include: for all third-party senders before the -all qualifier.
 
 **Framework mappings:**
 

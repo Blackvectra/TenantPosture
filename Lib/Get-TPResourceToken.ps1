@@ -8,8 +8,10 @@
 #   managed identity) and held in memory only.
 #
 # Data keys: none (sets and reads no raw data).
-# Endpoints: login.microsoftonline.com (MSAL: the delegated public client and
-#   the app-only certificate client); the local managed-identity endpoint
+# Endpoints: the sign-in host of the run's cloud (LoginHost of
+#   Get-TPRunCloud: login.microsoftonline.com, or login.microsoftonline.us in
+#   GCC High and DoD) for MSAL (the delegated public client and the app-only
+#   certificate client); the local managed-identity endpoint
 #   ($env:IDENTITY_ENDPOINT, Azure Automation). No resource API is called here.
 # Permissions: none of its own. Each resource's caller names the permission
 #   its read needs (Defender for Endpoint: WindowsDefenderATP Machine.Read.All;
@@ -18,10 +20,13 @@
 # Cmdlets: Get-MgContext (sign-in mode, tenant, application ID, certificate
 #   thumbprint and cloud of the run's Graph sign-in), Invoke-RestMethod
 #   (managed identity only). Each resource below is requested from the
-#   worldwide sign-in, so a resource whose service this tool does not read in
-#   the run's cloud (Get-TPCloudUnreadService) is refused with the cloud named.
+#   sign-in host of the run's cloud, for that cloud's audience
+#   (Get-TPRunCloud, Lib/Get-TPCloudEnvironment.ps1). A resource whose service
+#   this tool does not read in the run's cloud (Get-TPCloudUnreadService) is
+#   refused with the cloud named.
 #
-# THE CLOSED SET (Get-TPTokenResource)
+# THE CLOSED SET (Get-TPTokenResource; values for commercial, the other
+#   clouds' in Get-TPCloudEnvironmentTable)
 #   DefenderEndpoint      resource https://api.securitycenter.microsoft.com,
 #                         scope https://api.securitycenter.microsoft.com/.default
 #                         (Learn, "Create an app to access Microsoft Defender for
@@ -31,31 +36,39 @@
 #                         through a public app the customer registers
 #                         (exposed-apis-create-app-nativeapp), not through a
 #                         first-party client, so a delegated run is refused.
+#                         GCC, GCC High and DoD: their API host
+#                         (DefenderEndpointResource), unconfirmed.
 #   AzureResourceManager  resource https://management.azure.com/, scope
 #                         https://management.azure.com/.default (Learn, "Azure
 #                         Monitor REST API walkthrough"). Every mode. Read by
 #                         Invoke-TPCollectAzureMonitoring (Microsoft Sentinel
-#                         and Azure Monitor rules).
-#   PowerPlatform         the Power Platform admin API or one Dataverse base URL
-#                         (Test-TPPowerPlatformAudience). Delegated only, as the
-#                         Power Platform collectors have always signed in.
+#                         and Azure Monitor rules). GCC High and DoD:
+#                         https://management.usgovcloudapi.net/.
+#   PowerPlatform         the cloud's Power Platform admin API audience or one
+#                         Dataverse base URL (Test-TPPowerPlatformAudience).
+#                         Delegated only, as the Power Platform collectors
+#                         have always signed in. GCC, GCC High and DoD sign in
+#                         with the public client Microsoft's admin module uses
+#                         in that cloud (PowerPlatformClientId), unconfirmed.
 #   Anything else is refused by the parameter's ValidateSet; no URL is taken
 #   from a caller except a Power Platform audience, which is validated.
 #
 # HOW EACH MODE GETS THE TOKEN
 #   Delegated:  MSAL public client 1950a258-227b-4e31-a9cf-717495945fc2 (the
 #               Microsoft first-party client the Power Platform admin module
-#               signs in with), system browser, authority pinned to the Graph
-#               tenant, one application per tenant with MSAL's default
-#               IN-MEMORY cache, silent first. Moved here unchanged from
+#               signs in with), or for Power Platform in GCC, GCC High and DoD
+#               the cloud's PowerPlatformClientId; system browser, authority
+#               pinned to the Graph tenant on the cloud's sign-in host, one
+#               application per sign-in host, client and tenant with MSAL's
+#               default IN-MEMORY cache, silent first. Moved here from
 #               Get-TPPowerPlatformToken, which is now a wrapper.
 #   AppOnly:    MSAL confidential client built with the certificate the run's
 #               Graph sign-in used (Get-MgContext CertificateThumbprint, found in
 #               Cert:\CurrentUser\My, then Cert:\LocalMachine\My). MSAL signs
 #               the client assertion with the certificate's key; the key never
 #               leaves the certificate object and the assertion is never seen
-#               here. One application per tenant, client and certificate, with
-#               MSAL's in-memory cache.
+#               here. One application per sign-in host, tenant, client and
+#               certificate, with MSAL's in-memory cache.
 #   ManagedIdentity: GET $env:IDENTITY_ENDPOINT?resource=<uri>&api-version=2019-08-01
 #               with X-IDENTITY-HEADER: $env:IDENTITY_HEADER and Metadata: true
 #               (Learn, "Use a system-assigned managed identity for an Azure
@@ -73,8 +86,9 @@
 #
 
 $script:TPMsalPublicClientId = '1950a258-227b-4e31-a9cf-717495945fc2'
-# One public client application per tenant (delegated), and one confidential
-# client application per tenant, client and certificate (app-only), for the
+# One public client application per sign-in host, client and tenant
+# (delegated), and one confidential client application per sign-in host,
+# tenant, client and certificate (app-only), for the
 # life of the PowerShell session. MSAL's default token caches are in memory;
 # nothing is written to disk.
 $script:TPMsalPublicApps       = @{}
@@ -127,31 +141,41 @@ function Get-TPTokenResource {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $Resource,
-        [AllowNull()] [AllowEmptyString()] [string] $Audience
+        [AllowNull()] [AllowEmptyString()] [string] $Audience,
+        # The cloud's connection values (Get-TPCloudEnvironment); the run's
+        # cloud (Get-TPRunCloud) when not given.
+        [AllowNull()] [System.Collections.IDictionary] $Cloud
     )
+    if ($null -eq $Cloud) { $Cloud = Get-TPRunCloud }
+    $login = [string]$Cloud.LoginHost
     switch -CaseSensitive ($Resource) {
         'DefenderEndpoint' {
+            $r = [string]$Cloud.DefenderEndpointResource
             return [ordered]@{ Name = 'DefenderEndpoint'; Label = 'Defender for Endpoint'
-                ResourceUri = 'https://api.securitycenter.microsoft.com'
-                Scope = 'https://api.securitycenter.microsoft.com/.default'
+                ResourceUri = $r
+                Scope = "$r/.default"
+                LoginHost = $login; ClientId = ''
                 Modes = @('AppOnly', 'ManagedIdentity') }
         }
         'AzureResourceManager' {
+            $h = [string]$Cloud.AzureResourceManagerHost
             return [ordered]@{ Name = 'AzureResourceManager'; Label = 'Azure Resource Manager'
-                ResourceUri = 'https://management.azure.com/'
-                Scope = 'https://management.azure.com/.default'
+                ResourceUri = "$h/"
+                Scope = "$h/.default"
+                LoginHost = $login; ClientId = ''
                 Modes = @('Delegated', 'AppOnly', 'ManagedIdentity') }
         }
         'PowerPlatform' {
-            $aud = if ($Audience) { $Audience } else { 'https://service.powerapps.com/' }
+            $aud = if ($Audience) { $Audience } else { [string]$Cloud.PowerPlatformAudience }
             if (-not (Get-Command Test-TPPowerPlatformAudience -ErrorAction SilentlyContinue)) { return $null }
-            if (-not (Test-TPPowerPlatformAudience -Audience $aud)) { return $null }
+            if (-not (Test-TPPowerPlatformAudience -Audience $aud -Cloud $Cloud)) { return $null }
             # The admin API's resource ends in '/', so its scope reads
             # 'https://service.powerapps.com//.default'; a Dataverse scope is
             # 'https://<host>/.default'.
             return [ordered]@{ Name = 'PowerPlatform'; Label = 'Power Platform'
                 ResourceUri = $aud
                 Scope = "$aud/.default"
+                LoginHost = $login; ClientId = [string]$Cloud.PowerPlatformClientId
                 Modes = @('Delegated') }
         }
     }
@@ -236,13 +260,21 @@ function Import-TPMsalLibrary {
 function New-TPMsalPublicClient {
     # The delegated MSAL application for one tenant (system browser redirect).
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $TenantId)
+    param(
+        [Parameter(Mandatory)] [string] $TenantId,
+        # The cloud's sign-in host (LoginHost); the worldwide one by default.
+        [ValidateSet('https://login.microsoftonline.com', 'https://login.microsoftonline.us')]
+        [string] $LoginHost = 'https://login.microsoftonline.com',
+        # '' for the default public client ($script:TPMsalPublicClientId).
+        [AllowEmptyString()] [ValidatePattern('^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')]
+        [string] $ClientId = ''
+    )
     if (-not (Import-TPMsalLibrary)) {
         throw (New-TPResourceTokenError 'the Microsoft sign-in library (Microsoft.Identity.Client) could not be loaded from Microsoft.Graph.Authentication')
     }
     $builder = 'Microsoft.Identity.Client.PublicClientApplicationBuilder' -as [type]
-    $b = $builder::Create($script:TPMsalPublicClientId)
-    $b = $b.WithAuthority("https://login.microsoftonline.com/$TenantId")
+    $b = $builder::Create($(if ($ClientId) { $ClientId } else { $script:TPMsalPublicClientId }))
+    $b = $b.WithAuthority("$LoginHost/$TenantId")
     $b = $b.WithRedirectUri('http://localhost')
     return $b.Build()
 }
@@ -254,7 +286,9 @@ function New-TPMsalConfidentialClient {
     param(
         [Parameter(Mandatory)] [string] $TenantId,
         [Parameter(Mandatory)] [string] $ClientId,
-        [Parameter(Mandatory)] [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate
+        [Parameter(Mandatory)] [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
+        [ValidateSet('https://login.microsoftonline.com', 'https://login.microsoftonline.us')]
+        [string] $LoginHost = 'https://login.microsoftonline.com'
     )
     if (-not (Import-TPMsalLibrary) -or -not ('Microsoft.Identity.Client.ConfidentialClientApplicationBuilder' -as [type])) {
         throw (New-TPResourceTokenError 'the Microsoft sign-in library (Microsoft.Identity.Client) could not be loaded from Microsoft.Graph.Authentication')
@@ -262,7 +296,7 @@ function New-TPMsalConfidentialClient {
     $builder = 'Microsoft.Identity.Client.ConfidentialClientApplicationBuilder' -as [type]
     $b = $builder::Create($ClientId)
     $b = $b.WithCertificate($Certificate)
-    $b = $b.WithAuthority("https://login.microsoftonline.com/$TenantId")
+    $b = $b.WithAuthority("$LoginHost/$TenantId")
     return $b.Build()
 }
 
@@ -321,30 +355,22 @@ function Get-TPResourceToken {
 
         [ValidateRange(1, 600)] [int] $TimeoutSeconds = 180
     )
-    $res = Get-TPTokenResource -Resource $Resource -Audience $Audience
+    # The run's cloud decides the sign-in host and the audience (-Environment,
+    # recorded by Connect-TPServices); without one, the signed-in Graph
+    # session's (Global reads as commercial, the default).
+    $cloud = Get-TPRunCloud
+    $res = Get-TPTokenResource -Resource $Resource -Audience $Audience -Cloud $cloud
     if ($null -eq $res) {
         if ($Resource -ceq 'PowerPlatform') { throw (New-TPResourceTokenError "refused: '$Audience' is not the Power Platform admin API or a Dataverse environment URL") }
         throw (New-TPResourceTokenError "refused: '$Resource' is not a resource this tool requests tokens for")
     }
-    # These resources are signed in to at login.microsoftonline.com and read
-    # from worldwide hosts. A service this tool does not read in the run's
-    # cloud (Get-TPCloudUnreadService, Lib/Get-TPCloudEnvironment.ps1: Power
-    # Platform and Defender for Endpoint outside commercial, Azure Resource
-    # Manager in GCC High and DoD) is refused here with the cloud's sentence,
-    # never sent to the worldwide sign-in. The entry point does not run those
-    # collectors at all; this is the backstop. The run's cloud decides
-    # (-Environment, recorded by Connect-TPServices); without one, the
-    # signed-in Graph session's (Global reads as commercial, the default).
-    $cloudName = Get-TPRunCloudEnvironment
-    if (-not $cloudName) {
-        $sessionCloud = Find-TPCloudEnvironmentByGraph -GraphEnvironment (Get-TPConnectedGraphEnvironment)
-        if ($null -ne $sessionCloud) { $cloudName = [string]$sessionCloud.Name }
-    }
-    if ($cloudName) {
-        $catalog = Get-TPCloudServiceCatalog
-        $unread = @(Get-TPCloudUnreadService -Environment $cloudName | Where-Object { [string]$catalog[$_.Service].TokenResource -ceq $res.Name })
-        if ($unread.Count -gt 0) { throw (New-TPResourceTokenError "refused: $($unread[0].Note)") }
-    }
+    # A service this tool does not read in the run's cloud
+    # (Get-TPCloudUnreadService, Lib/Get-TPCloudEnvironment.ps1) is refused
+    # here with the cloud's sentence. The entry point does not run those
+    # collectors at all; this is the backstop.
+    $catalog = Get-TPCloudServiceCatalog
+    $unread = @(Get-TPCloudUnreadService -Environment ([string]$cloud.Name) | Where-Object { [string]$catalog[$_.Service].TokenResource -ceq $res.Name })
+    if ($unread.Count -gt 0) { throw (New-TPResourceTokenError "refused: $($unread[0].Note)") }
     if ($null -eq $SignIn) { $SignIn = Get-TPSignInContext }
     $mode = [string](Get-TPObjectField -Item $SignIn -Key 'Mode' -Default '')
     if (-not $mode) {
@@ -398,10 +424,10 @@ function Get-TPResourceToken {
             $cert = Find-TPSigningCertificate -Thumbprint $thumb
             if ($null -eq $cert) { throw (New-TPResourceTokenError "certificate $thumb was not found in Cert:\CurrentUser\My or Cert:\LocalMachine\My") }
             if (-not $cert.HasPrivateKey) { throw (New-TPResourceTokenError "certificate $thumb has no private key in this certificate store") }
-            $key = ('{0}|{1}|{2}' -f $tenant, $client, $thumb).ToLowerInvariant()
+            $key = ('{0}|{1}|{2}|{3}' -f $res.LoginHost, $tenant, $client, $thumb).ToLowerInvariant()
             $app = $script:TPMsalConfidentialApps[$key]
             if (-not $app) {
-                $app = New-TPMsalConfidentialClient -TenantId $tenant -ClientId $client -Certificate $cert
+                $app = New-TPMsalConfidentialClient -TenantId $tenant -ClientId $client -Certificate $cert -LoginHost $res.LoginHost
                 $script:TPMsalConfidentialApps[$key] = $app
             }
             $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))
@@ -426,10 +452,10 @@ function Get-TPResourceToken {
             if ($tenant -notmatch $guid) {
                 throw (New-TPResourceTokenError "no $($res.Label) token requested: the delegated sign-in's tenant ID is not known")
             }
-            $key = $tenant.ToLowerInvariant()
+            $key = ('{0}|{1}|{2}' -f $res.LoginHost, $res.ClientId, $tenant).ToLowerInvariant()
             $app = $script:TPMsalPublicApps[$key]
             if (-not $app) {
-                $app = New-TPMsalPublicClient -TenantId $tenant
+                $app = New-TPMsalPublicClient -TenantId $tenant -LoginHost $res.LoginHost -ClientId $res.ClientId
                 $script:TPMsalPublicApps[$key] = $app
             }
             $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))

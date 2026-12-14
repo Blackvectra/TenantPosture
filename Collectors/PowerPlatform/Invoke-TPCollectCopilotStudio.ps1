@@ -13,8 +13,9 @@
 # Consumes:          'PowerPlatform' (the environment list, when that
 #                    collector ran and stored each environment's Dataverse
 #                    instance URL); otherwise the list is read here.
-# Network:           login.microsoftonline.com (token), api.bap.microsoft.com
-#                    (environment list, only when not reused), and each
+# Network:           the run's cloud's sign-in host (token) and Power Platform
+#                    admin API host (Get-TPRunCloud: api.bap.microsoft.com in
+#                    commercial; environment list, only when not reused), and each
 #                    environment's own Dataverse host (*.crm*.dynamics.com,
 #                    *.crm.dynamics.cn, *.crm.microsoftdynamics.us,
 #                    *.crm.appsplatform.us) over /api/data/v9.2/.
@@ -143,12 +144,17 @@ function Test-TPPowerPlatformAudience {
     <#
     .SYNOPSIS
         The audiences Get-TPPowerPlatformToken may request: the Power Platform
-        admin API, or one Dataverse environment's base URL (https://<host>).
+        admin API of the run's cloud (PowerPlatformAudience of Get-TPRunCloud,
+        or of -Cloud), or one Dataverse environment's base URL (https://<host>).
     #>
     [CmdletBinding()]
     [OutputType([bool])]
-    param([AllowNull()] [AllowEmptyString()] [string] $Audience)
-    if ($Audience -ceq 'https://service.powerapps.com/') { return $true }
+    param(
+        [AllowNull()] [AllowEmptyString()] [string] $Audience,
+        [AllowNull()] [System.Collections.IDictionary] $Cloud
+    )
+    if ($null -eq $Cloud) { $Cloud = Get-TPRunCloud }
+    if ($Audience -and $Audience -ceq [string]$Cloud.PowerPlatformAudience) { return $true }
     $inst = ConvertTo-TPDataverseInstance -Url $Audience
     return ($null -ne $inst -and $Audience -ceq $inst.BaseUrl)
 }
@@ -562,7 +568,7 @@ function Invoke-TPCollectCopilotStudio {
             try {
                 $bapToken = Get-TPPowerPlatformToken -TenantId $tenantId -LoginHint $account
                 $page = Invoke-TPPowerPlatformApi -Token $bapToken -Paged `
-                    -Uri 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01'
+                    -Uri "$(Get-TPBapRoot)/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01"
                 $envRows = @(@($page.Rows) | Where-Object { $_ } | ForEach-Object {
                     $iu = [string](Get-TPNestedProperty -Object $_ -Path 'properties.linkedEnvironmentMetadata.instanceUrl' -Default '')
                     if (-not $iu) { $iu = [string](Get-TPNestedProperty -Object $_ -Path 'properties.linkedEnvironmentMetadata.instanceApiUrl' -Default '') }

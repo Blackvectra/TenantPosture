@@ -25,7 +25,12 @@
 #   No device name, ID, IP address or user is kept: only counts.
 # Consumes: the run's sign-in (Get-TPSignInContext, from Get-MgContext).
 #
-# Endpoint: GET https://api.security.microsoft.com/api/machines?$top=10000&$skip=<n>
+# Endpoint: GET <host>/api/machines?$top=10000&$skip=<n>, where <host> is the
+#   run's cloud's DefenderEndpointApiHost (Get-TPRunCloud): api.security.microsoft.com
+#   in commercial, api-gcc.securitycenter.microsoft.us in GCC and
+#   api-gov.securitycenter.microsoft.us in GCC High and DoD (Learn, "Microsoft
+#   Defender for Endpoint for US Government customers", API section; the US
+#   Government hosts are not yet confirmed on a live tenant).
 #   (Learn, "List machines API": $top up to 10,000 and $skip are supported;
 #   $select is not documented, so the whole object is read and only the three
 #   counted fields are looked at; 100 calls a minute and 1,500 an hour.)
@@ -34,7 +39,8 @@
 #   not document @odata.nextLink for this list: it is not followed, and a
 #   short page that carries one is Truncated (the counts are lower bounds).
 # Token: Get-TPResourceToken -Resource DefenderEndpoint (scope
-#   https://api.securitycenter.microsoft.com/.default).
+#   https://api.securitycenter.microsoft.com/.default in commercial; the
+#   cloud's DefenderEndpointResource elsewhere).
 # Permission: the WindowsDefenderATP APPLICATION permission Machine.Read.All,
 #   granted with admin consent to the app (certificate sign-in) or to the
 #   managed identity (Onboard/Grant-TPManagedIdentityAccess.ps1). A delegated
@@ -51,7 +57,13 @@
 # MITRE ATT&CK:   T1562.001 (Impair Defenses: disable or modify tools)
 #
 
-$script:TPDefenderEndpointMachinesUri = 'https://api.security.microsoft.com/api/machines'
+# The machines list on the run's cloud's Defender for Endpoint API host.
+function Get-TPDefenderEndpointMachinesUri {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    return "$([string](Get-TPRunCloud).DefenderEndpointApiHost)/api/machines"
+}
 
 function Invoke-TPCollectDefenderEndpointDevices {
     [CmdletBinding()]
@@ -116,9 +128,10 @@ function Invoke-TPCollectDefenderEndpointDevices {
                 PlatformNotReturned    = 0
             }
             $skip = 0; $pages = 0; $state = $null; $why = $null
+            $machinesUri = Get-TPDefenderEndpointMachinesUri
             try {
                 while ($pages -lt $MaxPages) {
-                    $uri = '{0}?$top={1}&$skip={2}' -f $script:TPDefenderEndpointMachinesUri, $pageSize, $skip
+                    $uri = '{0}?$top={1}&$skip={2}' -f $machinesUri, $pageSize, $skip
                     $resp = $null
                     try {
                         $resp = Invoke-TPDefenderEndpointApi -Uri $uri -Token $token
@@ -187,12 +200,13 @@ function Invoke-TPCollectDefenderEndpointDevices {
     return $result
 }
 
-# One GET to the Defender for Endpoint machines list. Only that path on that
-# host; redirects are not followed.
+# One GET to the Defender for Endpoint machines list. Only that path on the
+# documented API hosts (commercial, GCC, GCC High and DoD); redirects are not
+# followed.
 function Invoke-TPDefenderEndpointApi {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidatePattern('^https://api\.security\.microsoft\.com/api/machines\?\$top=\d{1,5}&\$skip=\d{1,9}$')] [string] $Uri,
+        [Parameter(Mandatory)] [ValidatePattern('^https://(?:api\.security\.microsoft\.com|api-gcc\.securitycenter\.microsoft\.us|api-gov\.securitycenter\.microsoft\.us)/api/machines\?\$top=\d{1,5}&\$skip=\d{1,9}$')] [string] $Uri,
         [Parameter(Mandatory)] [string] $Token
     )
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }

@@ -118,7 +118,7 @@ function Test-TPControlDNSSPF {
         if (-not $d.SPF) {
             Add-TPFinding -ControlId $controlId @common -State 'Gap' -Severity $control.Severity `
                 -Detail "Domain '$domain' has no SPF record. Anyone can send email claiming to be from this domain." `
-                -CurrentValue 'No SPF record' -RequiredValue "v=spf1 include:spf.protection.outlook.com -all" `
+                -CurrentValue 'No SPF record' -RequiredValue "v=spf1 include:$([string](Get-TPRunCloud).SpfInclude) -all" `
                 -Remediation $control.Remediation
             continue
         }

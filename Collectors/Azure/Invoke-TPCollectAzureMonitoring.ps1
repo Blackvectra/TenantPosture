@@ -47,8 +47,11 @@
 # Consumes: AAD-IdentityGovernance (Data.BreakGlassIndicators, through
 #   Get-TPBreakGlassMatchTerms); the run's sign-in (Get-TPSignInContext).
 #
-# Endpoints (GET, https://management.azure.com only; nextLink followed only on
-# that host and the same path, up to -MaxPages pages, else Truncated):
+# Endpoints (GET, on the Azure Resource Manager host of the run's cloud only,
+# Get-TPArmHost: https://management.azure.com, or
+# https://management.usgovcloudapi.net in GCC High and DoD, not yet confirmed
+# on a live tenant; nextLink followed only on that host and the same path, up
+# to -MaxPages pages, else Truncated):
 #   /subscriptions?api-version=2022-12-01
 #     (Learn, "Subscriptions - List":
 #     https://learn.microsoft.com/rest/api/resources/subscriptions/list).
@@ -79,7 +82,8 @@
 #   into subscription, resource group and workspace, each segment matching
 #   ^[A-Za-z0-9._()-]{1,90}$) and escaped with [uri]::EscapeDataString.
 # Token: Get-TPResourceToken -Resource AzureResourceManager (scope
-#   https://management.azure.com/.default), in every sign-in mode.
+#   https://management.azure.com/.default, or the Azure Government host's),
+#   in every sign-in mode.
 # Permission: Azure RBAC, not a Graph permission. The custom role
 #   Onboard/TenantPosture-AzureMonitoringReader.json carries the six read
 #   actions these calls need and no data action; it is assigned to the
@@ -97,7 +101,15 @@
 # MITRE ATT&CK:   T1078.004 (Valid Accounts: Cloud Accounts)
 #
 
-$script:TPArmHost = 'management.azure.com'
+# The Azure Resource Manager host name of the run's cloud
+# (AzureResourceManagerHost of Get-TPRunCloud): management.azure.com, or
+# management.usgovcloudapi.net in GCC High and DoD.
+function Get-TPArmHost {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    return ([uri][string](Get-TPRunCloud).AzureResourceManagerHost).Host
+}
 $script:TPArmGuidPattern = '\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z'
 # The errors this file raises itself; their messages are recorded as written.
 $script:TPArmOwnErrors = @('the response carried no value collection', 'refused: not an Azure Resource Manager subscription URL')
@@ -251,7 +263,7 @@ function Invoke-TPCollectAzureMonitoring {
     $eligible = [System.Collections.Generic.List[object]]::new()
     if ($token) {
         try {
-            $list = Get-TPArmList -Uri "https://$($script:TPArmHost)/subscriptions?api-version=2022-12-01" -Token $token -MaxPages $MaxPages
+            $list = Get-TPArmList -Uri "https://$((Get-TPArmHost))/subscriptions?api-version=2022-12-01" -Token $token -MaxPages $MaxPages
             $tenantGuid = [guid]$tenantId
             $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             $inTenant = [System.Collections.Generic.List[string]]::new()
@@ -327,7 +339,7 @@ function Invoke-TPCollectAzureMonitoring {
     $seenWs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($sub in $eligible) {
         $row = [ordered]@{ Subscription = $sub.Label; State = $sub.State; WorkspaceList = 'NotRun'; AzureMonitorRuleList = 'NotRun' }
-        $subPath = "https://$($script:TPArmHost)/subscriptions/$([uri]::EscapeDataString($sub.Id))"
+        $subPath = "https://$((Get-TPArmHost))/subscriptions/$([uri]::EscapeDataString($sub.Id))"
         try {
             $list = Get-TPArmList -Uri "$subPath/providers/Microsoft.OperationalInsights/workspaces?api-version=2026-03-01" -Token $token -MaxPages $MaxPages
             $row.WorkspaceList = if ($list.Complete) { 'Collected' } else { 'Truncated' }
@@ -401,7 +413,7 @@ function Invoke-TPCollectAzureMonitoring {
     $onboarded = [System.Collections.Generic.List[object]]::new()
     foreach ($w in $workspaces) {
         $w['Base'] = 'https://{0}/subscriptions/{1}/resourceGroups/{2}/providers/Microsoft.OperationalInsights/workspaces/{3}/providers/Microsoft.SecurityInsights' -f `
-            $script:TPArmHost, [uri]::EscapeDataString($w.SubId), [uri]::EscapeDataString($w.Rg), [uri]::EscapeDataString($w.Ws)
+            (Get-TPArmHost), [uri]::EscapeDataString($w.SubId), [uri]::EscapeDataString($w.Rg), [uri]::EscapeDataString($w.Ws)
         # The row is a flat local: these entries are this collector's own state.
         $wr = [ordered]@{ Workspace = $w.Label; Subscription = $w.SubLabel; Sentinel = 'Unknown'; AlertRuleList = 'NotRun'; DataConnectorList = 'NotRun' }
         $w['Row'] = $wr
@@ -509,7 +521,7 @@ function Test-TPArmRequestUri {
     if ([string]::IsNullOrEmpty($Uri) -or $Uri -match '[\s\x00-\x1f]') { return $false }
     $u = $null
     if (-not [uri]::TryCreate($Uri, [System.UriKind]::Absolute, [ref]$u)) { return $false }
-    if ($u.Scheme -cne 'https' -or -not [string]::Equals($u.Host, $script:TPArmHost, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    if ($u.Scheme -cne 'https' -or -not [string]::Equals($u.Host, (Get-TPArmHost), [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
     if (-not $u.IsDefaultPort -or $u.UserInfo -or $u.Fragment) { return $false }
     if ($u.AbsolutePath -notmatch '\A/subscriptions(/[A-Za-z0-9._()~%-]+)*\z') { return $false }
     return ($u.Query -match '[?&]api-version=\d{4}-\d{2}-\d{2}(-preview)?(&|\z)')

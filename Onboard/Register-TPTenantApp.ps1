@@ -90,7 +90,14 @@ function Register-TPTenantApp {
             if ($_ -match '\.\.[\\/]') { throw 'Path traversal not allowed in ClientsFile.' }
             return $true
         })]
-        [string] $ClientsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'clients.json')
+        [string] $ClientsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'clients.json'),
+
+        # The Microsoft Entra sign-in host of the tenant's cloud (LoginHost of
+        # Get-TPCloudEnvironment), for the tenant lookup and the admin-consent
+        # URL: login.microsoftonline.us for GCC High and DoD.
+        [Parameter()]
+        [ValidateSet('https://login.microsoftonline.com', 'https://login.microsoftonline.us')]
+        [string] $LoginHost = 'https://login.microsoftonline.com'
     )
 
     Set-StrictMode -Version Latest
@@ -167,7 +174,7 @@ function Register-TPTenantApp {
     # OpenID Configuration endpoint (anonymous, read-only) and fail loudly
     # on mismatch before any tenant write.
     try {
-        $oidcUrl = "https://login.microsoftonline.com/$([uri]::EscapeDataString($TenantDomain))/.well-known/openid-configuration"
+        $oidcUrl = "$LoginHost/$([uri]::EscapeDataString($TenantDomain))/.well-known/openid-configuration"
         $oidcResp = Invoke-RestMethod -Uri $oidcUrl -Method GET -TimeoutSec 15 -ErrorAction Stop
         $expectedTenantId = $null
         if ($oidcResp.issuer -match '/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/') {
@@ -181,7 +188,7 @@ function Register-TPTenantApp {
         }
         Write-Host "  [+] Tenant binding verified: $TenantDomain -> $expectedTenantId matches connected context" -ForegroundColor Green
     } catch [System.Net.WebException], [System.Net.Http.HttpRequestException] {
-        throw "Cannot verify tenant binding (network failure reaching login.microsoftonline.com for '$TenantDomain'): $($_.Exception.Message). Refusing to onboard without a verified tenant match."
+        throw "Cannot verify tenant binding (network failure reaching $LoginHost for '$TenantDomain'): $($_.Exception.Message). Refusing to onboard without a verified tenant match."
     }
 
     Write-Host ''
@@ -380,7 +387,7 @@ function Register-TPTenantApp {
     Write-Host "  [+] Service principal object id: $($sp.Id)" -ForegroundColor Green
 
     # ── Consent ──────────────────────────────────────────────────────────────
-    $consentUrl = "https://login.microsoftonline.com/$TenantDomain/adminconsent?client_id=$($app.AppId)"
+    $consentUrl = "$LoginHost/$TenantDomain/adminconsent?client_id=$($app.AppId)"
     if ($GrantConsent) {
         Write-Host '  [*] Granting admin consent (app-role assignments)...' -ForegroundColor Cyan
         $granted = 0
@@ -447,7 +454,8 @@ function Register-TPTenantApp {
     # tenant this function is already connected to; blank if it cannot be read.
     $initialDomain = ''
     try {
-        $org = Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization?$select=verifiedDomains' -OutputType HashTable -ErrorAction Stop
+        # Resolve-TPGraphUri moves the request to the signed-in cloud's Graph host.
+        $org = Invoke-MgGraphRequest -Method GET -Uri (Resolve-TPGraphUri -Uri 'https://graph.microsoft.com/v1.0/organization?$select=verifiedDomains') -OutputType HashTable -ErrorAction Stop
         $vd  = @(Get-TPNestedProperty -Object (@(Get-TPObjectField -Item $org -Key 'value' -Default @())[0]) -Path 'verifiedDomains' -Default @())
         $initialDomain = [string](@($vd | Where-Object { (Get-TPObjectField -Item $_ -Key 'isInitial' -Default $false) -eq $true } |
             ForEach-Object { Get-TPObjectField -Item $_ -Key 'name' -Default '' }) | Select-Object -First 1)

@@ -110,12 +110,13 @@ param(
     # The Microsoft cloud the tenant lives in. Every sign-in (Graph, Exchange
     # Online, Security & Compliance, Teams, the SharePoint shell) and every
     # Graph request uses that cloud's endpoints (Lib/Get-TPCloudEnvironment.ps1);
-    # commercial and GCC use the worldwide ones. A service this tool reads only
-    # from worldwide endpoints that the cloud does not use (Get-TPCloudUnreadService:
-    # Power Platform and Defender for Endpoint outside commercial; Azure Resource
-    # Manager, and Teams with a certificate sign-in, in GCC High and DoD) is not
-    # read, and its controls say "Not available in this Microsoft cloud". The
-    # results file records the cloud.
+    # commercial and GCC use the worldwide ones. Power Platform, Defender for
+    # Endpoint and Azure Resource Manager are read from the cloud's own hosts
+    # (not yet confirmed on a live GCC, GCC High or DoD tenant). A service the
+    # tool cannot read in the cloud (Get-TPCloudUnreadService: Teams with a
+    # certificate sign-in, in GCC High and DoD) is not read, and its controls
+    # say "Not available in this Microsoft cloud". The results file records
+    # the cloud.
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial',
 

@@ -23,8 +23,7 @@
 #
 # Exit codes: the scan's own (Invoke-TPDistributionListScan), 1 for a sign-in, module or
 # prerequisite failure or a tenant that cannot be confirmed, 4 for a bad profile, an
-# unreadable -ClientsFile, an output folder that cannot hold owner-only files or an
-# -Environment whose Exchange Online this scan does not sign in to (GCC High, DoD).
+# unreadable -ClientsFile or an output folder that cannot hold owner-only files.
 
 [CmdletBinding()]
 param(
@@ -62,9 +61,8 @@ param(
 
     # The Microsoft cloud the tenant lives in, as for an assessment (the names are
     # Get-TPCloudEnvironmentName's; TP.CloudEnvironment.Tests.ps1 fails if this copy
-    # differs). This scan signs in to the worldwide Exchange Online only, which is
-    # commercial's and GCC's; GCC High and DoD are refused before any sign-in (exit 4)
-    # rather than sent to the worldwide cloud.
+    # differs). Exchange Online is signed in to in that cloud
+    # (-ExchangeEnvironmentName O365USGovGCCHigh or O365USGovDoD for GCC High and DoD).
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial',
 
@@ -129,14 +127,8 @@ if ($entryImport.ExitCode -ne 0) {
     Write-Host "  [!] $($entryImport.Message)" -ForegroundColor Red
     exit $entryImport.ExitCode
 }
-# The Exchange sign-in below (Connect-TPExchangeOnly) has no cloud parameter: it signs
-# in to the worldwide Exchange Online. A cloud whose Exchange is elsewhere is refused
-# here, before any sign-in, never scanned in the wrong cloud.
+# The Exchange sign-in below (Connect-TPExchangeOnly) goes to the tenant's cloud.
 $cloud = Get-TPCloudEnvironment -Name $Environment
-if ([string]$cloud.ExchangeEnvironmentName -ne 'O365Default') {
-    Write-Host "  [!] The distribution-list scan signs in to the worldwide Exchange Online only, and -Environment $($cloud.Name) is $($cloud.Label), whose Exchange Online is not the worldwide one. Nothing was run. Run the full assessment (Invoke-TPAssessment.ps1 -Environment $($cloud.Name)) for that tenant's Exchange settings." -ForegroundColor Red
-    exit 4
-}
 # The worksheet names members and settings; a folder that cannot hold owner-only files
 # (an exFAT or FAT32 drive, some shares) is refused before any sign-in.
 try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
@@ -190,7 +182,7 @@ if (-not $TenantDomain) {
     Write-Host "      Check the domain, or add the client to Config\clients.json (TenantId and DelegatedOrg)." -ForegroundColor Red
     exit 1
 }
-$dlParams = @{ OutputPath = $OutputPath; MaxMembersPerList = $MaxMembersPerList; MaxLists = $MaxLists }
+$dlParams = @{ OutputPath = $OutputPath; MaxMembersPerList = $MaxMembersPerList; MaxLists = $MaxLists; ExchangeEnvironmentName = [string]$cloud.ExchangeEnvironmentName }
 if ($TenantDomain) { $dlParams['TenantDomain'] = $TenantDomain }
 if ($dlAppOnly) {
     $dlParams['AppId'] = $AppId; $dlParams['TenantId'] = $TenantId; $dlParams['CertificateThumbprint'] = $CertificateThumbprint

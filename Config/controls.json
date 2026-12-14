@@ -393,7 +393,7 @@
       "Automated": true,
       "CollectorDependency": "DNS-EmailRecords",
       "EvaluatorFunction": "Test-TPControlDNSSPF",
-      "Remediation": "Publish: v=spf1 include:spf.protection.outlook.com -all. Add include: for all third-party senders before the -all qualifier.",
+      "Remediation": "Publish: v=spf1 include:spf.protection.outlook.com -all (GCC High and DoD: include:spf.protection.office365.us). Add include: for all third-party senders before the -all qualifier.",
       "References": {
         "CISControls": [
           "9.5"

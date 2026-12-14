@@ -11,7 +11,11 @@
 # Sets raw data key: 'PowerPlatform'
 # Each environment row carries InstanceUrl (its Dataverse URL, empty without
 # Dataverse), which the Copilot Studio collector reuses.
-# Network: login.microsoftonline.com (token), api.bap.microsoft.com (admin API)
+# Network: the run's cloud's sign-in host (token) and Power Platform admin API
+# host (Get-TPRunCloud, Lib/Get-TPCloudEnvironment.ps1): login.microsoftonline.com
+# and api.bap.microsoft.com in commercial; gov.api.bap.microsoft.us (GCC),
+# high.api.bap.microsoft.us (GCC High) and api.bap.appsplatform.us (DoD), the
+# hosts of Microsoft's own admin module, not yet confirmed on a live tenant.
 #
 # HOW IT READS POWER PLATFORM — IN PROCESS, NO CHILD PROCESS:
 #   Microsoft.PowerApps.Administration.PowerShell is .NET Framework / Windows
@@ -29,7 +33,9 @@
 #     - Token: public client 1950a258-227b-4e31-a9cf-717495945fc2, the
 #       Microsoft first-party client the official admin module signs in with,
 #       authority pinned to the Graph tenant, audience
-#       https://service.powerapps.com/. The token is held in memory only.
+#       https://service.powerapps.com/ (the cloud's PowerPlatformClientId and
+#       PowerPlatformAudience in GCC, GCC High and DoD). The token is held in
+#       memory only.
 #       The sign-in itself is the shared delegated flow in
 #       Get-TPResourceToken (Lib/Get-TPResourceToken.ps1).
 #     - Environments:    GET  .../Microsoft.BusinessAppPlatform/scopes/admin/environments   (documented)
@@ -58,7 +64,28 @@
 # MITRE ATT&CK:   T1567 (Exfiltration over Web Service)
 #
 
-$script:TPBapRoot               = 'https://api.bap.microsoft.com/providers'
+# The Power Platform admin API of the run's cloud, https://<host>/providers.
+function Get-TPBapRoot {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    return "$([string](Get-TPRunCloud).PowerPlatformApiHost)/providers"
+}
+
+# True for an admin API request or next-page link on the run's cloud's
+# Power Platform admin API host: https, that host exactly, the default port,
+# no user information. Anything else is never sent the token.
+function Test-TPPowerPlatformApiUri {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Uri)
+    if ([string]::IsNullOrWhiteSpace($Uri)) { return $false }
+    $u = $null
+    if (-not [uri]::TryCreate($Uri, [System.UriKind]::Absolute, [ref]$u)) { return $false }
+    if ($u.Scheme -cne 'https' -or -not $u.IsDefaultPort -or $u.UserInfo) { return $false }
+    $expected = ([uri][string](Get-TPRunCloud).PowerPlatformApiHost).Host
+    return [string]::Equals([string]$u.Host, $expected, [System.StringComparison]::OrdinalIgnoreCase)
+}
 
 function Invoke-TPCollectPowerPlatform {
     [CmdletBinding()] param()
@@ -130,7 +157,7 @@ function Invoke-TPCollectPowerPlatform {
         # Environments (documented)
         try {
             $page = Invoke-TPPowerPlatformApi -Token $token -Paged `
-                -Uri "$script:TPBapRoot/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01"
+                -Uri "$(Get-TPBapRoot)/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01"
             $result.Data.Environments = @(@($page.Rows) | Where-Object { $_ } | ForEach-Object {
                 [ordered]@{
                     Id          = [string](Get-TPObjectField -Item $_ -Key 'name' -Default '')
@@ -165,7 +192,7 @@ function Invoke-TPCollectPowerPlatform {
 
         # DLP policies
         try {
-            $page = Invoke-TPPowerPlatformApi -Token $token -Paged -Uri "$script:TPBapRoot/PowerPlatform.Governance/v2/policies"
+            $page = Invoke-TPPowerPlatformApi -Token $token -Paged -Uri "$(Get-TPBapRoot)/PowerPlatform.Governance/v2/policies"
             $result.Data.DLPPolicies = @(@($page.Rows) | Where-Object { $_ } | ForEach-Object {
                 $cg = @(Get-TPObjectField -Item $_ -Key 'connectorGroups' -Default @())
                 # The environments a scoped policy lists (OnlyEnvironments and
@@ -230,7 +257,7 @@ function Invoke-TPCollectPowerPlatform {
 
         # Tenant isolation
         try {
-            $iso = Invoke-TPPowerPlatformApi -Token $token -Uri "$script:TPBapRoot/PowerPlatform.Governance/v1/tenants/$tenantId/tenantIsolationPolicy"
+            $iso = Invoke-TPPowerPlatformApi -Token $token -Uri "$(Get-TPBapRoot)/PowerPlatform.Governance/v1/tenants/$tenantId/tenantIsolationPolicy"
             # The allowed-tenant rules as returned; $null when the policy did
             # not return allowedTenants, which is "not read", never "no
             # rules" (PPL-1.1 then cannot rule out an allow-all rule).
@@ -254,7 +281,7 @@ function Invoke-TPCollectPowerPlatform {
         # Tenant settings (documented POST list action, no body)
         try {
             $ts = Invoke-TPPowerPlatformApi -Token $token -Method POST `
-                -Uri "$script:TPBapRoot/Microsoft.BusinessAppPlatform/listtenantsettings?api-version=2020-10-01"
+                -Uri "$(Get-TPBapRoot)/Microsoft.BusinessAppPlatform/listtenantsettings?api-version=2020-10-01"
             # Property casing differs between Microsoft's own example and
             # its definitions table (…NonAdminUsers vs …NonAdminusers); read
             # both. Also accept the powerPlatform.governance location older
@@ -334,8 +361,10 @@ function Get-TPPowerPlatformToken {
         # The Power Platform admin API (default), or one Dataverse
         # environment's base URL, https://<host> on a Dataverse host
         # (Test-TPPowerPlatformAudience). Anything else is refused.
-        [string] $Audience = 'https://service.powerapps.com/'
+        # Empty for the admin API audience of the run's cloud.
+        [string] $Audience = ''
     )
+    if (-not $Audience) { $Audience = [string](Get-TPRunCloud).PowerPlatformAudience }
     if (-not (Test-TPPowerPlatformAudience -Audience $Audience)) {
         throw "refused: '$Audience' is not the Power Platform admin API or a Dataverse environment URL"
     }
@@ -352,11 +381,14 @@ function Get-TPPowerPlatformToken {
 function Invoke-TPPowerPlatformApi {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidatePattern('^https://api\.bap\.microsoft\.com/')] [string] $Uri,
+        [Parameter(Mandatory)] [string] $Uri,
         [Parameter(Mandatory)] [string] $Token,
         [ValidateSet('GET', 'POST')] [string] $Method = 'GET',
         [switch] $Paged
     )
+    if (-not (Test-TPPowerPlatformApiUri -Uri $Uri)) {
+        throw "refused: '$Uri' is not on the Power Platform admin API host of this run's cloud"
+    }
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }
     if (-not $Paged) {
         return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop
@@ -370,7 +402,7 @@ function Invoke-TPPowerPlatformApi {
         # would split '@odata.nextLink' and silently stop after page one.
         $link = [string](Get-TPObjectField -Item $resp -Key 'nextLink' -Default '')
         if (-not $link) { $link = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '') }
-        $next = if ($link -match '^https://api\.bap\.microsoft\.com/') { $link } else { $null }
+        $next = if (Test-TPPowerPlatformApiUri -Uri $link) { $link } else { $null }
         $pages++
     }
     # A next page still to read means the cap cut the list short.

@@ -34,6 +34,17 @@ Describe 'Network egress surface' {
             'login.microsoftonline.us'                   # auth, GCC High and DoD
             'ps.compliance.protection.office365.us'      # Security & Compliance PowerShell, GCC High
             'l5.ps.compliance.protection.office365.us'   # Security & Compliance PowerShell, DoD
+            # The non-Graph services of the US Government clouds (Lib/Get-TPCloudEnvironment.ps1, "THE NON-GRAPH HOSTS OF EACH CLOUD").
+            # Shipped as documented, not yet confirmed on a live tenant (docs/TP-LIVE-VALIDATION.md).
+            'api-gcc.securitycenter.microsoft.us'        # Defender for Endpoint API and token audience, GCC (Learn, "Microsoft Defender for Endpoint for US Government customers")
+            'api-gov.securitycenter.microsoft.us'        # Defender for Endpoint API and token audience, GCC High and DoD (same page)
+            'management.usgovcloudapi.net'               # Azure Resource Manager, Azure Government (Learn, "Compare Azure Government and global Azure")
+            'gov.api.bap.microsoft.us'                   # Power Platform admin API, GCC (Microsoft.PowerApps.Administration.PowerShell endpoint table)
+            'high.api.bap.microsoft.us'                  # Power Platform admin API, GCC High (same table)
+            'api.bap.appsplatform.us'                    # Power Platform admin API, DoD (same table)
+            'gov.service.powerapps.us'                   # Power Platform token audience, GCC (same table; no request is sent to it)
+            'high.service.powerapps.us'                  # Power Platform token audience, GCC High (same table; no request is sent to it)
+            'service.apps.appsplatform.us'               # Power Platform token audience, DoD (same table; no request is sent to it)
             'login.microsoftonline.com'   # auth
             'outlook.office365.com'        # Exchange Online
             'api.bap.microsoft.com'        # Power Platform admin API
