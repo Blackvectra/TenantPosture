@@ -320,6 +320,21 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
             $ex[0].Message | Should -BeExactly $raw.Data.SectionErrors.RoleAssignments
         }
 
+        It 'every other failed Intune Graph read registers the status and code, never the response body' {
+            $body = 'Response status code does not indicate success: 403 (Forbidden). {"error":{"code":"Forbidden","message":"stand-in detail"}}'
+            Set-Graph @{
+                '*/deviceManagement/deviceCompliancePolicies*'    = "throw:$body"
+                '*/deviceManagement/deviceManagementPartners*'    = "throw:$body"
+                '*/deviceManagement/managedDevices*'              = "throw:$body"
+                '*/deviceManagement/deviceEnrollmentConfigurations*' = "throw:$body"
+            }
+            $null = Invoke-TPCollectIntuneDeviceCompliance
+            $ex = @(Get-TPExceptions | Where-Object { $_.Source -like 'Intune-DeviceCompliance-*' })
+            $ex.Count | Should -BeGreaterThan 0
+            foreach ($e in $ex) { $e.Message | Should -Not -Match 'stand-in detail' -Because $e.Source }
+            @($ex | Where-Object { $_.Source -eq 'Intune-DeviceCompliance-Policies' })[0].Message | Should -BeExactly 'Compliance policies were not read: HTTP 403 (Forbidden).'
+        }
+
         It 'a failed read is not assessed, never a Gap' {
             Set-Graph @{ '*/beta/deviceManagement/operationApprovalPolicies*' = 'throw:Forbidden (403)' }
             $null = Invoke-TPCollectIntuneDeviceCompliance
@@ -368,7 +383,8 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
                 $null = Invoke-TPCollectM365Copilot
                 $raw = Get-TPRawData -Key 'M365Copilot'
                 $raw.Data.SectionStatus.AutoLabelPolicies | Should -Be 'Failed'
-                $raw.Data.SectionErrors.AutoLabelPolicies | Should -Match 'AutoLabelPolicy query failed'
+                $raw.Data.SectionErrors.AutoLabelPolicies | Should -BeExactly 'AutoLabelPolicy query failed: RuntimeException'
+                $raw.Data.SectionErrors.AutoLabelPolicies | Should -Not -Match 'stand-in'
                 @(Get-TPExceptions | Where-Object { $_.Source -eq 'M365Copilot-AutoLabel' }).Count | Should -Be 1
             } finally {
                 & $script:Mod { Remove-Item -LiteralPath 'function:Get-AutoSensitivityLabelPolicy' -ErrorAction SilentlyContinue }

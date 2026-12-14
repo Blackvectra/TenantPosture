@@ -52,7 +52,7 @@ Describe 'Copilot licensing reads (D1)' {
             Clear-TPState
             Mock -ModuleName TenantPosture Invoke-TPGraphRequest -MockWith {
                 if ($Uri -like '*subscribedSkus*') {
-                    if ($script:ScenarioSkus -eq 'throw') { throw 'Forbidden (403): Organization.Read.All not consented' }
+                    if ($script:ScenarioSkus -eq 'throw') { throw 'Response status code does not indicate success: 403 (Forbidden). {"error":{"code":"Authorization_RequestDenied","message":"stand-in detail"}}' }
                     return [pscustomobject]@{ value = @($script:ScenarioSkus) }
                 }
                 if ($Uri -like '*/users*') {
@@ -101,7 +101,8 @@ Describe 'Copilot licensing reads (D1)' {
         It 'records the failure, keeps no default zero, and reports the coverage as incomplete' {
             $r = Run-Collector
             $r.Data.SectionStatus.Licensing | Should -Be 'Failed'
-            $r.Data.SectionErrors['Licensing'] | Should -Match 'subscribedSkus query failed: Forbidden'
+            # The status and Graph error code only, never the response message (Format-TPGraphError).
+            $r.Data.SectionErrors['Licensing'] | Should -BeExactly 'subscribedSkus query failed: HTTP 403 (Authorization_RequestDenied)'
             $r.Data.SectionStatus.Users | Should -Be 'Collected'
             $r.Success | Should -BeTrue -Because 'the user read produced usable evidence'
             (Get-TPCoverage)['M365Copilot'].Status | Should -Be 'Partial'
