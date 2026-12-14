@@ -564,7 +564,7 @@ Intune > Devices > Compliance > iOS/Android policy > System security > Require p
 **License required:** M365 Business Premium or Intune Plan 1
 
 **Description:**
-Intune Multi Admin Approval requires a second administrator to approve device wipe-class actions (deviceAction, deviceWipe, deviceRetire, deviceDelete or deviceErase policies) and scripts (beta deviceManagement/operationApprovalPolicies). No approval policy is a Gap; policies that miss either class are Partial. Intune role assignments are listed as evidence and not judged.
+Intune Multi Admin Approval requires a second administrator to approve device wipe (a deviceWipe policy; deviceRetire and deviceDelete policies protect only those actions) and scripts (beta deviceManagement/operationApprovalPolicies). No approval policy is a Gap; policies that miss wipe or scripts are Partial. Intune role assignments are listed as evidence and not judged.
 
 **Business risk:**
 Without a second approval, one compromised Intune administrator account can wipe every managed device or push a script that runs on every device, the pattern of destructive attacks that abused endpoint management consoles.

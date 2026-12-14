@@ -417,7 +417,10 @@ function Test-TPControlFederatedDomainsReviewed {
     foreach ($d in $fed) {
         $name = [string](Get-TPObjectField -Item $d -Key 'Id' -Default '')
         $row = $rows | Where-Object { $_ -and [string](Get-TPObjectField -Item $_ -Key 'Domain' -Default '') -eq $name } | Select-Object -First 1
-        if (-not $row -or -not (Get-TPObjectField -Item $row -Key 'Read' -Default $null)) {
+        # Read is a boolean the collector sets; anything but $true (absent, a
+        # string from an edited file) is not read.
+        $rowRead = if ($row) { Get-TPObjectField -Item $row -Key 'Read' -Default $null } else { $null }
+        if (-not ($rowRead -is [bool] -and $rowRead)) {
             $lines.Add("$name (federation configuration not read)")
             $affected.Add([ordered]@{ Domain = $name; Issuer = $null; MfaBehavior = $null; SigningCertificateNotAfter = $null; Note = 'not read' })
             continue

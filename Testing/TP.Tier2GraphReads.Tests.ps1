@@ -277,6 +277,22 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
             $f.Detail | Should -Match 'Help desk'
         }
 
+        # Learn, "operationApprovalPolicyType enum type": a deviceRetire or
+        # deviceDelete policy protects only that action, so it never counts as
+        # protecting a wipe (was: credited as wipe-class coverage).
+        It 'retire and delete policies with scripts are Partial, never Satisfied; wipe is named as missing' {
+            Set-Graph @{ '*/beta/deviceManagement/operationApprovalPolicies*' = @{ value = @(
+                @{ id = 'p1'; displayName = 'Retire needs approval'; policyType = 'deviceRetire'; policyPlatform = 'notApplicable'; approverGroupIds = @('g1') }
+                @{ id = 'p2'; displayName = 'Delete needs approval'; policyType = 'deviceDelete'; policyPlatform = 'notApplicable'; approverGroupIds = @('g1') }
+                @{ id = 'p3'; displayName = 'Scripts need approval'; policyType = 'script'; policyPlatform = 'windows10AndLater'; approverGroupIds = @('g1') }
+            ) } }
+            $null = Invoke-TPCollectIntuneDeviceCompliance
+            $f = Get-Finding 'Test-TPControlIntuneMultiAdminApproval' 'INT-4.5'
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'does not cover device wipe'
+            $f.Detail | Should -Match 'deviceDelete and deviceRetire polic\(ies\) protect only that action'
+        }
+
         It 'a failed read is not assessed, never a Gap' {
             Set-Graph @{ '*/beta/deviceManagement/operationApprovalPolicies*' = 'throw:Forbidden (403)' }
             $null = Invoke-TPCollectIntuneDeviceCompliance
@@ -302,6 +318,16 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
                 id = 'microsoft.copilot.allowwebsearch'; value = $null; policyId = $null } }
             $null = Invoke-TPCollectM365Copilot
             (Get-Finding 'Test-TPControlCopilotWebSearchSetting' 'PPL-3.6').Detail | Should -Match 'not set \(no tenant-level policy\)'
+        }
+
+        It 'a failed delegated read is Failed, with the error, and registers an exception (was: no exception)' {
+            Set-Graph -Mode Delegated @{ '*/copilot/admin/policySettings/microsoft.copilot.allowwebsearch' = 'throw:Forbidden (403)' }
+            $null = Invoke-TPCollectM365Copilot
+            $raw = Get-TPRawData -Key 'M365Copilot'
+            $raw.Data.SectionStatus.WebSearchSetting | Should -Be 'Failed'
+            $raw.Data.SectionErrors.WebSearchSetting | Should -Match 'Forbidden'
+            @(Get-TPExceptions | Where-Object { $_.Source -eq 'M365Copilot-WebSearch' }).Count | Should -Be 1
+            (Get-Finding 'Test-TPControlCopilotWebSearchSetting' 'PPL-3.6').State | Should -Be 'NotApplicable'
         }
 
         It 'an app-only run never calls the API and names the reason' {
