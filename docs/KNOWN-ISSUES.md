@@ -215,6 +215,13 @@ These fixes passed their tests but have not been seen working against a real ten
   Teams for an app-only run in GCC High and DoD. Confirm on the first run against each cloud that
   every sign-in completes and every request reaches that cloud's host
   (`docs/TP-LIVE-VALIDATION.md`).
+- **A wrong cloud between GCC and commercial, or between DoD and GCC High, is not caught.**
+  Before signing in, a `-TenantDomain` run compares the tenant's `tenant_region_scope` with
+  `-Environment`, which catches an Azure Government tenant (GCC High or DoD) run as commercial or
+  GCC and the reverse. Microsoft documents no signal that separates GCC from commercial or DoD
+  from GCC High, so `-Environment gcc` on a commercial tenant (or `dod` on a GCC High tenant) is
+  not refused; the record written at onboarding (`clients.json` `Environment`) is what keeps a
+  client's later runs in its cloud.
 
 ## Known, not yet examined
 

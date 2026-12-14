@@ -287,6 +287,8 @@
         'Get-TPExoConnectHint',
         'Get-TPCloudFileHint',
         'Get-TPCloudEnvironment',
+        'Resolve-TPClientEnvironment',
+        'Test-TPTenantCloudMatch',
         'Get-TPCloudUnreadService',
         'Get-TPMsalConflictHint',
         'Get-TPGapSummary',

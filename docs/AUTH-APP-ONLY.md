@@ -32,7 +32,7 @@ App-only mode is used when `-AppId`, `-TenantId` and `-CertificateThumbprint` ar
 
 `Invoke-TPAssessment.ps1 -RegisterApp -TenantDomain contoso.com` still works for one release: it warns that the switch is deprecated and forwards to this script.
 
-It signs in to the Microsoft Graph of the tenant's cloud: pass `-Environment gcchigh` or `-Environment dod` for a US Government tenant, whose admin consent then opens on `login.microsoftonline.us`. Onboarding in those two clouds follows Microsoft's documented endpoints and has not yet been run against a live tenant; in particular, whether the WindowsDefenderATP service principal is found there by the same owner tenant is unconfirmed (`docs/TP-LIVE-VALIDATION.md`).
+It signs in to the Microsoft Graph of the tenant's cloud: pass `-Environment gcchigh` or `-Environment dod` for a US Government tenant, whose admin consent then opens on `login.microsoftonline.us`. It refuses, before creating anything, a Graph session signed in to another cloud than `-Environment`, and it records the cloud as the client's `Environment` in `clients.json`, so later `-TenantDomain` runs sign in there without `-Environment` (a typed one that differs is refused). Onboarding in those two clouds follows Microsoft's documented endpoints and has not yet been run against a live tenant; in particular, whether the WindowsDefenderATP service principal is found there by the same owner tenant is unconfirmed (`docs/TP-LIVE-VALIDATION.md`).
 
 Run it on Windows (it uses `New-SelfSignedCertificate` and the `Cert:\` provider; `-WhatIf` previews it anywhere) with an account that can create app registrations. You sign in interactively with write scopes for this one operation. It then:
 

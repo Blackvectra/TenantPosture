@@ -104,20 +104,33 @@ if (-not $OrganizationDomain) {
     }
 }
 
-# ── Which cloud ──────────────────────────────────────────────────────────────
-if (-not $Environment) {
-    if (Get-Command Get-AutomationVariable -ErrorAction SilentlyContinue) {
-        $Environment = [string](Get-AutomationVariable -Name 'TPEnvironment' -ErrorAction SilentlyContinue)
-    }
-    if (-not $Environment) { $Environment = 'commercial' }
-}
-
 # ── The assessment, from the imported module package ────────────────────────
 $mod = Get-Module -ListAvailable -Name TenantPosture | Sort-Object Version -Descending | Select-Object -First 1
 if (-not $mod) { throw 'The TenantPosture module package is not imported into this runbook''s runtime environment.' }
-# The cloud's values come from the module (Get-TPCloudEnvironment, the one
-# definition); an Automation variable that names no cloud stops the run here.
 Import-Module -Name $mod.Path -ErrorAction Stop
+
+# ── Which cloud ──────────────────────────────────────────────────────────────
+# -Environment, else the Automation variable TPEnvironment, else commercial. The
+# variable is checked against the module's cloud names (Get-TPCloudEnvironment, the
+# one definition) before it is used, so a misspelled value stops the run with the
+# names it may take, never with a bare validation error.
+if (-not $Environment) {
+    $fromVariable = ''
+    if (Get-Command Get-AutomationVariable -ErrorAction SilentlyContinue) {
+        $fromVariable = [string](Get-AutomationVariable -Name 'TPEnvironment' -ErrorAction SilentlyContinue)
+    }
+    if ($fromVariable) {
+        try { $null = Get-TPCloudEnvironment -Name $fromVariable -ErrorAction Stop }
+        catch {
+            # The value is shown only when it is a plain word (the module's one rule for it).
+            $shown = & (Get-Module -Name TenantPosture) { param($v) Format-TPCloudValueForMessage -Value $v } $fromVariable
+            throw "The Automation variable TPEnvironment is $shown, which is not a cloud name. Set it to commercial, gcc, gcchigh or dod, or pass -Environment. Nothing was run."
+        }
+        $Environment = $fromVariable.ToLowerInvariant()
+    } else {
+        $Environment = 'commercial'
+    }
+}
 $cloud = Get-TPCloudEnvironment -Name $Environment
 $entry = Join-Path $mod.ModuleBase 'Invoke-TPAssessment.ps1'
 if (-not (Test-Path -LiteralPath $entry)) { throw "Invoke-TPAssessment.ps1 is missing from the module package at $($mod.ModuleBase)." }

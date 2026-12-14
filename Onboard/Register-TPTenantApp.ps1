@@ -31,7 +31,7 @@
 #      operator to be Global Administrator or Privileged Role Administrator) OR
 #      emits the admin-consent URL to hand to a Global Admin (the default —
 #      works regardless of the operator's role).
-#   6. Records ClientId / TenantId / CertThumbprint in Config/clients.json so
+#   6. Records ClientId / TenantId / CertThumbprint (and Environment, the cloud) in Config/clients.json so
 #      future scans run app-only automatically.
 #
 # PREREQUISITE: an interactive Graph connection with WRITE scopes — this is a
@@ -165,6 +165,14 @@ function Register-TPTenantApp {
     $needWrite  = 'Application.ReadWrite.All'
     if ($haveScopes -notcontains $needWrite) {
         Write-Warning "Current Graph context is missing '$needWrite'. App creation will likely fail with Authorization_RequestDenied. Reconnect with the write scopes listed in this function's header."
+    }
+    # The session's cloud must be -Environment's: the organization read, the
+    # consent URL and the clients.json record all follow -Environment, so a
+    # session in another cloud is refused before any write. A context that
+    # does not say its cloud is not judged.
+    $ctxCloud = [string](Get-TPObjectField -Item $ctx -Key 'Environment' -Default '')
+    if ($ctxCloud -and $ctxCloud -ne [string]$cloud.GraphEnvironment) {
+        throw "The Microsoft Graph session is signed in to the $ctxCloud cloud, but -Environment is $($cloud.Name), whose Graph environment is $($cloud.GraphEnvironment). Nothing was created. Reconnect with Connect-MgGraph -Environment $($cloud.GraphEnvironment), or pass the -Environment that matches the session."
     }
 
     # ── Tenant context binding (ATT&CK T1078.003 / T1098 hardening) ──────────
@@ -468,7 +476,8 @@ function Register-TPTenantApp {
         Write-Warning "Could not read the tenant's .onmicrosoft.com domain; set DelegatedOrg for $TenantDomain in clients.json before a batch run. $($_.Exception.Message)"
     }
     Update-TPClientRecord -ClientsFile $ClientsFile -TenantDomain $TenantDomain `
-        -ClientId $app.AppId -TenantId $tenantId -CertThumbprint $cert.Thumbprint -DelegatedOrg $initialDomain
+        -ClientId $app.AppId -TenantId $tenantId -CertThumbprint $cert.Thumbprint -DelegatedOrg $initialDomain `
+        -Environment $cloud.Name
 
     # ── EXO note: app-only EXO needs one more manual step ────────────────────
     # App-only Exchange needs both the Exchange.ManageAsApp permission
@@ -532,7 +541,11 @@ function Update-TPClientRecord {
         [Parameter(Mandatory)][string] $TenantId,
         [Parameter(Mandatory)][string] $CertThumbprint,
         # The tenant's .onmicrosoft.com domain, used only for a NEW record.
-        [string] $DelegatedOrg = ''
+        [string] $DelegatedOrg = '',
+        # The cloud the app was created in, recorded so every later run of this
+        # client signs in there (Resolve-TPClientEnvironment).
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial'
     )
     Set-StrictMode -Version Latest
 
@@ -568,6 +581,7 @@ function Update-TPClientRecord {
         $existing | Add-Member -NotePropertyName TenantId       -NotePropertyValue $TenantId       -Force
         $existing | Add-Member -NotePropertyName CertThumbprint -NotePropertyValue $CertThumbprint -Force
         $existing | Add-Member -NotePropertyName AuthMode       -NotePropertyValue 'AppOnly'        -Force
+        $existing | Add-Member -NotePropertyName Environment    -NotePropertyValue $Environment    -Force
         $existing | Add-Member -NotePropertyName OnboardedAt    -NotePropertyValue $now            -Force
     } else {
         # Every field the batch runner and clients.schema.json require, so a
@@ -592,6 +606,7 @@ function Update-TPClientRecord {
             ClientId          = $ClientId
             CertThumbprint    = $CertThumbprint
             AuthMode          = 'AppOnly'
+            Environment       = $Environment
             OnboardedAt       = $now
         }
     }

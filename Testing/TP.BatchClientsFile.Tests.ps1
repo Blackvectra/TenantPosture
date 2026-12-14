@@ -196,5 +196,37 @@ Describe 'Batch clients file' {
             $script:BatchExit | Should -Be 1
             $out | Should -Match "ThirdPartyEDR 'Cortex;XDR' is not a product name"
         }
+
+        # The one GDAP sign-in is in the worldwide cloud, and GDAP does not reach
+        # across clouds, so a GCC High or DoD client is listed as skipped and never signed in to.
+        It '-WhatIf names each client''s cloud and says a GCC High or DoD client is skipped' {
+            $f = & $script:Write 'clouds.json' @(
+                (& $script:Rec 'one.example' @{ Environment = 'gcchigh' }),
+                (& $script:Rec 'two.example' @{ Environment = 'gcc' }),
+                (& $script:Rec 'three.example' @{}))
+            $out = & $script:RunBatch $f
+            $script:BatchExit | Should -Be 0
+            $out | Should -Match 'cloud: gcchigh\s+Skipped in this batch: .* is outside the worldwide cloud the GDAP sign-in uses\. Run \.\\Invoke-TPAssessment\.ps1 -TenantDomain one\.example\.'
+            $out | Should -Match 'cloud: gcc\s'
+            $out | Should -Match 'cloud: commercial'
+            @([regex]::Matches($out, 'Skipped in this batch')).Count | Should -Be 1
+        }
+
+        It 'refuses, before any sign-in, a record whose Environment is not a cloud name' {
+            $f = & $script:Write 'badcloud.json' @((& $script:Rec 'one.example' @{ Environment = 'usgov' }))
+            $out = & $script:RunBatch $f
+            $script:BatchExit | Should -Be 1
+            $out | Should -Match "records Environment 'usgov' for one\.example, which is not a cloud name"
+        }
+
+        It 'skips a GCC High or DoD client in the run: no Connect-MgGraph, status Skipped' {
+            $script:BatchSrc | Should -Match '\$cloudSkipped = \(\[string\]\$clientCloud\.GraphEnvironment -ne ''Global''\)'
+            $script:BatchSrc | Should -Match "if \(\`$cloudSkipped\) \{\s+\`$status = 'Skipped'"
+            $script:BatchSrc | Should -Match 'if \(-not \$cloudSkipped\) \{\s+Write-Host[^\n]+\n\s+Connect-MgGraph -TenantId'
+            $script:BatchSrc | Should -Match '\$tenantMismatch = \$cloudSkipped'
+            # The summary lists it apart from the failures.
+            $script:BatchSrc | Should -Match "Where-Object \{ \`$_\.Status -notin @\('Success', 'Skipped'\) \}"
+            $script:BatchSrc | Should -Match '## Not Run in This Batch'
+        }
     }
 }

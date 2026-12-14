@@ -129,6 +129,16 @@ Describe 'Managed-identity runs' {
             $src | Should -Match 'StorageBlobSuffix'
             $src | Should -Match '-ManagedIdentity -OrganizationDomain \$OrganizationDomain -Environment \$Environment'
         }
+        It 'the runbook checks the TPEnvironment variable against the cloud names before it uses it' {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Cloud/Invoke-TPCloudRunbook.ps1') -Raw
+            $src | Should -Match '(?s)Import-Module -Name \$mod\.Path.*# ── Which cloud'
+            $src | Should -Match '(?s)Get-TPCloudEnvironment -Name \$fromVariable -ErrorAction Stop.*Format-TPCloudValueForMessage -Value \$v.*TPEnvironment is \$shown, which is not a cloud name.*Nothing was run'
+            $src | Should -Not -Match "TPEnvironment is '\$fromVariable'"
+            # The message shows a plain word and never anything else.
+            Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+            (& (Get-Module TenantPosture) { Format-TPCloudValueForMessage -Value 'usgov' }) | Should -BeExactly "'usgov'"
+            (& (Get-Module TenantPosture) { Format-TPCloudValueForMessage -Value "gcc`e[2J" }) | Should -BeExactly 'a value that is not a plain word'
+        }
         It 'the runbook deletes the sandbox copy of the results' {
             $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Cloud/Invoke-TPCloudRunbook.ps1') -Raw
             $src | Should -Match '(?s)finally \{.*Remove-Item -LiteralPath \$outDir -Recurse'

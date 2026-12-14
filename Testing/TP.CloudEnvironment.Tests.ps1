@@ -282,6 +282,72 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             }
         }
     }
+
+    Context 'A client''s cloud: its clients.json record and its tenant''s sign-in metadata' {
+        BeforeAll {
+            # One client record naming GCC High, on the stand-in tenant ID; no ClientId, so the run is interactive.
+            $script:CloudClients = Join-Path $script:Tmp 'cloud-clients.json'
+            '{ "clients": [ { "ClientName": "Contoso", "TenantDomain": "contoso.com", "TenantId": "00000000-0000-0000-0000-00000000c10d", "DelegatedOrg": "contoso.onmicrosoft.com", "Environment": "gcchigh" } ] }' |
+                Set-Content -LiteralPath $script:CloudClients -Encoding utf8
+            $script:NoClients = Join-Path $script:Tmp 'no-clients.json'
+            '{ "clients": [] }' | Set-Content -LiteralPath $script:NoClients -Encoding utf8
+            # The tenant-ID lookup answers with a tenant_region_scope (Learn: USG or USGov is
+            # Azure Government); any other request stops, so nothing reaches a network.
+            $script:OidcPrelude = {
+                param([string] $Scope)
+                $body = 'param($Uri, $Method, $TimeoutSec, $ErrorAction, $Headers) ' +
+                    'if ([string]$Uri -like "*/.well-known/openid-configuration") { ' +
+                    'Add-Content -LiteralPath $env:TP_CLOUD_LOG -Encoding utf8 -Value ("Rest " + [string]$Uri) -WhatIf:$false; ' +
+                    'return [pscustomobject]@{ issuer = "https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0"; tenant_region_scope = "' + $Scope + '" } }; ' +
+                    'throw "stand-in: no network in this test"'
+                "function global:Invoke-RestMethod { $body }; "
+            }
+            $script:Entry = Join-Path $script:Root 'Invoke-TPAssessment.ps1'
+        }
+
+        It 'a record naming GCC High signs the run in there without -Environment' {
+            $out = Join-Path $script:Tmp 'rec-gcchigh'
+            $r = & $script:Child 'rec-gcchigh' "& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:CloudClients' -ControlId AAD-1.2 -JsonOnly -OutputPath '$out'"
+            $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
+            $r.Output | Should -Match 'Cloud from clients\.json for contoso\.com: gcchigh'
+            & $script:LogValue $r 'Connect-MgGraph' | Should -Be @('Environment=USGov') -Because $r.Output
+        }
+
+        It 'a typed -Environment that differs from the record stops the run before any sign-in (exit 4)' {
+            $out = Join-Path $script:Tmp 'rec-conflict'
+            $r = & $script:Child 'rec-conflict' "& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:CloudClients' -Environment commercial -ControlId AAD-1.2 -JsonOnly -OutputPath '$out'"
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match 'clients\.json records contoso\.com as gcchigh'
+            @(& $script:LogValue $r 'Connect-MgGraph') | Should -BeNullOrEmpty
+        }
+
+        It 'the distribution-list scan takes the record''s cloud too' {
+            $out = Join-Path $script:Tmp 'dl-rec'
+            $r = & $script:Child 'dl-rec' "& '$(Join-Path $script:Root 'Invoke-TPDistributionListAssessment.ps1')' -TenantDomain contoso.com -ClientsFile '$script:CloudClients' -UserPrincipalName admin@contoso.com -OutputPath '$out'"
+            $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
+            & $script:LogValue $r 'Connect-ExchangeOnline' | Should -Be @('ExchangeEnvironmentName=O365USGovGCCHigh') -Because $r.Output
+        }
+
+        It 'tenant_region_scope <Scope> run as <Cloud> is refused before any sign-in (exit 4)' -ForEach @(
+            @{ Scope = 'USG'; Cloud = 'commercial'; Says = 'Azure Government tenant' }
+            @{ Scope = 'USGov'; Cloud = 'gcc'; Says = 'Azure Government tenant' }
+            @{ Scope = 'NA'; Cloud = 'gcchigh'; Says = 'worldwide Microsoft Entra tenant' }
+        ) {
+            $label = "oidc-$Scope-$Cloud"
+            $r = & $script:Child $label "$(& $script:OidcPrelude $Scope)& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:NoClients' -Environment $Cloud -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.ExitCode | Should -Be 4 -Because $r.Output
+            $r.Output | Should -Match $Says
+            @(& $script:LogValue $r 'Rest').Count | Should -Be 1 -Because 'the cloud signal comes from the tenant-ID lookup, not a second request'
+            @(& $script:LogValue $r 'Connect-MgGraph') | Should -BeNullOrEmpty
+        }
+
+        It 'a tenant whose metadata fits the cloud is signed in to as usual' {
+            $label = 'oidc-fit'
+            $r = & $script:Child $label "$(& $script:OidcPrelude 'USG')& '$script:Entry' -NonInteractive -TenantDomain contoso.com -ClientsFile '$script:NoClients' -Environment gcchigh -ControlId AAD-1.2 -JsonOnly -OutputPath '$(Join-Path $script:Tmp $label)'"
+            $r.Output | Should -Not -Match 'Nothing was run' -Because $r.Output
+            & $script:LogValue $r 'Connect-MgGraph' | Should -Be @('Environment=USGov') -Because $r.Output
+        }
+    }
 }
 
 Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1)' {
@@ -564,5 +630,67 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
                 (Get-TPSiteVerdict -Finding $findings[0] -Kind 'NotInCloud').Label | Should -BeExactly 'Not assessed (not available in this Microsoft cloud)'
             } finally { Clear-TPState }
         }
+    }
+
+    It 'takes a client''s cloud from its record, and refuses a typed one that differs or a record that is not a cloud' {
+        $m = Get-Module TenantPosture
+        $rec = [pscustomobject]@{ TenantDomain = 'contoso.com'; Environment = 'gcchigh' }
+        $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -TenantDomain contoso.com } $rec
+        $r.Environment | Should -BeExactly 'gcchigh'; $r.Source | Should -BeExactly 'ClientRecord'; $r.Error | Should -BeExactly ''
+        # The same cloud typed is not a conflict.
+        $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -Environment gcchigh -EnvironmentBound -TenantDomain contoso.com } $rec
+        $r.Error | Should -BeExactly ''
+        $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -Environment commercial -EnvironmentBound -TenantDomain contoso.com } $rec
+        $r.Error | Should -Match '^-Environment commercial was given, but clients\.json records contoso\.com as gcchigh'
+        # A record written before the field existed leaves -Environment as it is.
+        $old = [pscustomobject]@{ TenantDomain = 'contoso.com' }
+        $r = & $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -Environment gcc -EnvironmentBound -TenantDomain contoso.com } $old
+        $r.Environment | Should -BeExactly 'gcc'; $r.Source | Should -BeExactly 'Parameter'; $r.Error | Should -BeExactly ''
+        $r = & $m { Resolve-TPClientEnvironment -ClientRecord $null }
+        $r.Environment | Should -BeExactly 'commercial'; $r.Error | Should -BeExactly ''
+        # A value that is not a cloud name is refused; one that is not a plain word is not echoed.
+        $bad = [pscustomobject]@{ TenantDomain = 'contoso.com'; Environment = 'usgov' }
+        (& $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -TenantDomain contoso.com } $bad).Error | Should -Match "records Environment 'usgov' for contoso\.com, which is not a cloud name"
+        $odd = [pscustomobject]@{ TenantDomain = 'contoso.com'; Environment = "gcc`e[31m" }
+        $e = (& $m { param($r) Resolve-TPClientEnvironment -ClientRecord $r -TenantDomain contoso.com } $odd).Error
+        $e | Should -Match 'a value that is not a plain word'
+        $e | Should -Not -Match "`e"
+    }
+
+    It 'judges tenant_region_scope <Scope> against <Cloud> as <Status>' -ForEach @(
+        @{ Scope = 'USG';   Cloud = 'gcchigh';    Status = 'Match' }
+        @{ Scope = 'USGov'; Cloud = 'dod';        Status = 'Match' }
+        @{ Scope = 'USG';   Cloud = 'commercial'; Status = 'Mismatch' }
+        @{ Scope = 'USGov'; Cloud = 'gcc';        Status = 'Mismatch' }
+        @{ Scope = 'NA';    Cloud = 'gcchigh';    Status = 'Mismatch' }
+        @{ Scope = 'NA';    Cloud = 'gcc';        Status = 'Match' }
+        @{ Scope = 'EU';    Cloud = 'commercial'; Status = 'Match' }
+        @{ Scope = '';      Cloud = 'commercial'; Status = 'Unknown' }
+        @{ Scope = '';      Cloud = 'dod';        Status = 'Unknown' }
+    ) {
+        # Learn ("Planning identity for Azure Government applications", FAQ):
+        # USG or USGov is an Azure Government tenant; nothing documents GCC
+        # apart from commercial or DoD apart from GCC High, so those are never told apart.
+        $r = & (Get-Module TenantPosture) { param($e, $s) Test-TPTenantCloudMatch -Environment $e -RegionScope $s } $Cloud $Scope
+        $r.Status | Should -BeExactly $Status
+        if ($Status -eq 'Mismatch') { $r.Detail | Should -Match 'Run with -Environment' }
+    }
+
+    It 'returns the tenant ID and tenant_region_scope from one OpenID request with -IncludeCloudSignal' {
+        $m = Get-Module TenantPosture
+        Mock -ModuleName TenantPosture Invoke-RestMethod {
+            [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000C10D/v2.0'; tenant_region_scope = 'USG' }
+        }
+        $r = & $m { Resolve-TPTenantId -Domain contoso.com -IncludeCloudSignal }
+        $r.TenantId | Should -BeExactly '00000000-0000-0000-0000-00000000c10d'
+        $r.RegionScope | Should -BeExactly 'USG'
+        Should -Invoke -ModuleName TenantPosture Invoke-RestMethod -Times 1 -Exactly
+        # Without the switch the ID alone, as before.
+        (& $m { Resolve-TPTenantId -Domain contoso.com }) | Should -BeExactly '00000000-0000-0000-0000-00000000c10d'
+        $t = & $m { Resolve-TPClientTarget -TenantDomain contoso.com -ClientRecord $null }
+        $t.TenantRegionScope | Should -BeExactly 'USG'
+        # A response without the field is unknown, never worldwide.
+        Mock -ModuleName TenantPosture Invoke-RestMethod { [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000c10d/v2.0' } }
+        (& $m { Resolve-TPTenantId -Domain contoso.com -IncludeCloudSignal }).RegionScope | Should -BeExactly ''
     }
 }

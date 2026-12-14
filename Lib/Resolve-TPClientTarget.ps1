@@ -31,6 +31,9 @@ function Resolve-TPClientTarget {
         OrganizationDomain    = $OrganizationDomain
         # True when the record supplied app-only credentials.
         FromRecord            = $false
+        # tenant_region_scope from the OpenID lookup that found the tenant ID; '' when the
+        # record supplied the ID (no lookup) or the response did not carry it.
+        TenantRegionScope     = ''
     }
     $rec = $ClientRecord
     # The tenant the run must assess. Interactive sign-in otherwise lands on whatever
@@ -38,7 +41,14 @@ function Resolve-TPClientTarget {
     if ($rec -and $rec.PSObject.Properties['TenantId'] -and "$($rec.TenantId)" -match '^[0-9a-fA-F-]{36}$') {
         $out.TargetTenantId = "$($rec.TenantId)".ToLowerInvariant()
     } else {
-        $out.TargetTenantId = Resolve-TPTenantId -Domain $TenantDomain
+        # A stand-in may return the ID alone; the real lookup returns the ID and the cloud signal.
+        $lookup = Resolve-TPTenantId -Domain $TenantDomain -IncludeCloudSignal
+        if ($lookup -is [System.Collections.IDictionary]) {
+            $out.TargetTenantId    = $lookup['TenantId']
+            $out.TenantRegionScope = [string]$lookup['RegionScope']
+        } else {
+            $out.TargetTenantId = $lookup
+        }
     }
     if ($rec -and $rec.PSObject.Properties['DelegatedOrg'] -and "$($rec.DelegatedOrg)" -match '\.onmicrosoft\.com$') {
         $out.TargetDelegatedOrg = [string]$rec.DelegatedOrg

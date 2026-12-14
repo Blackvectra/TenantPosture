@@ -23,7 +23,8 @@
 #
 # Exit codes: the scan's own (Invoke-TPDistributionListScan), 1 for a sign-in, module or
 # prerequisite failure or a tenant that cannot be confirmed, 4 for a bad profile, an
-# unreadable -ClientsFile or an output folder that cannot hold owner-only files.
+# unreadable -ClientsFile, an output folder that cannot hold owner-only files, or a cloud
+# that does not fit the client's record or the tenant's sign-in metadata.
 
 [CmdletBinding()]
 param(
@@ -63,6 +64,7 @@ param(
     # Get-TPCloudEnvironmentName's; TP.CloudEnvironment.Tests.ps1 fails if this copy
     # differs). Exchange Online is signed in to in that cloud
     # (-ExchangeEnvironmentName O365USGovGCCHigh or O365USGovDoD for GCC High and DoD).
+    # An onboarded client's record names its cloud, as for an assessment.
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial',
 
@@ -127,6 +129,17 @@ if ($entryImport.ExitCode -ne 0) {
     Write-Host "  [!] $($entryImport.Message)" -ForegroundColor Red
     exit $entryImport.ExitCode
 }
+# An onboarded client's record names its cloud (Resolve-TPClientEnvironment, the
+# assessment's own rule): used without -Environment, refused when it differs from one.
+if ($clientLookup -and $clientLookup.Status -eq 'Found') {
+    $recordCloud = Resolve-TPClientEnvironment -ClientRecord $clientLookup.Record -Environment $Environment `
+        -EnvironmentBound:($PSBoundParameters.ContainsKey('Environment')) -TenantDomain $TenantDomain
+    if ($recordCloud.Error) {
+        Write-Host "  [!] $($recordCloud.Error) Nothing was run." -ForegroundColor Red
+        exit 4
+    }
+    $Environment = $recordCloud.Environment
+}
 # The Exchange sign-in below (Connect-TPExchangeOnly) goes to the tenant's cloud.
 $cloud = Get-TPCloudEnvironment -Name $Environment
 # The worksheet names members and settings; a folder that cannot hold owner-only files
@@ -153,6 +166,14 @@ if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint))
     } else {
         Write-Host "  [i] $TenantDomain is not onboarded for app-only auth. Falling back to interactive." -ForegroundColor DarkGray
         Write-Host "      Onboard it once with:  .\Register-TPTenant.ps1 -TenantDomain $TenantDomain" -ForegroundColor DarkGray
+    }
+    # The tenant-ID lookup's cloud signal, as for an assessment (Test-TPTenantCloudMatch).
+    if ($clientTarget.TenantRegionScope) {
+        $cloudFit = Test-TPTenantCloudMatch -Environment $Environment -RegionScope $clientTarget.TenantRegionScope
+        if ($cloudFit.Status -eq 'Mismatch') {
+            Write-Host "  [!] ${TenantDomain}: $($cloudFit.Detail) Nothing was run." -ForegroundColor Red
+            exit 4
+        }
     }
 }
 

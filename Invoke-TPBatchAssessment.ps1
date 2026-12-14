@@ -147,6 +147,10 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 . (Join-Path $scriptDir 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
 # The Exchange read-cmdlet list, for the runner's own Connect-ExchangeOnline below.
 . (Join-Path $scriptDir 'Lib' 'Get-TPExoSessionCommand.ps1')
+# Each client's cloud, from its record (Resolve-TPClientEnvironment), judged before any
+# sign-in: the module loads only after the GDAP sign-in.
+. (Join-Path $scriptDir 'Lib' 'Get-TPObjectField.ps1')
+. (Join-Path $scriptDir 'Lib' 'Get-TPCloudEnvironment.ps1')
 
 # A selection (-ControlId / -ExcludeControlId) is judged once, before the first sign-in, by the
 # same resolver each client's run uses: a pattern that matches no control stops the batch here.
@@ -221,6 +225,13 @@ foreach ($c in $clients) {
         Write-Host "[!] ${cName}: DelegatedOrg '$cOrg' is missing or not a valid FQDN. Set it to the tenant's .onmicrosoft.com domain in clients.json." -ForegroundColor Red
         exit 1
     }
+    # The record's cloud (Environment, written by Register-TPTenant.ps1): a value that is not
+    # a cloud name stops the batch here, before any sign-in.
+    $cCloud = Resolve-TPClientEnvironment -ClientRecord $c -TenantDomain ([string](Get-TPObjectField -Item $c -Key 'TenantDomain' -Default ''))
+    if ($cCloud.Error) {
+        Write-Host "[!] ${cName}: $($cCloud.Error)" -ForegroundColor Red
+        exit 1
+    }
     # A client's Profile and declared products are checked now, before any sign-in: a misspelled profile
     # would otherwise stop that client's run after the whole batch had authenticated, and a product name
     # the declaration rejects would stop it only after the assessment had run.
@@ -250,9 +261,20 @@ Write-Host '================================================================' -F
 # Each client with what ITS RECORD sets: a "-" means the record sets nothing, and whatever the profile
 # declares (EdrStack, AwarenessStack) still applies to that run.
 $recordField = { param($o, $n) if ($o.PSObject.Properties[$n] -and "$($o.$n)") { [string]$o.$n } else { '-' } }
+# A client whose record names a cloud with its own Microsoft Entra (GCC High, DoD) is not run:
+# the one GDAP sign-in is in the worldwide cloud, and GDAP does not reach across clouds.
+# It is listed here and reported as Skipped; Invoke-TPAssessment.ps1 -TenantDomain runs it in its cloud.
+$clientCloudOf = {
+    param($o)
+    Get-TPCloudEnvironment -Name (Resolve-TPClientEnvironment -ClientRecord $o -TenantDomain ([string]$o.TenantDomain)).Environment
+}
 foreach ($c in $clients) {
+    $cc = & $clientCloudOf $c
     Write-Host "  $($c.ClientName) — $($c.TenantDomain)" -ForegroundColor White
-    Write-Host "      profile: $(& $recordField $c 'Profile')   EDR: $(& $recordField $c 'ThirdPartyEDR')   awareness: $(& $recordField $c 'ThirdPartyAwareness')" -ForegroundColor DarkGray
+    Write-Host "      profile: $(& $recordField $c 'Profile')   EDR: $(& $recordField $c 'ThirdPartyEDR')   awareness: $(& $recordField $c 'ThirdPartyAwareness')   cloud: $($cc.Name)" -ForegroundColor DarkGray
+    if ([string]$cc.GraphEnvironment -ne 'Global') {
+        Write-Host "      Skipped in this batch: $($cc.Label) is outside the worldwide cloud the GDAP sign-in uses. Run .\Invoke-TPAssessment.ps1 -TenantDomain $($c.TenantDomain)." -ForegroundColor Yellow
+    }
 }
 Write-Host ''
 
@@ -365,10 +387,22 @@ foreach ($client in $clients) {
         # and exception log cannot leak into the next client's evaluation pass.
         Clear-TPState
 
+        # A GCC High or DoD client is not signed in to from the worldwide GDAP session (see the
+        # banner): it is reported Skipped and nothing below runs for it.
+        $clientCloud = & $clientCloudOf $client
+        $cloudSkipped = ([string]$clientCloud.GraphEnvironment -ne 'Global')
+        if ($cloudSkipped) {
+            $status = 'Skipped'
+            $errMsg = "$($clientCloud.Label) is outside the worldwide cloud the GDAP sign-in uses. Run .\Invoke-TPAssessment.ps1 -TenantDomain $($client.TenantDomain) for this client."
+            Write-Host "  [i] Skipped: $errMsg" -ForegroundColor Yellow
+        }
+
         # Switch Graph context to this client tenant via GDAP
         # TenantId already validated as GUID above
-        Write-Host "  [-] Switching Graph context → $($client.TenantId)..." -ForegroundColor DarkGray
-        Connect-MgGraph -TenantId $client.TenantId -Scopes $batchScopes -ContextScope Process -NoWelcome -ErrorAction Stop
+        if (-not $cloudSkipped) {
+            Write-Host "  [-] Switching Graph context → $($client.TenantId)..." -ForegroundColor DarkGray
+            Connect-MgGraph -TenantId $client.TenantId -Scopes $batchScopes -ContextScope Process -NoWelcome -ErrorAction Stop
+        }
 
         # Verify Graph context actually switched to the expected tenant.
         # Connect-MgGraph can return success while leaving a cached context
@@ -379,9 +413,10 @@ foreach ($client in $clients) {
         # NOTE: $tenantMismatch flag short-circuits to skip EXO connect and
         # orchestrator run while still flowing through finally + batch summary,
         # so the operator sees the skipped client in the run summary table.
-        $tenantMismatch = $false
-        $ctx = Get-MgContext
-        if (-not $ctx -or $ctx.TenantId -ne $client.TenantId) {
+        # A cloud-skipped client sets it too, so nothing runs for it.
+        $tenantMismatch = $cloudSkipped
+        $ctx = if ($cloudSkipped) { $null } else { Get-MgContext }
+        if (-not $cloudSkipped -and (-not $ctx -or $ctx.TenantId -ne $client.TenantId)) {
             $actualTenant = if ($ctx) { $ctx.TenantId } else { '<no context>' }
             Write-Warning "Tenant context mismatch for $($client.ClientName): expected $($client.TenantId), got $actualTenant. Skipping."
             $status = 'TenantMismatch'
@@ -608,16 +643,26 @@ if ($DriftReport) {
     $null = $sb.AppendLine("|--------|--------|--------|------|--------|")
 }
 foreach ($r in $batchResults) {
-    $icon = if ($r.Status -eq 'Success') { '✅' } else { '❌' }
+    # A client in another Microsoft cloud was not run, which is not a failure.
+    $icon = switch ($r.Status) { 'Success' { '✅' } 'Skipped' { '➖' } default { '❌' } }
     $driftCell = if ($DriftReport) { " $(EscMd $r.Drift) |" } else { '' }
     $null = $sb.AppendLine("| $(EscMd $r.ClientName) | $(EscMd $r.TenantDomain) | $icon $(EscMd $r.Status) | $($r.ElapsedMin)m |$driftCell $(EscMd $r.OutputPath) |")
 }
 
-$failed = @($batchResults | Where-Object { $_.Status -ne 'Success' })
+$failed = @($batchResults | Where-Object { $_.Status -notin @('Success', 'Skipped') })
 if ($failed.Count -gt 0) {
     $null = $sb.AppendLine()
     $null = $sb.AppendLine("## Failed Assessments")
     foreach ($f in $failed) {
+        $null = $sb.AppendLine()
+        $null = $sb.AppendLine("**$(EscMd $f.ClientName):** $(EscMd $f.Error)")
+    }
+}
+$skipped = @($batchResults | Where-Object { $_.Status -eq 'Skipped' })
+if ($skipped.Count -gt 0) {
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine("## Not Run in This Batch")
+    foreach ($f in $skipped) {
         $null = $sb.AppendLine()
         $null = $sb.AppendLine("**$(EscMd $f.ClientName):** $(EscMd $f.Error)")
     }
@@ -638,6 +683,7 @@ $success = @($batchResults | Where-Object { $_.Status -eq 'Success' }).Count
 Write-Host ''
 Write-Host '================================================================' -ForegroundColor Cyan
 Write-Host " Done: $success/$($batchResults.Count) succeeded" -ForegroundColor $(if ($success -eq $batchResults.Count) { 'Green' } else { 'Yellow' })
+if ($skipped.Count -gt 0) { Write-Host " Not run here (another Microsoft cloud): $($skipped.Count). Run each with .\Invoke-TPAssessment.ps1 -TenantDomain <domain>." -ForegroundColor Yellow }
 Write-Host " Summary: $summaryPath" -ForegroundColor White
 if ($FleetDashboard) {
     Write-Host " Fleet dashboard: $(if ($fleetStatus -eq 'Built') { $fleetPath } else { $fleetStatus })" -ForegroundColor $(if ($fleetStatus -eq 'Built') { 'White' } else { 'Yellow' })

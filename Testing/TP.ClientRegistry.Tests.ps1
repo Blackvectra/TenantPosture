@@ -66,6 +66,51 @@ Describe 'Update-TPClientRecord' {
         { Invoke-Upsert $f 'new.com' } | Should -Throw
         Get-Content -LiteralPath $f -Raw | Should -Be $garbage -Because 'the existing client records must survive'
     }
+
+    # The record names the cloud the tenant was onboarded in, so a later
+    # -TenantDomain run, the distribution-list scan and the batch runner use it.
+    It 'records the cloud on a new record and on an existing one, and the file stays schema-valid' {
+        $f = Join-Path $script:Tmp 'cloud.json'
+        '{ "clients": [] }' | Set-Content -LiteralPath $f -Encoding utf8
+        Invoke-Upsert $f 'a.com' 'a.onmicrosoft.com'
+        Update-TPClientRecord -ClientsFile $f -TenantDomain 'new.com' -ClientId '22222222-2222-2222-2222-222222222222' `
+            -TenantId '33333333-3333-3333-3333-333333333333' -CertThumbprint ('A' * 40) -DelegatedOrg 'newco.onmicrosoft.com' `
+            -Environment gcchigh -Confirm:$false 3>$null
+        Update-TPClientRecord -ClientsFile $f -TenantDomain 'a.com' -ClientId '44444444-4444-4444-4444-444444444444' `
+            -TenantId '11111111-1111-1111-1111-111111111111' -CertThumbprint ('B' * 40) -DelegatedOrg 'a.onmicrosoft.com' `
+            -Environment dod -Confirm:$false 3>$null
+        $raw = Get-Content -LiteralPath $f -Raw
+        $recs = @(($raw | ConvertFrom-Json).clients)
+        ($recs | Where-Object TenantDomain -eq 'new.com').Environment | Should -Be 'gcchigh'
+        ($recs | Where-Object TenantDomain -eq 'a.com').Environment | Should -Be 'dod'
+        $errs = $null
+        Test-Json -Json $raw -SchemaFile (Join-Path $script:RepoRoot 'Config/schema/clients.schema.json') -ErrorVariable errs -ErrorAction SilentlyContinue |
+            Should -BeTrue -Because "schema errors: $($errs -join '; ')"
+    }
+
+    It 'a record without -Environment says commercial, the default cloud' {
+        $f = Join-Path $script:Tmp 'cloud-default.json'
+        '{ "clients": [] }' | Set-Content -LiteralPath $f -Encoding utf8
+        Invoke-Upsert $f 'new.com' 'newco.onmicrosoft.com'
+        @((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).clients)[0].Environment | Should -Be 'commercial'
+    }
+
+    It 'the schema''s cloud names are the cloud definition''s, and nothing else' {
+        $schema = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config/schema/clients.schema.json') -Raw | ConvertFrom-Json -AsHashtable
+        $enum = @($schema['definitions']['client']['properties']['Environment']['enum'])
+        ($enum | Sort-Object) | Should -Be (@(& (Get-Module TenantPosture) { Get-TPCloudEnvironmentName }) | Sort-Object)
+        $schema = $null
+    }
+
+    It 'refuses before any write when the Graph session is in another cloud than -Environment' {
+        $f = Join-Path $script:Tmp 'session-cloud.json'
+        '{ "clients": [] }' | Set-Content -LiteralPath $f -Encoding utf8
+        # A Graph session signed in to Azure Government (GCC High or DoD).
+        function Get-MgContext { [pscustomobject]@{ TenantId = '33333333-3333-3333-3333-333333333333'; Scopes = @('Application.ReadWrite.All'); Environment = 'USGov' } }
+        { Register-TPTenantApp -TenantDomain 'new.com' -ClientsFile $f -Environment commercial -WhatIf 3>$null 6>$null } |
+            Should -Throw -ExpectedMessage '*signed in to the USGov cloud, but -Environment is commercial*Nothing was created*'
+        @((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).clients).Count | Should -Be 0
+    }
 }
 
 Describe 'Tenant onboarding is outside the read-only module' {

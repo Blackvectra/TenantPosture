@@ -77,6 +77,12 @@
 #     crm[N].dynamics.com (not crm9), GCC crm9.dynamics.com, GCC High
 #     crm.microsoftdynamics.us, DoD crm.appsplatform.us ("Dynamics 365 US
 #     Government URLs"). Test-TPDataverseHost accepts only the run's cloud's.
+#   - EntraDirectory: Worldwide for commercial and GCC (GCC uses Microsoft Entra
+#     Public), AzureGovernment for GCC High and DoD ("Planning identity for
+#     Azure Government applications", FAQ). Test-TPTenantCloudMatch compares it
+#     with the tenant's tenant_region_scope, which that page documents as USG or
+#     USGov for an Azure Government tenant. No documented signal tells GCC from
+#     commercial, or GCC High from DoD.
 #   - SpfInclude: the Microsoft 365 SPF include a missing SPF record is told to
 #     publish. spf.protection.outlook.com for commercial and GCC;
 #     spf.protection.office365.us for GCC High and DoD ("DNS records for
@@ -130,6 +136,7 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformClientId    = ''
             SpfInclude               = 'spf.protection.outlook.com'
             StorageBlobSuffix        = 'blob.core.windows.net'
+            EntraDirectory           = 'Worldwide'
             DataverseDomainPattern   = 'crm(?!9\.)[0-9]{0,2}\.dynamics\.com'
         }
         gcc = [ordered]@{
@@ -142,6 +149,7 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformClientId    = '689e5960-2e49-4505-98d8-369236220fc6'
             SpfInclude               = 'spf.protection.outlook.com'
             StorageBlobSuffix        = 'blob.core.windows.net'
+            EntraDirectory           = 'Worldwide'
             DataverseDomainPattern   = 'crm9\.dynamics\.com'
         }
         gcchigh = [ordered]@{
@@ -154,6 +162,7 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformClientId    = '0d74f23a-a499-466e-b3fb-9b08a1afb5c7'
             SpfInclude               = 'spf.protection.office365.us'
             StorageBlobSuffix        = 'blob.core.usgovcloudapi.net'
+            EntraDirectory           = 'AzureGovernment'
             DataverseDomainPattern   = 'crm\.microsoftdynamics\.us'
         }
         dod = [ordered]@{
@@ -166,6 +175,7 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformClientId    = '800ede4f-8bf0-4947-ac19-bfa70e9b0940'
             SpfInclude               = 'spf.protection.office365.us'
             StorageBlobSuffix        = 'blob.core.usgovcloudapi.net'
+            EntraDirectory           = 'AzureGovernment'
             DataverseDomainPattern   = 'crm\.appsplatform\.us'
         }
     }
@@ -251,6 +261,96 @@ function Get-TPCloudEnvironment {
     $copy = [ordered]@{}
     foreach ($k in $rec.Keys) { $copy[$k] = $rec[$k] }
     return $copy
+}
+
+# A value read from clients.json or a network answer, for a console sentence: shown
+# only when it is a short plain word, so a record cannot put control characters on
+# the operator's screen.
+function Format-TPCloudValueForMessage {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Value)
+    if ($Value -cmatch '\A[A-Za-z0-9._-]{1,32}\z') { return "'$Value'" }
+    return 'a value that is not a plain word'
+}
+
+function Resolve-TPClientEnvironment {
+    <#
+    .SYNOPSIS
+        The cloud a run against an onboarded client signs in to: the Environment
+        its clients.json record names (Register-TPTenant.ps1 writes the cloud it
+        signed in to), else -Environment. A record value that is not a cloud
+        name, or one that differs from an -Environment that was typed, is an
+        Error, and the caller stops before any sign-in rather than signing in
+        to the wrong cloud. A record without Environment (written before this
+        field existed) leaves -Environment as it is.
+    .OUTPUTS
+        [ordered] @{ Environment; Source ('ClientRecord' | 'Parameter'); Error ('' when none) }
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()] $ClientRecord,
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial',
+        # Set when -Environment was typed ($PSBoundParameters), not left at its default.
+        [switch] $EnvironmentBound,
+        [AllowEmptyString()] [string] $TenantDomain = ''
+    )
+    $out = [ordered]@{ Environment = $Environment.ToLowerInvariant(); Source = 'Parameter'; Error = '' }
+    if ($null -eq $ClientRecord) { return $out }
+    $recorded = [string](Get-TPObjectField -Item $ClientRecord -Key 'Environment' -Default '')
+    if (-not $recorded) { return $out }
+    $names = Get-TPCloudEnvironmentName
+    if ($recorded -cnotin $names) {
+        $out.Error = "clients.json records Environment $(Format-TPCloudValueForMessage $recorded) for $TenantDomain, which is not a cloud name ($($names -join ', ')). Fix the record."
+        return $out
+    }
+    if ($EnvironmentBound -and $out.Environment -cne $recorded) {
+        $out.Error = "-Environment $($out.Environment) was given, but clients.json records $TenantDomain as $recorded, the cloud it was onboarded in. Run with -Environment $recorded, or fix the record."
+        return $out
+    }
+    $out.Environment = $recorded
+    $out.Source = 'ClientRecord'
+    return $out
+}
+
+function Test-TPTenantCloudMatch {
+    <#
+    .SYNOPSIS
+        Whether the run's cloud fits the tenant's public sign-in metadata.
+        Microsoft Learn ("Planning identity for Azure Government applications",
+        FAQ) documents tenant_region_scope USG or USGov as an Azure Government
+        tenant, which is GCC High or DoD; any other value is a worldwide
+        Microsoft Entra tenant, commercial or GCC (EntraDirectory of the cloud
+        record). GCC cannot be told from commercial this way, nor GCC High from
+        DoD: there is no documented signal for either.
+    .OUTPUTS
+        [ordered] @{ Status ('Match' | 'Mismatch' | 'Unknown'); Detail }. An
+        empty scope is Unknown, never a match.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment,
+        [AllowNull()] [AllowEmptyString()] [string] $RegionScope
+    )
+    $out = [ordered]@{ Status = 'Unknown'; Detail = "the tenant's sign-in metadata did not say which Microsoft Entra cloud the tenant is in" }
+    if ([string]::IsNullOrWhiteSpace($RegionScope)) { return $out }
+    $tenantDirectory = if ($RegionScope.Trim() -in @('USG', 'USGov')) { 'AzureGovernment' } else { 'Worldwide' }
+    $cloud = Get-TPCloudEnvironment -Name $Environment
+    if ([string]$cloud.EntraDirectory -ceq $tenantDirectory) {
+        $out.Status = 'Match'
+        $out.Detail = "the tenant's sign-in metadata (tenant_region_scope $(Format-TPCloudValueForMessage $RegionScope)) fits $($cloud.Label)"
+        return $out
+    }
+    $out.Status = 'Mismatch'
+    $out.Detail = if ($tenantDirectory -eq 'AzureGovernment') {
+        "the tenant's sign-in metadata (tenant_region_scope $(Format-TPCloudValueForMessage $RegionScope)) says it is an Azure Government tenant, which is GCC High or DoD, but -Environment is $($cloud.Name) ($($cloud.Label)). Run with -Environment gcchigh or -Environment dod."
+    } else {
+        "the tenant's sign-in metadata (tenant_region_scope $(Format-TPCloudValueForMessage $RegionScope)) says it is a worldwide Microsoft Entra tenant, which is commercial or GCC, but -Environment is $($cloud.Name) ($($cloud.Label)). Run with -Environment commercial or -Environment gcc."
+    }
+    return $out
 }
 
 function Get-TPCloudServiceCatalog {

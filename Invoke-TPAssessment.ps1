@@ -116,7 +116,11 @@ param(
     # tool cannot read in the cloud (Get-TPCloudUnreadService: Teams with a
     # certificate sign-in, in GCC High and DoD) is not read, and its controls
     # say "Not available in this Microsoft cloud". The results file records
-    # the cloud.
+    # the cloud. With -TenantDomain, an onboarded client's record names its
+    # cloud (Environment in clients.json), used when this is not given and
+    # refused when it differs; a tenant whose OpenID lookup says Azure
+    # Government (GCC High, DoD) or worldwide Entra (commercial, GCC) against
+    # this value is refused too (exit 4, before any sign-in).
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial',
 
@@ -855,6 +859,25 @@ foreach ($mode in $modeScripts) {
     exit $LASTEXITCODE
 }
 
+# ── The tenant's cloud from its client record ───────────────────────────────
+# An onboarded client's record names the cloud it was onboarded in (Environment,
+# written by Register-TPTenant.ps1). Without -Environment the run uses it; a typed
+# -Environment that differs, or a record value that is not a cloud name, stops the
+# run here, before any sign-in (Resolve-TPClientEnvironment). A replay signs in to
+# nothing, so the record does not apply to it.
+if (-not $FromResults -and $clientLookup -and $clientLookup.Status -eq 'Found') {
+    $recordCloud = Resolve-TPClientEnvironment -ClientRecord $clientLookup.Record -Environment $Environment `
+        -EnvironmentBound:($PSBoundParameters.ContainsKey('Environment')) -TenantDomain $TenantDomain
+    if ($recordCloud.Error) {
+        Write-Host "  [!] $($recordCloud.Error) Nothing was run." -ForegroundColor Red
+        exit 4
+    }
+    if ($recordCloud.Source -eq 'ClientRecord' -and $recordCloud.Environment -ne $Environment) {
+        Write-Host "  [i] Cloud from clients.json for ${TenantDomain}: $($recordCloud.Environment)." -ForegroundColor DarkGray
+    }
+    $Environment = $recordCloud.Environment
+}
+
 # -TenantDomain convenience: if the operator gave a domain but no explicit
 # app-only credentials, look up a previously-onboarded record in clients.json
 # and populate AppId / TenantId / CertificateThumbprint so the scan runs
@@ -917,6 +940,18 @@ if ($TenantDomain -and -not ($AppId -and $TenantId -and $CertificateThumbprint))
     } else {
         Write-Host "  [i] $TenantDomain is not onboarded for app-only auth. Falling back to interactive." -ForegroundColor DarkGray
         Write-Host "      Onboard it once with:  .\Register-TPTenant.ps1 -TenantDomain $TenantDomain" -ForegroundColor DarkGray
+    }
+    # The OpenID lookup that found the tenant ID also says whether the tenant is in
+    # Azure Government (GCC High, DoD) or the worldwide Microsoft Entra (commercial,
+    # GCC). A cloud that does not fit is refused here, before any sign-in; a lookup
+    # that did not say is no conclusion (Test-TPTenantCloudMatch). A record's tenant
+    # ID needs no lookup, and its recorded cloud was applied above.
+    if (-not $FromResults -and $clientTarget.TenantRegionScope) {
+        $cloudFit = Test-TPTenantCloudMatch -Environment $Environment -RegionScope $clientTarget.TenantRegionScope
+        if ($cloudFit.Status -eq 'Mismatch') {
+            Write-Host "  [!] ${TenantDomain}: $($cloudFit.Detail) Nothing was run." -ForegroundColor Red
+            exit 4
+        }
     }
 }
 
