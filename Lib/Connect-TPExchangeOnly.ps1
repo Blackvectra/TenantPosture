@@ -56,7 +56,7 @@ function Connect-TPExchangeOnly {
         # The tenant's Exchange Online cloud (ExchangeEnvironmentName of
         # Get-TPCloudEnvironment): passed to Connect-ExchangeOnline as
         # -ExchangeEnvironmentName unless it is the default, as Connect-TPServices does.
-        [ValidateSet('O365Default', 'O365USGovGCCHigh', 'O365USGovDoD')]
+        [ValidateScript({ Test-TPCloudSettingValue -Name 'ExchangeEnvironmentName' -Value $_ })]
         [string] $ExchangeEnvironmentName = 'O365Default'
     )
 

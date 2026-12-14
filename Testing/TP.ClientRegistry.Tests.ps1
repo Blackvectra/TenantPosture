@@ -90,6 +90,35 @@ Describe 'Tenant onboarding is outside the read-only module' {
         }
         @($hits) | Should -BeNullOrEmpty -Because 'tenant writes belong in Onboard/ or Apply/, never in the read-only module'
     }
+    # The onboarding files are dot-sourced outside the module, so a call to a
+    # module function that is not exported fails when the operator runs them
+    # (a call to Resolve-TPGraphUri once left DelegatedOrg blank for every
+    # onboarded tenant). Every *-TP* command they call must be defined in the
+    # file, in a Lib file it dot-sources, or exported by the module.
+    It '<_> calls only TenantPosture functions it defines, dot-sources or the module exports' -ForEach @('Onboard/Register-TPTenantApp.ps1', 'Onboard/Grant-TPManagedIdentityAccess.ps1') {
+        $exported = @((Import-PowerShellDataFile (Join-Path $script:RepoRoot 'TenantPosture.psd1')).FunctionsToExport)
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot $_), [ref]$null, [ref]$null)
+        $available = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($n in $exported) { [void]$available.Add([string]$n) }
+        foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$available.Add($f.Name) }
+        # A Lib file named in the onboarding file (the dot-sourced ones).
+        $libFiles = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match '^[A-Za-z-]+\.ps1$' }, $true) |
+            ForEach-Object { Join-Path $script:RepoRoot 'Lib' $_.Value } | Where-Object { Test-Path -LiteralPath $_ })
+        foreach ($lib in $libFiles) {
+            $libAst = [System.Management.Automation.Language.Parser]::ParseFile($lib, [ref]$null, [ref]$null)
+            foreach ($f in $libAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$available.Add($f.Name) }
+        }
+        $missing = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) |
+            ForEach-Object { [string]$_.GetCommandName() } | Where-Object { $_ -match '^[A-Za-z]+-TP[A-Za-z]+$' -and -not $available.Contains($_) } | Sort-Object -Unique)
+        $missing | Should -BeNullOrEmpty -Because "$_ runs outside the module and can reach only exported functions"
+    }
+    It 'Register-TPTenantApp sends its organization read to the cloud''s Graph host, never the worldwide one' {
+        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Onboard' 'Register-TPTenantApp.ps1') -Raw
+        $src | Should -Not -Match 'https://graph\.microsoft\.com'
+        $src | Should -Match '\$cloud\.GraphHost'
+        $reg = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Register-TPTenant.ps1') -Raw
+        $reg | Should -Match 'Environment = \$Environment'
+    }
     It 'Register-TPTenant.ps1 loads the onboarding file, and the deprecated -RegisterApp forwards to it' {
         $reg = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Register-TPTenant.ps1') -Raw
         $reg | Should -Match "\. \(Join-Path \`$scriptDir 'Onboard' 'Register-TPTenantApp\.ps1'\)"

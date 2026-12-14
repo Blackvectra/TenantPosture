@@ -412,9 +412,12 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
                 $p.Scope | Should -BeExactly "$Pp/.default"
                 $p.LoginHost | Should -BeExactly $Login
                 $p.ClientId | Should -BeExactly $PpClient
-                # A Dataverse audience is accepted in every cloud; another
-                # cloud's admin API audience is not.
-                (Get-TPTokenResource -Resource PowerPlatform -Audience 'https://org1.crm9.dynamics.com').ResourceUri | Should -BeExactly 'https://org1.crm9.dynamics.com'
+                # The cloud's own Dataverse audience is accepted; another cloud's
+                # Dataverse or admin API audience is not.
+                $dv = @{ commercial = 'https://org1.crm.dynamics.com'; gcc = 'https://org1.crm9.dynamics.com'; gcchigh = 'https://org1.crm.microsoftdynamics.us'; dod = 'https://org1.crm.appsplatform.us' }
+                (Get-TPTokenResource -Resource PowerPlatform -Audience $dv[$Cloud]).ResourceUri | Should -BeExactly $dv[$Cloud]
+                $otherDv = if ($Cloud -eq 'gcchigh') { $dv['dod'] } else { $dv['gcchigh'] }
+                Get-TPTokenResource -Resource PowerPlatform -Audience $otherDv | Should -BeNullOrEmpty
                 $other = if ($Cloud -eq 'commercial') { 'https://high.service.powerapps.us/' } else { 'https://service.powerapps.com/' }
                 Get-TPTokenResource -Resource PowerPlatform -Audience $other | Should -BeNullOrEmpty
             } finally { Clear-TPState }
@@ -443,8 +446,26 @@ Describe 'One definition of the Microsoft clouds (Lib/Get-TPCloudEnvironment.ps1
                 Test-TPPowerPlatformApiUri -Uri "$otherBap/PowerPlatform.Governance/v2/policies" | Should -BeFalse
                 Test-TPPowerPlatformApiUri -Uri ($Bap.Replace('https://', 'http://') + '/x') | Should -BeFalse
                 { Invoke-TPPowerPlatformApi -Uri "$otherBap/x" -Token 't' } | Should -Throw '*refused*'
-                # The machines list accepts only its documented hosts.
-                { Invoke-TPDefenderEndpointApi -Uri 'https://api.security.contoso.example/api/machines?$top=1&$skip=0' -Token 't' } | Should -Throw
+                # The machines list accepts only the run's cloud's host: a token for
+                # one cloud is never sent to another cloud's Defender host.
+                { Invoke-TPDefenderEndpointApi -Uri 'https://api.security.contoso.example/api/machines?$top=1&$skip=0' -Token 't' } | Should -Throw '*refused*'
+                $otherMde = if ($Cloud -eq 'commercial') { 'https://api-gov.securitycenter.microsoft.us/api/machines' } else { 'https://api.security.microsoft.com/api/machines' }
+                { Invoke-TPDefenderEndpointApi -Uri ($otherMde + '?$top=1&$skip=0') -Token 't' } | Should -Throw '*refused*'
+                { Invoke-TPDefenderEndpointApi -Uri ($Mde + '?$top=1&$skip=0&x=1') -Token 't' } | Should -Throw '*refused*'
+                Mock Invoke-RestMethod { [pscustomobject]@{ value = @() } }
+                { Invoke-TPDefenderEndpointApi -Uri ($Mde + '?$top=1&$skip=0') -Token 't' } | Should -Not -Throw
+                # Each Dataverse host is accepted only in its own cloud.
+                foreach ($dv in @(
+                        @{ Host = 'contoso.crm.dynamics.com'; Cloud = 'commercial' }
+                        @{ Host = 'contoso.api.crm4.dynamics.com'; Cloud = 'commercial' }
+                        @{ Host = 'contoso.crm9.dynamics.com'; Cloud = 'gcc' }
+                        @{ Host = 'contoso.api.crm9.dynamics.com'; Cloud = 'gcc' }
+                        @{ Host = 'contoso.crm.microsoftdynamics.us'; Cloud = 'gcchigh' }
+                        @{ Host = 'contoso.api.crm.appsplatform.us'; Cloud = 'dod' }
+                        @{ Host = 'contoso.crm.dynamics.cn'; Cloud = 'none' }
+                    )) {
+                    Test-TPDataverseHost -HostName $dv.Host | Should -Be ($dv.Cloud -eq $Cloud) -Because "$($dv.Host) in $Cloud"
+                }
             } finally { Clear-TPState }
         } $Cloud $Mde $Arm $Bap
     }

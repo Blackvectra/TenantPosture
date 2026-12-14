@@ -725,7 +725,7 @@ The assessment can run inside each client's own Azure subscription, on no operat
 
 What runs where:
 
-- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.6 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
+- `Cloud/Invoke-TPCloudRunbook.ps1` is the runbook (PowerShell 7.6 runtime). It runs `Invoke-TPAssessment.ps1 -ManagedIdentity -OrganizationDomain <tenant>.onmicrosoft.com -Environment <cloud> -NonInteractive` from the imported TenantPosture module and prints a summary (exit code, minutes, peak memory, files written). With `-StorageAccountName`, it uploads the run's files to `<container>/<tenant>/<UTC time>/` in that storage account, signed in as the same identity, with no storage key. It then deletes the sandbox copy. Job status is Failed when the assessment exits 1 (sign-in or a module check) or 4 (fatal).
 - `Onboard/Grant-TPManagedIdentityAccess.ps1` is run once per tenant by an administrator. It grants the identity the Microsoft Graph application permissions in `Lib/Get-TPAppPermissionList.ps1` (the same list `Register-TPTenant.ps1` requests, all read-only), `Exchange.ManageAsApp`, the WindowsDefenderATP application permission `Machine.Read.All` (from `Get-TPAppResourcePermissionList`; the role is read from the WindowsDefenderATP service principal only when Microsoft's first-party tenant owns it, and is otherwise reported as not found), and the Global Reader role. It grants only to a service principal of type ManagedIdentity, grants only what is missing, and supports `-WhatIf`. It writes role assignments and nothing else.
 
 Like the certificate app, a managed-identity run is app-only, so Purview, the SharePoint Online Management Shell and Power Platform are not assessed. Teams is not assessed either: this tool does not yet sign in to Teams as a managed identity. Those controls are listed as not assessed, never passed. The XLSX matrix and PDF need Python, which the sandbox does not have, so a run writes the results JSON, HTML and Markdown.
@@ -737,6 +737,7 @@ Setup for one tenant, all in that tenant's own Azure subscription:
 3. Grant the identity its read access, signed in as an administrator who can assign app roles and directory roles (for example Privileged Role Administrator):
 
    ```powershell
+   # GCC High: add -Environment USGov; DoD: -Environment USGovDoD
    Connect-MgGraph -Scopes 'AppRoleAssignment.ReadWrite.All','Application.Read.All','RoleManagement.ReadWrite.Directory'
    .\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <object-id> -WhatIf
    .\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <object-id>
@@ -744,7 +745,7 @@ Setup for one tenant, all in that tenant's own Azure subscription:
 
 4. Optional, for the Microsoft Sentinel and Azure Monitor reads: an Owner or User Access Administrator assigns the identity the custom role in `Onboard/TenantPosture-AzureMonitoringReader.json` on the subscriptions to read (`docs/prerequisites/permissions.md`). `Grant-TPManagedIdentityAccess.ps1` assigns no Azure role.
 5. Optional, to keep the results: create a storage account with public blob access off and shared-key access off, and a private container (default name `tenantposture`). Give the identity **Storage Blob Data Contributor** on that container alone.
-6. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.6 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`.
+6. Import `Cloud/Invoke-TPCloudRunbook.ps1` as a PowerShell runbook on the 7.6 runtime environment and publish it. Set the Automation variable `TPOrganizationDomain` to `<tenant>.onmicrosoft.com`, or pass `-OrganizationDomain`. For a GCC, GCC High or DoD tenant, also set the Automation variable `TPEnvironment` to `gcc`, `gcchigh` or `dod`, or pass `-Environment`; the results then go to that cloud's Blob Storage host (`blob.core.usgovcloudapi.net` for GCC High and DoD, whose Automation account is in Azure Government). This is not yet confirmed on a US Government tenant (`docs/TP-LIVE-VALIDATION.md`).
 7. Start it once and read the job output: `ExitCode`, `Minutes`, `PeakMemoryMB`. A job near 400 MB, or one Azure stops for memory, means the sandbox is too small for that tenant.
 8. Link a monthly schedule, and set a budget alert on the subscription. Azure Automation includes 500 job minutes per subscription per month at no charge; check current Azure pricing for storage.
 

@@ -42,6 +42,8 @@
 # Prerequisite (an administrator who can assign app roles and directory roles,
 # for example Privileged Role Administrator, signed in to THIS tenant):
 #   Connect-MgGraph -Scopes 'AppRoleAssignment.ReadWrite.All','Application.Read.All','RoleManagement.ReadWrite.Directory'
+#   For GCC High add -Environment USGov, for DoD -Environment USGovDoD: every
+#   cmdlet below follows that sign-in's cloud. GCC uses the worldwide Graph.
 #
 # Usage:
 #   .\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <guid> -WhatIf

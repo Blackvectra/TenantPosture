@@ -123,8 +123,11 @@ Describe 'Managed-identity runs' {
             $src | Should -Not -Match 'Invoke-MgGraphRequest'
             # Its only PUT goes to the storage account's blob endpoint.
             @([regex]::Matches($src, '-Method\s+(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) -join ',' | Should -Be 'Get,Put'
-            $src | Should -Match 'blob\.core\.windows\.net'
-            $src | Should -Match '-ManagedIdentity -OrganizationDomain'
+            # The blob host is the cloud's (StorageBlobSuffix), and the cloud reaches the assessment.
+            $src | Should -Not -Match 'blob\.core\.windows\.net/'
+            $src | Should -Match '\$Account\.\$BlobSuffix/'
+            $src | Should -Match 'StorageBlobSuffix'
+            $src | Should -Match '-ManagedIdentity -OrganizationDomain \$OrganizationDomain -Environment \$Environment'
         }
         It 'the runbook deletes the sandbox copy of the results' {
             $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Cloud/Invoke-TPCloudRunbook.ps1') -Raw

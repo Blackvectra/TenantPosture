@@ -64,6 +64,19 @@
 #     login.microsoftonline.com, GCC High and DoD at login.microsoftonline.us).
 #     Commercial keeps the client and audience it has always used ('' = the
 #     default client of Get-TPResourceToken).
+#   - StorageBlobSuffix: the Azure Blob Storage host suffix the Azure
+#     Automation runbook (Cloud/Invoke-TPCloudRunbook.ps1) uploads to.
+#     blob.core.windows.net for commercial and GCC (paired with worldwide
+#     Azure), blob.core.usgovcloudapi.net for GCC High and DoD (Azure
+#     Government; "Compare Azure Government and global Azure"). The token
+#     resource, https://storage.azure.com/, is the same in every cloud
+#     ("Authorize access to blobs using Microsoft Entra ID").
+#   - DataverseDomainPattern: the Dataverse instance domain of the cloud's
+#     Power Platform environments, as a regular expression for the part after
+#     the organization label and the optional api. label: commercial
+#     crm[N].dynamics.com (not crm9), GCC crm9.dynamics.com, GCC High
+#     crm.microsoftdynamics.us, DoD crm.appsplatform.us ("Dynamics 365 US
+#     Government URLs"). Test-TPDataverseHost accepts only the run's cloud's.
 #   - SpfInclude: the Microsoft 365 SPF include a missing SPF record is told to
 #     publish. spf.protection.outlook.com for commercial and GCC;
 #     spf.protection.office365.us for GCC High and DoD ("DNS records for
@@ -116,6 +129,8 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformAudience    = 'https://service.powerapps.com/'
             PowerPlatformClientId    = ''
             SpfInclude               = 'spf.protection.outlook.com'
+            StorageBlobSuffix        = 'blob.core.windows.net'
+            DataverseDomainPattern   = 'crm(?!9\.)[0-9]{0,2}\.dynamics\.com'
         }
         gcc = [ordered]@{
             LoginHost                = 'https://login.microsoftonline.com'
@@ -126,6 +141,8 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformAudience    = 'https://gov.service.powerapps.us/'
             PowerPlatformClientId    = '689e5960-2e49-4505-98d8-369236220fc6'
             SpfInclude               = 'spf.protection.outlook.com'
+            StorageBlobSuffix        = 'blob.core.windows.net'
+            DataverseDomainPattern   = 'crm9\.dynamics\.com'
         }
         gcchigh = [ordered]@{
             LoginHost                = 'https://login.microsoftonline.us'
@@ -136,6 +153,8 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformAudience    = 'https://high.service.powerapps.us/'
             PowerPlatformClientId    = '0d74f23a-a499-466e-b3fb-9b08a1afb5c7'
             SpfInclude               = 'spf.protection.office365.us'
+            StorageBlobSuffix        = 'blob.core.usgovcloudapi.net'
+            DataverseDomainPattern   = 'crm\.microsoftdynamics\.us'
         }
         dod = [ordered]@{
             LoginHost                = 'https://login.microsoftonline.us'
@@ -146,6 +165,8 @@ function Get-TPCloudEnvironmentTable {
             PowerPlatformAudience    = 'https://service.apps.appsplatform.us/'
             PowerPlatformClientId    = '800ede4f-8bf0-4947-ac19-bfa70e9b0940'
             SpfInclude               = 'spf.protection.office365.us'
+            StorageBlobSuffix        = 'blob.core.usgovcloudapi.net'
+            DataverseDomainPattern   = 'crm\.appsplatform\.us'
         }
     }
     $table = [ordered]@{}
@@ -179,6 +200,26 @@ function Get-TPCloudEnvironmentTable {
         $table[$row.Name] = $rec
     }
     return $table
+}
+
+function Test-TPCloudSettingValue {
+    <#
+    .SYNOPSIS
+        True when some cloud's record has this value for this setting (for
+        example LoginHost https://login.microsoftonline.us). The parameters
+        that take one cloud value check it here, so the values live only in
+        Get-TPCloudEnvironmentTable.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [AllowNull()] [AllowEmptyString()] [string] $Value
+    )
+    foreach ($rec in (Get-TPCloudEnvironmentTable).Values) {
+        if ($rec.Contains($Name) -and [string]::Equals([string]$rec[$Name], $Value, [System.StringComparison]::Ordinal)) { return $true }
+    }
+    return $false
 }
 
 function Get-TPCloudEnvironmentName {

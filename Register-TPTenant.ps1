@@ -97,9 +97,8 @@ if ($entryImport.ExitCode -ne 0) {
     exit $entryImport.ExitCode
 }
 
-# Graph is signed in to in the tenant's cloud, so the app is created there and every
-# Graph request of the onboarding goes to that cloud's Graph host (Resolve-TPGraphUri
-# follows the signed-in session).
+# Graph is signed in to in the tenant's cloud, so the app is created there, and
+# Register-TPTenantApp sends its own Graph request to that cloud's Graph host.
 $cloud = Get-TPCloudEnvironment -Name $Environment
 
 Write-Host "[-] Connecting to Microsoft Graph ($($cloud.Label)) with onboarding (write) scopes..." -ForegroundColor Cyan
@@ -112,7 +111,7 @@ try {
     exit 1
 }
 try {
-    $regParams = @{ TenantDomain = $TenantDomain; LoginHost = [string]$cloud.LoginHost }
+    $regParams = @{ TenantDomain = $TenantDomain; Environment = $Environment }
     if ($GrantConsent) { $regParams['GrantConsent'] = $true }
     if ($ClientsFile) { $regParams['ClientsFile'] = $clientsPath }
     # Onboarding writes to the tenant, so it is not in the read-only module: it is

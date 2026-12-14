@@ -532,14 +532,16 @@ Describe 'Dataverse request helper and token audience rules' {
         function script:Invoke-Dv { param([hashtable] $A) & $script:Mod { param($a) Invoke-TPDataverseApi @a } $A }
     }
 
-    It 'accepts the commercial, regional, GCC, GCC High, DoD and China Dataverse hosts and nothing else' {
+    It 'accepts the commercial and regional Dataverse hosts in a commercial run and nothing else' {
         & $script:Mod {
-            foreach ($h in 'contoso.crm.dynamics.com', 'contoso.api.crm.dynamics.com', 'contoso.crm4.dynamics.com', 'contoso.crm11.dynamics.com',
-                           'contoso.crm9.dynamics.com', 'contoso.crm.microsoftdynamics.us', 'contoso.api.crm.appsplatform.us', 'contoso.crm.dynamics.cn') {
+            foreach ($h in 'contoso.crm.dynamics.com', 'contoso.api.crm.dynamics.com', 'contoso.crm4.dynamics.com', 'contoso.crm11.dynamics.com') {
                 Test-TPDataverseHost -HostName $h | Should -BeTrue -Because $h
             }
+            # Another cloud's host (GCC crm9, GCC High, DoD; China is not a supported cloud)
+            # is refused in a commercial run: TP.CloudEnvironment.Tests.ps1 checks each cloud.
             foreach ($h in 'crm.dynamics.com', 'contoso.crm.dynamics.com.evil.net', 'contoso.evil.net', 'contoso.crm.dynamics.org', 'a.b.crm.dynamics.com',
-                           '-contoso.crm.dynamics.com', 'contoso.crm123.dynamics.com', "contoso.crm.dynamics.com`n", '') {
+                           '-contoso.crm.dynamics.com', 'contoso.crm123.dynamics.com', "contoso.crm.dynamics.com`n", '',
+                           'contoso.crm9.dynamics.com', 'contoso.crm.microsoftdynamics.us', 'contoso.api.crm.appsplatform.us', 'contoso.crm.dynamics.cn') {
                 Test-TPDataverseHost -HostName $h | Should -BeFalse -Because "'$h'"
             }
         }

@@ -262,8 +262,9 @@ function New-TPMsalPublicClient {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $TenantId,
-        # The cloud's sign-in host (LoginHost); the worldwide one by default.
-        [ValidateSet('https://login.microsoftonline.com', 'https://login.microsoftonline.us')]
+        # The cloud's sign-in host (LoginHost of Get-TPCloudEnvironmentTable);
+        # the worldwide one by default.
+        [ValidateScript({ Test-TPCloudSettingValue -Name 'LoginHost' -Value $_ })]
         [string] $LoginHost = 'https://login.microsoftonline.com',
         # '' for the default public client ($script:TPMsalPublicClientId).
         [AllowEmptyString()] [ValidatePattern('^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')]
@@ -287,7 +288,8 @@ function New-TPMsalConfidentialClient {
         [Parameter(Mandatory)] [string] $TenantId,
         [Parameter(Mandatory)] [string] $ClientId,
         [Parameter(Mandatory)] [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
-        [ValidateSet('https://login.microsoftonline.com', 'https://login.microsoftonline.us')]
+        # The cloud's sign-in host (LoginHost of Get-TPCloudEnvironmentTable).
+        [ValidateScript({ Test-TPCloudSettingValue -Name 'LoginHost' -Value $_ })]
         [string] $LoginHost = 'https://login.microsoftonline.com'
     )
     if (-not (Import-TPMsalLibrary) -or -not ('Microsoft.Identity.Client.ConfidentialClientApplicationBuilder' -as [type])) {

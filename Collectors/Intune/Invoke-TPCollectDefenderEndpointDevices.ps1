@@ -201,14 +201,18 @@ function Invoke-TPCollectDefenderEndpointDevices {
 }
 
 # One GET to the Defender for Endpoint machines list. Only that path on the
-# documented API hosts (commercial, GCC, GCC High and DoD); redirects are not
-# followed.
+# run's cloud's API host (Get-TPDefenderEndpointMachinesUri), so a token for
+# one cloud is never sent to another cloud's host; redirects are not followed.
 function Invoke-TPDefenderEndpointApi {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidatePattern('^https://(?:api\.security\.microsoft\.com|api-gcc\.securitycenter\.microsoft\.us|api-gov\.securitycenter\.microsoft\.us)/api/machines\?\$top=\d{1,5}&\$skip=\d{1,9}$')] [string] $Uri,
+        [Parameter(Mandatory)] [string] $Uri,
         [Parameter(Mandatory)] [string] $Token
     )
+    $machines = [regex]::Escape((Get-TPDefenderEndpointMachinesUri))
+    if ($Uri -cnotmatch ('\A' + $machines + '\?\$top=\d{1,5}&\$skip=\d{1,9}\z')) {
+        throw "refused: '$Uri' is not the machines list on this cloud's Defender for Endpoint API host"
+    }
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }
     return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop
 }

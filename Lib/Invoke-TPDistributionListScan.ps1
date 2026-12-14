@@ -35,7 +35,7 @@ function Invoke-TPDistributionListScan {
         [ValidateRange(1, 100000)] [int] $MaxLists = 5000,
         [switch] $KeepSession,
         # The tenant's Exchange Online cloud (Connect-TPExchangeOnly).
-        [ValidateSet('O365Default', 'O365USGovGCCHigh', 'O365USGovDoD')]
+        [ValidateScript({ Test-TPCloudSettingValue -Name 'ExchangeEnvironmentName' -Value $_ })]
         [string] $ExchangeEnvironmentName = 'O365Default'
     )
 

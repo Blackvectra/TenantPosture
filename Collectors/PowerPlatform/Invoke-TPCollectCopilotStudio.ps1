@@ -17,8 +17,8 @@
 #                    admin API host (Get-TPRunCloud: api.bap.microsoft.com in
 #                    commercial; environment list, only when not reused), and each
 #                    environment's own Dataverse host (*.crm*.dynamics.com,
-#                    *.crm.dynamics.cn, *.crm.microsoftdynamics.us,
-#                    *.crm.appsplatform.us) over /api/data/v9.2/.
+#                    *.crm.microsoftdynamics.us, *.crm.appsplatform.us; only
+#                    the run's cloud's, Test-TPDataverseHost) over /api/data/v9.2/.
 # Graph scopes:      none (no new Graph scope). The signed-in account needs a
 #                    Dataverse security role in each environment that can read
 #                    the Agent (bot), Agent component (botcomponent) and User
@@ -83,17 +83,26 @@ $script:TPCopilotStudioLimits = [ordered]@{
 function Test-TPDataverseHost {
     <#
     .SYNOPSIS
-        True only for a Dataverse environment host of the commercial, GCC
-        (crm9), GCC High, DoD or China clouds, with or without the `api.`
-        label (Microsoft Learn: Dynamics 365 US Government URLs; Discover user
-        organizations). Anchored, case-sensitive over the lower-cased name.
+        True only for a Dataverse environment host of the run's cloud
+        (DataverseDomainPattern of Get-TPRunCloud: commercial crm[N] but not
+        crm9, GCC crm9, GCC High crm.microsoftdynamics.us, DoD
+        crm.appsplatform.us), with or without the `api.` label (Microsoft
+        Learn: Dynamics 365 US Government URLs; Discover user organizations).
+        Another cloud's host is refused, so a token for one cloud is never
+        sent to another. -Cloud judges for that cloud's record instead of the
+        run's. Anchored, case-sensitive over the lower-cased name.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
-    param([AllowNull()] [AllowEmptyString()] [string] $HostName)
+    param(
+        [AllowNull()] [AllowEmptyString()] [string] $HostName,
+        [AllowNull()] [System.Collections.IDictionary] $Cloud
+    )
     if ([string]::IsNullOrWhiteSpace($HostName)) { return $false }
+    if ($null -eq $Cloud) { $Cloud = Get-TPRunCloud }
     $h = $HostName.ToLowerInvariant()
-    return ($h -cmatch '\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:api\.)?(?:crm[0-9]{0,2}\.dynamics\.com|crm\.dynamics\.cn|crm\.microsoftdynamics\.us|crm\.appsplatform\.us)\z')
+    $domain = [string]$Cloud.DataverseDomainPattern
+    return ($h -cmatch ('\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:api\.)?(?:' + $domain + ')\z'))
 }
 
 function ConvertTo-TPDataverseInstance {
@@ -101,15 +110,19 @@ function ConvertTo-TPDataverseInstance {
     .SYNOPSIS
         Turns an environment's Dataverse URL into @{ Host; BaseUrl }, or $null
         when it is not an https URL on a Dataverse host with the default port,
-        no user information, no query and no fragment.
+        no user information, no query and no fragment. -Cloud as for
+        Test-TPDataverseHost.
     #>
     [CmdletBinding()]
-    param([AllowNull()] [AllowEmptyString()] [string] $Url)
+    param(
+        [AllowNull()] [AllowEmptyString()] [string] $Url,
+        [AllowNull()] [System.Collections.IDictionary] $Cloud
+    )
     if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
     $u = $null
     if (-not [uri]::TryCreate($Url.Trim(), [System.UriKind]::Absolute, [ref]$u)) { return $null }
     if ($u.Scheme -cne 'https' -or -not $u.IsDefaultPort -or $u.UserInfo -or $u.Query -or $u.Fragment) { return $null }
-    if (-not (Test-TPDataverseHost -HostName $u.Host)) { return $null }
+    if (-not (Test-TPDataverseHost -HostName $u.Host -Cloud $Cloud)) { return $null }
     $h = ([string]$u.Host).ToLowerInvariant()
     return [ordered]@{ Host = $h; BaseUrl = "https://$h" }
 }
@@ -155,7 +168,7 @@ function Test-TPPowerPlatformAudience {
     )
     if ($null -eq $Cloud) { $Cloud = Get-TPRunCloud }
     if ($Audience -and $Audience -ceq [string]$Cloud.PowerPlatformAudience) { return $true }
-    $inst = ConvertTo-TPDataverseInstance -Url $Audience
+    $inst = ConvertTo-TPDataverseInstance -Url $Audience -Cloud $Cloud
     return ($null -ne $inst -and $Audience -ceq $inst.BaseUrl)
 }
 

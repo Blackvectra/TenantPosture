@@ -92,16 +92,20 @@ function Register-TPTenantApp {
         })]
         [string] $ClientsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'clients.json'),
 
-        # The Microsoft Entra sign-in host of the tenant's cloud (LoginHost of
-        # Get-TPCloudEnvironment), for the tenant lookup and the admin-consent
-        # URL: login.microsoftonline.us for GCC High and DoD.
+        # The tenant's Microsoft cloud (Get-TPCloudEnvironment). Its sign-in
+        # host is used for the tenant lookup and the admin-consent URL
+        # (login.microsoftonline.us for GCC High and DoD) and its Graph host
+        # for the organization read. This file is dot-sourced outside the
+        # module, so it calls only exported module functions.
         [Parameter()]
-        [ValidateSet('https://login.microsoftonline.com', 'https://login.microsoftonline.us')]
-        [string] $LoginHost = 'https://login.microsoftonline.com'
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial'
     )
 
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
+    $cloud = Get-TPCloudEnvironment -Name $Environment
+    $LoginHost = [string]$cloud.LoginHost
 
     # ── Platform precondition ───────────────────────────────────────────────
     # New-SelfSignedCertificate and the Cert:\CurrentUser\My provider are
@@ -454,8 +458,9 @@ function Register-TPTenantApp {
     # tenant this function is already connected to; blank if it cannot be read.
     $initialDomain = ''
     try {
-        # Resolve-TPGraphUri moves the request to the signed-in cloud's Graph host.
-        $org = Invoke-MgGraphRequest -Method GET -Uri (Resolve-TPGraphUri -Uri 'https://graph.microsoft.com/v1.0/organization?$select=verifiedDomains') -OutputType HashTable -ErrorAction Stop
+        # The tenant's cloud's Graph host: the session was signed in to that cloud.
+        $orgUri = [string]$cloud.GraphHost + '/v1.0/organization?$select=verifiedDomains'
+        $org = Invoke-MgGraphRequest -Method GET -Uri $orgUri -OutputType HashTable -ErrorAction Stop
         $vd  = @(Get-TPNestedProperty -Object (@(Get-TPObjectField -Item $org -Key 'value' -Default @())[0]) -Path 'verifiedDomains' -Default @())
         $initialDomain = [string](@($vd | Where-Object { (Get-TPObjectField -Item $_ -Key 'isInitial' -Default $false) -eq $true } |
             ForEach-Object { Get-TPObjectField -Item $_ -Key 'name' -Default '' }) | Select-Object -First 1)
