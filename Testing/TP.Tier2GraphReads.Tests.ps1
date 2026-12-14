@@ -37,24 +37,26 @@ Describe 'Tier 2 Graph reads (federation, org settings, Multi Admin Approval, LA
         # so a literal query mark is written '[?]'.
         # Stand-ins live in the module's script scope, where the collectors resolve
         # them; their knobs are module-scope variables set through & $script:Mod.
-        & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Invoke-TPGraphRequest' @'
-[CmdletBinding()]
-param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
-foreach ($k in @($script:T2Responses.Keys)) {
-    if ($Uri -like $k) {
-        $r = $script:T2Responses[$k]
-        if ($r -is [string] -and $r.StartsWith('throw:')) { throw $r.Substring(6) }
-        $script:T2Called.Add($Uri)
-        return $r
-    }
-}
-$script:T2Called.Add($Uri)
-return @{ value = @() }
-'@
-        & $script:Mod { param($n, $b) Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create($b)) } 'Get-TPSignInContext' @'
-[CmdletBinding()] param()
-[pscustomobject]@{ Mode = $script:T2Mode; TenantId = $null; ClientId = $null; CertificateThumbprint = $null; Account = $null; Environment = 'Global' }
-'@
+        & $script:Mod {
+            function script:Invoke-TPGraphRequest {
+                [CmdletBinding()]
+                param([string] $Uri, [string] $Method = 'GET', $Body, $Headers, [string] $OutputType = 'HashTable')
+                foreach ($k in @($script:T2Responses.Keys)) {
+                    if ($Uri -like $k) {
+                        $r = $script:T2Responses[$k]
+                        if ($r -is [string] -and $r.StartsWith('throw:')) { throw $r.Substring(6) }
+                        $script:T2Called.Add($Uri)
+                        return $r
+                    }
+                }
+                $script:T2Called.Add($Uri)
+                return @{ value = @() }
+            }
+            function script:Get-TPSignInContext {
+                [CmdletBinding()] param()
+                [pscustomobject]@{ Mode = $script:T2Mode; TenantId = $null; ClientId = $null; CertificateThumbprint = $null; Account = $null; Environment = 'Global' }
+            }
+        }
 
         function script:Set-Graph {
             param([hashtable] $Responses = @{}, [string] $Mode = 'Delegated')
