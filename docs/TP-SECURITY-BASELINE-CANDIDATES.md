@@ -76,7 +76,7 @@ plus a `BaselineCompliance` summary (counts by observed state, constraint and di
 | Minimum | 116 | 73 | 43 |
 | Standard | 16 | 7 | 9 |
 | Hardened | 59 | 39 | 20 |
-| Assessment-only controls | 136 | | |
+| Assessment-only controls | 138 | | |
 
 All 160 v7.0.0 recommendations are represented; 119 rows are tool-checked controls and 72 are manual. Effectiveness is read for five rows, from the sign-in log (`AAD-SignInEvidence`, the last 30 days): AAD-1.2 and CIS-5.2.2.1 (no successful interactive sign-in that needed only one factor, for all users and for privileged-role holders), CIS-5.2.2.3, EXO-1.6 and SPO-1.3 (no successful sign-in through a legacy authentication client, tenant-wide, to Exchange Online and to SharePoint Online). Every other row's `EffectivenessCapability` is `NotCollected`.
 
@@ -305,6 +305,8 @@ One row per control in `controls.json`; the tier column is what the test compare
 | EXO-7.2 | No Inbox Rules Forwarding Externally | High | Included (all plans) | — | **Assessment-only** |
 | EXO-7.3 | No Mailboxes with Per-User Audit Explicitly Disabled | Medium | Included (all plans) | 6.1.3 | **Minimum** |
 | EXO-7.4 | No Per-User SMTP AUTH Overrides | High | Included (all plans) | — | **Assessment-only** |
+| EXO-11.1 | Mailbox Audit Actions Configured | Medium | Included (all plans) | — | **Assessment-only** |
+| EXO-11.2 | Journal Rules Reviewed | Medium | Included (all plans) | — | **Assessment-only** |
 | EXO-8.1 | Mail Flow Connectors Reviewed and Hardened | High | Included (EOP) | — | **Assessment-only** |
 | EXO-8.2 | No Transport Rule Redirects Mail Externally | Critical | Included (EOP) | 6.2.1 | **Minimum** |
 | AAD-14.1 | Application Credentials Current and Short-Lived | High | Included (Entra ID Free) | 5.1.5.4 | **Minimum** |

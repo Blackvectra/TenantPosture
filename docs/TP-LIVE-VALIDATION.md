@@ -135,5 +135,5 @@ returned shape Microsoft does not document, antivirus settings, malware
 `ZapEnabled`, and for Teams the `Get-CsOnlineUser -Properties` policy values, whose string or
 `UserPolicyDefinition` shape and `Tag:` prefix the collector accepts either way, plus the
 `TeamsMeetingBroadcastPolicy` and `TeamsEventsPolicy` property names; `SectionStatus.UserPolicyAssignments`
-and the per-type `PolicyAssignments.Direct` entries show whether they were returned), and each report says what was and was not read. If a field is absent, the finding
+and the per-type `PolicyAssignments.Direct` entries show whether they were returned; for Exchange, the `DefaultAuditSet` and `AuditAdmin`/`AuditDelegate`/`AuditOwner` values `Get-EXOMailbox -PropertySets Audit` returns, and whether `Get-JournalRule` and `Get-QuarantinePolicy` load in the assessment session for the signed-in role, which `SectionStatus.MailboxAuditActions`, `JournalRules` and `QuarantinePolicies` show), and each report says what was and was not read. If a field is absent, the finding
 should say "not read"; an absent field that reads as a pass is a defect.

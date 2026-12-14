@@ -7301,6 +7301,69 @@
       "LicenseRequirement": "Included (EOP)"
     },
     {
+      "ControlId": "EXO-11.1",
+      "Title": "Mailbox Audit Actions Configured",
+      "Description": "Every user and shared mailbox audits the mailbox actions Microsoft audits by default for the Admin, Delegate and Owner sign-in types: either the sign-in type is Microsoft-managed (listed in DefaultAuditSet) or its customized list still includes every default action. Judged on every mailbox read, up to a cap of 5,000.",
+      "BusinessRisk": "A mailbox whose audited actions were customized records only the actions on its list, and Microsoft does not add new default actions to it. Actions left off the list, such as inbox rule changes or MailItemsAccessed, leave no mailbox audit record, so a compromise of that mailbox cannot be reconstructed.",
+      "Severity": "Medium",
+      "Workload": "EXO",
+      "Category": "Email",
+      "Automated": true,
+      "CollectorDependency": "EXO-MailboxConfig",
+      "EvaluatorFunction": "Test-TPControlEXOMailboxAuditActions",
+      "Remediation": "Restore Microsoft's managed audit actions on each mailbox the finding names: Set-Mailbox -Identity <mailbox> -DefaultAuditSet Admin,Delegate,Owner. If the organization must audit a custom list, keep every default action in it and add new ones as Microsoft releases them (Microsoft Learn, \"Manage mailbox auditing\").",
+      "LicenseRequirement": "Included (all plans)",
+      "References": {
+        "CISControls": [
+          "8.2",
+          "8.5"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "AU-2",
+        "CMMC": "AU.L2-3.3.1",
+        "ISO27001": "A.8.15",
+        "SOC2": "CC7.2",
+        "HIPAA": "§164.312(b)",
+        "MITRE": [
+          "T1114",
+          "T1070.008"
+        ],
+        "PCIDSS": "Req 10.2"
+      }
+    },
+    {
+      "ControlId": "EXO-11.2",
+      "Title": "Journal Rules Reviewed",
+      "Description": "Advisory: lists every enabled journal rule with its scope, recipient and destination. In Exchange Online a journal rule delivers a copy of the mail it covers to an address outside Exchange Online. Whether a destination is an authorized archive is for the organization to confirm, so this control is never scored.",
+      "BusinessRisk": "A journal rule copies mail out of the tenant continuously and silently. One pointed at an address the organization does not control, whether left over from a former archive vendor or created by an attacker with admin access, exfiltrates every message it covers.",
+      "Severity": "Medium",
+      "Workload": "EXO",
+      "Category": "Email",
+      "Automated": true,
+      "CollectorDependency": "EXO-MailboxConfig",
+      "EvaluatorFunction": "Test-TPControlEXOJournalRules",
+      "Remediation": "Review each journal rule the finding lists (Get-JournalRule | Format-List Name,Enabled,Scope,Recipient,JournalEmailAddress). Confirm that each destination is an archive the organization authorized and contracted. Disable or remove any other rule: Disable-JournalRule -Identity <rule>, or Remove-JournalRule -Identity <rule>.",
+      "LicenseRequirement": "Included (all plans)",
+      "References": {
+        "CISControls": [
+          "3.3"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "AC-4",
+        "CMMC": "AC.L2-3.1.3",
+        "ISO27001": "A.8.12",
+        "SOC2": "CC6.7",
+        "HIPAA": "§164.312(e)(1)",
+        "MITRE": [
+          "T1114.003",
+          "T1020"
+        ],
+        "PCIDSS": "Req 7.2"
+      }
+    },
+    {
       "ControlId": "DEF-6.1",
       "Title": "Administrators Notified When Internal Users Send Malware",
       "Description": "Every anti-malware policy in force has EnableInternalSenderAdminNotifications = True and an InternalSenderAdminAddress, so an administrator is notified when an internal user sends a message that contains malware.",
