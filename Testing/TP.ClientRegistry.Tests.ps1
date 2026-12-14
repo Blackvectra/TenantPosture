@@ -72,17 +72,17 @@ Describe 'Update-TPClientRecord' {
     It 'records the cloud on a new record and on an existing one, and the file stays schema-valid' {
         $f = Join-Path $script:Tmp 'cloud.json'
         '{ "clients": [] }' | Set-Content -LiteralPath $f -Encoding utf8
-        Invoke-Upsert $f 'a.com' 'a.onmicrosoft.com'
+        Invoke-Upsert $f 'contoso.com' 'contoso.onmicrosoft.com'
         Update-TPClientRecord -ClientsFile $f -TenantDomain 'new.com' -ClientId '22222222-2222-2222-2222-222222222222' `
             -TenantId '33333333-3333-3333-3333-333333333333' -CertThumbprint ('A' * 40) -DelegatedOrg 'newco.onmicrosoft.com' `
             -Environment gcchigh -Confirm:$false 3>$null
-        Update-TPClientRecord -ClientsFile $f -TenantDomain 'a.com' -ClientId '44444444-4444-4444-4444-444444444444' `
-            -TenantId '11111111-1111-1111-1111-111111111111' -CertThumbprint ('B' * 40) -DelegatedOrg 'a.onmicrosoft.com' `
+        Update-TPClientRecord -ClientsFile $f -TenantDomain 'contoso.com' -ClientId '44444444-4444-4444-4444-444444444444' `
+            -TenantId '11111111-1111-1111-1111-111111111111' -CertThumbprint ('B' * 40) -DelegatedOrg 'contoso.onmicrosoft.com' `
             -Environment dod -Confirm:$false 3>$null
         $raw = Get-Content -LiteralPath $f -Raw
         $recs = @(($raw | ConvertFrom-Json).clients)
         ($recs | Where-Object TenantDomain -eq 'new.com').Environment | Should -Be 'gcchigh'
-        ($recs | Where-Object TenantDomain -eq 'a.com').Environment | Should -Be 'dod'
+        ($recs | Where-Object TenantDomain -eq 'contoso.com').Environment | Should -Be 'dod'
         $errs = $null
         Test-Json -Json $raw -SchemaFile (Join-Path $script:RepoRoot 'Config/schema/clients.schema.json') -ErrorVariable errs -ErrorAction SilentlyContinue |
             Should -BeTrue -Because "schema errors: $($errs -join '; ')"
