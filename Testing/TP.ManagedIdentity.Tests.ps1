@@ -123,8 +123,21 @@ Describe 'Managed-identity runs' {
             $src | Should -Not -Match 'Invoke-MgGraphRequest'
             # Its only PUT goes to the storage account's blob endpoint.
             @([regex]::Matches($src, '-Method\s+(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) -join ',' | Should -Be 'Get,Put'
-            $src | Should -Match 'blob\.core\.windows\.net'
-            $src | Should -Match '-ManagedIdentity -OrganizationDomain'
+            # The blob host is the cloud's (StorageBlobSuffix), and the cloud reaches the assessment.
+            $src | Should -Not -Match 'blob\.core\.windows\.net/'
+            $src | Should -Match '\$Account\.\$BlobSuffix/'
+            $src | Should -Match 'StorageBlobSuffix'
+            $src | Should -Match '-ManagedIdentity -OrganizationDomain \$OrganizationDomain -Environment \$Environment'
+        }
+        It 'the runbook checks the TPEnvironment variable against the cloud names before it uses it' {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Cloud/Invoke-TPCloudRunbook.ps1') -Raw
+            $src | Should -Match '(?s)Import-Module -Name \$mod\.Path.*# ── Which cloud'
+            $src | Should -Match '(?s)Get-TPCloudEnvironment -Name \$fromVariable -ErrorAction Stop.*Format-TPCloudValueForMessage -Value \$v.*TPEnvironment is \$shown, which is not a cloud name.*Nothing was run'
+            $src | Should -Not -Match "TPEnvironment is '\$fromVariable'"
+            # The message shows a plain word and never anything else.
+            Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop
+            (& (Get-Module TenantPosture) { Format-TPCloudValueForMessage -Value 'usgov' }) | Should -BeExactly "'usgov'"
+            (& (Get-Module TenantPosture) { Format-TPCloudValueForMessage -Value "gcc`e[2J" }) | Should -BeExactly 'a value that is not a plain word'
         }
         It 'the runbook deletes the sandbox copy of the results' {
             $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Cloud/Invoke-TPCloudRunbook.ps1') -Raw

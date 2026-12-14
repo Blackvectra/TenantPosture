@@ -160,6 +160,16 @@
               "description": "Run the SharePoint Online Management Shell read (-IncludeSharePointShell) for this client."
             }
           }
+        },
+        "Environment": {
+          "type": "string",
+          "enum": [
+            "commercial",
+            "gcc",
+            "gcchigh",
+            "dod"
+          ],
+          "description": "The Microsoft cloud the tenant was onboarded in (Register-TPTenant.ps1 writes it). Runs against this client sign in there unless -Environment says otherwise, which is refused when it differs. Absent: the run's -Environment, commercial by default. The GDAP batch runner skips gcchigh and dod clients. The enum is Get-TPCloudEnvironmentName (TP.ClientRegistry.Tests.ps1)."
         }
       }
     }

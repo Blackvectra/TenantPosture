@@ -208,11 +208,21 @@ These fixes passed their tests but have not been seen working against a real ten
   PowerShell 7.6.6; the server started and listened. Try a newer Pode first if the GUI misbehaves.
 - **`-Environment` outside commercial.** The GCC High and DoD sign-ins (Graph, Exchange Online,
   Purview, Teams, the SharePoint shell) and their Graph hosts use the values Microsoft Learn
-  documents, and were tested against stand-in modules only. The services set aside as "Not
-  available in this Microsoft cloud" (Power Platform and Defender for Endpoint in GCC, GCC High
-  and DoD; Azure Resource Manager in GCC High and DoD; Teams for an app-only run in GCC High and
-  DoD) follow Learn's pages, not a run. Confirm on the first run against each cloud that every
-  sign-in completes and that every Graph request reaches that cloud's host.
+  documents, and were tested against stand-in modules only. So were the US Government hosts of
+  Power Platform (with Copilot Studio) and Defender for Endpoint in GCC, GCC High and DoD, Azure
+  Government in GCC High and DoD, onboarding (`Register-TPTenant.ps1`) and the distribution-list
+  scan in GCC High and DoD. The only service still "Not available in this Microsoft cloud" is
+  Teams for an app-only run in GCC High and DoD. Confirm on the first run against each cloud that
+  every sign-in completes and every request reaches that cloud's host
+  (`docs/TP-LIVE-VALIDATION.md`).
+- **A wrong cloud between GCC and commercial, or between DoD and GCC High, is not caught.**
+  Before signing in, a `-TenantDomain` run compares the tenant's `tenant_region_scope` with
+  `-Environment`, which catches an Azure Government tenant (GCC High or DoD) run as commercial or
+  GCC and the reverse. Microsoft documents no signal that separates GCC from commercial or DoD
+  from GCC High, so `-Environment gcc` on a commercial tenant (or `dod` on a GCC High tenant) is
+  not refused; the record written at onboarding (`clients.json` `Environment`) is what keeps a
+  client's later runs in its cloud. A run with explicit `-AppId`, `-TenantId` and
+  `-CertificateThumbprint` makes no lookup, so it is not checked either.
 
 ## Known, not yet examined
 

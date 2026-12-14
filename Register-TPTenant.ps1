@@ -19,9 +19,14 @@
 #   .\Register-TPTenant.ps1 -TenantDomain contoso.com -GrantConsent
 #   .\Register-TPTenant.ps1 -TenantDomain contoso.com -WhatIf
 #
-# Exit codes: 0 done, 1 sign-in or module load failure, 4 a bad profile, an
-# unreadable -ClientsFile or an -Environment whose Microsoft Graph this onboarding
-# does not sign in to (GCC High, DoD).
+# Exit codes: 0 done, 1 sign-in or module load failure, 4 a bad profile or an
+# unreadable -ClientsFile.
+#
+# -Environment: Microsoft Graph is signed in to in that cloud
+# (Connect-MgGraph -Environment Global | USGov | USGovDoD), and the tenant lookup and
+# the admin-consent URL use its sign-in host (login.microsoftonline.us for GCC High
+# and DoD). GCC High and DoD onboarding has not been run against a live tenant
+# (docs/TP-LIVE-VALIDATION.md).
 
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -55,9 +60,7 @@ param(
 
     # The Microsoft cloud the tenant lives in, as for an assessment (the names are
     # Get-TPCloudEnvironmentName's; TP.CloudEnvironment.Tests.ps1 fails if this copy
-    # differs). Onboarding signs in to the worldwide Microsoft Graph only, which is
-    # commercial's and GCC's; GCC High and DoD are refused before any sign-in (exit 4)
-    # rather than onboarded in the worldwide cloud.
+    # differs). Graph is signed in to in that cloud.
     [ValidateSet('commercial','gcc','gcchigh','dod')]
     [string] $Environment = 'commercial'
 )
@@ -94,26 +97,21 @@ if ($entryImport.ExitCode -ne 0) {
     exit $entryImport.ExitCode
 }
 
-# Connect-MgGraph below names no -Environment: it signs in to the worldwide Graph. A
-# cloud whose Graph is elsewhere is refused here, before any sign-in, never onboarded
-# in the wrong cloud.
+# Graph is signed in to in the tenant's cloud, so the app is created there, and
+# Register-TPTenantApp sends its own Graph request to that cloud's Graph host.
 $cloud = Get-TPCloudEnvironment -Name $Environment
-if ([string]$cloud.GraphEnvironment -ne 'Global') {
-    Write-Host "  [!] Onboarding signs in to the worldwide Microsoft Graph only, and -Environment $($cloud.Name) is $($cloud.Label), whose Graph is not the worldwide one. Nothing was run. Register the app in that cloud's own Entra admin center, or run the assessment there interactively (Invoke-TPAssessment.ps1 -Environment $($cloud.Name))." -ForegroundColor Red
-    exit 4
-}
 
-Write-Host "[-] Connecting to Microsoft Graph with onboarding (write) scopes..." -ForegroundColor Cyan
+Write-Host "[-] Connecting to Microsoft Graph ($($cloud.Label)) with onboarding (write) scopes..." -ForegroundColor Cyan
 Write-Host "    A browser sign-in will open. Authorize as an admin of $TenantDomain." -ForegroundColor DarkGray
 try {
     Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'Directory.Read.All' `
-                    -ContextScope Process -NoWelcome -ErrorAction Stop
+                    -Environment ([string]$cloud.GraphEnvironment) -ContextScope Process -NoWelcome -ErrorAction Stop
 } catch {
     Write-Host "  [!] Graph connect failed: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 try {
-    $regParams = @{ TenantDomain = $TenantDomain }
+    $regParams = @{ TenantDomain = $TenantDomain; Environment = $Environment }
     if ($GrantConsent) { $regParams['GrantConsent'] = $true }
     if ($ClientsFile) { $regParams['ClientsFile'] = $clientsPath }
     # Onboarding writes to the tenant, so it is not in the read-only module: it is

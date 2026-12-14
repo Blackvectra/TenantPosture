@@ -33,7 +33,10 @@ function Invoke-TPDistributionListScan {
 
         [ValidateRange(1, 50000)] [int] $MaxMembersPerList = 500,
         [ValidateRange(1, 100000)] [int] $MaxLists = 5000,
-        [switch] $KeepSession
+        [switch] $KeepSession,
+        # The tenant's Exchange Online cloud (Connect-TPExchangeOnly).
+        [ValidateScript({ Test-TPCloudSettingValue -Name 'ExchangeEnvironmentName' -Value $_ })]
+        [string] $ExchangeEnvironmentName = 'O365Default'
     )
 
     $out = [ordered]@{ ExitCode = 4; TextPath = ''; CsvPath = ''; Summary = $null; TenantDomain = ''; Error = '' }
@@ -58,6 +61,7 @@ function Invoke-TPDistributionListScan {
                 if ($ExpectedTenantId) { $connect['ExpectedTenantId'] = $ExpectedTenantId }
                 if ($DelegatedOrganization) { $connect['DelegatedOrganization'] = $DelegatedOrganization }
             }
+            $connect['ExchangeEnvironmentName'] = $ExchangeEnvironmentName
             $conn = Connect-TPExchangeOnly @connect
         } catch {
             $out.ExitCode = 1; $out.Error = $_.Exception.Message

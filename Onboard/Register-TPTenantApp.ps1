@@ -31,7 +31,7 @@
 #      operator to be Global Administrator or Privileged Role Administrator) OR
 #      emits the admin-consent URL to hand to a Global Admin (the default —
 #      works regardless of the operator's role).
-#   6. Records ClientId / TenantId / CertThumbprint in Config/clients.json so
+#   6. Records ClientId / TenantId / CertThumbprint (and Environment, the cloud) in Config/clients.json so
 #      future scans run app-only automatically.
 #
 # PREREQUISITE: an interactive Graph connection with WRITE scopes — this is a
@@ -90,11 +90,22 @@ function Register-TPTenantApp {
             if ($_ -match '\.\.[\\/]') { throw 'Path traversal not allowed in ClientsFile.' }
             return $true
         })]
-        [string] $ClientsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'clients.json')
+        [string] $ClientsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'clients.json'),
+
+        # The tenant's Microsoft cloud (Get-TPCloudEnvironment). Its sign-in
+        # host is used for the tenant lookup and the admin-consent URL
+        # (login.microsoftonline.us for GCC High and DoD) and its Graph host
+        # for the organization read. This file is dot-sourced outside the
+        # module, so it calls only exported module functions.
+        [Parameter()]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial'
     )
 
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
+    $cloud = Get-TPCloudEnvironment -Name $Environment
+    $LoginHost = [string]$cloud.LoginHost
 
     # ── Platform precondition ───────────────────────────────────────────────
     # New-SelfSignedCertificate and the Cert:\CurrentUser\My provider are
@@ -155,6 +166,14 @@ function Register-TPTenantApp {
     if ($haveScopes -notcontains $needWrite) {
         Write-Warning "Current Graph context is missing '$needWrite'. App creation will likely fail with Authorization_RequestDenied. Reconnect with the write scopes listed in this function's header."
     }
+    # The session's cloud must be -Environment's: the organization read, the
+    # consent URL and the clients.json record all follow -Environment, so a
+    # session in another cloud is refused before any write. A context that
+    # does not say its cloud is not judged.
+    $ctxCloud = [string](Get-TPObjectField -Item $ctx -Key 'Environment' -Default '')
+    if ($ctxCloud -and $ctxCloud -ne [string]$cloud.GraphEnvironment) {
+        throw "The Microsoft Graph session is signed in to the $ctxCloud cloud, but -Environment is $($cloud.Name), whose Graph environment is $($cloud.GraphEnvironment). Nothing was created. Reconnect with Connect-MgGraph -Environment $($cloud.GraphEnvironment), or pass the -Environment that matches the session."
+    }
 
     # ── Tenant context binding (ATT&CK T1078.003 / T1098 hardening) ──────────
     # Pen-test finding: previously this function trusted the currently-
@@ -167,7 +186,7 @@ function Register-TPTenantApp {
     # OpenID Configuration endpoint (anonymous, read-only) and fail loudly
     # on mismatch before any tenant write.
     try {
-        $oidcUrl = "https://login.microsoftonline.com/$([uri]::EscapeDataString($TenantDomain))/.well-known/openid-configuration"
+        $oidcUrl = "$LoginHost/$([uri]::EscapeDataString($TenantDomain))/.well-known/openid-configuration"
         $oidcResp = Invoke-RestMethod -Uri $oidcUrl -Method GET -TimeoutSec 15 -ErrorAction Stop
         $expectedTenantId = $null
         if ($oidcResp.issuer -match '/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/') {
@@ -181,7 +200,7 @@ function Register-TPTenantApp {
         }
         Write-Host "  [+] Tenant binding verified: $TenantDomain -> $expectedTenantId matches connected context" -ForegroundColor Green
     } catch [System.Net.WebException], [System.Net.Http.HttpRequestException] {
-        throw "Cannot verify tenant binding (network failure reaching login.microsoftonline.com for '$TenantDomain'): $($_.Exception.Message). Refusing to onboard without a verified tenant match."
+        throw "Cannot verify tenant binding (network failure reaching $LoginHost for '$TenantDomain'): $($_.Exception.Message). Refusing to onboard without a verified tenant match."
     }
 
     Write-Host ''
@@ -380,7 +399,7 @@ function Register-TPTenantApp {
     Write-Host "  [+] Service principal object id: $($sp.Id)" -ForegroundColor Green
 
     # ── Consent ──────────────────────────────────────────────────────────────
-    $consentUrl = "https://login.microsoftonline.com/$TenantDomain/adminconsent?client_id=$($app.AppId)"
+    $consentUrl = "$LoginHost/$TenantDomain/adminconsent?client_id=$($app.AppId)"
     if ($GrantConsent) {
         Write-Host '  [*] Granting admin consent (app-role assignments)...' -ForegroundColor Cyan
         $granted = 0
@@ -447,7 +466,9 @@ function Register-TPTenantApp {
     # tenant this function is already connected to; blank if it cannot be read.
     $initialDomain = ''
     try {
-        $org = Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization?$select=verifiedDomains' -OutputType HashTable -ErrorAction Stop
+        # The tenant's cloud's Graph host: the session was signed in to that cloud.
+        $orgUri = [string]$cloud.GraphHost + '/v1.0/organization?$select=verifiedDomains'
+        $org = Invoke-MgGraphRequest -Method GET -Uri $orgUri -OutputType HashTable -ErrorAction Stop
         $vd  = @(Get-TPNestedProperty -Object (@(Get-TPObjectField -Item $org -Key 'value' -Default @())[0]) -Path 'verifiedDomains' -Default @())
         $initialDomain = [string](@($vd | Where-Object { (Get-TPObjectField -Item $_ -Key 'isInitial' -Default $false) -eq $true } |
             ForEach-Object { Get-TPObjectField -Item $_ -Key 'name' -Default '' }) | Select-Object -First 1)
@@ -455,7 +476,8 @@ function Register-TPTenantApp {
         Write-Warning "Could not read the tenant's .onmicrosoft.com domain; set DelegatedOrg for $TenantDomain in clients.json before a batch run. $($_.Exception.Message)"
     }
     Update-TPClientRecord -ClientsFile $ClientsFile -TenantDomain $TenantDomain `
-        -ClientId $app.AppId -TenantId $tenantId -CertThumbprint $cert.Thumbprint -DelegatedOrg $initialDomain
+        -ClientId $app.AppId -TenantId $tenantId -CertThumbprint $cert.Thumbprint -DelegatedOrg $initialDomain `
+        -Environment $cloud.Name
 
     # ── EXO note: app-only EXO needs one more manual step ────────────────────
     # App-only Exchange needs both the Exchange.ManageAsApp permission
@@ -519,7 +541,11 @@ function Update-TPClientRecord {
         [Parameter(Mandatory)][string] $TenantId,
         [Parameter(Mandatory)][string] $CertThumbprint,
         # The tenant's .onmicrosoft.com domain, used only for a NEW record.
-        [string] $DelegatedOrg = ''
+        [string] $DelegatedOrg = '',
+        # The cloud the app was created in, recorded so every later run of this
+        # client signs in there (Resolve-TPClientEnvironment).
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial'
     )
     Set-StrictMode -Version Latest
 
@@ -555,6 +581,7 @@ function Update-TPClientRecord {
         $existing | Add-Member -NotePropertyName TenantId       -NotePropertyValue $TenantId       -Force
         $existing | Add-Member -NotePropertyName CertThumbprint -NotePropertyValue $CertThumbprint -Force
         $existing | Add-Member -NotePropertyName AuthMode       -NotePropertyValue 'AppOnly'        -Force
+        $existing | Add-Member -NotePropertyName Environment    -NotePropertyValue $Environment    -Force
         $existing | Add-Member -NotePropertyName OnboardedAt    -NotePropertyValue $now            -Force
     } else {
         # Every field the batch runner and clients.schema.json require, so a
@@ -579,6 +606,7 @@ function Update-TPClientRecord {
             ClientId          = $ClientId
             CertThumbprint    = $CertThumbprint
             AuthMode          = 'AppOnly'
+            Environment       = $Environment
             OnboardedAt       = $now
         }
     }

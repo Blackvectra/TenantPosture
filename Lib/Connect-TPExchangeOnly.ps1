@@ -51,7 +51,13 @@ function Connect-TPExchangeOnly {
 
         [Parameter(Mandatory, ParameterSetName = 'AppOnly')]
         [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')]
-        [string] $OrganizationDomain
+        [string] $OrganizationDomain,
+
+        # The tenant's Exchange Online cloud (ExchangeEnvironmentName of
+        # Get-TPCloudEnvironment): passed to Connect-ExchangeOnline as
+        # -ExchangeEnvironmentName unless it is the default, as Connect-TPServices does.
+        [ValidateScript({ Test-TPCloudSettingValue -Name 'ExchangeEnvironmentName' -Value $_ })]
+        [string] $ExchangeEnvironmentName = 'O365Default'
     )
 
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls13
@@ -104,6 +110,7 @@ function Connect-TPExchangeOnly {
     $cmd = Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue
     $pmap = if ($cmd) { Get-TPObjectField -Item $cmd -Key 'Parameters' -Default $null } else { $null }
     if ($null -ne $pmap -and $pmap.ContainsKey('DisableWAM')) { $params['DisableWAM'] = $true }
+    if ($ExchangeEnvironmentName -ne 'O365Default') { $params['ExchangeEnvironmentName'] = $ExchangeEnvironmentName }
     if ($isAppOnly) {
         $params['AppId'] = $AppId; $params['CertificateThumbprint'] = $CertificateThumbprint; $params['Organization'] = $OrganizationDomain
     } else {

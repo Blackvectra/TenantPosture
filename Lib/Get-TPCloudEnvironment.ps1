@@ -31,33 +31,75 @@
 #   SharePoint: Connect-SPOService -Region ITAR ("applies only to GCC High and
 #              DoD tenants"); Default otherwise.
 #
+# THE NON-GRAPH HOSTS OF EACH CLOUD (Get-TPTokenResource, the collectors)
+#   None of these has been confirmed against a live GCC, GCC High or DoD
+#   tenant (docs/TP-LIVE-VALIDATION.md lists each as still to confirm). A
+#   wrong value makes that read fail with its reason; it never turns into a
+#   pass.
+#   - LoginHost: the Microsoft Entra sign-in. login.microsoftonline.com for
+#     commercial and GCC, login.microsoftonline.us for GCC High and DoD
+#     ("Microsoft Defender for Endpoint for US Government customers", API
+#     section; "Compare Azure Government and global Azure", guidance for
+#     developers).
+#   - DefenderEndpointApiHost / DefenderEndpointResource: commercial calls
+#     api.security.microsoft.com with a token for the legacy audience
+#     api.securitycenter.microsoft.com ("Create an app to access Microsoft
+#     Defender for Endpoint without a user"). GCC calls
+#     api-gcc.securitycenter.microsoft.us and GCC High and DoD
+#     api-gov.securitycenter.microsoft.us (the same US Government page, API
+#     section). Learn names no token audience for them; the API host is used,
+#     the pattern of the commercial legacy audience. Unconfirmed.
+#   - AzureResourceManagerHost: GCC is paired with Microsoft Entra ID in Azure
+#     (worldwide), GCC High and DoD with Azure Government ("Feature
+#     availability for US Government customers", Microsoft 365 integration),
+#     whose ARM host is management.usgovcloudapi.net ("Compare Azure Government
+#     and global Azure", guidance for developers).
+#   - PowerPlatformApiHost / PowerPlatformAudience / PowerPlatformClientId:
+#     Microsoft Learn documents the US Government portals and
+#     Add-PowerAppsAccount -Endpoint usgov | usgovhigh | dod ("Power Apps US
+#     Government") but not the admin API hosts. The values are those of
+#     Microsoft's own Microsoft.PowerApps.Administration.PowerShell module
+#     (2.0.220, Microsoft.PowerApps.AuthModule.psm1: the bapEndpoint, the
+#     audience and the public client ID of each -Endpoint; GCC signs in at
+#     login.microsoftonline.com, GCC High and DoD at login.microsoftonline.us).
+#     Commercial keeps the client and audience it has always used ('' = the
+#     default client of Get-TPResourceToken).
+#   - StorageBlobSuffix: the Azure Blob Storage host suffix the Azure
+#     Automation runbook (Cloud/Invoke-TPCloudRunbook.ps1) uploads to.
+#     blob.core.windows.net for commercial and GCC (paired with worldwide
+#     Azure), blob.core.usgovcloudapi.net for GCC High and DoD (Azure
+#     Government; "Compare Azure Government and global Azure"). The token
+#     resource, https://storage.azure.com/, is the same in every cloud
+#     ("Authorize access to blobs using Microsoft Entra ID").
+#   - DataverseDomainPattern: the Dataverse instance domain of the cloud's
+#     Power Platform environments, as a regular expression for the part after
+#     the organization label and the optional api. label: commercial
+#     crm[N].dynamics.com (not crm9), GCC crm9.dynamics.com, GCC High
+#     crm.microsoftdynamics.us, DoD crm.appsplatform.us ("Dynamics 365 US
+#     Government URLs"). Test-TPDataverseHost accepts only the run's cloud's.
+#   - EntraDirectory: Worldwide for commercial and GCC (GCC uses Microsoft Entra
+#     Public), AzureGovernment for GCC High and DoD ("Planning identity for
+#     Azure Government applications", FAQ). Test-TPTenantCloudMatch compares it
+#     with the tenant's tenant_region_scope, which that page documents as USG or
+#     USGov for an Azure Government tenant. No documented signal tells GCC from
+#     commercial, or GCC High from DoD.
+#   - SpfInclude: the Microsoft 365 SPF include a missing SPF record is told to
+#     publish. spf.protection.outlook.com for commercial and GCC;
+#     spf.protection.office365.us for GCC High and DoD ("DNS records for
+#     Office 365 GCC High" / "... DoD"; "Set up SPF to identify valid email
+#     sources for your Microsoft 365 domain").
+#
 # SERVICES NOT READ IN A CLOUD (NotReadServices, Get-TPCloudUnreadService)
-#   The Power Platform, Defender for Endpoint and Azure Resource Manager reads
-#   (Get-TPResourceToken) sign in at login.microsoftonline.com and call
-#   worldwide hosts only; this tool calls no other host for them. Where Microsoft Learn
-#   documents another host for a cloud, the service is not read there: the
-#   entry point records it as coverage 'Skipped' with Get-TPCloudUnavailableNote
-#   as the note and does not run its collectors, so its controls read "Not
-#   available in this Microsoft cloud" (never a collection failure, an
-#   exception or exit code 3), and Get-TPResourceToken refuses the token as a
-#   backstop.
-#   - Power Platform (and Copilot Studio, which reads through it): GCC, GCC High
-#     and DoD have their own admin hosts ("Power Apps US Government", service
-#     URLs: gcc.admin.powerplatform.microsoft.us, high.admin..., admin.appsplatform.us;
-#     "Power Platform URLs and IP address ranges": api.admin.powerplatform.microsoft.com
-#     is "Required to call Power Platform admin center service in public
-#     cloud"; Add-PowerAppsAccount -Endpoint usgov for GCC).
-#   - Defender for Endpoint: GCC uses api-gcc.securitycenter.microsoft.us, GCC
-#     High and DoD api-gov.securitycenter.microsoft.us ("Microsoft Defender for
-#     Endpoint for US Government customers", API section).
-#   - Azure Resource Manager: GCC is paired with Microsoft Entra ID in Azure
-#     (worldwide), GCC High and DoD with Azure Government ("Feature availability
-#     for US Government customers", Microsoft 365 integration), whose ARM host is
-#     management.usgovcloudapi.net ("Compare Azure Government and global Azure",
-#     guidance for developers). So GCC reads ARM at management.azure.com and
-#     GCC High and DoD do not read it.
-#   - Teams (NotReadAppOnlyServices): only for a certificate (app-only) sign-in,
-#     whose parameter sets have no cloud parameter; an interactive run reads it.
+#   A service listed here is not read in that cloud: the entry point records
+#   it as coverage 'Skipped' with Get-TPCloudUnavailableNote as the note and
+#   does not run its collectors, so its controls read "Not available in this
+#   Microsoft cloud" (never a collection failure, an exception or exit code 3),
+#   and Get-TPResourceToken refuses the token as a backstop. Every service is
+#   read in every cloud now, with one exception:
+#   - Teams (NotReadAppOnlyServices): only for a certificate (app-only) sign-in
+#     in GCC High and DoD, whose parameter sets have no cloud parameter
+#     (Connect-MicrosoftTeams: -TeamsEnvironmentName is in the UserCredential
+#     set only); an interactive run reads it.
 
 # The prefix every "not available in this Microsoft cloud" sentence starts with.
 # The scope section, the report site and INT-2.1's Defender for Endpoint context
@@ -82,12 +124,66 @@ function Get-TPCloudEnvironmentTable {
         TeamsEnvironmentName                = ''
         SharePointRegion                    = 'Default'
     }
-    $usGovNotRead = @('PowerPlatform', 'DefenderEndpoint', 'AzureResourceManager')
+    # The non-Graph hosts (see THE NON-GRAPH HOSTS OF EACH CLOUD above).
+    $hosts = @{
+        commercial = [ordered]@{
+            LoginHost                = 'https://login.microsoftonline.com'
+            DefenderEndpointApiHost  = 'https://api.security.microsoft.com'
+            DefenderEndpointResource = 'https://api.securitycenter.microsoft.com'
+            AzureResourceManagerHost = 'https://management.azure.com'
+            PowerPlatformApiHost     = 'https://api.bap.microsoft.com'
+            PowerPlatformAudience    = 'https://service.powerapps.com/'
+            PowerPlatformClientId    = ''
+            SpfInclude               = 'spf.protection.outlook.com'
+            StorageBlobSuffix        = 'blob.core.windows.net'
+            EntraDirectory           = 'Worldwide'
+            DataverseDomainPattern   = 'crm(?!9\.)[0-9]{0,2}\.dynamics\.com'
+        }
+        gcc = [ordered]@{
+            LoginHost                = 'https://login.microsoftonline.com'
+            DefenderEndpointApiHost  = 'https://api-gcc.securitycenter.microsoft.us'
+            DefenderEndpointResource = 'https://api-gcc.securitycenter.microsoft.us'
+            AzureResourceManagerHost = 'https://management.azure.com'
+            PowerPlatformApiHost     = 'https://gov.api.bap.microsoft.us'
+            PowerPlatformAudience    = 'https://gov.service.powerapps.us/'
+            PowerPlatformClientId    = '689e5960-2e49-4505-98d8-369236220fc6'
+            SpfInclude               = 'spf.protection.outlook.com'
+            StorageBlobSuffix        = 'blob.core.windows.net'
+            EntraDirectory           = 'Worldwide'
+            DataverseDomainPattern   = 'crm9\.dynamics\.com'
+        }
+        gcchigh = [ordered]@{
+            LoginHost                = 'https://login.microsoftonline.us'
+            DefenderEndpointApiHost  = 'https://api-gov.securitycenter.microsoft.us'
+            DefenderEndpointResource = 'https://api-gov.securitycenter.microsoft.us'
+            AzureResourceManagerHost = 'https://management.usgovcloudapi.net'
+            PowerPlatformApiHost     = 'https://high.api.bap.microsoft.us'
+            PowerPlatformAudience    = 'https://high.service.powerapps.us/'
+            PowerPlatformClientId    = '0d74f23a-a499-466e-b3fb-9b08a1afb5c7'
+            SpfInclude               = 'spf.protection.office365.us'
+            StorageBlobSuffix        = 'blob.core.usgovcloudapi.net'
+            EntraDirectory           = 'AzureGovernment'
+            DataverseDomainPattern   = 'crm\.microsoftdynamics\.us'
+        }
+        dod = [ordered]@{
+            LoginHost                = 'https://login.microsoftonline.us'
+            DefenderEndpointApiHost  = 'https://api-gov.securitycenter.microsoft.us'
+            DefenderEndpointResource = 'https://api-gov.securitycenter.microsoft.us'
+            AzureResourceManagerHost = 'https://management.usgovcloudapi.net'
+            PowerPlatformApiHost     = 'https://api.bap.appsplatform.us'
+            PowerPlatformAudience    = 'https://service.apps.appsplatform.us/'
+            PowerPlatformClientId    = '800ede4f-8bf0-4947-ac19-bfa70e9b0940'
+            SpfInclude               = 'spf.protection.office365.us'
+            StorageBlobSuffix        = 'blob.core.usgovcloudapi.net'
+            EntraDirectory           = 'AzureGovernment'
+            DataverseDomainPattern   = 'crm\.appsplatform\.us'
+        }
+    }
     $table = [ordered]@{}
     foreach ($row in @(
             @{ Name = 'commercial'; Label = 'Microsoft 365 commercial'; Settings = $worldwide; NotRead = @(); NotReadAppOnly = @() }
-            @{ Name = 'gcc'; Label = 'Microsoft 365 GCC'; Settings = $worldwide; NotRead = @('PowerPlatform', 'DefenderEndpoint'); NotReadAppOnly = @() }
-            @{ Name = 'gcchigh'; Label = 'Microsoft 365 GCC High (US Government L4)'; NotRead = $usGovNotRead; NotReadAppOnly = @('Teams'); Settings = [ordered]@{
+            @{ Name = 'gcc'; Label = 'Microsoft 365 GCC'; Settings = $worldwide; NotRead = @(); NotReadAppOnly = @() }
+            @{ Name = 'gcchigh'; Label = 'Microsoft 365 GCC High (US Government L4)'; NotRead = @(); NotReadAppOnly = @('Teams'); Settings = [ordered]@{
                     GraphEnvironment                   = 'USGov'
                     GraphHost                          = 'https://graph.microsoft.us'
                     ExchangeEnvironmentName            = 'O365USGovGCCHigh'
@@ -96,7 +192,7 @@ function Get-TPCloudEnvironmentTable {
                     TeamsEnvironmentName               = 'TeamsGCCH'
                     SharePointRegion                   = 'ITAR'
                 } }
-            @{ Name = 'dod'; Label = 'Microsoft 365 DoD (US Government L5)'; NotRead = $usGovNotRead; NotReadAppOnly = @('Teams'); Settings = [ordered]@{
+            @{ Name = 'dod'; Label = 'Microsoft 365 DoD (US Government L5)'; NotRead = @(); NotReadAppOnly = @('Teams'); Settings = [ordered]@{
                     GraphEnvironment                   = 'USGovDoD'
                     GraphHost                          = 'https://dod-graph.microsoft.us'
                     ExchangeEnvironmentName            = 'O365USGovDoD'
@@ -108,11 +204,32 @@ function Get-TPCloudEnvironmentTable {
         )) {
         $rec = [ordered]@{ Name = $row.Name; Label = $row.Label }
         foreach ($k in $row.Settings.Keys) { $rec[$k] = $row.Settings[$k] }
+        foreach ($k in $hosts[$row.Name].Keys) { $rec[$k] = $hosts[$row.Name][$k] }
         $rec['NotReadServices']        = [string[]]@($row.NotRead)
         $rec['NotReadAppOnlyServices'] = [string[]]@($row.NotReadAppOnly)
         $table[$row.Name] = $rec
     }
     return $table
+}
+
+function Test-TPCloudSettingValue {
+    <#
+    .SYNOPSIS
+        True when some cloud's record has this value for this setting (for
+        example LoginHost https://login.microsoftonline.us). The parameters
+        that take one cloud value check it here, so the values live only in
+        Get-TPCloudEnvironmentTable.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [AllowNull()] [AllowEmptyString()] [string] $Value
+    )
+    foreach ($rec in (Get-TPCloudEnvironmentTable).Values) {
+        if ($rec.Contains($Name) -and [string]::Equals([string]$rec[$Name], $Value, [System.StringComparison]::Ordinal)) { return $true }
+    }
+    return $false
 }
 
 function Get-TPCloudEnvironmentName {
@@ -144,6 +261,98 @@ function Get-TPCloudEnvironment {
     $copy = [ordered]@{}
     foreach ($k in $rec.Keys) { $copy[$k] = $rec[$k] }
     return $copy
+}
+
+# A value read from clients.json or a network answer, for a console sentence: shown
+# only when it is a short plain word, so a record cannot put control characters on
+# the operator's screen.
+function Format-TPCloudValueForMessage {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Value)
+    if ($Value -cmatch '\A[A-Za-z0-9._-]{1,32}\z') { return "'$Value'" }
+    return 'a value that is not a plain word'
+}
+
+function Resolve-TPClientEnvironment {
+    <#
+    .SYNOPSIS
+        The cloud a run against an onboarded client signs in to: the Environment
+        its clients.json record names (Register-TPTenant.ps1 writes the cloud it
+        signed in to), else -Environment. A record value that is not a cloud
+        name, or one that differs from an -Environment that was typed, is an
+        Error, and the caller stops before any sign-in rather than signing in
+        to the wrong cloud. A record without Environment (written before this
+        field existed) leaves -Environment as it is.
+    .OUTPUTS
+        [ordered] @{ Environment; Source ('ClientRecord' | 'Parameter'); Error ('' when none) }
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()] $ClientRecord,
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment = 'commercial',
+        # Set when -Environment was typed ($PSBoundParameters), not left at its default.
+        [switch] $EnvironmentBound,
+        [AllowEmptyString()] [string] $TenantDomain = ''
+    )
+    $out = [ordered]@{ Environment = $Environment.ToLowerInvariant(); Source = 'Parameter'; Error = '' }
+    if ($null -eq $ClientRecord) { return $out }
+    $recorded = [string](Get-TPObjectField -Item $ClientRecord -Key 'Environment' -Default '')
+    if (-not $recorded) { return $out }
+    $names = Get-TPCloudEnvironmentName
+    # A hand-edited record may differ in case ("GCCHigh"); the name is the same cloud.
+    $recorded = $recorded.ToLowerInvariant()
+    if ($recorded -cnotin $names) {
+        $out.Error = "clients.json records Environment $(Format-TPCloudValueForMessage $recorded) for $TenantDomain, which is not a cloud name ($($names -join ', ')). Fix the record."
+        return $out
+    }
+    if ($EnvironmentBound -and $out.Environment -cne $recorded) {
+        $out.Error = "-Environment $($out.Environment) was given, but clients.json records $TenantDomain as $recorded, the cloud it was onboarded in. Run with -Environment $recorded, or fix the record."
+        return $out
+    }
+    $out.Environment = $recorded
+    $out.Source = 'ClientRecord'
+    return $out
+}
+
+function Test-TPTenantCloudMatch {
+    <#
+    .SYNOPSIS
+        Whether the run's cloud fits the tenant's public sign-in metadata.
+        Microsoft Learn ("Planning identity for Azure Government applications",
+        FAQ) documents tenant_region_scope USG or USGov as an Azure Government
+        tenant, which is GCC High or DoD; any other value is a worldwide
+        Microsoft Entra tenant, commercial or GCC (EntraDirectory of the cloud
+        record). GCC cannot be told from commercial this way, nor GCC High from
+        DoD: there is no documented signal for either.
+    .OUTPUTS
+        [ordered] @{ Status ('Match' | 'Mismatch' | 'Unknown'); Detail }. An
+        empty scope is Unknown, never a match.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('commercial', 'gcc', 'gcchigh', 'dod')]
+        [string] $Environment,
+        [AllowNull()] [AllowEmptyString()] [string] $RegionScope
+    )
+    $out = [ordered]@{ Status = 'Unknown'; Detail = "the tenant's sign-in metadata did not say which Microsoft Entra cloud the tenant is in" }
+    if ([string]::IsNullOrWhiteSpace($RegionScope)) { return $out }
+    $tenantDirectory = if ($RegionScope.Trim() -in @('USG', 'USGov')) { 'AzureGovernment' } else { 'Worldwide' }
+    $cloud = Get-TPCloudEnvironment -Name $Environment
+    if ([string]$cloud.EntraDirectory -ceq $tenantDirectory) {
+        $out.Status = 'Match'
+        $out.Detail = "the tenant's sign-in metadata (tenant_region_scope $(Format-TPCloudValueForMessage $RegionScope)) fits $($cloud.Label)"
+        return $out
+    }
+    $out.Status = 'Mismatch'
+    $out.Detail = if ($tenantDirectory -eq 'AzureGovernment') {
+        "the tenant's sign-in metadata (tenant_region_scope $(Format-TPCloudValueForMessage $RegionScope)) says it is an Azure Government tenant, which is GCC High or DoD, but -Environment is $($cloud.Name) ($($cloud.Label)). Run with -Environment gcchigh or -Environment dod."
+    } else {
+        "the tenant's sign-in metadata (tenant_region_scope $(Format-TPCloudValueForMessage $RegionScope)) says it is a worldwide Microsoft Entra tenant, which is commercial or GCC, but -Environment is $($cloud.Name) ($($cloud.Label)). Run with -Environment commercial or -Environment gcc."
+    }
+    return $out
 }
 
 function Get-TPCloudServiceCatalog {
@@ -279,6 +488,26 @@ function Get-TPRunCloudEnvironment {
     param()
     $v = Get-Variable -Name TPRunCloudEnvironment -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     return [string]$v
+}
+
+function Get-TPRunCloud {
+    <#
+    .SYNOPSIS
+        The connection values of the cloud the run's non-Graph reads go to:
+        the run's cloud (-Environment, Get-TPRunCloudEnvironment); without
+        one, the cloud of the signed-in Graph session (Global reads as
+        commercial); without either, commercial, the hosts this tool has
+        always called. With no Graph session no token is issued either
+        (Get-TPResourceToken needs its sign-in mode), so nothing is read.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    $name = Get-TPRunCloudEnvironment
+    if ($name) { return (Get-TPCloudEnvironment -Name $name) }
+    $session = Find-TPCloudEnvironmentByGraph -GraphEnvironment (Get-TPConnectedGraphEnvironment)
+    if ($null -ne $session) { return $session }
+    return (Get-TPCloudEnvironment -Name 'commercial')
 }
 
 function Get-TPConnectedGraphEnvironment {
