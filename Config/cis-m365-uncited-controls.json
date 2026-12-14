@@ -53,6 +53,8 @@
     "DNS-2.3": "No v7 recommendation covers mail-host TLS certificate expiry.",
     "DNS-2.4": "No v7 recommendation covers certificate transparency logs.",
     "EXO-1.5": "Closest 2.1.7: Satisfied accepts any TargetedDomainProtectionAction / MailboxIntelligenceProtectionAction (and, when priority users are approved, TargetedUserProtectionAction) other than NoAction, e.g. MoveToJmf, Redirect, Delete or BccMessage, while 2.1.7 requires Quarantine for all three.",
+    "EXO-11.1": "Judges each user and shared mailbox's audit actions against Microsoft's default audited actions; 6.1.2 'Ensure mailbox audit actions are configured' lists its required actions in the licensed benchmark text, which is not in the repository, so whether the default set passes its audit is not confirmed.",
+    "EXO-11.2": "Advisory: lists enabled journal rules for review and scores nothing; no v7 recommendation covers journal rules.",
     "EXO-2.3": "No v7 recommendation covers POP3 (CAS mailbox plan / Get-CASMailbox PopEnabled).",
     "EXO-2.4": "No v7 recommendation covers IMAP4 (CAS mailbox plan / Get-CASMailbox ImapEnabled).",
     "EXO-3.3": "No v7 recommendation covers an alert policy for forwarding/redirect rule creation (6.2.1 audits blocking, not alerting).",

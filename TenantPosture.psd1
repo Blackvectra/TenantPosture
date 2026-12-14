@@ -425,6 +425,8 @@
         'Test-TPControlEXOMailboxForwarding',
         'Test-TPControlEXOInboxRulesForwarding',
         'Test-TPControlEXOAuditDisabledMailboxes',
+        'Test-TPControlEXOMailboxAuditActions',
+        'Test-TPControlEXOJournalRules',
         'Test-TPControlEXOSmtpAuthExceptions',
         'Test-TPControlEXOCalendarSharing',
         'Test-TPControlEXOOwaStorageProviders',

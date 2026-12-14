@@ -1190,6 +1190,62 @@ Microsoft Defender portal > Email & collaboration > Policies & rules > Threat po
 | PCI DSS v4.0 | Req 5.4.1 |
 | MITRE ATT&CK | T1566 |
 
+### EXO-11.1 — Mailbox Audit Actions Configured
+
+**Severity:** Medium  |  **Category:** Email  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+Every user and shared mailbox audits the mailbox actions Microsoft audits by default for the Admin, Delegate and Owner sign-in types: either the sign-in type is Microsoft-managed (listed in DefaultAuditSet) or its customized list still includes every default action. Judged on every mailbox read, up to a cap of 5,000.
+
+**Business risk:**
+A mailbox whose audited actions were customized records only the actions on its list, and Microsoft does not add new default actions to it. Actions left off the list, such as inbox rule changes or MailItemsAccessed, leave no mailbox audit record, so a compromise of that mailbox cannot be reconstructed.
+
+**Remediation:**
+Restore Microsoft's managed audit actions on each mailbox the finding names: Set-Mailbox -Identity <mailbox> -DefaultAuditSet Admin,Delegate,Owner. If the organization must audit a custom list, keep every default action in it and add new ones as Microsoft releases them (Microsoft Learn, "Manage mailbox auditing").
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AU-2 |
+| CIS Controls v8.1 | 8.2, 8.5 |
+| CMMC 2.0 | AU.L2-3.3.1 |
+| ISO/IEC 27001:2022 | A.8.15 |
+| SOC 2 | CC7.2 |
+| HIPAA | §164.312(b) |
+| PCI DSS v4.0 | Req 10.2 |
+| MITRE ATT&CK | T1114, T1070.008 |
+
+### EXO-11.2 — Journal Rules Reviewed
+
+**Severity:** Medium  |  **Category:** Email  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+Advisory: lists every enabled journal rule with its scope, recipient and destination. In Exchange Online a journal rule delivers a copy of the mail it covers to an address outside Exchange Online. Whether a destination is an authorized archive is for the organization to confirm, so this control is never scored.
+
+**Business risk:**
+A journal rule copies mail out of the tenant continuously and silently. One pointed at an address the organization does not control, whether left over from a former archive vendor or created by an attacker with admin access, exfiltrates every message it covers.
+
+**Remediation:**
+Review each journal rule the finding lists (Get-JournalRule | Format-List Name,Enabled,Scope,Recipient,JournalEmailAddress). Confirm that each destination is an archive the organization authorized and contracted. Disable or remove any other rule: Disable-JournalRule -Identity <rule>, or Remove-JournalRule -Identity <rule>.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-4 |
+| CIS Controls v8.1 | 3.3 |
+| CMMC 2.0 | AC.L2-3.1.3 |
+| ISO/IEC 27001:2022 | A.8.12 |
+| SOC 2 | CC6.7 |
+| HIPAA | §164.312(e)(1) |
+| PCI DSS v4.0 | Req 7.2 |
+| MITRE ATT&CK | T1114.003, T1020 |
+
 ---
 
 *Generated from `Config/controls.json`*

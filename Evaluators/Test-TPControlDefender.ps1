@@ -636,13 +636,42 @@ function Test-TPControlDefenderQuarantine {
     }
     $policies = @(Get-TPInForcePolicies -Policies @(Get-TPNestedProperty -Object $exo -Path 'Data.AntiSpamPolicies' -Default @()) -Rules (Get-TPRuleList -Item $exo.Data -Key 'AntiSpamRules') -RulePolicyKey 'HostedContentFilterPolicy' -PresetKind 'EOP')
     $f = { param($p, $k, $d = $null) Get-TPObjectField -Item $p -Key $k -Default $d }
-    # The quarantine policy decides who may release: DefaultFullAccessPolicy
-    # (Microsoft's default for phishing) lets users release their own. Stated,
-    # not claimed away ("users cannot self-release" was false by default).
+    # Phishing to quarantine is half the requirement; the quarantine policy named by
+    # PhishQuarantineTag decides whether recipients may release it themselves.
+    # DefaultFullAccessPolicy, Microsoft's default, lets them. A policy is resolved
+    # from the quarantine policy read (release = bit 4 of
+    # EndUserQuarantinePermissionsValue, Microsoft Learn, New-QuarantinePolicy) or,
+    # for a built-in policy, from its documented permission group (Learn,
+    # "Quarantine policies": built-ins are read only). Unknown is not assessed.
+    $qpRead = Test-TPSectionCollected $exo 'QuarantinePolicies'
+    $qpList = if ($qpRead) { Get-TPRuleList -Item $exo.Data -Key 'QuarantinePolicies' } else { $null }
+    $qps = @(@($qpList) | Where-Object { $null -ne $_ })
+    $releases = { param([string] $tag)
+        if (-not $tag) { return $null }
+        $hit = $qps | Where-Object { [string](& $f $_ 'Name' '') -eq $tag } | Select-Object -First 1
+        $v = if ($hit) { & $f $hit 'EndUserQuarantinePermissionsValue' $null } else { $null }
+        if ($null -ne $v) { return ([int]$v -band 4) -ne 0 }
+        switch ($tag) {
+            'AdminOnlyAccessPolicy'                   { return $false }
+            'DefaultFullAccessPolicy'                 { return $true }
+            'DefaultFullAccessWithNotificationPolicy' { return $true }
+            'NotificationEnabledPolicy'               { return $true }
+        }
+        return $null
+    }
+    $relText = { param($p)
+        $tag = [string](& $f $p 'PhishQuarantineTag' '')
+        if ([string](& $f $p 'PhishSpamAction' '') -ne 'Quarantine') { return "quarantine policy=$(if ($tag) { $tag } else { 'not read' })" }
+        $r = & $releases $tag
+        "quarantine policy=$(if ($tag) { $tag } else { 'not read' }), $(if ($null -eq $r) { 'whether recipients can release it not established' } elseif ($r) { 'recipients can release it' } else { 'recipients cannot release it' })" }
+    # The verdict is the action. Who may release is stated, never scored: Microsoft's
+    # Standard and Strict presets both quarantine phishing under
+    # DefaultFullAccessWithNotificationPolicy, which lets recipients release it (Learn,
+    # "Recommended email and collaboration threat policy settings").
     Add-TPPolicySetFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $policies `
         -Pass { [string](& $f $_ 'PhishSpamAction' '') -eq 'Quarantine' } `
-        -Value { "PhishSpamAction=$(& $f $_ 'PhishSpamAction' '?'), quarantine policy=$(& $f $_ 'PhishQuarantineTag' 'not read')" } `
-        -PassDetail 'Phishing is quarantined rather than delivered to Junk. Whether users can release it depends on the quarantine policy shown.' `
+        -Value { "PhishSpamAction=$(& $f $_ 'PhishSpamAction' '?'), $(& $relText $_)" } `
+        -PassDetail 'Phishing is quarantined rather than delivered to Junk. Whether recipients can release it themselves is stated per policy (evidence, not scored; Microsoft''s Standard and Strict presets let them).' `
         -FailDetail 'Phishing is delivered to the Junk folder for these recipients, where users can open it and click links.' `
         -RequiredValue 'PhishSpamAction = Quarantine'
 }

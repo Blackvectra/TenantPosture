@@ -1271,6 +1271,12 @@
     "DNS-2.4": {
       "Reason": "NIST SP 800-177 Rev. 1 does not mention Certificate Transparency (searched the full text), and CISA BOD 18-01 does not either. RFC 6962 defines CT but is supporting context. The allowlist is a built-in list of public CAs, not an organization-approved one, so even a CT-monitoring benchmark item would not be met."
     },
+    "EXO-11.1": {
+      "Reason": "No ScubaGear 2.0.0 rule audits which actions each mailbox records (MS.EXO.13.1v1 is mailbox auditing enabled, cited by EXO-1.1). The Microsoft recommended-settings page has no audit row. Microsoft Learn ('Manage mailbox auditing') documents the default audited actions per logon type, which the control judges against, as defaults, not as a benchmark item."
+    },
+    "EXO-11.2": {
+      "Reason": "Advisory: the control lists enabled journal rules and their destinations for review and scores nothing. No ScubaGear 2.0.0 rule and no row on the Microsoft recommended-settings page covers journal rules."
+    },
     "EXO-2.3": {
       "Reason": "ScubaGear 2.0.0 EXO and SECURITYSUITE baselines have no POP3/IMAP rule (MS.EXO.5.1v1 is SMTP AUTH only). The Microsoft EOP/Defender recommended-settings page has no protocol row. Microsoft Learn 'POP3 and IMAP4 in Exchange Online' and 'Mailbox plans in Exchange Online' describe how to disable it but state no recommended value. Near-miss: 'Best practices for configuring the Built-in security add-on for on-premises mailboxes' (https://learn.microsoft.com/exchange/standalone-eop/best-practices-for-configuring-eop, Recommended settings > Other settings, row 'POP connectivity to mailbox': Standard Disabled, Strict Disabled). The setting and value match the evaluator exactly, but that page's scope is standalone EOP protecting on-premises mailboxes, not Exchange Online cloud mailboxes, so citing it here would stretch its scope. Not cited; the owner may decide to accept it as Microsoft's stated recommendation (it would be Equivalent on the setting). DISA has no public Exchange Online STIG (the Exchange 2019 STIGs are for on-premises servers and are outside the allowed list).",
       "EarnBy": "None in the evaluator; the obstacle is the source's scope, not the check."

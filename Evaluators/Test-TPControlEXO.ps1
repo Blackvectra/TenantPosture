@@ -1877,3 +1877,131 @@ function Test-TPControlEXOSmtpAuthExceptions {
             -AffectedObjects $affected
     }
 }
+
+# The mailbox actions Microsoft audits by default on user and shared mailboxes,
+# per sign-in type (Microsoft Learn, "Manage mailbox auditing", the actions marked
+# as logged by default). AttachmentAccess is left out: it is on by default and
+# cannot be configured with the other actions. One definition: EXO-11.1 and its
+# tests read it from here.
+function Get-TPMailboxAuditDefaultAction {
+    [CmdletBinding()] [OutputType([hashtable])] param()
+    $common = @('ApplyRecord', 'Create', 'HardDelete', 'MailItemsAccessed', 'MoveToDeletedItems', 'SoftDelete', 'Update', 'UpdateFolderPermissions', 'UpdateInboxRules')
+    return @{
+        Admin    = @($common + @('Send', 'SendAs', 'SendOnBehalf', 'UpdateCalendarDelegation'))
+        Delegate = @($common + @('SendAs', 'SendOnBehalf'))
+        Owner    = @($common + @('Send', 'UpdateCalendarDelegation'))
+    }
+}
+
+# ── EXO-11.1 Mailbox Audit Actions Configured ────────────────────────────────
+# A sign-in type named in a mailbox's DefaultAuditSet audits the actions Microsoft
+# manages. A customized one audits only its own list, and new default actions are
+# not added to it, so it must still hold every default action. Judged on every user
+# and shared mailbox read; a read cut off at its cap supports a Gap, never a pass.
+function Test-TPControlEXOMailboxAuditActions {
+    [CmdletBinding()] param()
+    $cid = 'EXO-11.1'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $exo = Get-TPRawData -Key 'EXO-MailboxConfig'
+    if (-not $exo -or -not $exo.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'EXO data not collected'; return
+    }
+    $status = [string](Get-TPNestedProperty -Object $exo -Path 'Data.SectionStatus.MailboxAuditActions' -Default '')
+    $sec = Get-TPNestedProperty -Object $exo -Path 'Data.MailboxAuditActions' -Default $null
+    if ($null -eq $sec -or $status -notin @('Collected', 'Truncated', '')) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The audited mailbox actions (Get-EXOMailbox -PropertySets Audit) were not read; not assessed.'
+        return
+    }
+    $read      = [int](Get-TPObjectField -Item $sec -Key 'MailboxesRead' -Default 0)
+    $managed   = [int](Get-TPObjectField -Item $sec -Key 'ManagedCount' -Default 0)
+    $truncFlag = Get-TPObjectField -Item $sec -Key 'Truncated' -Default $null
+    $truncated = ($status -eq 'Truncated') -or (($truncFlag -is [bool]) -and $truncFlag)
+    $defaults  = Get-TPMailboxAuditDefaultAction
+    $short = [System.Collections.Generic.List[string]]::new()
+    $unread = [System.Collections.Generic.List[string]]::new()
+    $custom = Get-TPRuleList -Item $sec -Key 'Customized'
+    foreach ($m in @($custom)) {
+        if ($null -eq $m) { continue }
+        $name = [string](Get-TPObjectField -Item $m -Key 'Mailbox' -Default '?')
+        # Only a returned [bool] True counts; an absent flag means the
+        # DefaultAuditSet was not read, so it covers no type.
+        $setFlag = Get-TPObjectField -Item $m -Key 'DefaultAuditSetRead' -Default $null
+        $setRead = ($setFlag -is [bool]) -and $setFlag
+        $set = @(Get-TPObjectField -Item $m -Key 'DefaultAuditSet' -Default @() | ForEach-Object { [string]$_ })
+        $gaps = @(); $unk = @()
+        foreach ($t in @('Admin', 'Delegate', 'Owner')) {
+            if ($setRead -and $t -in $set) { continue }
+            $acts = Get-TPRuleList -Item $m -Key "Audit$t"
+            if ($null -eq $acts) { $unk += $t; continue }
+            $have = @($acts | ForEach-Object { [string]$_ })
+            $missing = @($defaults[$t] | Where-Object { $_ -notin $have })
+            if ($missing.Count) { $gaps += "$t missing $($missing -join ', ')" }
+        }
+        if ($gaps.Count) { $short.Add("$name ($($gaps -join '; '))") }
+        elseif ($unk.Count) { $unread.Add("$name ($($unk -join ', ') actions not returned)") }
+    }
+    $scope = if ($truncated) { "the first $read user and shared mailboxes (the read stops at that cap, so the rest were not read)" } else { "all $read user and shared mailboxes" }
+    $orgOff = (Get-TPNestedProperty -Object $exo -Path 'Data.OrganizationConfig.AuditDisabled' -Default $null) -eq $true
+    $orgNote = if ($orgOff) { ' Organization-wide mailbox auditing is off (AuditDisabled = True), so no mailbox action is recorded at all until it is turned back on; see EXO-1.1.' } else { '' }
+    $list = { param($l) "$((@($l) | Select-Object -First 25) -join '; ')$(if (@($l).Count -gt 25) { "; and $(@($l).Count - 25) more" })" }
+    $req = 'Every user and shared mailbox audits Microsoft''s default actions for Admin, Delegate and Owner (DefaultAuditSet, or a customized list that includes them)'
+    if ($short.Count) {
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "Of $scope, $($short.Count) audit a customized list that leaves out actions Microsoft audits by default, so those actions leave no mailbox audit record: $(& $list $short).$(if ($unread.Count) { " Not read: $(& $list $unread)." })$orgNote" `
+            -CurrentValue "$($short.Count) of $read mailbox(es) read miss default audit actions" -RequiredValue $req -Remediation $ctrl.Remediation `
+            -AffectedObjects @($short | Select-Object -First 100 | ForEach-Object { [ordered]@{ Mailbox = ($_ -replace ' \(.*$', ''); Shortfall = $_ } })
+    } elseif ($unread.Count) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. No mailbox read falls short, but the audited actions of $($unread.Count) customized mailbox(es) were not returned: $(& $list $unread).$orgNote" `
+            -CurrentValue "$($unread.Count) customized mailbox(es) not read" -RequiredValue $req
+    } elseif ($truncated) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "Not assessed. None of $scope falls short ($managed use Microsoft's managed actions for every sign-in type), but the mailboxes after them were not read.$orgNote" `
+            -CurrentValue "$read mailbox(es) read, none short; read truncated" -RequiredValue $req
+    } else {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Of $scope, $managed use Microsoft's managed actions for every sign-in type and the rest audit customized lists that still include every default action.$orgNote" `
+            -CurrentValue "$read mailbox(es) read, none missing a default action" -RequiredValue $req
+    }
+}
+
+# ── EXO-11.2 Journal Rules Reviewed ──────────────────────────────────────────
+# Advisory. A journal rule in Exchange Online sends a copy of every message it
+# covers to an address outside Exchange Online (Microsoft Learn, "Journaling in
+# Exchange Online"). Archiving services rely on it, so whether a destination is
+# authorized is for the organization to say; the finding lists every rule that may
+# be copying mail and never scores.
+function Test-TPControlEXOJournalRules {
+    [CmdletBinding()] param()
+    $cid = 'EXO-11.2'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $exo = Get-TPRawData -Key 'EXO-MailboxConfig'
+    if (-not $exo -or -not $exo.Success) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Detail 'EXO data not collected'; return
+    }
+    if (-not (Test-TPSectionCollected $exo 'JournalRules')) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'The journal rules (Get-JournalRule) were not read; whether any rule copies mail out of the tenant is not known.'
+        return
+    }
+    $ruleList = Get-TPRuleList -Item $exo.Data -Key 'JournalRules'
+    $rules = @(@($ruleList) | Where-Object { $null -ne $_ })
+    $desc = { param($r)
+        $who = [string](Get-TPObjectField -Item $r -Key 'Recipient' -Default '')
+        "$([string](Get-TPObjectField -Item $r -Key 'Name' -Default '?')): $([string](Get-TPObjectField -Item $r -Key 'Scope' -Default '?')) messages $(if ($who) { "to or from $who" } else { 'of every recipient' }) copied to $([string](Get-TPObjectField -Item $r -Key 'JournalEmailAddress' -Default '?'))" }
+    $on  = @($rules | Where-Object { (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null) -eq $true })
+    $unk = @($rules | Where-Object { $null -eq (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null) })
+    if ($on.Count -eq 0 -and $unk.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "No enabled journal rule was found ($($rules.Count) rule(s) read, none enabled). Advisory: this control is never scored." `
+            -CurrentValue 'No enabled journal rule'
+        return
+    }
+    $parts = @()
+    if ($on.Count)  { $parts += "Enabled: $((@($on) | ForEach-Object { & $desc $_ }) -join '; ')." }
+    if ($unk.Count) { $parts += "Enabled state not returned: $((@($unk) | ForEach-Object { & $desc $_ }) -join '; ')." }
+    Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit -Remediation $ctrl.Remediation `
+        -Detail "Manual review required: each journal rule below sends a copy of the mail it covers to the address named, outside Exchange Online. Confirm that each destination is an archive the organization authorized. $($parts -join ' ')" `
+        -CurrentValue "$($on.Count) enabled journal rule(s)$(if ($unk.Count) { ", $($unk.Count) with state not returned" })"
+}

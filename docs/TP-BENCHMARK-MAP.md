@@ -2,7 +2,7 @@
 
 Generated from `Config/controls.json` (CIS Microsoft 365 and ScubaGear citations), `Config/scuba-alignment.json` and `Config/benchmark-mappings.json` on 2026-10-26; `Get-TPBenchmarkMapping` returns the same view and `Testing/TP.BenchmarkMapping.Tests.ps1` fails when a control is in neither list.
 
-**198 of 256 controls are mapped to at least one configuration benchmark; 58 are not, each with the reason.** A control cites a benchmark item only when its evaluator judges the setting the item audits and every state it scores Satisfied passes that audit: a similar topic is not enough, so a control with no such item is listed below rather than given a near-miss. Relations: Equivalent (same setting and threshold), Subset (part of what the item requires; the rest is named in the mapping file), Stricter (passes only when the item passes, can fail where it passes); ScubaGear relations are the ones recorded in `Config/scuba-alignment.json`.
+**198 of 258 controls are mapped to at least one configuration benchmark; 60 are not, each with the reason.** A control cites a benchmark item only when its evaluator judges the setting the item audits and every state it scores Satisfied passes that audit: a similar topic is not enough, so a control with no such item is listed below rather than given a near-miss. Relations: Equivalent (same setting and threshold), Subset (part of what the item requires; the rest is named in the mapping file), Stricter (passes only when the item passes, can fail where it passes); ScubaGear relations are the ones recorded in `Config/scuba-alignment.json`.
 
 Control frameworks (NIST SP 800-53, CIS Controls v8.1, CMMC, ISO 27001, SOC 2, HIPAA, PCI DSS, MITRE ATT&CK) are mapped separately in `References` and are not configuration benchmarks.
 
@@ -290,6 +290,8 @@ CIS benchmark text is licensed and is not reproduced; only recommendation number
 | DNS-2.2 | CAA Record Restricts Certificate Issuance | NIST SP 800-177 Rev. |  |
 | DNS-2.3 | TLS Certificate Expiry on Mail Hostnames | NIST SP 800-177 Rev. |  |
 | DNS-2.4 | Certificate Transparency Log Hygiene | NIST SP 800-177 Rev. |  |
+| EXO-11.1 | Mailbox Audit Actions Configured | No ScubaGear 2.0.0 rule audits which actions each mailbox records (MS.EXO.13.1v1 is mailbox auditing enabled, cited by EXO-1.1). |  |
+| EXO-11.2 | Journal Rules Reviewed | Advisory: the control lists enabled journal rules and their destinations for review and scores nothing. |  |
 | EXO-2.3 | POP3 Access Disabled | ScubaGear 2.0.0 EXO and SECURITYSUITE baselines have no POP3/IMAP rule (MS.EXO.5.1v1 is SMTP AUTH only). | Yes |
 | EXO-2.4 | IMAP Access Disabled | Same as EXO-2.3: no ScubaGear 2.0.0 rule, no row on the EOP/Defender recommended-settings page. | Yes |
 | EXO-8.1 | Mail Flow Connectors Reviewed and Hardened | ScubaGear 2.0.0 EXO and SECURITYSUITE baselines have no connector rule (MS.SECURITYSUITE.8.1v1 is the connection-filter IP allow list, a different object). | Yes |

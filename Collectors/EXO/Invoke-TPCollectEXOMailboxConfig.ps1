@@ -39,6 +39,9 @@ function Invoke-TPCollectEXOMailboxConfig {
             ExternalInOutlook        = $null
             SharingPolicies          = @()
             OwaMailboxPolicies       = @()
+            QuarantinePolicies       = @()
+            JournalRules             = @()
+            MailboxAuditActions      = $null
             # Each of these seven sections runs its own independent try/catch
             # below so one query failing does not abort the rest, and Success
             # is set $true for the whole collector regardless. That makes an
@@ -61,6 +64,9 @@ function Invoke-TPCollectEXOMailboxConfig {
                 ExternalInOutlook    = 'NotRun'
                 SharingPolicies      = 'NotRun'
                 OwaMailboxPolicies   = 'NotRun'
+                QuarantinePolicies   = 'NotRun'
+                JournalRules         = 'NotRun'
+                MailboxAuditActions  = 'NotRun'
             }
         }
     }
@@ -505,6 +511,101 @@ function Invoke-TPCollectEXOMailboxConfig {
             $result.Data.SectionStatus.OwaMailboxPolicies = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'EXO-OwaMailboxPolicies' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
+            }
+        }
+
+        # Quarantine policies (DEF-2.4): what recipients may do with a message
+        # quarantined under each policy. EndUserQuarantinePermissionsValue is the
+        # permission bitmask (Microsoft Learn, New-QuarantinePolicy); $null when not
+        # returned, never "no access".
+        try {
+            $qp = @(Get-QuarantinePolicy -ErrorAction Stop)
+            $result.Data.QuarantinePolicies = @($qp | ForEach-Object {
+                $val = Get-TPObjectField -Item $_ -Key 'EndUserQuarantinePermissionsValue' -Default $null
+                [ordered]@{
+                    Name                              = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
+                    EndUserQuarantinePermissionsValue = $(if ([string]$val -match '^\d+$') { [int]$val } else { $null })
+                    ESNEnabled                        = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'ESNEnabled' -Default $null)
+                }
+            })
+            $result.Data.SectionStatus.QuarantinePolicies = 'Collected'
+        } catch {
+            $result.Data.SectionStatus.QuarantinePolicies = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'EXO-QuarantinePolicies' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
+            }
+        }
+
+        # Journal rules (EXO-11.2): in Exchange Online a journal rule delivers a copy
+        # of each message it covers to an address outside Exchange Online (Microsoft
+        # Learn, "Journaling in Exchange Online"). Enabled is tri-state.
+        try {
+            $jr = @(Get-JournalRule -ErrorAction Stop)
+            $result.Data.JournalRules = @($jr | Where-Object { $null -ne $_ } | ForEach-Object {
+                [ordered]@{
+                    Name                = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
+                    Enabled             = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $_ -Key 'Enabled' -Default $null)
+                    Scope               = [string](Get-TPObjectField -Item $_ -Key 'Scope' -Default '')
+                    Recipient           = [string](Get-TPObjectField -Item $_ -Key 'Recipient' -Default '')
+                    JournalEmailAddress = [string](Get-TPObjectField -Item $_ -Key 'JournalEmailAddress' -Default '')
+                }
+            })
+            $result.Data.SectionStatus.JournalRules = 'Collected'
+        } catch {
+            $result.Data.SectionStatus.JournalRules = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'EXO-JournalRules' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
+            }
+        }
+
+        # Audited mailbox actions on every user and shared mailbox (EXO-11.1), up to
+        # $auditCap mailboxes; one more is requested so a cut-off read is Truncated,
+        # never Collected. A sign-in type named in DefaultAuditSet uses the actions
+        # Microsoft manages, so only mailboxes with a customized (or unreturned)
+        # DefaultAuditSet keep their action lists; the rest are counted. Group
+        # mailboxes are left out: their actions cannot be customized (Microsoft
+        # Learn, "Manage mailbox auditing"). Get-EXOMailbox is the module's own REST
+        # cmdlet, not one loaded into the session by name.
+        try {
+            $auditCap = 5000
+            $mbx = @(Get-EXOMailbox -RecipientTypeDetails UserMailbox, SharedMailbox -PropertySets Minimum, Audit -ResultSize ($auditCap + 1) -ErrorAction Stop -WarningAction SilentlyContinue)
+            $truncated = $mbx.Count -gt $auditCap
+            if ($truncated) { $mbx = @($mbx | Select-Object -First $auditCap) }
+            $types = @('Admin', 'Delegate', 'Owner')
+            $list = { param($m, $k)
+                if (-not ($m.PSObject.Properties.Name -contains $k)) { return $null }
+                ,[string[]]@(@(Get-TPObjectField -Item $m -Key $k -Default @()) | Where-Object { $null -ne $_ -and [string]$_ -ne '' } | ForEach-Object { [string]$_ }) }
+            $managed = 0
+            $customized = [System.Collections.Generic.List[object]]::new()
+            foreach ($m in $mbx) {
+                $setRead = $m.PSObject.Properties.Name -contains 'DefaultAuditSet'
+                # DefaultAuditSet comes back as one string ("Admin, Delegate, Owner") or
+                # as a list; blank means every sign-in type is customized.
+                $set = @(if ($setRead) { (@(Get-TPObjectField -Item $m -Key 'DefaultAuditSet' -Default @()) | ForEach-Object { [string]$_ }) -join ',' -split '[,\s]+' | Where-Object { $_ } })
+                if ($setRead -and @($types | Where-Object { $_ -notin $set }).Count -eq 0) { $managed++; continue }
+                $id = [string](Get-TPObjectField -Item $m -Key 'UserPrincipalName' -Default '')
+                if (-not $id) { $id = [string](Get-TPObjectField -Item $m -Key 'PrimarySmtpAddress' -Default '') }
+                $customized.Add([ordered]@{
+                    Mailbox             = $id
+                    DefaultAuditSetRead = $setRead
+                    DefaultAuditSet     = [string[]]@($set)
+                    AuditAdmin          = (& $list $m 'AuditAdmin')
+                    AuditDelegate       = (& $list $m 'AuditDelegate')
+                    AuditOwner          = (& $list $m 'AuditOwner')
+                })
+            }
+            $result.Data.MailboxAuditActions = [ordered]@{
+                MailboxesRead = $mbx.Count
+                Cap           = $auditCap
+                Truncated     = $truncated
+                ManagedCount  = $managed
+                Customized    = @($customized)
+            }
+            $result.Data.SectionStatus.MailboxAuditActions = $(if ($truncated) { 'Truncated' } else { 'Collected' })
+        } catch {
+            $result.Data.SectionStatus.MailboxAuditActions = 'Failed'
+            if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+                Register-TPException -Source 'EXO-MailboxAuditActions' -Message (Get-TPErrorRecordMessage -ErrorRecord $_ -Session ExchangeOnline)
             }
         }
 

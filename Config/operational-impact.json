@@ -300,6 +300,8 @@
     "EXO-7.2": "forwarding-break",
     "EXO-7.3": "none-visible",
     "EXO-7.4": "legacy-client-break",
+    "EXO-11.1": "none-visible",
+    "EXO-11.2": "none-visible",
     "DNS-1.1": "dns-publication",
     "DNS-1.2": "dns-publication",
     "DNS-1.3": "mail-delivery-risk",

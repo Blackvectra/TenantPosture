@@ -16,8 +16,8 @@
     },
     {
       "Match": "^Get-[A-Za-z0-9]+ is not available in the Exchange Online session\\.$",
-      "Count": 36,
-      "Reason": "The stub Exchange module exports no read cmdlet, so each Exchange (27) and Defender (9) section fails on its own, in the one wording of Format-TPMissingCmdletMessage."
+      "Count": 39,
+      "Reason": "The stub Exchange module exports no read cmdlet, so each Exchange (30) and Defender (9) section fails on its own, in the one wording of Format-TPMissingCmdletMessage."
     }
   ]
 }
