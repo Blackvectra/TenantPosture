@@ -222,7 +222,7 @@ These fixes passed their tests but have not been seen working against a real ten
   from GCC High, so `-Environment gcc` on a commercial tenant (or `dod` on a GCC High tenant) is
   not refused; the record written at onboarding (`clients.json` `Environment`) is what keeps a
   client's later runs in its cloud. A run with explicit `-AppId`, `-TenantId` and
-  `-CertificateThumbprint` makes no lookup, so it is not checked either.
+  `-CertificateThumbprint` is checked by its tenant ID the same way, with the same limit.
 
 ## Known, not yet examined
 
