@@ -226,6 +226,17 @@ function Get-TPAiUseReviewCatalog {
         if (-not $keySet.Add($k)) { throw "The AI readiness review definition (RawDataKeys) lists $k twice." }
         if (-not $collectorKeys.Contains($k)) { throw "The AI readiness review definition (RawDataKeys) names $k, which no collector sets." }
     }
+    # View-only keys: read for the per-account statuses only, never for a
+    # control, so a missing one refuses nothing (it leaves those conditions
+    # not assessed). Each must be a ViewOnly collector key and not in RawDataKeys.
+    $viewOnlyAll = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-TPViewOnlyRawDataKeys), [System.StringComparer]::Ordinal)
+    $viewKeys = @(@(Get-TPObjectField -Item $raw -Key 'ViewOnlyRawDataKeys' -Default @()) | ForEach-Object { [string]$_ })
+    $viewSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($k in $viewKeys) {
+        if (-not $viewSet.Add($k)) { throw "The AI readiness review definition (ViewOnlyRawDataKeys) lists $k twice." }
+        if (-not $viewOnlyAll.Contains($k)) { throw "The AI readiness review definition (ViewOnlyRawDataKeys) names $k, which no view-only collector sets." }
+        if ($keySet.Contains($k)) { throw "The AI readiness review definition lists $k in both RawDataKeys and ViewOnlyRawDataKeys." }
+    }
     foreach ($cid in $defIds) {
         foreach ($d in @(Split-TPCollectorDependency ([string](Get-TPObjectField -Item $known[$cid] -Key 'CollectorDependency' -Default '')))) {
             if (-not $keySet.Contains($d)) { throw "The AI readiness review definition (RawDataKeys) leaves out $d, which $cid depends on." }
@@ -283,7 +294,7 @@ function Get-TPAiUseReviewCatalog {
     $rdSources = @(foreach ($row in @(Get-TPObjectField -Item $rd -Key 'sources' -Default @())) { & $checkRef $row 'a readiness source' })
 
     return [ordered]@{
-        Definition           = [ordered]@{ Controls = $defIds; RawDataKeys = $rawKeys }
+        Definition           = [ordered]@{ Controls = $defIds; RawDataKeys = $rawKeys; ViewOnlyRawDataKeys = $viewKeys }
         Readiness            = [ordered]@{
             Basis          = [string](Get-TPObjectField -Item $rd -Key 'basis' -Default '')
             BlockerReasons = $reasons
@@ -335,11 +346,16 @@ function Read-TPAiUseFacts {
     param(
         [Parameter(Mandatory)] [string] $Path,
         # The raw-data keys the review may read; defaults to the catalog's RawDataKeys.
-        [AllowEmptyCollection()] [string[]] $RawDataKeys
+        [AllowEmptyCollection()] [string[]] $RawDataKeys,
+        # View-only keys read for the per-account statuses only, outside the
+        # presence and coverage accounting; defaults to the catalog's.
+        [AllowEmptyCollection()] [string[]] $ViewOnlyRawDataKeys
     )
     Set-StrictMode -Version Latest
     if (-not $PSBoundParameters.ContainsKey('RawDataKeys')) { $RawDataKeys = @((Get-TPAiUseReviewCatalog).Definition.RawDataKeys) }
-    $allowedKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@($RawDataKeys), [System.StringComparer]::Ordinal)
+    if (-not $PSBoundParameters.ContainsKey('ViewOnlyRawDataKeys')) { $ViewOnlyRawDataKeys = @((Get-TPAiUseReviewCatalog).Definition.ViewOnlyRawDataKeys) }
+    $allowedKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@(@($RawDataKeys) + @($ViewOnlyRawDataKeys)), [System.StringComparer]::Ordinal)
+    $viewOnlyKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@($ViewOnlyRawDataKeys), [System.StringComparer]::Ordinal)
 
     $refusal = Get-TPResultsFileRefusal
     $item = Get-Item -LiteralPath $Path -ErrorAction Stop
@@ -354,6 +370,7 @@ function Read-TPAiUseFacts {
         SubscribedSkus     = $null
         Inventory          = $null
         Users              = $null
+        MfaCoverage        = $null
         RawDataKeys        = @($RawDataKeys)
         Coverage           = [ordered]@{}
         RawDataSuccess     = [ordered]@{}
@@ -408,7 +425,7 @@ function Read-TPAiUseFacts {
             $coverage = & $prop $root 'Coverage'
             if ($null -ne $coverage -and $coverage.ValueKind -eq $kinds::Object) {
                 foreach ($p in $coverage.EnumerateObject()) {
-                    if (-not $allowedKeys.Contains([string]$p.Name)) { continue }
+                    if (-not $allowedKeys.Contains([string]$p.Name) -or $viewOnlyKeys.Contains([string]$p.Name)) { continue }
                     $st = & $text (& $prop $p.Value 'Status')
                     if ($st -cin @('Collected', 'Partial', 'NotCollected', 'Failed', 'Skipped')) { $facts.Coverage[[string]$p.Name] = $st }
                 }
@@ -562,6 +579,38 @@ function Read-TPAiUseFacts {
                         Status = $(if ($uStatus -cin $sectionStates) { $uStatus } elseif ($null -ne $urows) { 'Collected' } else { '' })
                         Rows   = $urows
                     }
+                }
+
+                # AAD-MfaCoverage (view-only): each account's closed outcome,
+                # allowlisted. Absent: MfaCoverage stays $null and the MFA
+                # condition is not judged; nothing is refused.
+                $mc = if ($viewOnlyKeys.Contains('AAD-MfaCoverage')) { & $readKey 'AAD-MfaCoverage' } else { $null }
+                if ($null -ne $mc) {
+                    $md = & $prop $mc 'Data'
+                    $ok = & $scalar (& $prop $mc 'Success')
+                    $secs = [ordered]@{}
+                    $ss = & $prop $md 'SectionStatus'
+                    foreach ($k in 'ConditionalAccess', 'Groups', 'Roles', 'SecurityDefaults', 'PerUserMfa') {
+                        $v = & $text (& $prop $ss $k)
+                        if ($v -cin $sectionStates) { $secs[$k] = $v }
+                    }
+                    $byUpn = [ordered]@{}
+                    $bu = & $prop $md 'ByUpn'
+                    if ($null -ne $bu -and $bu.ValueKind -eq $kinds::Object) {
+                        foreach ($p in $bu.EnumerateObject()) {
+                            $st = & $text (& $prop $p.Value 'Status')
+                            if ($st -cnotin @('Meets', 'DoesNotMeet', 'NotAssessed')) { continue }
+                            $note = & $text (& $prop $p.Value 'Note')
+                            if ($note.Length -gt 400) { $note = $note.Substring(0, 400) }
+                            $byUpn[([string]$p.Name).ToLowerInvariant()] = [ordered]@{
+                                Status = $st
+                                Reason = (& $text (& $prop $p.Value 'Reason'))
+                                Basis  = (& $text (& $prop $p.Value 'Basis'))
+                                Note   = $note
+                            }
+                        }
+                    }
+                    $facts.MfaCoverage = [ordered]@{ Success = ($ok -is [bool] -and $ok); SectionStatus = $secs; ByUpn = $byUpn }
                 }
 
                 # M365Copilot: the envelope Get-TPCopilotLicensingState reads, allowlisted.

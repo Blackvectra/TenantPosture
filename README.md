@@ -473,7 +473,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (591 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (592 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -483,8 +483,9 @@ Lib/                              ← Shared infrastructure
   Invoke-TPDistributionListScan.ps1  The distribution-list scan (Invoke-TPDistributionListAssessment.ps1): Exchange Online only, read-only
 
 Collectors/                       READ-ONLY — raw data collection, no scoring
-  AAD/    (12 files)              Auth policies, CA, CA What If, users+MFA, roles, PIM, identity governance,
-                                  directory settings, groups, app permissions, sign-in evidence, inventory
+  AAD/    (13 files)              Auth policies, CA, CA What If, users+MFA, roles, PIM, identity governance,
+                                  directory settings, groups, app permissions, sign-in evidence, inventory,
+                                  MFA coverage per account (AI readiness review)
   EXO/    (4 files)               Mailbox config, EXO inventory, Defender policies, distribution lists (Invoke-TPDistributionListAssessment.ps1)
   DNS/    (1 file)                SPF, DKIM, DMARC, MTA-STS, TLS-RPT, DNSSEC
   Intune/ (4 files)               Device compliance, app protection, endpoint security, Defender for Endpoint device counts
@@ -545,7 +546,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          204 Pester suites — the FULL suite gates every PR
+Testing/                          205 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -778,7 +779,7 @@ A review a client can keep: how its Microsoft 365 configuration stood in relatio
 .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso' -AiReadinessRules .\Config\ai-readiness\example.psd1 -ValidateOnly
 ```
 
-Thirteen sections, always in this order: **1. Summary** (what the review is and is not, its scope and its dates); **2. Fix before any rollout**; **3. Who meets the client's conditions**; **4. Copilot licensing** (Copilot and Copilot Studio entitlement from the recorded SKUs, the seat state and every count the collector recorded, each shown as a complete count, a lower bound ("at least N", from a read that did not finish), not established (a partial read that found none, which is not zero) or not read, and PPL-3.3's seat share as an observation, never a safeguard); **5. Data exposure**; **6. Third-party AI apps**; **7. Agents built in the tenant** (the Copilot Studio inventory with how many environments were read in full, in part or not at all); **8. Adoption**; **9. Tenant controls that bear on AI**; **10. Organizational decisions** (five areas only the organization can decide and record: approved tools, sensitive information, human review, guidance and accountability, vendor terms, each "Not recorded" with suggested roles); **11. Next steps** (section 2 first, then by what each step needs: current capabilities, client decisions, additional collection, licensing or a separate project); **Appendix A: users by status**; and **Appendix B: what this review did not read**. A section the review cannot fill says so in one of three phrases, each with what would fill it: "Not licensed" (only when licensing was read), "Not read in this run" (with the `-Skip` flag, or what stopped that control's read: a permission, a role or `-IncludeSharePointShell`; when the results file does not say, it points to the assessment report) or "Not checked by this tool" (with what you can do instead). Every section ends with one evidence line (based on, complete, not read, declared), and Appendix B is generated from those lines. In this version sections 5, 6 and 8 are not checked by this tool. Section 3 and Appendix A judge each enabled member account against the conditions in force and give it one status: Has Copilot, Meets, Does not meet or Not assessed (`Get-TPAiReadinessUserStatus`). An eligible license is read from `Config/copilot-eligible-licenses.json` (validated by `Config/schema/copilot-eligible-licenses.schema.json`), Microsoft's list of the licenses that qualify for Microsoft 365 Copilot, matched by SKU id; a license on neither of its lists makes the account Not assessed, never Does not meet. MFA enforced, a compliant device and app activity are not judged in this version, so an account they apply to is Not assessed with the reason `NotJudgedInThisVersion`, never Meets. Declared exclusions and disabled accounts leave the count and are listed apart, guests are counted and not judged, and rollout groups declared by department are matched on each account's `department`.
+Thirteen sections, always in this order: **1. Summary** (what the review is and is not, its scope and its dates); **2. Fix before any rollout**; **3. Who meets the client's conditions**; **4. Copilot licensing** (Copilot and Copilot Studio entitlement from the recorded SKUs, the seat state and every count the collector recorded, each shown as a complete count, a lower bound ("at least N", from a read that did not finish), not established (a partial read that found none, which is not zero) or not read, and PPL-3.3's seat share as an observation, never a safeguard); **5. Data exposure**; **6. Third-party AI apps**; **7. Agents built in the tenant** (the Copilot Studio inventory with how many environments were read in full, in part or not at all); **8. Adoption**; **9. Tenant controls that bear on AI**; **10. Organizational decisions** (five areas only the organization can decide and record: approved tools, sensitive information, human review, guidance and accountability, vendor terms, each "Not recorded" with suggested roles); **11. Next steps** (section 2 first, then by what each step needs: current capabilities, client decisions, additional collection, licensing or a separate project); **Appendix A: users by status**; and **Appendix B: what this review did not read**. A section the review cannot fill says so in one of three phrases, each with what would fill it: "Not licensed" (only when licensing was read), "Not read in this run" (with the `-Skip` flag, or what stopped that control's read: a permission, a role or `-IncludeSharePointShell`; when the results file does not say, it points to the assessment report) or "Not checked by this tool" (with what you can do instead). Every section ends with one evidence line (based on, complete, not read, declared), and Appendix B is generated from those lines. In this version sections 5, 6 and 8 are not checked by this tool. Section 3 and Appendix A judge each enabled member account against the conditions in force and give it one status: Has Copilot, Meets, Does not meet or Not assessed (`Get-TPAiReadinessUserStatus`). An eligible license is read from `Config/copilot-eligible-licenses.json` (validated by `Config/schema/copilot-eligible-licenses.schema.json`), Microsoft's list of the licenses that qualify for Microsoft 365 Copilot, matched by SKU id; a license on neither of its lists makes the account Not assessed, never Does not meet. MFA enforced is judged from the per-account MFA coverage read (`AAD-MfaCoverage`, view-only: Conditional Access, then Security Defaults, then per-user MFA); an account that read did not reach, or a results file without it, is Not assessed, never Meets. A compliant device and app activity are not judged in this version, so an account they apply to is Not assessed with the reason `NotJudgedInThisVersion`, never Meets. Declared exclusions and disabled accounts leave the count and are listed apart, guests are counted and not judged, and rollout groups declared by department are matched on each account's `department`.
 
 **Section 9** lists the controls of `Config/ai-readiness-review.json` (48 of the 263: Copilot and agent settings, the sharing, guest, external-access and DLP settings that decide what an account, and so Copilot acting as that account, can read, MFA and legacy authentication, auditing, retention and auto-labeling, the governance settings that support them, and the general application controls; PPL-3.3 is shown in section 4), recorded gap first, then partly in place, in place and not assessed, each labeled by how it relates to AI use and, for a shortfall, what changing it does to users. It prints Microsoft Secure Score as Microsoft reported it; points by category are shown only when the results file records that every control score was kept.
 
@@ -967,7 +968,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **204 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **205 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1030,7 +1031,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (204 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (205 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1066,4 +1067,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 591 exported functions · full Pester suite (204 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 592 exported functions · full Pester suite (205 suites) gating CI*

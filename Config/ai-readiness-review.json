@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "name": "AI readiness review catalog",
-  "description": "Which assessed controls the AI readiness review places, how each relates to AI use of Microsoft 365 data, the organizational review areas, and the vendor statements the review quotes. A VIEW over saved results: nothing here changes a finding or a score. Relationship values: AiSpecific (the setting exists for Copilot or Copilot Studio), DirectAccess (the setting decides what an account, and so Copilot acting as that account, can read), SupportingGovernance (the setting limits sharing over time or the reach of a shortfall but does not itself decide access), General (the setting governs every application alike; the tool does not classify applications as AI). Controls is the review definition: every control the review shows or links (placements plus observations, each exactly once). RawDataKeys is the set of raw-data keys those controls' collectors set (Resolve-TPControlSelection over Controls); the review reads no other key.",
+  "description": "Which assessed controls the AI readiness review places, how each relates to AI use of Microsoft 365 data, the organizational review areas, and the vendor statements the review quotes. A VIEW over saved results: nothing here changes a finding or a score. Relationship values: AiSpecific (the setting exists for Copilot or Copilot Studio), DirectAccess (the setting decides what an account, and so Copilot acting as that account, can read), SupportingGovernance (the setting limits sharing over time or the reach of a shortfall but does not itself decide access), General (the setting governs every application alike; the tool does not classify applications as AI). Controls is the review definition: every control the review shows or links (placements plus observations, each exactly once). RawDataKeys is the set of raw-data keys those controls' collectors set (Resolve-TPControlSelection over Controls); the review reads no other key for a control. ViewOnlyRawDataKeys are view-only collector keys read only for the per-account readiness statuses; a missing one refuses nothing and leaves the condition it feeds not assessed.",
   "vendorFactsRetrieved": "2026-11-10",
   "Controls": [
     "PPL-3.1",
@@ -68,6 +68,9 @@
     "Purview",
     "SharePoint",
     "Teams"
+  ],
+  "ViewOnlyRawDataKeys": [
+    "AAD-MfaCoverage"
   ],
   "relationships": {
     "AiSpecific": "A Copilot or Copilot Studio setting.",

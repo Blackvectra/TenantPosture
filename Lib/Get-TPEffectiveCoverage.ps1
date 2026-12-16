@@ -552,3 +552,49 @@ function Add-TPCADeviceComplianceFinding {
             -CurrentValue 'No CA policy requires a compliant or hybrid-joined device' -RequiredValue $RequiredValue -Remediation $Control.Remediation
     }
 }
+
+function Get-TPCAMfaCountingPolicy {
+    <#
+    .SYNOPSIS
+        The Conditional Access policies that count as requiring MFA for a user's
+        Microsoft 365 sign-ins, as @{ Policy; Id; Name; Kind; Reason } with Kind
+        'Counting' or 'Undetermined'. Policies that do not count are left out.
+    .DESCRIPTION
+        The one definition of a counting policy (the AI readiness review's
+        MfaEnforced condition, issue #461). A policy counts when it is enabled
+        (report-only enforces nothing), its applications include All or
+        Office365, every interactive client app type is in scope, no other
+        condition narrows it (platform, location, device filter, authentication
+        flow, risk level) and its grant requires MFA (Get-TPCAGrantMfaRequirement).
+        Who it applies to is not judged here: the per-user scope is
+        Get-TPUserCAPolicyScope. It is Undetermined, never counting, when the
+        grant's authentication strength was not read, or when it excludes
+        applications other than Office365 (whether they carry Microsoft 365
+        sign-ins is not judged). Excluding Office365 never counts.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [object[]] $Policies)
+    $out = [System.Collections.Generic.List[object]]::new()
+    foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
+        if ((Get-TPCAPolicyState -Policy $p) -ne 'enabled') { continue }
+        $apps = @(Get-TPCAIncludedApps -Policy $p)
+        if ($apps -notcontains 'All' -and $apps -notcontains 'Office365') { continue }
+        $appEx = @(Get-TPNestedProperty -Object $p -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        if ($appEx -contains 'Office365') { continue }
+        $narrow = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -Ignore @('applies to only some users, groups or roles', 'applies to only some applications', 'excludes some applications'))
+        if ($narrow.Count -gt 0) { continue }
+        $mfa = Get-TPCAGrantMfaRequirement -Policy $p
+        if ($mfa -eq 'NotRequired') { continue }
+        $kind = 'Counting'; $why = ''
+        if ($mfa -eq 'NotRead') { $kind = 'Undetermined'; $why = 'its authentication strength was not read, so whether it requires MFA is unknown' }
+        elseif ($appEx.Count -gt 0) { $kind = 'Undetermined'; $why = 'it excludes some applications, and whether they carry Microsoft 365 sign-ins was not judged' }
+        $out.Add([ordered]@{
+            Policy = $p
+            Id     = [string](Get-TPObjectField -Item $p -Key 'Id' -Default '')
+            Name   = [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '')
+            Kind   = $kind
+            Reason = $why
+        })
+    }
+    return @($out)
+}

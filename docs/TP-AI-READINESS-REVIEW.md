@@ -89,9 +89,28 @@ read, with who and when). Appendix B is generated from these lines.
    `Config/copilot-eligible-licenses.json` (Microsoft's list of the licenses
    that qualify for Microsoft 365 Copilot, matched by SKU id, with the date it
    was read); a license on neither of its lists makes the account Not
-   assessed, never Does not meet. MFA enforced, a compliant device and app
-   activity are not judged in this version, so an account they apply to is
-   Not assessed with the reason `NotJudgedInThisVersion`, never Meets.
+   assessed, never Does not meet. MFA enforced is read from the per-account
+   MFA coverage read (`AAD-MfaCoverage`, below); when that read is absent
+   from the results file, or did not reach an account, the account is Not
+   assessed, never Meets. A compliant device and app activity are not judged
+   in this version, so an account they apply to is Not assessed with the
+   reason `NotJudgedInThisVersion`, never Meets.
+
+   **How MFA enforced is read.** `Invoke-TPCollectAADMfaCoverage` decides,
+   per enabled member account, whether MFA is required at every sign-in to
+   Microsoft 365, in this order: an enabled Conditional Access policy that
+   requires MFA for all cloud apps or Office 365 with no narrowing reaches
+   the account (through All users, the account, a group it belongs to, read
+   transitively, or a role it holds at the tenant scope); otherwise Security
+   Defaults, which counts only for the roles it always asks MFA of; otherwise
+   per-user MFA (enabled or enforced). Report-only and browser-only policies
+   do not count. A capped or hidden group, an authentication strength whose
+   requirement was not read, a refused or failed per-user read and the read
+   limit each leave the account Not assessed with its reason, never Does not
+   meet. A role the account is only eligible for through PIM is named, not
+   counted. Neither group member ids nor the per-user state are kept: the
+   results file holds each account's status, reason, basis and the policies
+   that reached it.
    Declared exclusions and disabled accounts leave the count and are listed
    apart; guests are counted and not judged; rollout groups declared by
    department are matched on each account's `department`. This section names

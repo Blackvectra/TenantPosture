@@ -292,6 +292,14 @@ Describe 'AI readiness review model: the catalog' {
             $p = & $script:Bad { param($c) $c.RawDataKeys = @($c.RawDataKeys) + 'Not-A-Key' } 'keys-unknown'
             { & $script:LoadCatalog $p } | Should -Throw '*Not-A-Key, which no collector sets*'
         }
+        It 'ViewOnlyRawDataKeys that repeat a key, name a key no view-only collector sets, or repeat a RawDataKeys entry' {
+            $p = & $script:Bad { param($c) $c.ViewOnlyRawDataKeys = @('AAD-MfaCoverage', 'AAD-MfaCoverage') } 'view-dup'
+            { & $script:LoadCatalog $p } | Should -Throw '*(ViewOnlyRawDataKeys) lists AAD-MfaCoverage twice*'
+            $p = & $script:Bad { param($c) $c.ViewOnlyRawDataKeys = @('AAD-Users') } 'view-unknown'
+            { & $script:LoadCatalog $p } | Should -Throw '*names AAD-Users, which no view-only collector sets*'
+            $p = & $script:Bad { param($c) $c.RawDataKeys = @($c.RawDataKeys) + 'AAD-MfaCoverage' } 'view-both'
+            { & $script:LoadCatalog $p } | Should -Throw '*AAD-MfaCoverage in both RawDataKeys and ViewOnlyRawDataKeys*'
+        }
         It 'a suggested role outside the fixed set' {
             $p = & $script:Bad { param($c) $c.organizational[0].SuggestedRoles = @('Business owner', 'Chief Vibes Officer') } 'role'
             { & $script:LoadCatalog $p } | Should -Throw '*outside the fixed set*'
@@ -970,17 +978,18 @@ Describe 'AI readiness review: the shared fixture and the review definition' {
         $std = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config' 'tp-standards.json') -Raw | ConvertFrom-Json
         foreach ($id in @($std.CopilotReadinessBlockers.Values)) { $script:Def.Controls | Should -Contain $id }
     }
-    It 'the review reads no raw-data key outside RawDataKeys' {
+    It 'the review reads no raw-data key outside RawDataKeys and ViewOnlyRawDataKeys' {
         # Statically: the facts reader reaches RawData through one guarded accessor, and every
-        # key it names is in RawDataKeys; the scope helper filters RawData to RawDataKeys.
+        # key it names is in RawDataKeys or ViewOnlyRawDataKeys; the scope helper filters RawData to RawDataKeys.
         $src = (Get-Command Read-TPAiUseFacts).Definition
         ([regex]::Matches($src, '\$prop \$rawData\b')).Count | Should -Be 1 -Because 'only the guarded accessor touches RawData'
         $named = @([regex]::Matches($src, "& \`$readKey '([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
         $named.Count | Should -BeGreaterThan 2
-        foreach ($k in $named) { $script:Def.RawDataKeys | Should -Contain $k }
+        $allowed = @($script:Def.RawDataKeys) + @((& $script:LoadCatalog).Definition.ViewOnlyRawDataKeys)
+        foreach ($k in $named) { $allowed | Should -Contain $k }
         (Get-Command Get-TPAiUseReviewScope).Definition | Should -Match 'RawDataKeys'
         # Dynamically: a definition without a key the reader reads is refused, never read anyway.
-        foreach ($k in $named) {
+        foreach ($k in @($named | Where-Object { $script:Def.RawDataKeys -contains $_ })) {
             { Read-TPAiUseFacts -Path $script:Fx.Full -RawDataKeys @($script:Def.RawDataKeys | Where-Object { $_ -ne $k }) } | Should -Throw "*$k*outside RawDataKeys*"
         }
     }
@@ -1689,7 +1698,7 @@ Describe 'AI readiness review: per-user statuses and the eligible-license catalo
         @($s3.Content.Groups)[1].Note | Should -Match 'higher-priority group'
         @($s3.Content.Groups)[3].Note | Should -Match 'not read'
     }
-    It 'MFA, device and app conditions in force are not assessed in this version, with their reason' {
+    It 'with no MFA coverage read, MFA, device and app conditions in force are not assessed, with their reason' {
         $r = Get-TPAiReadinessRules -Path (Write-TPAiReadinessRulesFixture -Directory $script:UDir -Variant Valid) -AsOf ([datetime]'2026-12-16')
         $us = Get-TPAiReadinessUserStatus -Facts $script:UFacts -Rules $r
         # miriam.23 has no enabled state read, so every condition there is AccountStateUnread.
@@ -1698,6 +1707,27 @@ Describe 'AI readiness review: per-user statuses and the eligible-license catalo
         @($mfa.Status | Sort-Object -Unique) | Should -Be @('NotAssessed')
         @($mfa.Reason | Sort-Object -Unique) | Should -Be @('NotJudgedInThisVersion')
         $us.Counts.Meets | Should -Be 0
+    }
+    It 'MFA in force is judged from the MFA coverage read, and an unknown or missing account is not assessed' {
+        $r = Get-TPAiReadinessRules -Path (Write-TPAiReadinessRulesFixture -Directory $script:UDir -Variant Valid) -AsOf ([datetime]'2026-12-16')
+        $u = @($script:US.Accounts | Where-Object Status -eq 'Meets' | Select-Object -First 5).UPN
+        $f = [ordered]@{}; foreach ($k in $script:UFacts.Keys) { $f[$k] = $script:UFacts[$k] }
+        $by = [ordered]@{}
+        $by[$u[0].ToLowerInvariant()] = [ordered]@{ Status = 'Meets'; Reason = ''; Basis = 'ConditionalAccess'; Policies = @('MFA all'); Note = 'Reached by MFA all.' }
+        $by[$u[1].ToLowerInvariant()] = [ordered]@{ Status = 'DoesNotMeet'; Reason = ''; Basis = 'None'; Policies = @(); Note = 'No policy reaches it.' }
+        $by[$u[2].ToLowerInvariant()] = [ordered]@{ Status = 'NotAssessed'; Reason = 'RoleMissing'; Basis = 'None'; Policies = @(); Note = '' }
+        $by[$u[3].ToLowerInvariant()] = [ordered]@{ Status = 'NotAssessed'; Reason = 'Made-Up'; Basis = 'None'; Policies = @(); Note = '' }
+        $f['MfaCoverage'] = [ordered]@{ Success = $true; SectionStatus = [ordered]@{}; ByUpn = $by }
+        $us = Get-TPAiReadinessUserStatus -Facts $f -Rules $r
+        $c = { param([string] $upn) @(@($us.Accounts | Where-Object UPN -eq $upn)[0].Conditions | Where-Object Condition -eq 'MfaEnforced')[0] }
+        (& $c $u[0]).Status | Should -Be 'Meets'
+        (& $c $u[0]).Detail | Should -Be 'Reached by MFA all.'
+        (& $c $u[1]).Status | Should -Be 'DoesNotMeet'
+        (& $c $u[2]).Reason | Should -Be 'RoleMissing'
+        (& $c $u[3]).Reason | Should -Be 'ReadFailed'
+        (& $c $u[4]).Status | Should -Be 'NotAssessed'
+        (& $c $u[4]).Reason | Should -Be 'ReadFailed'
+        (& $c $u[4]).Detail | Should -Match 'did not reach this account'
     }
     It 'section 3 carries the headline, the status counts, the most-failed condition and the Copilot holders line' {
         $s3 = & $script:USec $script:UM 'who-meets'

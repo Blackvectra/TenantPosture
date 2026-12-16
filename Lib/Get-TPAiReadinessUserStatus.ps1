@@ -164,6 +164,10 @@ function Get-TPAiReadinessUserStatus {
 
     # Exclusions (named accounts only), matched case-insensitively.
     $exclusions = @{}
+    # MFA coverage per account (view-only key AAD-MfaCoverage); absent means
+    # the MFA condition stays not judged in this run.
+    $mfa = $null
+    if ($Facts.Contains('MfaCoverage') -and $null -ne $Facts['MfaCoverage'] -and $Facts['MfaCoverage'].Contains('ByUpn')) { $mfa = $Facts['MfaCoverage']['ByUpn'] }
     if ($blocks.Contains('Exclusions')) { foreach ($e in @($blocks['Exclusions'].Content)) { $exclusions[([string]$e['UPN']).ToLowerInvariant()] = $e } }
     $excludedFound = @{}
 
@@ -200,6 +204,20 @@ function Get-TPAiReadinessUserStatus {
         } else {
             $results.Add($lic.Result)
             foreach ($c in @($inForce | Where-Object { $_ -ne 'EligibleLicense' })) {
+                if ($c -eq 'MfaEnforced' -and $null -ne $mfa) {
+                    # The per-account MFA outcome (AAD-MfaCoverage). An account
+                    # the read did not reach is not assessed, never a pass.
+                    $m = if ($mfa.Contains($key)) { $mfa[$key] } else { $null }
+                    $results.Add($(if ($null -eq $m) {
+                        [ordered]@{ Condition = $c; Status = 'NotAssessed'; Reason = (& $reason 'ReadFailed'); Detail = 'The MFA coverage read did not reach this account.' }
+                    } elseif ($m['Status'] -ceq 'Meets' -or $m['Status'] -ceq 'DoesNotMeet') {
+                        [ordered]@{ Condition = $c; Status = [string]$m['Status']; Reason = ''; Detail = [string]$m['Note'] }
+                    } else {
+                        $code = if ([string]$m['Reason'] -cin $reasonSet) { [string]$m['Reason'] } else { 'ReadFailed' }
+                        [ordered]@{ Condition = $c; Status = 'NotAssessed'; Reason = (& $reason $code); Detail = [string]$m['Note'] }
+                    }))
+                    continue
+                }
                 # Conditions this version does not judge yet are never a pass.
                 $results.Add([ordered]@{ Condition = $c; Status = 'NotAssessed'; Reason = (& $reason 'NotJudgedInThisVersion'); Detail = '' })
             }

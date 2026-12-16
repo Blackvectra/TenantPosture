@@ -1220,6 +1220,11 @@ function Invoke-TPCollectPhase {
         [switch] $ManagedIdentity,
         [switch] $GroupHygiene,
         [switch] $AllFiles,
+        # Per-account MFA coverage for the AI readiness review (a request per
+        # group a policy names, and per-user MFA reads); off unless the review
+        # asks for it. The extra group ids are the readiness rules' rollout groups.
+        [switch] $MfaCoverage,
+        [AllowEmptyCollection()] [string[]] $MfaCoverageGroupIds = @(),
         [int] $SignInEvidenceBudgetMinutes,
         [string[]] $DnsDomains,
         [string] $DeviceResults,
@@ -1343,7 +1348,7 @@ function Invoke-TPCollectPhase {
     }
 
     if ($conn.Graph) {
-        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
+        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
         Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
         Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
         Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
@@ -1355,6 +1360,11 @@ function Invoke-TPCollectPhase {
         # The group list for the group hygiene view; members (a request or more
         # per group) only when its files are asked for.
         Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
+        # Reads AAD-CAPolicies, AAD-Users, AAD-DirectoryRoles and AAD-AuthPolicies,
+        # so it runs after them.
+        if ($MfaCoverage) {
+            Invoke-TPCollectorStep 'MFA coverage per account (AI readiness)'  'Invoke-TPCollectAADMfaCoverage' -Params @{ ExtraGroupIds = [string[]]@($MfaCoverageGroupIds) }
+        }
         # Only a budget the operator gave is passed; otherwise the collector's
         # own default stands (one definition, in the collector).
         $signInParams = @{}
@@ -2583,7 +2593,7 @@ if (-not $skipCollection) {
         -ManagedIdentity:$ManagedIdentity -GroupHygiene:$GroupHygiene -AllFiles:$AllFiles -SignInEvidenceBudgetMinutes $SignInEvidenceBudgetMinutes `
         -DnsDomains $DnsDomains -DeviceResults $DeviceResults -SkipCAWhatIf:$SkipCAWhatIf -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
         -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence `
-        -CloudUnreadKeys $connectPhase.CloudUnreadKeys
+        -CloudUnreadKeys $connectPhase.CloudUnreadKeys -MfaCoverage:$false -MfaCoverageGroupIds @()
 
     Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect'; exceptions = @(Get-TPExceptions).Count; graph = (Get-TPRunGraphCounts) })
     Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'evaluate' })
