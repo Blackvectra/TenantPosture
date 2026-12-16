@@ -1503,3 +1503,130 @@ Describe 'AI readiness review: the entry scripts' {
         @(Get-ChildItem -LiteralPath $dir -Filter '*.html').Count | Should -Be 0
     }
 }
+
+Describe 'AI readiness review: readiness rules (#459)' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:Fx = Write-TPAiReadinessFixtureSet -Directory (Join-Path $script:Tmp 'fx-rules') -RepoRoot $script:RepoRoot
+        $script:RulesDir = Join-Path $script:Tmp 'rules'
+        $script:Rf = { param([string] $v) Write-TPAiReadinessRulesFixture -Directory $script:RulesDir -Variant $v }
+        $script:Load = { param([string] $p) Get-TPAiReadinessRules -Path $p -AsOf ([datetime]'2026-12-16') }
+        $script:With = { param($r) Get-TPAiReadinessReview -ResultsPath $script:Fx.Full -Rules $r }
+        $script:Sec = { param($m, [string] $id) @($m.Sections | Where-Object Id -eq $id)[0] }
+    }
+    It 'the tracked example validates' {
+        $r = & $script:Load (Join-Path $script:RepoRoot 'Config' 'ai-readiness' 'example.psd1')
+        $r.Valid | Should -BeTrue -Because ($r.Errors -join '; ')
+        @($r.Blocks.Keys) | Should -Contain 'OrganizationalDecisions'
+    }
+    It 'a refused file lists every error with its file and key, and applies nothing' {
+        $r = & $script:Load (& $script:Rf 'Invalid')
+        $r.Valid | Should -BeFalse
+        $e = $r.Errors -join "`n"
+        $e | Should -Match 'rules-invalid\.psd1: \(file\)\.Unknown: unknown key'
+        $e | Should -Match 'Conditions.DeclaredBy'
+        $e | Should -Match 'Conditions.MfaEnforced'
+        $e | Should -Match 'Exclusions.Accounts\[1\].UPN'
+        $r.Blocks.Count | Should -Be 0
+        $r.Conditions.MfaEnforced | Should -BeTrue
+    }
+    It 'a named file that does not exist is refused, never read as "no rules"; no file for a client is the default' {
+        $r = Get-TPAiReadinessRules -Path (Join-Path $script:RulesDir 'missing.psd1')
+        $r.Available | Should -BeTrue; $r.Valid | Should -BeFalse
+        (Get-TPAiReadinessRules -ClientName 'No Such Client 459').Available | Should -BeFalse
+    }
+    It 'refuses each kind of error the issue lists, every one named' {
+        $bad = Join-Path $script:RulesDir 'rules-every-error.psd1'
+        Set-Content -LiteralPath $bad -Encoding utf8 -Value @'
+@{ FormatVersion = 2; Bogus = 1
+   Conditions = @{ DeclaredOn = '2026-13-01'; EligibleLicense = $false; MfaEnforced = $false; AppActivity = @{ Apps = 'Teams'; PeriodDays = 14 } }
+   Exclusions = @{ DeclaredBy = 'x'; DeclaredOn = '2026-01-01'; Accounts = @(@{ UPN = '*@contoso.com'; Kind = 'Shared' }) }
+   RolloutGroups = @{ DeclaredBy = 'x'; DeclaredOn = '2026-01-01'; Groups = @(@{ Name = 'a'; Priority = 1; Department = 'F'; EntraGroupId = '00000000-0000-0000-0000-000000000001' }, @{ Name = 'b'; Priority = 1 }) }
+   CandidateBlockers = @{ DeclaredBy = 'x'; DeclaredOn = '2026-01-01'; Entries = @(@{ Id = 'AAD-1.1'; Decision = 'Kept'; DeclaredBy = 'x'; DeclaredOn = '2026-01-01' }) } }
+'@
+        $r = & $script:Load $bad
+        $r.Valid | Should -BeFalse
+        $e = $r.Errors -join "`n"
+        foreach ($k in 'Bogus', 'FormatVersion', 'Conditions.DeclaredBy', 'Conditions.DeclaredOn', 'Conditions.EligibleLicense', 'Conditions.MfaEnforced', 'Conditions.AppActivity.PeriodDays',
+                       'Exclusions.Accounts\[1\].UPN', 'Exclusions.Accounts\[1\].Reason', 'RolloutGroups.Groups\[1\]', 'RolloutGroups.Groups\[2\]', 'CandidateBlockers.Entries\[1\].Decision', 'CandidateBlockers.Entries\[1\].Reason') {
+            $e | Should -Match $k
+        }
+        $e | Should -Match 'FormatVersion.*1'
+    }
+    It 'an explicit path wins over the client slug; the slug finds the client file under Config/ai-readiness' {
+        $p = & $script:Rf 'Blockers'
+        (Get-TPAiReadinessRules -Path $p -ClientName 'Example').FileName | Should -Be 'rules-blockers.psd1'
+        (Get-TPAiReadinessRules -ClientName 'Example').FileName | Should -Be 'example.psd1'
+        (& $script:Load $p).Blocks.CandidateBlockers.Content.Count | Should -Be 1
+    }
+    It 'a block past its ReviewDate is marked overdue' {
+        (& $script:Load (& $script:Rf 'Overdue')).Blocks.Conditions.Declaration.Overdue | Should -BeTrue
+        (& $script:Load (& $script:Rf 'Valid')).Blocks.Conditions.Declaration.Overdue | Should -BeFalse
+    }
+    It 'with no rules, section 1 says the default conditions applied and Appendix B says no file was used' {
+        $m = Get-TPAiReadinessReview -ResultsPath $script:Fx.Full
+        (& $script:Sec $m 'summary').Content.Conditions | Should -Be 'No readiness rules were declared; the default conditions were applied.'
+        (& $script:Sec $m 'appendix-b').Content.Rules.Text | Should -Be 'No readiness rules file was used.'
+    }
+    It 'with rules, section 1 names the file, its hash and the conditions, and the evidence line says who declared them' {
+        $r = & $script:Load (& $script:Rf 'Valid')
+        $s = & $script:Sec (& $script:With $r) 'summary'
+        $s.Content.Conditions | Should -Match "rules-valid\.psd1 \(SHA-256 $($r.Sha12)\)"
+        $s.Content.Conditions | Should -Match 'MFA enforced; use of Teams, Outlook in the last 30 days'
+        $s.Evidence.Declared[0].By | Should -Be 'Jordan Example, IT manager'
+    }
+    It 'MFA dropped is said with its reason, and section 2 still lists the Conditional Access blockers' {
+        $base = & $script:Sec (Get-TPAiReadinessReview -ResultsPath $script:Fx.Full) 'fix-before-rollout'
+        $m = & $script:With (& $script:Load (& $script:Rf 'MfaDropped'))
+        (& $script:Sec $m 'summary').Content.Conditions | Should -Match "MFA enforcement is not a condition, at the client's choice: Hardware tokens"
+        ((& $script:Sec $m 'fix-before-rollout') | ConvertTo-Json -Depth 20) | Should -Be ($base | ConvertTo-Json -Depth 20)
+    }
+    It 'section 10 shows a declared area as declared, with owner and summary; undeclared areas stay Not recorded' {
+        $s = & $script:Sec (& $script:With (& $script:Load (& $script:Rf 'Valid'))) 'organizational-decisions'
+        $a = @($s.Content.Areas | Where-Object Id -eq 'approved-tools')[0]
+        $a.Status | Should -Be 'Declared'; $a.Display | Should -Be 'Decided'; $a.Owner | Should -Be 'IT manager'
+        $a.Evidence | Should -Be 'Declared by Jordan Example, IT manager on 2026-11-02'
+        @($s.Content.Areas | Where-Object Id -ne 'approved-tools' | Where-Object Display -ne 'Not recorded') | Should -BeNullOrEmpty
+        $s.Evidence.Declared.Count | Should -Be 1
+    }
+    It 'Appendix B names the file, its hash and each block, with "review overdue" past the review date' {
+        $r = & $script:Load (& $script:Rf 'Overdue')
+        $b = (& $script:Sec (& $script:With $r) 'appendix-b').Content.Rules
+        $b.Text | Should -Match "SHA-256 $($r.Sha12)"
+        (& $script:Sec (& $script:With $r) 'summary').Evidence.Declared[0].On | Should -Be '2026-11-02; review overdue'
+        @($b.Blocks | Where-Object Block -eq 'Conditions')[0].Text | Should -Be 'declared by Jordan Example, IT manager, declared on 2026-11-02; review overdue'
+    }
+    It 'the page prints the conditions, the declared answers and the rules file' {
+        $r = & $script:Load (& $script:Rf 'Overdue')
+        $f = Publish-TPAiReadinessReview -Model (& $script:With $r) -OutputPath (Join-Path $script:Tmp 'rules-page.html')
+        $html = Get-Content -LiteralPath $f.Html -Raw
+        $html | Should -Match 'Readiness conditions\.</strong> Readiness rules were declared in rules-overdue\.psd1'
+        $html | Should -Match 'Owner: IT manager\. Copilot Chat only'
+        $html | Should -Match 'not verified by this review'
+        $html | Should -Match "SHA-256 $($r.Sha12)"
+        $html | Should -Match 'declared on 2026-11-02; review overdue'
+    }
+    It 'a refused rules file refuses the review' {
+        $m = & $script:With (& $script:Load (& $script:Rf 'Invalid'))
+        $m.Available | Should -BeFalse; $m.RefusalReason | Should -Be 'InvalidRules'
+    }
+    It 'rules change no finding, no score and not the results file (principle 4)' {
+        $p = $script:Fx.Full; $hash = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash; $count = @(Get-TPFindings).Count
+        $a = Get-TPAiReadinessReview -ResultsPath $p
+        $b = & $script:With (& $script:Load (& $script:Rf 'Valid'))
+        (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash | Should -Be $hash
+        @(Get-TPFindings).Count | Should -Be $count
+        foreach ($id in 'fix-before-rollout', 'tenant-controls', 'copilot-licensing') { ((& $script:Sec $b $id) | ConvertTo-Json -Depth 20) | Should -Be ((& $script:Sec $a $id) | ConvertTo-Json -Depth 20) -Because $id }
+    }
+    It 'the script: -ValidateOnly exits 0 on a valid file and 4 on a refused one, and writes nothing; a refused file stops a render' {
+        $script = Join-Path $script:RepoRoot 'New-TPAiReadinessReview.ps1'
+        foreach ($c in @(@{ V = 'Valid'; X = 0; More = @('-ValidateOnly') }, @{ V = 'Invalid'; X = 4; More = @('-ValidateOnly') }, @{ V = 'Invalid'; X = 4; More = @() })) {
+            $out = Join-Path $script:Tmp ('rules-out-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)); $null = New-Item -ItemType Directory -Path $out -Force
+            $more = $c.More
+            $log = & pwsh -NoProfile -NonInteractive -File $script -ResultsPath $script:Fx.Full -OutputPath $out -ClientName 'Contoso' -AiReadinessRules (& $script:Rf $c.V) @more 2>&1 | Out-String
+            $LASTEXITCODE | Should -Be $c.X -Because $log
+            @(Get-ChildItem -LiteralPath $out -File).Count | Should -Be 0
+            if ($c.V -eq 'Invalid') { $log | Should -Match 'Conditions.DeclaredBy' }
+        }
+    }
+}

@@ -22,6 +22,8 @@ script for one release.
 | `-Profile` | Branding profile (`Config/profiles/<name>.psd1`). |
 | `-OutputPath` | Folder for the output; defaults to the results file's folder. The folder is proved able to hold an owner-only file first. |
 | `-HIPAA` | Uses the ePHI wording for the sensitive-information review area. **Wording only**: it does not assess, verify or determine HIPAA compliance, and the page says so. |
+| `-AiReadinessRules` | A readiness rules file (see [Readiness rules](#readiness-rules)). Without it, `Config/ai-readiness/<client slug>.psd1` is used when it exists; with neither, the default conditions apply. A named file that does not exist is refused (exit 4). |
+| `-ValidateOnly` | Checks the rules file and writes nothing: exit 0 with the file name, its SHA-256 prefix and the blocks it declares, or exit 4 listing every error. |
 | `-Pdf` | Also prints the HTML to PDF with the Edge, Chrome or Chromium already installed. Optional: when no browser can print, the HTML is still written and the console says `HTML generated; PDF unavailable`. |
 
 `-User` is no longer taken. The review names an account only in Appendix A
@@ -58,8 +60,10 @@ read, with who and when). Appendix B is generated from these lines.
    not an AI risk assessment, not a determination of compliance with any law,
    regulation or standard, not a statement that AI use is safe, approved or
    governed, not a measure of whether anyone uses an AI tool, and not a score.
-   Its scope, its three dates, and how many of the thirteen parts were not
-   assessed.
+   Its scope, its three dates, how many of the thirteen parts were not
+   assessed, and the readiness conditions in force: the defaults, or the
+   conditions a rules file declared, named with the file and its SHA-256
+   prefix (and, when MFA enforcement is dropped, the client's stated reason).
 2. **Fix before any rollout.** The controls in `Config/tp-standards.json`
    (`CopilotReadinessBlockers`), each with the state the assessment recorded
    and why it is listed, beside what the assessment does not read and that
@@ -141,7 +145,10 @@ read, with who and when). Appendix B is generated from these lines.
     `-HIPAA`), human review of AI output, guidance and accountability, vendor
     terms. Each reads "Not recorded", with the type of evidence that would
     answer it and suggested roles (suggestions: nobody is appointed by the
-    review).
+    review), unless a rules file declares it: then it shows the declared
+    status, owner and summary, and "Declared by X on D; not verified by this
+    review". The section notes "Not recorded" as a whole only when nothing was
+    declared.
 11. **Next steps.** A pointer to section 2 first, then steps grouped by what
     each needs: improvements with current capabilities, decisions or
     documentation requiring the client, additional collection or review,
@@ -153,7 +160,9 @@ read, with who and when). Appendix B is generated from these lines.
     in this version, so the page names no account.
 13. **Appendix B: what this review did not read.** One row per section with
     what it did not assess, what it does not read, and every read that did not
-    complete, generated from the evidence lines.
+    complete, generated from the evidence lines, and the readiness rules file
+    used (or "No readiness rules file was used"), with each block, who declared
+    it, when, and whether its review date has passed.
 
 **Sources and dates.** The vendor statements with their Microsoft Learn sources
 and the date they were read (the date they were checked, not a publication or
@@ -215,6 +224,23 @@ outside the fixed set (Business owner, Security/IT administrator, Data owner,
 Privacy/legal adviser) is an error, and nothing is written. The definition is
 separate from `controls.json`: the controls not in it are not reviewed here,
 and the page states how many of the assessment's controls it reviews.
+
+## Readiness rules
+
+A readiness rules file records what the client declared: the conditions an
+account must meet (`Conditions`: an eligible license, MFA enforced unless the
+client drops it with a reason, a compliant device, app activity), accounts to
+exclude, rollout groups, third-party AI tools and the organizational decisions
+of section 10. It is a PowerShell data file read with
+`Import-PowerShellDataFile` (no code runs), at most 1 MB.
+`Config/ai-readiness/example.psd1` shows every block; the folder's other
+files are git-ignored because they can name accounts. Every block carries
+`DeclaredBy` and `DeclaredOn`, and may carry `ReviewDate`; a block past its
+review date is shown as "review overdue". The file is checked whole: an
+unknown key, a missing or malformed field, a wildcard account or a duplicate
+priority is an error naming the file and the key, and a file with any error
+is refused (exit 4) and never partly applied. A declaration is labeled
+declared and is never counted as verified by the tool.
 
 ## Limits
 

@@ -309,3 +309,46 @@ function Write-TPAiReadinessFixtureSet {
     $out['MissingRawDataKey'] = $missingKey
     return $out
 }
+
+# A readiness rules file for the #459 tests, written as the operator would write
+# it. Variants: Valid (every block), MfaDropped (MFA not a condition, with a
+# reason), Overdue (Conditions past its ReviewDate), Invalid (several errors),
+# Blockers (a dropped candidate blocker). Placeholders only (contoso.com).
+function Write-TPAiReadinessRulesFixture {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Directory,
+        [Parameter(Mandatory)] [ValidateSet('Valid', 'MfaDropped', 'Overdue', 'Invalid', 'Blockers')] [string] $Variant
+    )
+    $by = "DeclaredBy = 'Jordan Example, IT manager'; DeclaredOn = '2026-11-02'"
+    $mfa = if ($Variant -eq 'MfaDropped') { "MfaEnforced = @{ Enabled = `$false; Reason = 'Hardware tokens are issued at sign-in kiosks.' }" } else { 'MfaEnforced = $true' }
+    $review = if ($Variant -eq 'Overdue') { "ReviewDate = '2026-12-01'" } else { "ReviewDate = '2027-05-02'" }
+    $body = switch ($Variant) {
+        'Invalid' {
+@'
+@{ FormatVersion = 1; Unknown = 1
+   Conditions = @{ DeclaredOn = '2026-11-02'; MfaEnforced = $false }
+   Exclusions = @{ DeclaredBy = 'x'; DeclaredOn = '2026-11-02'; Accounts = @(@{ UPN = '*@contoso.com'; Kind = 'Shared'; Reason = 'r' }) } }
+'@
+        }
+        'Blockers' {
+@"
+@{ FormatVersion = 1
+   CandidateBlockers = @{ $by; Entries = @(@{ Id = 'SPO-1.1'; Decision = 'Dropped'; Reason = 'External sharing is reviewed per site by the records team.'; $by }) } }
+"@
+        }
+        default {
+@"
+@{ FormatVersion = 1
+   Conditions = @{ $by; $review; $mfa; DeviceCompliant = `$false; AppActivity = @{ Apps = @('Teams', 'Outlook'); PeriodDays = 30 } }
+   Exclusions = @{ $by; Accounts = @(@{ UPN = 'frontdesk@contoso.com'; Kind = 'Shared'; Reason = 'Shared front-desk mailbox.' }) }
+   OrganizationalDecisions = @{ $by
+       'approved-tools' = @{ Status = 'Decided'; Owner = 'IT manager'; Summary = 'Copilot Chat only, through work accounts.' } } }
+"@
+        }
+    }
+    $null = New-Item -ItemType Directory -Path $Directory -Force
+    $path = Join-Path $Directory ("rules-$($Variant.ToLowerInvariant()).psd1")
+    Set-Content -LiteralPath $path -Value $body -Encoding utf8
+    return $path
+}

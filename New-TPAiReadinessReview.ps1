@@ -45,6 +45,17 @@
     Use the ePHI wording for the sensitive-information review area. This
     selects wording only: it does not assess, verify or determine HIPAA
     compliance, and the page says so.
+.PARAMETER AiReadinessRules
+    The client's readiness rules file (a .psd1 of declarations: conditions,
+    exclusions, rollout groups, third-party AI, organizational decisions).
+    Defaults to Config/ai-readiness/<client slug>.psd1 when that file exists;
+    without one the default conditions apply. A refused file stops the review
+    (exit 4): it is never partly applied. The file holds the client's own
+    declarations, labeled as declared in the review; it changes no finding and
+    no score. See Config/ai-readiness/example.psd1.
+.PARAMETER ValidateOnly
+    Check the readiness rules file and print every error, then stop. Writes
+    nothing; exit 0 when the file is valid, 4 when it is refused or not found.
 .PARAMETER Pdf
     Also print the HTML to PDF with the Edge, Chrome or Chromium already
     installed (ConvertTo-TPPdf). Optional: when no browser is found the HTML is
@@ -53,7 +64,9 @@
 .EXAMPLE
     .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
 
-    Data consumed: one -results.json. Graph scopes / cmdlets used: none.
+    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -AiReadinessRules .\Config\ai-readiness\contoso.psd1 -ValidateOnly
+
+    Data consumed: one -results.json and, when present, one readiness rules file. Graph scopes / cmdlets used: none.
     Exit codes: 0 success (a PDF that could not be printed is reported, the HTML
     is still written), 4 refused or fatal.
 #>
@@ -84,6 +97,14 @@ param(
 
     [switch] $HIPAA,
 
+    [ValidateScript({
+        if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed.' }
+        return $true
+    })]
+    [string] $AiReadinessRules = '',
+
+    [switch] $ValidateOnly,
+
     [switch] $Pdf
 )
 
@@ -101,6 +122,27 @@ try {
     $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile -Loader
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
+    # The readiness rules: an explicit file, else the client's file under
+    # Config/ai-readiness/ when one exists. Checked before anything is written.
+    $rulesArgs = @{}
+    if ($AiReadinessRules) { $rulesArgs.Path = $AiReadinessRules } else { $rulesArgs.ClientName = $ClientName }
+    $rules = Get-TPAiReadinessRules @rulesArgs
+    if ($ValidateOnly -or ($rules.Available -and -not $rules.Valid)) {
+        Write-Host ''
+        if (-not $rules.Available) {
+            Write-Host '  [!] No readiness rules file was found (name one with -AiReadinessRules).' -ForegroundColor Yellow
+            exit 4
+        }
+        if ($rules.Valid) {
+            Write-Host "  [+] $($rules.FileName) (SHA-256 $($rules.Sha12)) is valid: $(@($rules.Blocks.Keys) -join ', ')." -ForegroundColor Green
+            Write-Host '      Nothing was written.' -ForegroundColor DarkGray
+            exit 0
+        }
+        Write-Host "  [!] The readiness rules file was refused ($(@($rules.Errors).Count) errors); nothing was written:" -ForegroundColor Red
+        foreach ($e in @($rules.Errors)) { Write-Host "      $e" -ForegroundColor Red }
+        exit 4
+    }
+
     $resultsFull = (Resolve-Path -LiteralPath $ResultsPath).Path
     if (-not $OutputPath) { $OutputPath = Split-Path -Parent $resultsFull }
     $null = [System.IO.Directory]::CreateDirectory($OutputPath)
@@ -109,7 +151,7 @@ try {
     try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
     catch { Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }
 
-    $model = Get-TPAiReadinessReview -ResultsPath $resultsFull -ClientName $ClientName -PreparedBy $PreparedBy -Hipaa:$HIPAA
+    $model = Get-TPAiReadinessReview -ResultsPath $resultsFull -ClientName $ClientName -PreparedBy $PreparedBy -Hipaa:$HIPAA -Rules $rules
     Write-Host ''
     if (-not $model.Available) {
         Write-Host "  [!] $($model.Note)" -ForegroundColor Yellow

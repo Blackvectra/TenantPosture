@@ -136,6 +136,7 @@ function Publish-TPAiReadinessReview {
                     '<p class="tp-small"><strong>Scope.</strong> ' + (Esc $c.Scope) + '</p>' +
                     '<p class="tp-small"><strong>Dates.</strong> ' + (Esc $c.Dates) + '</p>'
                 if ($c.Hipaa) { $body += '<p class="tp-small"><strong>HIPAA wording.</strong> ' + (Esc $c.Hipaa) + '</p>' }
+                $body += '<p class="tp-small"><strong>Readiness conditions.</strong> ' + (Esc $c.Conditions) + '</p>'
                 $body += '<p class="tp-note">' + (Esc $c.AppendixPointer) + '</p>'
             }
             'fix-before-rollout' {
@@ -203,8 +204,10 @@ function Publish-TPAiReadinessReview {
             'organizational-decisions' {
                 $body += '<p class="tp-note">' + (Esc 'These are decisions and records only your organization can make. None of them is a technical finding. The roles are suggestions; nobody has been appointed by this review.') + '</p>'
                 $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Area</th><th>What to decide and record</th><th>Evidence type</th><th>Suggested roles</th><th>In this review</th></tr></thead><tbody>'
+                if (-not $c.Declared) { $body += '<p class="tp-note">' + (Esc 'Not recorded: no organizational decisions were declared for this review.') + '</p>' }
                 foreach ($area in @($c.Areas)) {
-                    $body += '<tr><td>' + (Esc $area.Area) + '</td><td class="tp-small">' + (Esc $area.Wording) + '</td><td class="tp-small">' + (Esc $area.EvidenceType) + '</td><td class="tp-small">' + (Esc (@($area.SuggestedRoles) -join ', ')) + '</td><td>' + (& $pill 'Neutral' $area.Display) + '</td></tr>'
+                    $declared = if ($area.Status -eq 'Declared') { '<div class="tp-small">' + (Esc "Owner: $($area.Owner). $($area.Summary)") + '</div><div class="tp-small tp-muted">' + (Esc "$($area.Evidence); not verified by this review.") + '</div>' } else { '' }
+                    $body += '<tr><td>' + (Esc $area.Area) + '</td><td class="tp-small">' + (Esc $area.Wording) + '</td><td class="tp-small">' + (Esc $area.EvidenceType) + '</td><td class="tp-small">' + (Esc (@($area.SuggestedRoles) -join ', ')) + '</td><td>' + (& $pill 'Neutral' $area.Display) + $declared + '</td></tr>'
                 }
                 $body += '</tbody></table></div>'
             }
@@ -235,6 +238,12 @@ function Publish-TPAiReadinessReview {
                     $body += '<tr><td>' + (Esc "$($r.Number). $($r.Title)") + '</td><td class="tp-small">' + $(if ($r.NotAssessed) { Esc $r.NotAssessed } else { '' }) + '</td><td class="tp-small">' + (Esc (@($r.NotRead) -join '; ')) + '</td><td class="tp-small">' + (Esc (@($r.Incomplete | ForEach-Object { "$($_.Label): $($_.Display)" }) -join '; ')) + '</td></tr>'
                 }
                 $body += '</tbody></table></div>'
+                $body += '<p class="tp-small"><strong>Readiness rules.</strong> ' + (Esc $c.Rules.Text) + '</p>'
+                if (@($c.Rules.Blocks).Count) {
+                    $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Block</th><th>Declared</th></tr></thead><tbody>'
+                    foreach ($b in @($c.Rules.Blocks)) { $body += '<tr><td>' + (Esc $b.Block) + '</td><td class="tp-small">' + (Esc $b.Text) + '</td></tr>' }
+                    $body += '</tbody></table></div>'
+                }
             }
             default { }
         }

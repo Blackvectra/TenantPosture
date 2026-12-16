@@ -730,7 +730,10 @@ function Get-TPAiReadinessReview {
         # A list supplied for this run, in place of the standards file's: it is
         # this run's gate, recorded as GateState 'Supplied' and shown as
         # supplied, never as approved (it has no approval record). Tests use it.
-        [AllowNull()] [AllowEmptyCollection()] [string[]] $BlockerControlIds
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $BlockerControlIds,
+        # The client's readiness rules, as Get-TPAiReadinessRules returns them.
+        # A refused (invalid) file refuses the review: it is never partly applied.
+        [AllowNull()] [object] $Rules
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -740,6 +743,10 @@ function Get-TPAiReadinessReview {
         [ordered]@{ Available = $false; Refused = $true; RefusalReason = $code; Note = $note; Missing = [ordered]@{ ControlIds = @($ids); RawDataKeys = @($keys) } }
     }
     $catalog = Get-TPAiUseReviewCatalog -ConfigPath $ConfigPath
+    $rulesOn = ($null -ne $Rules -and [bool]$Rules['Available'])
+    if ($rulesOn -and -not [bool]$Rules['Valid']) {
+        return (& $refuse 'InvalidRules' 'The readiness rules file was refused; check it with -ValidateOnly.')
+    }
 
     if ($PSCmdlet.ParameterSetName -eq 'Path') {
         # Fixed sentences only (Get-TPResultsFileRefusal): an exception's own
@@ -763,7 +770,7 @@ function Get-TPAiReadinessReview {
             $sc = Get-TPAiUseReviewScope -Path $ResultsPath -RawDataKeys @($catalog.Definition.RawDataKeys)
         } catch { return (& $refuse 'NotResults' $unreadable) }
         $pass = @{}
-        foreach ($k in 'LicenseProfile', 'ClientName', 'PreparedBy', 'Hipaa', 'ConfigPath', 'StandardsPath', 'BlockerControlIds') {
+        foreach ($k in 'LicenseProfile', 'ClientName', 'PreparedBy', 'Hipaa', 'ConfigPath', 'StandardsPath', 'BlockerControlIds', 'Rules') {
             if ($PSBoundParameters.ContainsKey($k)) { $pass[$k] = $PSBoundParameters[$k] }
         }
         return (Get-TPAiReadinessReview -Findings @($run.Findings) -Metadata $run.Metadata -Facts $f -ScopeBuckets $sc.Buckets @pass)
@@ -1176,6 +1183,16 @@ function Get-TPAiReadinessReview {
     }
 
     # ── Organizational decisions (section 10) ────────────────────────────────
+    # The rules file's blocks, and the Declared part of an evidence line for one
+    # of them: who declared it and when, "review overdue" past its ReviewDate.
+    $rulesBlocks = if ($rulesOn) { $Rules['Blocks'] } else { [ordered]@{} }
+    $declOf = {
+        param([string] $block, [string] $what)
+        if (-not $rulesBlocks.Contains($block)) { return @() }
+        $d = $rulesBlocks[$block].Declaration
+        @([ordered]@{ Input = $what; By = [string]$d.DeclaredBy; On = $(if ($d.Overdue) { "$($d.DeclaredOn); review overdue" } else { [string]$d.DeclaredOn }) })
+    }
+    $declaredAreas = if ($rulesBlocks.Contains('OrganizationalDecisions')) { $rulesBlocks['OrganizationalDecisions'].Content } else { [ordered]@{} }
     $organizational = @(foreach ($area in @($catalog.Organizational)) {
         $wording = if ($Hipaa -and $area.HipaaWording) { [string]$area.HipaaWording } elseif ($area.GeneralWording) { [string]$area.GeneralWording } else { [string]$area.Question }
         [ordered]@{
@@ -1188,8 +1205,19 @@ function Get-TPAiReadinessReview {
             Display        = 'Not recorded'
             Evidence       = 'Not recorded in this assessment'
             Status         = 'NotRecorded'
+            Owner          = ''
+            Summary        = ''
         }
     })
+    foreach ($area in $organizational) {
+        if (-not $declaredAreas.Contains($area.Id)) { continue }
+        # A declared answer is the client's own statement, labeled as declared
+        # (principle 5); the review does not verify it.
+        $ans = $declaredAreas[$area.Id]; $d = $rulesBlocks['OrganizationalDecisions'].Declaration
+        $area.Status = 'Declared'; $area.Display = [string]$ans.Status
+        $area.Owner = [string]$ans.Owner; $area.Summary = [string]$ans.Summary
+        $area.Evidence = "Declared by $($d.DeclaredBy) on $($d.DeclaredOn)" + $(if ($d.Overdue) { '; review overdue' } else { '' })
+    }
     $gapCounts = [ordered]@{}
     foreach ($it in $groups.NotVerified) { $r = [string]$it.Reason; if (-not $gapCounts.Contains($r)) { $gapCounts[$r] = 0 }; $gapCounts[$r]++ }
 
@@ -1232,7 +1260,7 @@ function Get-TPAiReadinessReview {
             Title             = [string]$area.Area
             Severity          = ''
             Relationship      = ''
-            EvidenceBasis     = 'Not recorded in this assessment.'
+            EvidenceBasis     = $(if ($area.Status -eq 'Declared') { "$($area.Display): $($area.Evidence)." } else { 'Not recorded in this assessment.' })
             ResponsibleRole   = (@($area.SuggestedRoles) -join ', ') + ' (suggested)'
             Dependency        = [string]$area.EvidenceType
             OperationalImpact = 'A decision and a record; no tenant change.'
@@ -1369,8 +1397,8 @@ function Get-TPAiReadinessReview {
         (& $line @($findingsBasis) $s9Complete @('settings outside the review controls'))
 
     # 10: Organizational decisions.
-    $s10 = & $section 10 '' $true $null ([ordered]@{ Areas = $organizational; Hipaa = [bool]$Hipaa }) `
-        (& $line @([ordered]@{ Label = "the review catalog (version $($catalog.Version))"; CollectedAt = '' }) @() @('written policies and decisions'))
+    $s10 = & $section 10 '' $true $null ([ordered]@{ Areas = $organizational; Hipaa = [bool]$Hipaa; Declared = ($declaredAreas.Count -gt 0) }) `
+        (& $line @([ordered]@{ Label = "the review catalog (version $($catalog.Version))"; CollectedAt = '' }) @() @('written policies and decisions') @(& $declOf 'OrganizationalDecisions' 'the organizational decisions'))
 
     # 11: Next steps.
     $pointer = if ($s2Items.Count -gt 0) { 'Start with section 2, Fix before any rollout: the controls listed there come first. Then the groups below.' }
@@ -1390,15 +1418,30 @@ function Get-TPAiReadinessReview {
     $body = @($s2, $s3, $s4, $s5, $s6, $s7, $s8, $s9, $s10, $s11, $s12)
     $notAssessedCount = @($body | Where-Object { -not $_.Assessed }).Count
     $dateText = if ($null -ne $time) { $time.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) } else { 'not recorded' }
+    # The conditions in force, said once in section 1.
+    $cond = if ($rulesOn) { $Rules['Conditions'] } else { $null }
+    $conditionsText = if (-not $rulesOn) { 'No readiness rules were declared; the default conditions were applied.' } else {
+        $parts = [System.Collections.Generic.List[string]]::new()
+        $parts.Add('an eligible license')
+        if ($cond.MfaEnforced) { $parts.Add('MFA enforced') }
+        if ($cond.DeviceCompliant) { $parts.Add('a compliant device') }
+        if ($null -ne $cond.AppActivity) { $parts.Add("use of $(@($cond.AppActivity.Apps) -join ', ') in the last $($cond.AppActivity.PeriodDays) days") }
+        $t = "Readiness rules were declared in $($Rules['FileName']) (SHA-256 $($Rules['Sha12']))." +
+             $(if ($rulesBlocks.Contains('Conditions')) { ' Conditions in force: ' } else { ' It declares no conditions, so the default conditions were applied: ' }) +
+             ($parts -join '; ') + '.'
+        if (-not $cond.MfaEnforced) { $t += " MFA enforcement is not a condition, at the client's choice: $($cond.MfaReason)" }
+        $t
+    }
     $summaryContent = [ordered]@{
         Purpose  = "This review shows how $client's Microsoft 365 configuration stood in relation to Microsoft Copilot and other AI use of its data on the date shown: which settings to fix before any rollout, what the assessment observed about licensing and agents, which recorded settings bear on AI, what the organization itself has to decide and record, and what to do next. Every technical statement comes from the saved assessment results; nothing was collected or re-evaluated to write it."
         NotThis  = 'It is not an AI risk assessment, not a determination of compliance with any law, regulation or standard, and not a statement that AI use is safe, approved or governed. It does not measure whether anyone uses an AI tool, and it is not a score.'
         Scope    = 'Covered: the Microsoft 365 settings the assessment reads that relate to Microsoft Copilot, Copilot Studio agents, and what an account can reach in SharePoint, OneDrive, Exchange and Teams. Not covered: AI tools outside Microsoft 365, Copilot usage and prompt activity, Copilot connectors, Copilot Chat administrative settings, and your written policies.'
         Dates    = "Assessment date: $dateText. Vendor statements were read from Microsoft Learn on $($catalog.VendorFactsRetrieved); that is the date they were checked, not the date Microsoft published or changed them. Control mapping: catalog version $($catalog.Version), applied by the installed tool."
         Hipaa    = $(if ($Hipaa) { 'The HIPAA option was selected for this review, so the sensitive-information area uses ePHI wording. This review does not assess, verify or determine HIPAA compliance.' } else { '' })
+        Conditions = $conditionsText
         AppendixPointer = "$notAssessedCount of the 13 parts of this review were not assessed; Appendix B lists what each did not read and how to read it."
     }
-    $s1 = & $section 1 '' $true $null $summaryContent (& $line @([ordered]@{ Label = 'the saved assessment results'; CollectedAt = $timeIso }) @() @())
+    $s1 = & $section 1 '' $true $null $summaryContent (& $line @([ordered]@{ Label = 'the saved assessment results'; CollectedAt = $timeIso }) @() @() @(& $declOf 'Conditions' 'the readiness conditions'))
 
     # 13: Appendix B, generated from the evidence lines of sections 1 to 12.
     $rows = @(foreach ($s in @(@($s1) + $body)) {
@@ -1410,7 +1453,21 @@ function Get-TPAiReadinessReview {
             Incomplete  = @($s.Evidence.Complete | Where-Object { $_.Status -ne 'Collected' } | ForEach-Object { [ordered]@{ Label = [string]$_.Label; Status = [string]$_.Status; Display = [string]$_.Display } })
         }
     })
-    $s13 = & $section 13 '' $true $null ([ordered]@{ Rows = $rows; NotAssessedCount = $notAssessedCount }) `
+    # Which rules file shaped this rendering, so two renderings of one run with
+    # different files can be told apart.
+    $rulesTrace = [ordered]@{ Used = $rulesOn; FileName = ''; Sha12 = ''; Blocks = @(); Text = 'No readiness rules file was used.' }
+    if ($rulesOn) {
+        $rulesTrace.FileName = [string]$Rules['FileName']; $rulesTrace.Sha12 = [string]$Rules['Sha12']
+        $rulesTrace.Text = "Readiness rules file: $($rulesTrace.FileName), SHA-256 $($rulesTrace.Sha12) (first 12 characters)."
+        $rulesTrace.Blocks = @(foreach ($name in @($rulesBlocks.Keys)) {
+            $d = $rulesBlocks[$name].Declaration
+            [ordered]@{
+                Block = [string]$name; DeclaredBy = [string]$d.DeclaredBy; DeclaredOn = [string]$d.DeclaredOn; ReviewDate = [string]$d.ReviewDate; Overdue = [bool]$d.Overdue
+                Text  = "declared by $($d.DeclaredBy), declared on $($d.DeclaredOn)" + $(if ($d.Overdue) { '; review overdue' } else { '' })
+            }
+        })
+    }
+    $s13 = & $section 13 '' $true $null ([ordered]@{ Rows = $rows; NotAssessedCount = $notAssessedCount; Rules = $rulesTrace }) `
         (& $line @([ordered]@{ Label = 'the evidence lines of sections 1 to 12'; CollectedAt = '' }) @() @())
     foreach ($s in @(@($s1) + $body + @($s13))) { $sections.Add($s) }
 
