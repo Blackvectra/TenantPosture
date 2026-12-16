@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Invoke-TPCollectAADMfaCoverage.ps1
 # Dependencies: Get-TPRawData, Get-TPGraphPagesBounded, Invoke-TPGraphRequest,
@@ -68,11 +68,11 @@ function Invoke-TPCollectAADMfaCoverage {
         $roles = Get-TPRawData -Key 'AAD-DirectoryRoles'
         $auth  = Get-TPRawData -Key 'AAD-AuthPolicies'
 
-        $policiesRead = [bool]($ca -and (Get-TPObjectField -Item $ca -Key 'Success' -Default $false))
+        $policiesRead = ($null -ne $ca -and ((Get-TPObjectField -Item $ca -Key 'Success' -Default $null) -eq $true))
         $policies = if ($policiesRead) { @(Get-TPObjectField -Item $ca.Data -Key 'Policies' -Default @()) } else { @() }
         $result.Data.SectionStatus.ConditionalAccess = if ($policiesRead) { 'Collected' } else { 'Failed' }
 
-        $userList = if ($users -and (Get-TPObjectField -Item $users -Key 'Success' -Default $false)) { @(Get-TPObjectField -Item $users.Data -Key 'Users' -Default @()) } else { $null }
+        $userList = if ($users -and ((Get-TPObjectField -Item $users -Key 'Success' -Default $null) -eq $true)) { @(Get-TPObjectField -Item $users.Data -Key 'Users' -Default @()) } else { $null }
         if ($null -eq $userList) {
             & $say 'MFA coverage: the user list was not read; nothing to resolve.'
             $result.Data.SectionStatus.Groups = 'NotRun'
@@ -80,7 +80,7 @@ function Invoke-TPCollectAADMfaCoverage {
         }
 
         $assignments = @(); $eligibility = @(); $rolesRead = $false
-        if ($roles -and (Get-TPObjectField -Item $roles -Key 'Success' -Default $false)) {
+        if ($roles -and ((Get-TPObjectField -Item $roles -Key 'Success' -Default $null) -eq $true)) {
             $rs = Get-TPObjectField -Item $roles.Data -Key 'SectionStatus' -Default $null
             $rolesRead = ([string](Get-TPObjectField -Item $rs -Key 'RoleAssignments' -Default 'Collected') -eq 'Collected')
             $assignments = @(Get-TPObjectField -Item $roles.Data -Key 'RoleAssignments' -Default @())
@@ -89,7 +89,7 @@ function Invoke-TPCollectAADMfaCoverage {
         $result.Data.SectionStatus.Roles = if ($rolesRead) { 'Collected' } else { 'Failed' }
 
         $sd = $null
-        if ($auth -and (Get-TPObjectField -Item $auth -Key 'Success' -Default $false)) {
+        if ($auth -and ((Get-TPObjectField -Item $auth -Key 'Success' -Default $null) -eq $true)) {
             $sdBlock = Get-TPObjectField -Item $auth.Data -Key 'SecurityDefaults' -Default $null
             $raw = Get-TPObjectField -Item $sdBlock -Key 'IsEnabled' -Default $null
             if ($raw -is [bool]) { $sd = $raw }

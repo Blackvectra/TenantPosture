@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 #
 # Get-TPAiReadinessRules.ps1
 # Dependencies: ConvertTo-TPSSPClientSlug, Get-TPAiUseReviewCatalog,

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.6
 # =============================================================================
 # File:    Lib/Get-TPAiReadinessUserStatus.ps1
 # Purpose: Per-account readiness judgment for the AI readiness review: each
