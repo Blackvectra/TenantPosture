@@ -48,8 +48,46 @@ function Get-TPAiReadinessFixtureAccounts {
             UserPrincipalName = $(if ($guest) { "$($name.ToLowerInvariant())$($i)_fabrikam.com#EXT#@contoso.com" } else { "$($name.ToLowerInvariant()).$i@contoso.com" })
             AccountEnabled    = (-not $disabled)
             UserType          = $(if ($guest) { 'Guest' } else { 'Member' })
+            Department        = $null
             AssignedSkuIds    = @(if (-not $guest) { '00000000-0000-4000-8000-0000000005b0' }; if ($i -le 3) { '00000000-0000-4000-8000-0000000c0b17' })
         }
+    }
+}
+
+# The per-user scenario (#460): thirty contoso.com members, one of each case the
+# readiness statuses must handle, plus three guests that are only counted.
+#   1-3   eligible license + Copilot (1 in Finance)        -> Has Copilot
+#   4     Copilot only, no eligible license (Sales)        -> Has Copilot, failing
+#   5     frontdesk@contoso.com, eligible + Copilot         -> excluded by declaration
+#   6-17  eligible license (6-9 Finance, 10-12 Sales)       -> Meets
+#   18-19 a license not on the eligible list               -> Does not meet
+#   20    no license                                       -> Does not meet
+#   21    a license not in the catalog                     -> Not assessed
+#   22    eligible + a license not in the catalog          -> Meets
+#   23    enabled state not returned                       -> Not assessed
+#   24    assigned licenses not returned                   -> Not assessed
+#   25-26 eligible license                                 -> Meets
+#   27    disabled, licensed; 28 disabled, unlicensed       -> Disabled, not counted
+#   29-30 eligible license, Finance                        -> Meets
+function Get-TPAiReadinessFixtureScenarioAccounts {
+    [CmdletBinding()]
+    param()
+    $spb = '00000000-0000-4000-8000-0000000005b0'; $cop = '00000000-0000-4000-8000-0000000c0b17'
+    $int = '00000000-0000-4000-8000-0000000001a7'; $unk = '00000000-0000-4000-8000-0000000f1c70'
+    $base = @(Get-TPAiReadinessFixtureAccounts -Count 30)
+    for ($i = 1; $i -le 30; $i++) {
+        $a = $base[$i - 1]
+        $a.UserType = 'Member'; $a.AccountEnabled = $true
+        if ($a.UserPrincipalName -like '*#EXT#*') { $a.UserPrincipalName = "member.$i@contoso.com" }
+        $ids = if ($i -le 3 -or $i -eq 5) { @($spb, $cop) } elseif ($i -eq 4) { @($cop) } elseif ($i -in 18, 19) { @($int) }
+               elseif ($i -in 20, 28) { @() } elseif ($i -eq 21) { @($unk) } elseif ($i -eq 22) { @($spb, $unk) } else { @($spb) }
+        $a.AssignedSkuIds = [string[]]@($ids)
+        if ($i -eq 5) { $a.UserPrincipalName = 'frontdesk@contoso.com'; $a.DisplayName = 'Front Desk' }
+        if ($i -in 27, 28) { $a.AccountEnabled = $false }
+        if ($i -eq 23) { $a.AccountEnabled = $null }
+        if ($i -eq 24) { $a.Remove('AssignedSkuIds') }
+        $a.Department = $(if ($i -in 1, 6, 7, 8, 9, 29, 30) { 'Finance' } elseif ($i -in 4, 10, 11, 12) { 'Sales' } else { $null })
+        $a
     }
 }
 
@@ -95,6 +133,10 @@ function New-TPAiReadinessFixture {
         nothing (TenantSettingsSPO null, Connections.SharePoint true).
     .PARAMETER Details
         ControlId -> finding Detail overrides.
+    .PARAMETER UserScenario
+        AAD-Users lists the thirty per-user scenario members
+        (Get-TPAiReadinessFixtureScenarioAccounts) and the subscribed SKUs add a
+        license not on the eligible list and one not in the catalog.
     #>
     [CmdletBinding()]
     param(
@@ -111,6 +153,7 @@ function New-TPAiReadinessFixture {
         [hashtable] $SectionStatus = @{},
         [ValidateSet('Connected', 'NotConnected', 'ConnectedNoSettings')] [string] $SharePointShell = 'Connected',
         [hashtable] $Details = @{},
+        [switch] $UserScenario,
         [datetime] $AssessmentTime = [datetime]::new(2026, 12, 1, 14, 30, 0, [System.DateTimeKind]::Utc),
         [string] $RepoRoot = (Split-Path -Parent $PSScriptRoot)
     )
@@ -152,13 +195,22 @@ function New-TPAiReadinessFixture {
         })
     }
 
-    $accounts = @(Get-TPAiReadinessFixtureAccounts -Count $AccountCount)
+    $accounts = @(if ($UserScenario) { Get-TPAiReadinessFixtureScenarioAccounts } else { Get-TPAiReadinessFixtureAccounts -Count $AccountCount })
+    # Guests are not in AAD-Users (the user read asks Graph for members only);
+    # the inventory's GuestUsers lists them. The scenario adds three.
+    $guests = @($accounts | Where-Object { $_.UserType -eq 'Guest' } | ForEach-Object { [ordered]@{ DisplayName = $_.DisplayName; UPN = $_.UserPrincipalName; IsStale = $null } })
+    if ($UserScenario) { $guests = @(1..3 | ForEach-Object { [ordered]@{ DisplayName = "Guest Fabrikam$_"; UPN = "guest$($_)_fabrikam.com#EXT#@contoso.com"; IsStale = $null } }) }
+    $members = @($accounts | Where-Object { $_.UserType -ne 'Guest' })
     $skus = @(
         [ordered]@{ SkuPartNumber = 'SPB'; SkuId = '00000000-0000-4000-8000-0000000005b0'; ServicePlans = @('EXCHANGE_S_STANDARD', 'AAD_PREMIUM', 'INTUNE_A', 'SHAREPOINTSTANDARD', 'MCOSTANDARD') }
         [ordered]@{ SkuPartNumber = 'Microsoft_365_Copilot'; SkuId = '00000000-0000-4000-8000-0000000c0b17'; ServicePlans = @('M365_COPILOT_APPS', 'M365_COPILOT_BUSINESS_CHAT', 'M365_COPILOT_TEAMS') }
     )
+    if ($UserScenario) {
+        $skus += [ordered]@{ SkuPartNumber = 'INTUNE_A'; SkuId = '00000000-0000-4000-8000-0000000001a7'; ServicePlans = @('INTUNE_A') }
+        $skus += [ordered]@{ SkuPartNumber = 'FIXTURE_UNCATALOGUED'; SkuId = '00000000-0000-4000-8000-0000000f1c70'; ServicePlans = @('EXCHANGE_S_STANDARD') }
+    }
     $enabledMembers = @($accounts | Where-Object { $_.AccountEnabled -and $_.UserType -eq 'Member' }).Count
-    $copilotHolders = @($accounts | Where-Object { $_.AssignedSkuIds -contains '00000000-0000-4000-8000-0000000c0b17' }).Count
+    $copilotHolders = @($accounts | Where-Object { $_['AssignedSkuIds'] -contains '00000000-0000-4000-8000-0000000c0b17' }).Count
 
     # Secure Score as the collector stores it. Twenty-four control scores in
     # four categories, so a file that kept only the first 20 is visibly cut.
@@ -177,8 +229,8 @@ function New-TPAiReadinessFixture {
     if ($SecureScore -eq 'Complete') { $invSection['SecureScore'] = 'Collected' }
 
     $dataFor = @{
-        'AAD-Inventory' = [ordered]@{ SectionStatus = $invSection; SubscribedSkus = @($skus); SecureScore = $secure; GuestUsers = @(); StaleMembers = @(); OAuthGrantedApps = @() }
-        'AAD-Users'     = [ordered]@{ SectionStatus = [ordered]@{ Users = 'Collected'; MFARegistration = 'Collected' }; Users = @($accounts)
+        'AAD-Inventory' = [ordered]@{ SectionStatus = $invSection; SubscribedSkus = @($skus); SecureScore = $secure; GuestUsers = @($guests); StaleMembers = @(); OAuthGrantedApps = @() }
+        'AAD-Users'     = [ordered]@{ SectionStatus = [ordered]@{ Users = 'Collected'; MFARegistration = 'Collected' }; Users = @($members)
                                       MFARegistration = [ordered]@{ RegistrationDetails = @() } }
         'M365Copilot'   = [ordered]@{
             SectionStatus = [ordered]@{ Licensing = 'Collected'; Users = 'Collected' }
@@ -308,4 +360,65 @@ function Write-TPAiReadinessFixtureSet {
     $out['MissingControlId'] = $missingControl
     $out['MissingRawDataKey'] = $missingKey
     return $out
+}
+
+# A readiness rules file for the #459 tests, written as the operator would write
+# it. Variants: Valid (every block), MfaDropped (MFA not a condition, with a
+# reason), Overdue (Conditions past its ReviewDate), Invalid (several errors),
+# Blockers (a dropped candidate blocker). Placeholders only (contoso.com).
+function Write-TPAiReadinessRulesFixture {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Directory,
+        [Parameter(Mandatory)] [ValidateSet('Valid', 'MfaDropped', 'Overdue', 'Invalid', 'Blockers', 'Users')] [string] $Variant
+    )
+    $by = "DeclaredBy = 'Jordan Example, IT manager'; DeclaredOn = '2026-11-02'"
+    $mfa = if ($Variant -eq 'MfaDropped') { "MfaEnforced = @{ Enabled = `$false; Reason = 'Hardware tokens are issued at sign-in kiosks.' }" } else { 'MfaEnforced = $true' }
+    $review = if ($Variant -eq 'Overdue') { "ReviewDate = '2026-12-01'" } else { "ReviewDate = '2027-05-02'" }
+    $body = switch ($Variant) {
+        'Invalid' {
+@'
+@{ FormatVersion = 1; Unknown = 1
+   Conditions = @{ DeclaredOn = '2026-11-02'; MfaEnforced = $false }
+   Exclusions = @{ DeclaredBy = 'x'; DeclaredOn = '2026-11-02'; Accounts = @(@{ UPN = '*@contoso.com'; Kind = 'Shared'; Reason = 'r' }) } }
+'@
+        }
+        'Users' {
+            # The per-user scenario's rules: MFA dropped with a reason and no
+            # app-activity condition, so the license decides; two groups share
+            # a department (the first by priority wins), one group is an Entra
+            # group (not read in this version) and one exclusion is not found.
+@"
+@{ FormatVersion = 1
+   Conditions = @{ $by; $review; MfaEnforced = @{ Enabled = `$false; Reason = 'Hardware tokens are issued at sign-in kiosks.' }; DeviceCompliant = `$false }
+   Exclusions = @{ $by; Accounts = @(
+       @{ UPN = 'FrontDesk@contoso.com'; Kind = 'Shared'; Reason = 'Shared front-desk mailbox.' }
+       @{ UPN = 'former.contractor@contoso.com'; Kind = 'Service'; Reason = 'Contract ended; account to be removed.' }) }
+   RolloutGroups = @{ $by; Groups = @(
+       @{ Name = 'Finance pilot'; Priority = 1; Department = 'Finance' }
+       @{ Name = 'Everyone in finance'; Priority = 2; Department = 'Finance' }
+       @{ Name = 'Sales'; Priority = 3; Department = 'Sales' }
+       @{ Name = 'Board'; Priority = 4; EntraGroupId = '00000000-0000-0000-0000-0000000000b0' }) } }
+"@
+        }
+        'Blockers' {
+@"
+@{ FormatVersion = 1
+   CandidateBlockers = @{ $by; Entries = @(@{ Id = 'SPO-1.1'; Decision = 'Dropped'; Reason = 'External sharing is reviewed per site by the records team.'; $by }) } }
+"@
+        }
+        default {
+@"
+@{ FormatVersion = 1
+   Conditions = @{ $by; $review; $mfa; DeviceCompliant = `$false; AppActivity = @{ Apps = @('Teams', 'Outlook'); PeriodDays = 30 } }
+   Exclusions = @{ $by; Accounts = @(@{ UPN = 'frontdesk@contoso.com'; Kind = 'Shared'; Reason = 'Shared front-desk mailbox.' }) }
+   OrganizationalDecisions = @{ $by
+       'approved-tools' = @{ Status = 'Decided'; Owner = 'IT manager'; Summary = 'Copilot Chat only, through work accounts.' } } }
+"@
+        }
+    }
+    $null = New-Item -ItemType Directory -Path $Directory -Force
+    $path = Join-Path $Directory ("rules-$($Variant.ToLowerInvariant()).psd1")
+    Set-Content -LiteralPath $path -Value $body -Encoding utf8
+    return $path
 }

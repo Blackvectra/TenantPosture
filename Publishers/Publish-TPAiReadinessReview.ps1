@@ -136,6 +136,8 @@ function Publish-TPAiReadinessReview {
                     '<p class="tp-small"><strong>Scope.</strong> ' + (Esc $c.Scope) + '</p>' +
                     '<p class="tp-small"><strong>Dates.</strong> ' + (Esc $c.Dates) + '</p>'
                 if ($c.Hipaa) { $body += '<p class="tp-small"><strong>HIPAA wording.</strong> ' + (Esc $c.Hipaa) + '</p>' }
+                $body += '<p class="tp-small"><strong>Readiness conditions.</strong> ' + (Esc $c.Conditions) + '</p>'
+                if ($c.Contains('Headline') -and $c.Headline) { $body += '<p class="tp-small"><strong>Accounts.</strong> ' + (Esc $c.Headline) + '</p>' }
                 $body += '<p class="tp-note">' + (Esc $c.AppendixPointer) + '</p>'
             }
             'fix-before-rollout' {
@@ -153,6 +155,47 @@ function Publish-TPAiReadinessReview {
                 $body += '<h3 style="margin:14px 0 8px">Not checked by this tool</h3><p class="tp-small">' + (Esc 'These bear directly on a Copilot rollout and are outside what this assessment reads. Nothing above speaks for them.') + '</p><div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Item</th><th>Why it matters</th></tr></thead><tbody>'
                 foreach ($nc in @($c.NotChecked)) { $body += '<tr><td>' + (Esc $nc.Title) + '</td><td class="tp-small">' + (Esc $nc.Why) + (& $refHtml $nc.Reference) + '</td></tr>' }
                 $body += '</tbody></table></div>'
+            }
+            'who-meets' {
+                if ($s.Assessed) {
+                    $body += '<div class="tp-banner tp-banner--info">' + (Esc $c.Headline) + '</div>'
+                    $body += '<p class="tp-small">' + (Esc "Conditions judged: $(@($c.ConditionsInForce) -join '; ').") + '</p>'
+                    $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Status</th><th class="tp-num">Accounts</th></tr></thead><tbody>'
+                    foreach ($r in @($c.Counts)) { $body += '<tr><td>' + (Esc $r.Name) + '</td><td class="tp-num">' + (Esc $r.Count) + '</td></tr>' }
+                    $body += '</tbody></table></div>'
+                    foreach ($l in @($c.Lines)) { $body += '<p class="tp-small">' + (Esc $l) + '</p>' }
+                    if (@($c.Groups).Count) {
+                        $body += '<h3 style="margin:14px 0 8px">Rollout groups, in priority order</h3><div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Group</th><th class="tp-num">Accounts</th><th class="tp-num">Has Copilot</th><th class="tp-num">Meets</th><th class="tp-num">Does not meet</th><th class="tp-num">Not assessed</th></tr></thead><tbody>'
+                        foreach ($g in @($c.Groups)) {
+                            $note = if ($g.Note) { '<div class="tp-small tp-muted">' + (Esc $g.Note) + '</div>' } else { '' }
+                            $body += '<tr><td>' + (Esc "$($g.Priority). $($g.Name)") + $note + '</td><td class="tp-num">' + (Esc $g.Total) + '</td><td class="tp-num">' + (Esc $g.Counts.HasCopilot) + '</td><td class="tp-num">' + (Esc $g.Counts.Meets) + '</td><td class="tp-num">' + (Esc $g.Counts.DoesNotMeet) + '</td><td class="tp-num">' + (Esc $g.Counts.NotAssessed) + '</td></tr>'
+                        }
+                        $body += '</tbody></table></div>'
+                    }
+                }
+            }
+            'appendix-a' {
+                if ($s.Assessed) {
+                    foreach ($grp in @($c.ByStatus)) {
+                        $body += '<h3 style="margin:14px 0 8px">' + (Esc "$($grp.Name) ($(@($grp.Accounts).Count))") + '</h3>'
+                        if (@($grp.Accounts).Count -eq 0) { $body += '<p class="tp-note">None.</p>'; continue }
+                        $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Account</th><th>Group</th><th>Conditions</th></tr></thead><tbody>'
+                        foreach ($a in @($grp.Accounts)) { $body += '<tr><td>' + (Esc $a.DisplayName) + '<div class="tp-small tp-muted tp-mono">' + (Esc $a.UPN) + '</div></td><td class="tp-small">' + (Esc $a.Group) + '</td><td class="tp-small">' + (Esc $a.Conditions) + '</td></tr>' }
+                        $body += '</tbody></table></div>'
+                    }
+                    $body += '<h3 style="margin:14px 0 8px">' + (Esc "Excluded by the client's declaration ($(@($c.Excluded).Count))") + '</h3>'
+                    if (@($c.Excluded).Count) {
+                        $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Account</th><th>Kind</th><th>Reason declared</th><th>In this tenant</th></tr></thead><tbody>'
+                        foreach ($e in @($c.Excluded)) { $body += '<tr><td>' + (Esc $e.DisplayName) + '<div class="tp-small tp-muted tp-mono">' + (Esc $e.UPN) + '</div></td><td>' + (Esc $e.Kind) + '</td><td class="tp-small">' + (Esc $e.Reason) + '</td><td class="tp-small">' + (Esc $e.Found) + $(if ($e.HoldsCopilot) { Esc '; holds Copilot' } else { '' }) + '</td></tr>' }
+                        $body += '</tbody></table></div>'
+                    } else { $body += '<p class="tp-note">None.</p>' }
+                    $body += '<h3 style="margin:14px 0 8px">' + (Esc "Disabled, not counted ($(@($c.Disabled).Count))") + '</h3>'
+                    if (@($c.Disabled).Count) {
+                        $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Account</th><th>Note</th></tr></thead><tbody>'
+                        foreach ($d in @($c.Disabled)) { $body += '<tr><td>' + (Esc $d.DisplayName) + '<div class="tp-small tp-muted tp-mono">' + (Esc $d.UPN) + '</div></td><td class="tp-small">' + (Esc $d.Note) + '</td></tr>' }
+                        $body += '</tbody></table></div>'
+                    } else { $body += '<p class="tp-note">None.</p>' }
+                }
             }
             'copilot-licensing' {
                 if ($s.Assessed) {
@@ -203,8 +246,10 @@ function Publish-TPAiReadinessReview {
             'organizational-decisions' {
                 $body += '<p class="tp-note">' + (Esc 'These are decisions and records only your organization can make. None of them is a technical finding. The roles are suggestions; nobody has been appointed by this review.') + '</p>'
                 $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Area</th><th>What to decide and record</th><th>Evidence type</th><th>Suggested roles</th><th>In this review</th></tr></thead><tbody>'
+                if (-not $c.Declared) { $body += '<p class="tp-note">' + (Esc 'Not recorded: no organizational decisions were declared for this review.') + '</p>' }
                 foreach ($area in @($c.Areas)) {
-                    $body += '<tr><td>' + (Esc $area.Area) + '</td><td class="tp-small">' + (Esc $area.Wording) + '</td><td class="tp-small">' + (Esc $area.EvidenceType) + '</td><td class="tp-small">' + (Esc (@($area.SuggestedRoles) -join ', ')) + '</td><td>' + (& $pill 'Neutral' $area.Display) + '</td></tr>'
+                    $declared = if ($area.Status -eq 'Declared') { '<div class="tp-small">' + (Esc "Owner: $($area.Owner). $($area.Summary)") + '</div><div class="tp-small tp-muted">' + (Esc "$($area.Evidence); not verified by this review.") + '</div>' } else { '' }
+                    $body += '<tr><td>' + (Esc $area.Area) + '</td><td class="tp-small">' + (Esc $area.Wording) + '</td><td class="tp-small">' + (Esc $area.EvidenceType) + '</td><td class="tp-small">' + (Esc (@($area.SuggestedRoles) -join ', ')) + '</td><td>' + (& $pill 'Neutral' $area.Display) + $declared + '</td></tr>'
                 }
                 $body += '</tbody></table></div>'
             }
@@ -235,6 +280,12 @@ function Publish-TPAiReadinessReview {
                     $body += '<tr><td>' + (Esc "$($r.Number). $($r.Title)") + '</td><td class="tp-small">' + $(if ($r.NotAssessed) { Esc $r.NotAssessed } else { '' }) + '</td><td class="tp-small">' + (Esc (@($r.NotRead) -join '; ')) + '</td><td class="tp-small">' + (Esc (@($r.Incomplete | ForEach-Object { "$($_.Label): $($_.Display)" }) -join '; ')) + '</td></tr>'
                 }
                 $body += '</tbody></table></div>'
+                $body += '<p class="tp-small"><strong>Readiness rules.</strong> ' + (Esc $c.Rules.Text) + '</p>'
+                if (@($c.Rules.Blocks).Count) {
+                    $body += '<div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Block</th><th>Declared</th></tr></thead><tbody>'
+                    foreach ($b in @($c.Rules.Blocks)) { $body += '<tr><td>' + (Esc $b.Block) + '</td><td class="tp-small">' + (Esc $b.Text) + '</td></tr>' }
+                    $body += '</tbody></table></div>'
+                }
             }
             default { }
         }

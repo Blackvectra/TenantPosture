@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://blackvectra.com/schemas/tp-copilot-eligible-licenses-v1.schema.json",
+  "title": "TenantPosture Copilot eligible-license catalog v1",
+  "description": "Validates Config/copilot-eligible-licenses.json, read by the AI readiness review (Get-TPAiReadinessUserStatus). Eligible lists SKUs Microsoft names as eligible prerequisite plans for Microsoft Copilot; NotOnEligibleList lists SKUs checked against that list and not on it. Every entry names its SKU part number and GUID, the source it was read from and the date it was read.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "description",
+    "Eligible",
+    "NotOnEligibleList"
+  ],
+  "definitions": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "SkuPartNumber",
+        "SkuId",
+        "ProductName",
+        "Source",
+        "ReadOn"
+      ],
+      "properties": {
+        "SkuPartNumber": { "type": "string", "pattern": "^\\S(.*\\S)?$", "maxLength": 128 },
+        "SkuId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "ProductName": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "EligiblePlan": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "Source": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "ReadOn": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+      }
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "description": { "type": "string", "minLength": 1 },
+    "Eligible": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/entry" } },
+    "NotOnEligibleList": { "type": "array", "items": { "$ref": "#/definitions/entry" } }
+  }
+}

@@ -22,6 +22,8 @@ script for one release.
 | `-Profile` | Branding profile (`Config/profiles/<name>.psd1`). |
 | `-OutputPath` | Folder for the output; defaults to the results file's folder. The folder is proved able to hold an owner-only file first. |
 | `-HIPAA` | Uses the ePHI wording for the sensitive-information review area. **Wording only**: it does not assess, verify or determine HIPAA compliance, and the page says so. |
+| `-AiReadinessRules` | A readiness rules file (see [Readiness rules](#readiness-rules)). Without it, `Config/ai-readiness/<client slug>.psd1` is used when it exists; with neither, the default conditions apply. A named file that does not exist is refused (exit 4). |
+| `-ValidateOnly` | Checks the rules file and writes nothing: exit 0 with the file name, its SHA-256 prefix and the blocks it declares, or exit 4 listing every error. |
 | `-Pdf` | Also prints the HTML to PDF with the Edge, Chrome or Chromium already installed. Optional: when no browser can print, the HTML is still written and the console says `HTML generated; PDF unavailable`. |
 
 `-User` is no longer taken. The review names an account only in Appendix A
@@ -58,8 +60,10 @@ read, with who and when). Appendix B is generated from these lines.
    not an AI risk assessment, not a determination of compliance with any law,
    regulation or standard, not a statement that AI use is safe, approved or
    governed, not a measure of whether anyone uses an AI tool, and not a score.
-   Its scope, its three dates, and how many of the thirteen parts were not
-   assessed.
+   Its scope, its three dates, how many of the thirteen parts were not
+   assessed, and the readiness conditions in force: the defaults, or the
+   conditions a rules file declared, named with the file and its SHA-256
+   prefix (and, when MFA enforcement is dropped, the client's stated reason).
 2. **Fix before any rollout.** The controls in `Config/tp-standards.json`
    (`CopilotReadinessBlockers`), each with the state the assessment recorded
    and why it is listed, beside what the assessment does not read and that
@@ -77,8 +81,40 @@ read, with who and when). Appendix B is generated from these lines.
    controls are listed is the practice's standard, and the owner edits the
    list in `tp-standards.json`. With an empty list the section is not
    assessed.
-3. **Who meets the client's conditions.** Not checked by this tool in this
-   version.
+3. **Who meets the client's conditions.** Each enabled member account is
+   judged against the conditions in force and given one status: Has Copilot,
+   Meets, Does not meet or Not assessed (`Get-TPAiReadinessUserStatus`), and
+   the section gives the counts, per rollout group where the readiness rules
+   declare them. An eligible license is read from
+   `Config/copilot-eligible-licenses.json` (Microsoft's list of the licenses
+   that qualify for Microsoft 365 Copilot, matched by SKU id, with the date it
+   was read); a license on neither of its lists makes the account Not
+   assessed, never Does not meet. MFA enforced is read from the per-account
+   MFA coverage read (`AAD-MfaCoverage`, below); when that read is absent
+   from the results file, or did not reach an account, the account is Not
+   assessed, never Meets. A compliant device and app activity are not judged
+   in this version, so an account they apply to is Not assessed with the
+   reason `NotJudgedInThisVersion`, never Meets.
+
+   **How MFA enforced is read.** `Invoke-TPCollectAADMfaCoverage` decides,
+   per enabled member account, whether MFA is required at every sign-in to
+   Microsoft 365, in this order: an enabled Conditional Access policy that
+   requires MFA for all cloud apps or Office 365 with no narrowing reaches
+   the account (through All users, the account, a group it belongs to, read
+   transitively, or a role it holds at the tenant scope); otherwise Security
+   Defaults, which counts only for the roles it always asks MFA of; otherwise
+   per-user MFA (enabled or enforced). Report-only and browser-only policies
+   do not count. A capped or hidden group, an authentication strength whose
+   requirement was not read, a refused or failed per-user read and the read
+   limit each leave the account Not assessed with its reason, never Does not
+   meet. A role the account is only eligible for through PIM is named, not
+   counted. Neither group member ids nor the per-user state are kept: the
+   results file holds each account's status, reason, basis and the policies
+   that reached it.
+   Declared exclusions and disabled accounts leave the count and are listed
+   apart; guests are counted and not judged; rollout groups declared by
+   department are matched on each account's `department`. This section names
+   no account.
 4. **Copilot licensing.** From the saved assessment:
    - Entitlement: whether the recorded subscriptions carry Microsoft Copilot
      (the paid add-on) and Copilot Studio, judged through the same license
@@ -141,7 +177,10 @@ read, with who and when). Appendix B is generated from these lines.
     `-HIPAA`), human review of AI output, guidance and accountability, vendor
     terms. Each reads "Not recorded", with the type of evidence that would
     answer it and suggested roles (suggestions: nobody is appointed by the
-    review).
+    review), unless a rules file declares it: then it shows the declared
+    status, owner and summary, and "Declared by X on D; not verified by this
+    review". The section notes "Not recorded" as a whole only when nothing was
+    declared.
 11. **Next steps.** A pointer to section 2 first, then steps grouped by what
     each needs: improvements with current capabilities, decisions or
     documentation requiring the client, additional collection or review,
@@ -149,11 +188,15 @@ read, with who and when). Appendix B is generated from these lines.
     suggested role, the dependency, the operational impact, an effort class
     (never an hour figure) and how it is verified.
 12. **Appendix A: users by status.** The only place the review names an
-    account, by user principal name and display name. Not checked by this tool
-    in this version, so the page names no account.
+    account, by user principal name and display name: the judged accounts
+    grouped by status, each with its rollout group and the state of each
+    condition, then the accounts the client excluded (with the declared
+    reason) and the disabled accounts, which are not counted.
 13. **Appendix B: what this review did not read.** One row per section with
     what it did not assess, what it does not read, and every read that did not
-    complete, generated from the evidence lines.
+    complete, generated from the evidence lines, and the readiness rules file
+    used (or "No readiness rules file was used"), with each block, who declared
+    it, when, and whether its review date has passed.
 
 **Sources and dates.** The vendor statements with their Microsoft Learn sources
 and the date they were read (the date they were checked, not a publication or
@@ -215,6 +258,23 @@ outside the fixed set (Business owner, Security/IT administrator, Data owner,
 Privacy/legal adviser) is an error, and nothing is written. The definition is
 separate from `controls.json`: the controls not in it are not reviewed here,
 and the page states how many of the assessment's controls it reviews.
+
+## Readiness rules
+
+A readiness rules file records what the client declared: the conditions an
+account must meet (`Conditions`: an eligible license, MFA enforced unless the
+client drops it with a reason, a compliant device, app activity), accounts to
+exclude, rollout groups, third-party AI tools and the organizational decisions
+of section 10. It is a PowerShell data file read with
+`Import-PowerShellDataFile` (no code runs), at most 1 MB.
+`Config/ai-readiness/example.psd1` shows every block; the folder's other
+files are git-ignored because they can name accounts. Every block carries
+`DeclaredBy` and `DeclaredOn`, and may carry `ReviewDate`; a block past its
+review date is shown as "review overdue". The file is checked whole: an
+unknown key, a missing or malformed field, a wildcard account or a duplicate
+priority is an error naming the file and the key, and a file with any error
+is refused (exit 4) and never partly applied. A declaration is labeled
+declared and is never counted as verified by the tool.
 
 ## Limits
 

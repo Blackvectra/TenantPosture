@@ -339,6 +339,8 @@ function Get-TPFleetModel {
             $counts = Get-TPFleetOpenCounts -Worst $last.Worst
             $entry.Recheck = [ordered]@{
                 Kind          = $last.Scope
+                # 'AiReadiness' for a run made for the AI readiness review; '' otherwise.
+                Purpose       = [string](Get-TPObjectField -Item $sel -Key 'Purpose' -Default '')
                 RunDate       = $last.Time.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
                 Selected      = $(if ($last.Scope -eq 'Partial') { [int](Get-TPObjectField -Item $sel -Key 'SelectedCount' -Default 0) } else { $last.Worst.Count })
                 TotalControls = [int](Get-TPObjectField -Item $sel -Key 'TotalControls' -Default 0)

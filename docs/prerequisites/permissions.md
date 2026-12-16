@@ -27,6 +27,7 @@ The complete delegated list is `Get-TPGraphScopeList` (`Lib/Connect-TPServices.p
 | `OrgSettings-AppsAndServices.Read.All` | Delegated and application | User owned apps and services settings (beta, AAD-17.8, CIS 1.3.4) |
 | `OrgSettings-Forms.Read.All` | Delegated and application | Microsoft Forms internal phishing protection (beta, AAD-17.9, CIS 1.3.5) |
 | `CopilotPolicySettings.Read` | Delegated only | Tenant-level Copilot web search setting (beta, PPL-3.6, advisory); Microsoft Learn lists no application permission, so an app-only run does not read it |
+| `ReportSettings.Read.All` | Delegated and application | Microsoft 365 report settings (`GET /v1.0/admin/reportSettings`): whether usage reports hide user names, evidence for the AI readiness review's app activity condition; no control reads it. Not called in GCC High or DoD, where Graph does not offer it |
 
 ---
 

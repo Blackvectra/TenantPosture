@@ -46,7 +46,10 @@ function Get-TPAppPermissionList {
         # policy settings API supports delegated sign-in only.
         'Domain-InternalFederation.Read.All', 'DeviceManagementRBAC.Read.All',
         'DeviceLocalCredential.ReadBasic.All', 'BitlockerKey.ReadBasic.All',
-        'OrgSettings-AppsAndServices.Read.All', 'OrgSettings-Forms.Read.All'
+        'OrgSettings-AppsAndServices.Read.All', 'OrgSettings-Forms.Read.All',
+        # The AI readiness review's app activity condition (no control):
+        # the least privileged permission for GET /admin/reportSettings.
+        'ReportSettings.Read.All'
     )
 }
 

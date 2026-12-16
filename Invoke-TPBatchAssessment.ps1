@@ -330,10 +330,11 @@ $batchScopes = @(
     'BitlockerKey.ReadBasic.All',
     'OrgSettings-AppsAndServices.Read.All',
     'OrgSettings-Forms.Read.All',
-    'CopilotPolicySettings.Read'
+    'CopilotPolicySettings.Read',
+    'ReportSettings.Read.All'
 )
 try {
-    # Request the SAME 29 scopes as Connect-TPServices / CLAUDE.md. This one
+    # Request the SAME 30 scopes as Connect-TPServices / CLAUDE.md. This one
     # login must cover everything the per-client orchestrator needs, because the
     # orchestrator now REUSES this context instead of reconnecting (reconnecting
     # with a superset of scopes would trigger MSAL incremental-consent re-auth on
@@ -379,6 +380,7 @@ foreach ($client in $clients) {
     $errMsg = ''
     $driftStatus = ''
     $newRunWritten = $false
+    $aiReviewPath = ''
 
     try {
         # Clear-TPState (not Clear-TPFindings) to prevent raw-data bleed between tenants — CLAUDE.md mandates this.
@@ -480,6 +482,12 @@ foreach ($client in $clients) {
             if ($client.DnsDomains -and @($client.DnsDomains).Count -gt 0) {
                 $params['DnsDomains'] = @($client.DnsDomains)
             }
+            # The client's AI readiness rules, Config/ai-readiness/<slug of ClientName>.psd1,
+            # found by the one lookup the review uses; clients.json gains no field. No file:
+            # nothing is passed and the review uses the default conditions. A file that is
+            # found is passed even when invalid, so the run refuses it (exit 4) and says why.
+            $aiRules = Get-TPAiReadinessRules -ClientName ([string]$client.ClientName)
+            if ($aiRules.Available -and $aiRules.Path) { $params['AiReadinessRules'] = [string]$aiRules.Path }
 
             # Run assessment — collectors + evaluators + publishers
             & $orchPath @params
@@ -517,6 +525,9 @@ foreach ($client in $clients) {
                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
                 if ($latestJson) {
                     $newRunWritten = $true
+                    # The review the run wrote beside its results file, linked in the summary.
+                    $aiCandidate = Join-Path $latestJson.DirectoryName ($latestJson.Name -replace '-results\.json$', '-ai-readiness-review.html')
+                    if (Test-Path -LiteralPath $aiCandidate -PathType Leaf) { $aiReviewPath = $aiCandidate }
                     $collected = Get-Content -LiteralPath $latestJson.FullName -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
                     $collectedTid = ''
                     if ($collected.Connections -and $collected.Connections.TenantId) { $collectedTid = [string]$collected.Connections.TenantId }
@@ -582,6 +593,7 @@ foreach ($client in $clients) {
         OutputPath   = $clientOut
         ElapsedMin   = $elapsed
         Drift        = $(if ($driftStatus) { $driftStatus } else { 'Not compared' })
+        AiReadinessReview = $aiReviewPath
     })
 }
 
@@ -656,6 +668,14 @@ if ($failed.Count -gt 0) {
         $null = $sb.AppendLine()
         $null = $sb.AppendLine("**$(EscMd $f.ClientName):** $(EscMd $f.Error)")
     }
+}
+# Each AI readiness review a run wrote beside its report (a view; it changes no status).
+$aiReviews = @($batchResults | Where-Object { $_.AiReadinessReview })
+if ($aiReviews.Count -gt 0) {
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine("## AI Readiness Reviews")
+    $null = $sb.AppendLine()
+    foreach ($r in $aiReviews) { $null = $sb.AppendLine("- $(EscMd $r.ClientName): $(EscMd $r.AiReadinessReview)") }
 }
 $skipped = @($batchResults | Where-Object { $_.Status -eq 'Skipped' })
 if ($skipped.Count -gt 0) {

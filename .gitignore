@@ -72,6 +72,9 @@ Config/manual-review/*.psd1.txt
 Config/ssp/*.psd1
 !Config/ssp/example.psd1
 Config/ssp/*.psd1.txt
+# AI readiness rules hold client decisions and may name accounts (UPNs)
+Config/ai-readiness/*
+!Config/ai-readiness/example.psd1
 Config/physical-review/*.psd1
 !Config/physical-review/example.psd1
 Config/physical-review/*.psd1.txt

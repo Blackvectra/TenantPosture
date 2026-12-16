@@ -25,6 +25,9 @@ function New-TPMspFixtureResults {
         [string] $ToolVersion = '4.14.3',
         [AllowNull()] [string[]] $SelectedControlIds = $null,
         [string[]] $Include = @(),
+        # 'AiReadiness' writes the selection an AI readiness run records
+        # (Invoke-TPAiReadinessAssessment.ps1); needs -SelectedControlIds.
+        [ValidateSet('', 'AiReadiness')] [string] $Purpose = '',
         [switch] $Quick,
         [switch] $NoMaturity,
         [switch] $NoBaseline,
@@ -60,6 +63,7 @@ function New-TPMspFixtureResults {
     }
     if ($null -ne $SelectedControlIds) {
         $meta['ControlSelection'] = [ordered]@{ Include = @($Include); Exclude = @(); SelectedCount = @($SelectedControlIds).Count; TotalControls = 253; Partial = $true; SelectedControlIds = @($SelectedControlIds) }
+        if ($Purpose) { $meta['ControlSelection']['Purpose'] = $Purpose }
     }
     $obj = [ordered]@{
         Metadata   = $meta
