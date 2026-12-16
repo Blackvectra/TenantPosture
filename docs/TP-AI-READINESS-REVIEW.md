@@ -81,8 +81,21 @@ read, with who and when). Appendix B is generated from these lines.
    controls are listed is the practice's standard, and the owner edits the
    list in `tp-standards.json`. With an empty list the section is not
    assessed.
-3. **Who meets the client's conditions.** Not checked by this tool in this
-   version.
+3. **Who meets the client's conditions.** Each enabled member account is
+   judged against the conditions in force and given one status: Has Copilot,
+   Meets, Does not meet or Not assessed (`Get-TPAiReadinessUserStatus`), and
+   the section gives the counts, per rollout group where the readiness rules
+   declare them. An eligible license is read from
+   `Config/copilot-eligible-licenses.json` (Microsoft's list of the licenses
+   that qualify for Microsoft 365 Copilot, matched by SKU id, with the date it
+   was read); a license on neither of its lists makes the account Not
+   assessed, never Does not meet. MFA enforced, a compliant device and app
+   activity are not judged in this version, so an account they apply to is
+   Not assessed with the reason `NotJudgedInThisVersion`, never Meets.
+   Declared exclusions and disabled accounts leave the count and are listed
+   apart; guests are counted and not judged; rollout groups declared by
+   department are matched on each account's `department`. This section names
+   no account.
 4. **Copilot licensing.** From the saved assessment:
    - Entitlement: whether the recorded subscriptions carry Microsoft Copilot
      (the paid add-on) and Copilot Studio, judged through the same license
@@ -156,8 +169,10 @@ read, with who and when). Appendix B is generated from these lines.
     suggested role, the dependency, the operational impact, an effort class
     (never an hour figure) and how it is verified.
 12. **Appendix A: users by status.** The only place the review names an
-    account, by user principal name and display name. Not checked by this tool
-    in this version, so the page names no account.
+    account, by user principal name and display name: the judged accounts
+    grouped by status, each with its rollout group and the state of each
+    condition, then the accounts the client excluded (with the declared
+    reason) and the disabled accounts, which are not counted.
 13. **Appendix B: what this review did not read.** One row per section with
     what it did not assess, what it does not read, and every read that did not
     complete, generated from the evidence lines, and the readiness rules file
