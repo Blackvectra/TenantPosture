@@ -273,6 +273,7 @@
         'Publish-TPHipaaClientReport',
         'Get-TPAiReadinessReview',
         'Get-TPAiReadinessRules',
+        'Get-TPAiReadinessUserStatus',
         'Publish-TPAiReadinessReview',
         'Read-TPAiUseFacts',
         'Get-TPAiUseReviewScope',

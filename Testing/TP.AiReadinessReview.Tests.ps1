@@ -565,7 +565,10 @@ Describe 'AI readiness review model: organizational areas and next steps' {
 Describe 'AI readiness review model: privacy' {
     It 'the facts reader keeps only the allowlisted aggregates' {
         $json = $script:Facts | ConvertTo-Json -Depth 20
-        foreach ($k in 'Marker', 'Upn', 'TenantId', 'Operator', 'Domain', 'EnvName', 'EnvId', 'Agent', 'Error', 'SkuId', 'Compat') { $json | Should -Not -Match ([regex]::Escape($script:S[$k])) -Because "facts must not carry $k" }
+        # #460: the facts keep SKU ids (Microsoft's product identifiers, the same
+        # in every tenant), because the eligible-license catalog is keyed by them;
+        # the model below still carries none.
+        foreach ($k in 'Marker', 'Upn', 'TenantId', 'Operator', 'Domain', 'EnvName', 'EnvId', 'Agent', 'Error', 'Compat') { $json | Should -Not -Match ([regex]::Escape($script:S[$k])) -Because "facts must not carry $k" }
         $script:Facts.Copilot.Data.LicensedSkus[0].SkuId | Should -Be 'present'
         $script:Facts.Coverage.Purview | Should -Be 'Failed'
         $script:Facts.RawDataSuccess.Purview | Should -BeFalse
@@ -943,7 +946,9 @@ Describe 'AI readiness review: the shared fixture and the review definition' {
             Test-Path -LiteralPath $script:Fx[$k] -PathType Leaf | Should -BeTrue -Because $k
         }
         $full = Get-Content -LiteralPath $script:Fx.Full -Raw | ConvertFrom-Json -AsHashtable -Depth 64
-        @($full.RawData['AAD-Users'].Data.Users).Count | Should -Be 30
+        # #460: the fixture's guests live in AAD-Inventory.GuestUsers, as the
+        # collector reads members only; AAD-Users holds the 28 members.
+        @($full.RawData['AAD-Users'].Data.Users).Count | Should -Be 28
         @($full.RawData['AAD-Users'].Data.Users | Where-Object { $_.UserPrincipalName -notmatch '@contoso\.com$' }).Count | Should -Be 0
         @((Get-Content -LiteralPath $script:Fx.SecureScoreLegacy -Raw | ConvertFrom-Json -AsHashtable -Depth 64).RawData['AAD-Inventory'].Data.SecureScore.ControlScores).Count | Should -Be 20
     }
@@ -1185,14 +1190,14 @@ Describe 'AI readiness review: sections, evidence lines and Appendix B' {
         $script:Sec = { param($m, [string] $id) @($m.Sections | Where-Object Id -eq $id)[0] }
     }
     It 'a section with no evidence prints Not assessed with its reason and what would enable it' {
-        foreach ($id in 'who-meets', 'data-exposure', 'third-party-ai', 'adoption', 'appendix-a') {
+        foreach ($id in 'data-exposure', 'third-party-ai', 'adoption') {
             $s = & $script:Sec $script:FullM $id
             $s.Assessed | Should -BeFalse -Because $id
             $s.NotAssessed.Gap | Should -Be 'NotChecked'
             $s.NotAssessed.Text | Should -Match '^Not checked by this tool: .+\. What you can do instead: .+\.$'
             $s.Evidence.NotRead.Count | Should -BeGreaterThan 0 -Because $id
         }
-        foreach ($id in 'copilot-licensing', 'agents', 'tenant-controls', 'organizational-decisions', 'next-steps', 'appendix-b') { (& $script:Sec $script:FullM $id).Assessed | Should -BeTrue -Because $id }
+        foreach ($id in 'who-meets', 'appendix-a', 'copilot-licensing', 'agents', 'tenant-controls', 'organizational-decisions', 'next-steps', 'appendix-b') { (& $script:Sec $script:FullM $id).Assessed | Should -BeTrue -Because $id }
     }
     It 'a section whose read was removed names the flag; one whose read failed names the permission or role' {
         $m = Get-TPAiReadinessReview -ResultsPath (Write-TPAiReadinessFixture -Results (New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -Skip SkipPowerPlatform) -Directory (Join-Path $script:Tmp 'fx-sections') -Name 'skippp-results.json')
@@ -1237,9 +1242,9 @@ Describe 'AI readiness review: reason codes and gap phrases' {
         $script:Ev = { param([hashtable] $P = @{}) & $script:Mod { param($x) Get-TPAiReadinessEvidence @x } $P }
         $script:Vocab = & $script:Ev
     }
-    It 'the reason-code set is exactly the thirteen codes, each with one fixed sentence' {
-        @($script:Vocab.ReasonCodes.Keys) | Should -Be @('AccountStateUnread', 'LicenseNotInCatalog', 'ReadFailed', 'ReadTruncated', 'GroupMembershipIncomplete', 'PerUserMfaUnread', 'RoleMissing', 'ReportConcealed', 'ReportConcealedInferred', 'NotInUsageReport', 'DeviceStateIndeterminate', 'SecurityDefaultsUnread', 'NotAvailableInCloud')
-        @($script:Vocab.ReasonCodes.Values | Sort-Object -Unique).Count | Should -Be 13
+    It 'the reason-code set is exactly the fourteen codes, each with one fixed sentence' {
+        @($script:Vocab.ReasonCodes.Keys) | Should -Be @('AccountStateUnread', 'LicenseNotInCatalog', 'ReadFailed', 'ReadTruncated', 'GroupMembershipIncomplete', 'PerUserMfaUnread', 'RoleMissing', 'ReportConcealed', 'ReportConcealedInferred', 'NotInUsageReport', 'DeviceStateIndeterminate', 'SecurityDefaultsUnread', 'NotAvailableInCloud', 'NotJudgedInThisVersion')
+        @($script:Vocab.ReasonCodes.Values | Sort-Object -Unique).Count | Should -Be 14
         foreach ($k in $script:Vocab.ReasonCodes.Keys) { (& $script:Ev @{ ReasonCode = $k }) | Should -Be $script:Vocab.ReasonCodes[$k] }
         $script:Vocab.ReasonCodes.ReportConcealed | Should -Not -Be $script:Vocab.ReasonCodes.ReportConcealedInferred
         $script:Vocab.ReasonCodes.ReportConcealedInferred | Should -Match 'setting was not read'
@@ -1427,7 +1432,9 @@ Describe 'AI readiness review: the page' {
         $script:PHtml | Should -Match 'Microsoft Secure Score, as reported by Microsoft: 387 of 697'
     }
     It 'names no account until Appendix A lists them' {
-        $script:PHtml | Should -Not -Match '@contoso\.com'
+        $at = $script:PHtml.IndexOf('id="appendix-a-h"')
+        $at | Should -BeGreaterThan 0
+        $script:PHtml.Substring(0, $at) | Should -Not -Match '@contoso\.com'
     }
     It 'prints the glossary words for a read that did not run, never the internal status name' {
         $script:PHtml | Should -Match 'SharePoint and OneDrive settings Not collected' -Because 'the fixture skipped SharePoint'
@@ -1627,6 +1634,139 @@ Describe 'AI readiness review: readiness rules (#459)' {
             $LASTEXITCODE | Should -Be $c.X -Because $log
             @(Get-ChildItem -LiteralPath $out -File).Count | Should -Be 0
             if ($c.V -eq 'Invalid') { $log | Should -Match 'Conditions.DeclaredBy' }
+        }
+    }
+}
+
+Describe 'AI readiness review: per-user statuses and the eligible-license catalog (#460)' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Testing' 'TP.AiReadinessFixtures.ps1')
+        $script:UDir = Join-Path $script:Tmp 'fx-users'
+        $null = New-Item -ItemType Directory -Path $script:UDir -Force
+        $script:UPath = Join-Path $script:UDir 'users-results.json'
+        New-TPAiReadinessFixture -RepoRoot $script:RepoRoot -UserScenario | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $script:UPath -Encoding utf8
+        $script:URules = Get-TPAiReadinessRules -Path (Write-TPAiReadinessRulesFixture -Directory $script:UDir -Variant Users) -AsOf ([datetime]'2026-12-16')
+        $script:UFacts = & $script:Mod { param($p) Read-TPAiUseFacts -Path $p } $script:UPath
+        $script:US = Get-TPAiReadinessUserStatus -Facts $script:UFacts -Rules $script:URules
+        $script:UM = Get-TPAiReadinessReview -ResultsPath $script:UPath -Rules $script:URules
+        $script:USec = { param($m, [string] $id) @($m.Sections | Where-Object Id -eq $id)[0] }
+        $script:Acct = { param([string] $upn) @($script:US.Accounts | Where-Object UPN -eq $upn)[0] }
+    }
+    It 'places every enabled member in exactly one status, and the counts sum to the total' {
+        $c = $script:US.Counts
+        $c.HasCopilot | Should -Be 4; $c.Meets | Should -Be 17; $c.DoesNotMeet | Should -Be 3; $c.NotAssessed | Should -Be 3
+        $c.Total | Should -Be 27
+        ($c.HasCopilot + $c.Meets + $c.DoesNotMeet + $c.NotAssessed) | Should -Be $c.Total
+        @($script:US.Accounts).Count | Should -Be $c.Total
+        @($script:US.Accounts.UPN | Sort-Object -Unique).Count | Should -Be $c.Total
+    }
+    It 'an uncatalogued license, an unread enabled state and an unread license are not assessed, never Does not meet' {
+        $a = & $script:Acct 'lynne.21@contoso.com'
+        $a.Status | Should -Be 'NotAssessed'; $a.Conditions[0].Reason | Should -Be 'LicenseNotInCatalog'
+        $a.Conditions[0].Detail | Should -Match 'FIXTURE_UNCATALOGUED'
+        (& $script:Acct 'miriam.23@contoso.com').Conditions[0].Reason | Should -Be 'AccountStateUnread'
+        (& $script:Acct 'nestor.24@contoso.com').Conditions[0].Reason | Should -Be 'ReadFailed'
+        @($script:US.UncataloguedParts) | Should -Be @('FIXTURE_UNCATALOGUED')
+    }
+    It 'disabled accounts are not counted, and a licensed one is flagged; guests are counted apart' {
+        @($script:US.Disabled.UPN) | Should -Be @('raul.27@contoso.com', 'sasha.28@contoso.com')
+        @($script:US.Disabled | Where-Object Licensed).UPN | Should -Be 'raul.27@contoso.com'
+        $script:US.Accounts.UPN | Should -Not -Contain 'raul.27@contoso.com'
+        $script:US.GuestStatus | Should -Be 'Collected'; $script:US.GuestCount | Should -Be 3
+    }
+    It 'exclusions say whether the account was found, and a found excluded Copilot holder is kept visible' {
+        $fd = @($script:US.Excluded | Where-Object UPN -eq 'frontdesk@contoso.com')[0]
+        $fd.Found | Should -Be 'Found'; $fd.Kind | Should -Be 'Shared'; $fd.HoldsCopilot | Should -BeTrue
+        (@($script:US.Excluded | Where-Object UPN -eq 'former.contractor@contoso.com')[0]).Found | Should -Be 'NotFound'
+        $script:US.Accounts.UPN | Should -Not -Contain 'frontdesk@contoso.com'
+    }
+    It 'rollout groups take each account once, in priority order; an unread group is named, never zero' {
+        $g = @($script:US.Groups)
+        @($g.Name) | Should -Be @('Finance pilot', 'Everyone in finance', 'Sales', 'Board')
+        @($g | ForEach-Object Total) | Should -Be @(7, 0, 4, 0)
+        $g[3].Found | Should -Be 'NotRead'
+        $s3 = & $script:USec $script:UM 'who-meets'
+        @($s3.Content.Groups)[1].Note | Should -Match 'higher-priority group'
+        @($s3.Content.Groups)[3].Note | Should -Match 'not read'
+    }
+    It 'MFA, device and app conditions in force are not assessed in this version, with their reason' {
+        $r = Get-TPAiReadinessRules -Path (Write-TPAiReadinessRulesFixture -Directory $script:UDir -Variant Valid) -AsOf ([datetime]'2026-12-16')
+        $us = Get-TPAiReadinessUserStatus -Facts $script:UFacts -Rules $r
+        # miriam.23 has no enabled state read, so every condition there is AccountStateUnread.
+        $mfa = @($us.Accounts | Where-Object UPN -ne 'miriam.23@contoso.com' | ForEach-Object { $_.Conditions } | Where-Object Condition -eq 'MfaEnforced')
+        $mfa.Count | Should -BeGreaterThan 0
+        @($mfa.Status | Sort-Object -Unique) | Should -Be @('NotAssessed')
+        @($mfa.Reason | Sort-Object -Unique) | Should -Be @('NotJudgedInThisVersion')
+        $us.Counts.Meets | Should -Be 0
+    }
+    It 'section 3 carries the headline, the status counts, the most-failed condition and the Copilot holders line' {
+        $s3 = & $script:USec $script:UM 'who-meets'
+        $s3.Assessed | Should -BeTrue
+        $s3.Content.Headline | Should -Be "Of 27 accounts: 17 meet the client's conditions, 4 have Copilot, 3 do not meet, 3 not assessed."
+        $lines = $s3.Content.Lines -join "`n"
+        $lines | Should -Match '1 of the 4 Copilot holders does not meet the conditions: an eligible license\.'
+        $lines | Should -Match 'Service plans switched off inside a license are not judged'
+        $lines | Should -Not -Match 'conditions: \.'
+        @($s3.Evidence.Declared).Count | Should -BeGreaterThan 0
+        (& $script:USec $script:UM 'summary').Content.Headline | Should -Be $s3.Content.Headline
+    }
+    It 'Appendix A lists each account under its status, with excluded and disabled accounts apart' {
+        $a = (& $script:USec $script:UM 'appendix-a').Content
+        @($a.ByStatus | ForEach-Object { @($_.Accounts).Count }) | Should -Be @(4, 17, 3, 3)
+        @($a.Excluded).Count | Should -Be 2
+        @($a.Disabled).Count | Should -Be 2
+        $html = Join-Path $script:UDir 'users-review.html'
+        $null = Publish-TPAiReadinessReview -Model $script:UM -OutputPath $html
+        $h = Get-Content -LiteralPath $html -Raw
+        $h | Should -Match 'Disabled, not counted'
+        $h | Should -Match 'lynne\.21@contoso\.com'
+    }
+    It 'without the user read, sections 3 and 12 say the read did not happen and carry no counts' {
+        $o = New-TPAiReadinessFixture -RepoRoot $script:RepoRoot; $o.RawData.Remove('AAD-Users')
+        $p = Join-Path $script:UDir 'no-users.json'; $o | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $p -Encoding utf8
+        $m = Get-TPAiReadinessReview -ResultsPath $p
+        foreach ($id in 'who-meets', 'appendix-a') { (& $script:USec $m $id).Assessed | Should -BeFalse }
+        (& $script:USec $m 'summary').Content.Headline | Should -BeNullOrEmpty
+    }
+    It 'the review leaves the results file, the score and the finding count unchanged' {
+        $hash = (Get-FileHash -LiteralPath $script:UPath -Algorithm SHA256).Hash
+        $findings = @((Get-Content -LiteralPath $script:UPath -Raw | ConvertFrom-Json -AsHashtable -Depth 64).Findings)
+        $score = ((& $script:Scoring $findings) | ForEach-Object { "$($_.ControlId)=$($_.State)" }) -join ';'
+        $count = @(Get-TPFindings).Count
+        $null = Get-TPAiReadinessReview -ResultsPath $script:UPath -Rules $script:URules
+        (Get-FileHash -LiteralPath $script:UPath -Algorithm SHA256).Hash | Should -Be $hash
+        @(Get-TPFindings).Count | Should -Be $count
+        (((& $script:Scoring $findings) | ForEach-Object { "$($_.ControlId)=$($_.State)" }) -join ';') | Should -Be $score
+    }
+    It 'the catalog validates against its schema and never calls a license ineligible' {
+        $cat = Join-Path $script:RepoRoot 'Config' 'copilot-eligible-licenses.json'
+        $sch = Join-Path $script:RepoRoot 'Config' 'schema' 'copilot-eligible-licenses.schema.json'
+        Test-Json -Json (Get-Content -LiteralPath $cat -Raw) -SchemaFile $sch | Should -BeTrue
+        $hits = @(Select-String -Path @($cat, $sch, (Join-Path $script:RepoRoot 'Lib' 'Get-TPAiReadinessUserStatus.ps1'), (Join-Path $script:RepoRoot 'Publishers' 'Publish-TPAiReadinessReview.ps1')) -Pattern 'ineligible')
+        $hits.Count | Should -Be 0
+    }
+    It 'the user read adds only the department to each user, and blank is unknown' {
+        & $script:Mod {
+            function script:Invoke-TPGraphRequest { param($Method, $Uri)
+                if ($Uri -like '*/users?*') {
+                    return @{ value = @(
+                        @{ id = '00000001-0000-0000-0000-000000000001'; displayName = 'Pat'; userPrincipalName = 'pat@contoso.com'; accountEnabled = $true; userType = 'Member'; department = ' Finance '; onPremisesSyncEnabled = $null; lastPasswordChangeDateTime = '2026-01-01T00:00:00Z'; createdDateTime = '2025-01-01T00:00:00Z'; assignedLicenses = @(); licenseAssignmentStates = @()
+                           jobTitle = 'Analyst'; mobilePhone = '+1 555 0100'; officeLocation = 'HQ'; mail = 'pat@contoso.com' },
+                        @{ id = '00000001-0000-0000-0000-000000000002'; displayName = 'Sam'; userPrincipalName = 'sam@contoso.com'; accountEnabled = $true; userType = 'Member'; department = '  '; onPremisesSyncEnabled = $null; lastPasswordChangeDateTime = '2026-01-01T00:00:00Z'; createdDateTime = '2025-01-01T00:00:00Z'; assignedLicenses = @(); licenseAssignmentStates = @() }) }
+                }
+                return @{ value = @() }
+            }
+        }
+        try {
+            $r = & $script:Mod { Invoke-TPCollectAADUsers }
+            $r.Data.Users[0].Department | Should -Be 'Finance'
+            $r.Data.Users[1].Department | Should -BeNullOrEmpty
+            $json = $r | ConvertTo-Json -Depth 8
+            $json | Should -Not -Match 'Analyst|555 0100|officeLocation|"HQ"|jobTitle|mobilePhone'
+            @($r.Data.Users[0].Keys) | Should -Not -Contain 'Mail'
+        } finally {
+            & $script:Mod { Remove-Item -Path 'function:script:Invoke-TPGraphRequest' -ErrorAction SilentlyContinue }
+            Clear-TPState
         }
     }
 }

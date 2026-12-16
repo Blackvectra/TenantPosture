@@ -1,7 +1,10 @@
 #Requires -Version 7.6
 #
 # Invoke-TPCollectAADUsers.ps1  (v4.5.5)
-# Collects users and their MFA registration state, and how each user's
+# Collects member users (userType eq 'Member'; guests are counted in
+# AAD-Inventory.GuestUsers), each one's department (trimmed, $null when blank;
+# read for the AI readiness review's rollout groups), their MFA registration
+# state, and how each user's
 # licenses were assigned (licenseAssignmentStates: direct or through a group,
 # SKU ids only).
 # Data set: AAD-Users (Users, TotalCount, LicenseAssignmentSourcesRead,
@@ -72,7 +75,7 @@ function Invoke-TPCollectAADUsers {
     try {
         # Collect users — paged, select only needed fields
         $allUsers  = [System.Collections.Generic.List[object]]::new()
-        $nextLink  = 'https://graph.microsoft.com/v1.0/users?$select=id,displayName,userPrincipalName,accountEnabled,userType,onPremisesSyncEnabled,assignedLicenses,licenseAssignmentStates,lastPasswordChangeDateTime,createdDateTime&$top=500&$filter=userType eq ''Member'''
+        $nextLink  = 'https://graph.microsoft.com/v1.0/users?$select=id,displayName,userPrincipalName,accountEnabled,department,userType,onPremisesSyncEnabled,assignedLicenses,licenseAssignmentStates,lastPasswordChangeDateTime,createdDateTime&$top=500&$filter=userType eq ''Member'''
 
         $pageCount = 0
         # v4.6.4 EMERGENCY FIX (High #4): raised from 20 → 200 to match the
@@ -95,6 +98,10 @@ function Invoke-TPCollectAADUsers {
                     # lifecycle views). Read through Get-TPObjectField: a dot
                     # read of an omitted property throws under StrictMode.
                     AccountEnabled           = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $u -Key 'accountEnabled' -Default $null)
+                    # The AI readiness review's rollout groups by department
+                    # (SECURITY.md, documented exception). Not returned or
+                    # blank is unknown ($null), never an empty value.
+                    Department               = $(if ([string]::IsNullOrWhiteSpace([string](Get-TPObjectField -Item $u -Key 'department' -Default $null))) { $null } else { ([string](Get-TPObjectField -Item $u -Key 'department' -Default $null)).Trim() })
                     UserType                 = [string]($u.userType ?? 'Member')
                     OnPremisesSyncEnabled    = $u.onPremisesSyncEnabled  # $null = cloud-only
                     LicenseCount             = @($u.assignedLicenses ?? @()).Count

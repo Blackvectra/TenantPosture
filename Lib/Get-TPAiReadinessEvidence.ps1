@@ -92,6 +92,7 @@ function Get-TPAiReadinessEvidence {
         DeviceStateIndeterminate  = 'The account''s Intune-managed device reported a compliance state other than compliant or noncompliant, so the compliant-device condition was not judged.'
         SecurityDefaultsUnread    = 'No counting Conditional Access policy covers this account and the Security Defaults state was not read, so whether MFA is enforced for it was not judged. A run in which the Security Defaults read completes fixes it.'
         NotAvailableInCloud       = 'Not available in this Microsoft cloud.'
+        NotJudgedInThisVersion    = 'The client declared this condition, and this version of the tool does not judge it, so it was not judged. It is never counted as met.'
     }
     $phrases = [ordered]@{
         NotLicensed = 'Not licensed'

@@ -321,8 +321,10 @@ function Read-TPAiUseFacts {
     .DESCRIPTION
         A JsonDocument is parsed once and only the named elements are turned
         into objects; the file is bounded by Get-TPRunRecordMaxBytes. Agent
-        names, environment names and ids, error text, accounts and the tenant
-        id are never read. Throws a fixed sentence (never the content) when
+        names, environment names and ids, error text and the tenant id are
+        never read. Of the member accounts (AAD-Users) only the UPN, display
+        name, enabled flag, user type, assigned SKU ids and department are read, and of
+        the guests only their count. Throws a fixed sentence (never the content) when
         the file is too large, is not JSON or is not a results object.
 
         RawData is reached through one accessor that refuses any key outside
@@ -351,6 +353,7 @@ function Read-TPAiUseFacts {
         CopilotStudio      = $null
         SubscribedSkus     = $null
         Inventory          = $null
+        Users              = $null
         RawDataKeys        = @($RawDataKeys)
         Coverage           = [ordered]@{}
         RawDataSuccess     = [ordered]@{}
@@ -467,6 +470,7 @@ function Read-TPAiUseFacts {
                         }
                         $rows.Add([ordered]@{
                             SkuPartNumber = (& $text (& $prop $s 'SkuPartNumber'))
+                            SkuId         = ([string](& $text (& $prop $s 'SkuId'))).ToLowerInvariant()
                             ServicePlans  = $plans.ToArray()
                             ConsumedUnits = (& $count (& $prop $s 'ConsumedUnits'))
                             PrepaidUnits  = (& $count (& $prop $s 'PrepaidUnits'))
@@ -510,10 +514,53 @@ function Read-TPAiUseFacts {
                             ControlScores         = $scores.ToArray()
                         }
                     }
+                    # Guests: the count only, never a name or an address.
+                    $guestEl = & $prop $invData 'GuestUsers'
                     $facts.Inventory = [ordered]@{
                         SubscribedSkusStatus = (& $statusOf 'SubscribedSkus')
                         SecureScoreStatus    = (& $statusOf 'SecureScore')
                         SecureScore          = $secure
+                        GuestUsersStatus     = (& $statusOf 'GuestUsers')
+                        GuestCount           = $(if ($null -ne $guestEl -and $guestEl.ValueKind -eq $kinds::Array) { $guestEl.GetArrayLength() } else { $null })
+                    }
+                }
+
+                # Member accounts (AAD-Users): UPN, display name, the tri-state
+                # enabled flag, the user type, the assigned SKU ids and the department, nothing
+                # else (SECURITY.md, documented exception). AccountEnabled and
+                # AssignedSkuIds not present are unknown ($null), never false or
+                # unlicensed.
+                $usersKey = & $readKey 'AAD-Users'
+                if ($null -ne $usersKey) {
+                    $ud = & $prop $usersKey 'Data'
+                    $uss = & $prop $ud 'SectionStatus'
+                    $uStatus = & $text (& $prop $uss 'Users')
+                    $ul = & $prop $ud 'Users'
+                    $urows = $null
+                    if ($null -ne $ul -and $ul.ValueKind -eq $kinds::Array) {
+                        $list = [System.Collections.Generic.List[object]]::new()
+                        foreach ($u in $ul.EnumerateArray()) {
+                            $en = & $scalar (& $prop $u 'AccountEnabled')
+                            $skuEl = & $prop $u 'AssignedSkuIds'
+                            $ids = $null
+                            if ($null -ne $skuEl -and $skuEl.ValueKind -eq $kinds::Array) {
+                                $ids = @(foreach ($x in $skuEl.EnumerateArray()) { $t = & $text $x; if ($t) { $t.ToLowerInvariant() } })
+                            }
+                            $dept = & $text (& $prop $u 'Department')
+                            $list.Add([ordered]@{
+                                UserPrincipalName = (& $text (& $prop $u 'UserPrincipalName'))
+                                DisplayName       = (& $text (& $prop $u 'DisplayName'))
+                                AccountEnabled    = $(if ($en -is [bool]) { $en } else { $null })
+                                UserType          = (& $text (& $prop $u 'UserType'))
+                                AssignedSkuIds    = $ids
+                                Department        = $(if ([string]::IsNullOrWhiteSpace($dept)) { $null } else { $dept.Trim() })
+                            })
+                        }
+                        $urows = $list.ToArray()
+                    }
+                    $facts.Users = [ordered]@{
+                        Status = $(if ($uStatus -cin $sectionStates) { $uStatus } elseif ($null -ne $urows) { 'Collected' } else { '' })
+                        Rows   = $urows
                     }
                 }
 
@@ -1348,9 +1395,60 @@ function Get-TPAiReadinessReview {
     $s2 = & $section 2 $s2Title ($s2Items.Count -gt 0) $s2Gap ([ordered]@{ ListState = $gateState; Note = $s2Note; Items = $s2Items; InvalidIds = @($listJudged.Invalid); NotChecked = @($catalog.Readiness.NotChecked) }) `
         (& $line @($(if ($s2Items.Count) { $findingsBasis })) @($s2Keys | ForEach-Object { & $readLine $_ }) @() @($(if ($null -ne $approval) { [ordered]@{ Input = 'the list of controls to fix before any rollout'; By = [string]$approval.By; On = [string]$approval.On } })))
 
-    # 3: Who meets the client's conditions.
-    $s3 = & $section 3 '' $false (Get-TPAiReadinessEvidence -Gap NotChecked -Subject 'Which accounts meet the conditions the organization sets for a Copilot license' -Fix 'list the accounts you plan to license and check each one''s license, sign-in state and MFA registration in the Microsoft 365 admin center') $null `
-        (& $line @() @() @('per-account conditions'))
+    # 3: Who meets the client's conditions, judged per account by
+    # Get-TPAiReadinessUserStatus (the one rule; this section only words it).
+    $us = if ($null -ne $Facts) { Get-TPAiReadinessUserStatus -Facts $Facts -Rules $(if ($rulesOn) { $Rules } else { $null }) } else { $null }
+    $usOn = ($null -ne $us -and [bool]$us.Available)
+    $statusNames = Get-TPAiReadinessStatusName
+    $reasonText = (Get-TPAiReadinessEvidence).ReasonCodes
+    $usersDecl = @(@(& $declOf 'Conditions' 'the readiness conditions') + @(& $declOf 'Exclusions' 'the accounts excluded from the count') + @(& $declOf 'RolloutGroups' 'the rollout groups'))
+    $usersLines = @(& $readLine 'AAD-Users'; & $readLine 'AAD-Inventory')
+    $s3Content = $null; $s12Content = $null
+    if ($usOn) {
+        $uc = $us.Counts
+        $headline = "Of $($uc.Total) accounts: $($uc.Meets) meet the client's conditions, $($uc.HasCopilot) have Copilot, $($uc.DoesNotMeet) do not meet, $($uc.NotAssessed) not assessed."
+        $s3Lines = [System.Collections.Generic.List[string]]::new()
+        if (-not $us.ReadComplete) { $s3Lines.Add("The user read did not complete ($($us.UsersStatus)), so these counts cover only the accounts it returned.") }
+        $top = @($us.FailedByCondition)[0]
+        $s3Lines.Add($(if ($null -ne $top) { "The condition most often not met: $($top.Name) ($($top.Count) accounts)." } else { 'No account failed a condition in force.' }))
+        $h = $us.CopilotHolders
+        $s3Lines.Add($(if ($h.Total -eq 0) { 'No enabled member account holds Copilot.' }
+            elseif ($h.Failing -gt 0) { "$($h.Failing) of the $($h.Total) Copilot holders $(if ($h.Failing -eq 1) { "does" } else { "do" }) not meet the conditions: $(@($h.Conditions) -join ', ')." }
+            else { "None of the $($h.Total) Copilot holders fails a condition in force." }))
+        $guestWord = switch ([string]$us.GuestStatus) {
+            'Collected' { "$($us.GuestCount) guest accounts, which are not counted" }
+            'Truncated' { "at least $($us.GuestCount) guest accounts, which are not counted" }
+            default     { 'guest accounts: not read' }
+        }
+        $s3Lines.Add("Counted: enabled member accounts only; $guestWord; $(@($us.Disabled).Count) disabled accounts, listed in Appendix A and not counted; $(@($us.Excluded).Count) accounts excluded by the client's declaration. Service plans switched off inside a license are not judged.")
+        if (@($us.UncataloguedParts).Count) { $s3Lines.Add("Licenses on neither of the tool's lists, so not judged: $(@($us.UncataloguedParts) -join ', ').") }
+        $countRows = @(foreach ($k in 'HasCopilot', 'Meets', 'DoesNotMeet', 'NotAssessed') { [ordered]@{ Status = $k; Name = $statusNames[$k]; Count = [int]$uc[$k] } })
+        $foundWord = @{ Found = ''; NotFound = 'declared but not found in this tenant'; NotEstablished = 'not established: the user read did not complete'; NotRead = 'not read: Entra group membership is not read by this version' }
+        $groupRows = @(foreach ($g in @($us.Groups)) {
+            [ordered]@{ Name = $g.Name; Priority = $g.Priority; By = $g.By; Found = $g.Found; Note = $(if ($g.Found -eq 'Found' -and $g.Total -eq 0) { 'every account in it is placed in a higher-priority group' } else { [string]$foundWord[[string]$g.Found] }); Total = $g.Total; Counts = $g.Counts }
+        })
+        $s3Content = [ordered]@{ Headline = $headline; Lines = $s3Lines.ToArray(); Counts = $countRows; Groups = $groupRows; ConditionsInForce = @($us.ConditionsInForce | ForEach-Object { (Get-TPAiReadinessStatusName -Kind Condition)[$_] }) }
+        $condText = {
+            param($a)
+            @(foreach ($c in @($a.Conditions)) {
+                $t = "$((Get-TPAiReadinessStatusName -Kind Condition)[[string]$c.Condition]): $($statusNames[[string]$c.Status])"
+                $why = if ($c.Detail) { [string]$c.Detail } elseif ($c.Reason -and $reasonText.Contains([string]$c.Reason)) { [string]$reasonText[[string]$c.Reason] } else { '' }
+                if ($c.Status -ne 'Meets' -and $why) { $t += " ($why)" }
+                $t
+            }) -join '; '
+        }
+        $byStatus = @(foreach ($k in 'HasCopilot', 'Meets', 'DoesNotMeet', 'NotAssessed') {
+            [ordered]@{ Status = $k; Name = $statusNames[$k]; Accounts = @($us.Accounts | Where-Object { $_.Status -eq $k } | ForEach-Object { [ordered]@{ UPN = $_.UPN; DisplayName = $_.DisplayName; Group = [string]$_.Group; Conditions = (& $condText $_) } }) }
+        })
+        $exWord = @{ Found = 'found'; NotFound = 'declared but not found in this tenant'; NotEstablished = 'not established' }
+        $s12Content = [ordered]@{
+            ByStatus = $byStatus
+            Excluded = @($us.Excluded | ForEach-Object { [ordered]@{ UPN = $_.UPN; DisplayName = $_.DisplayName; Kind = $_.Kind; Reason = $_.Reason; Found = [string]$exWord[[string]$_.Found]; HoldsCopilot = [bool]$_.HoldsCopilot } })
+            Disabled = @($us.Disabled | ForEach-Object { [ordered]@{ UPN = $_.UPN; DisplayName = $_.DisplayName; Licensed = [bool]$_.Licensed; Note = $(if ($_.Licensed) { 'Disabled, not counted; still holds a license' } else { 'Disabled, not counted' }) } })
+        }
+    }
+    $usersGap = if ($usOn) { $null } else { & $readGap 'AAD-Users' 'Which accounts meet the conditions the organization sets for a Copilot license' }
+    $s3 = & $section 3 '' $usOn $usersGap $s3Content (& $line @($(if ($usOn) { & $basedOnKey 'AAD-Users' })) $usersLines @() $usersDecl)
 
     # 4: Copilot licensing.
     $cpState = & $keyState 'M365Copilot'
@@ -1410,9 +1508,9 @@ function Get-TPAiReadinessReview {
             LicensingOrProjects  = @($steps.LicensingOrProjects) } }) `
         (& $line @([ordered]@{ Label = 'sections 2, 9 and 10'; CollectedAt = '' }) @() @())
 
-    # 12: Appendix A.
-    $s12 = & $section 12 '' $false (Get-TPAiReadinessEvidence -Gap NotChecked -Subject 'Users by status against the organization''s conditions' -Fix 'list licensed accounts in the Microsoft 365 admin center (Billing, Licenses) and review each against the conditions') $null `
-        (& $line @() @() @('per-account status'))
+    # 12: Appendix A, the accounts behind section 3's counts.
+    $s12Gap = if ($usOn) { $null } else { & $readGap 'AAD-Users' 'Users by status against the organization''s conditions' }
+    $s12 = & $section 12 '' $usOn $s12Gap $s12Content (& $line @($(if ($usOn) { & $basedOnKey 'AAD-Users' })) $usersLines @() $usersDecl)
 
     # 1: Summary (its pointer counts the other sections).
     $body = @($s2, $s3, $s4, $s5, $s6, $s7, $s8, $s9, $s10, $s11, $s12)
@@ -1439,6 +1537,7 @@ function Get-TPAiReadinessReview {
         Dates    = "Assessment date: $dateText. Vendor statements were read from Microsoft Learn on $($catalog.VendorFactsRetrieved); that is the date they were checked, not the date Microsoft published or changed them. Control mapping: catalog version $($catalog.Version), applied by the installed tool."
         Hipaa    = $(if ($Hipaa) { 'The HIPAA option was selected for this review, so the sensitive-information area uses ePHI wording. This review does not assess, verify or determine HIPAA compliance.' } else { '' })
         Conditions = $conditionsText
+        Headline = $(if ($usOn) { $headline } else { '' })
         AppendixPointer = "$notAssessedCount of the 13 parts of this review were not assessed; Appendix B lists what each did not read and how to read it."
     }
     $s1 = & $section 1 '' $true $null $summaryContent (& $line @([ordered]@{ Label = 'the saved assessment results'; CollectedAt = $timeIso }) @() @() @(& $declOf 'Conditions' 'the readiness conditions'))

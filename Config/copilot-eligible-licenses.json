@@ -1,0 +1,465 @@
+{
+  "$schema": "./schema/copilot-eligible-licenses.schema.json",
+  "description": "Which subscribed SKUs Microsoft lists as eligible prerequisite plans for Microsoft Copilot, and SKUs checked against that list and not on it. Read by the AI readiness review (a view): an account holding an Eligible SKU meets the license condition; one holding only SKUs on NotOnEligibleList, or none, does not; one holding a SKU in neither list is not assessed (LicenseNotInCatalog). Copilot SKUs themselves are recognized by Get-TPCopilotSkuPartNumberPattern and are not listed. Variants Microsoft does not name on its list (no-Teams, EEA, unattended, developer, department and HUB editions) are deliberately left uncatalogued. Re-read both sources before relying on an entry: licensing terms change.",
+  "Eligible": [
+    {
+      "SkuPartNumber": "SPE_E3",
+      "SkuId": "05e9a617-0261-4cee-bb44-138d3ef5d965",
+      "ProductName": "Microsoft 365 E3",
+      "EligiblePlan": "Microsoft 365 E3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "SPE_E5",
+      "SkuId": "06ebc4ee-1bb5-47dd-8120-11324bc54e06",
+      "ProductName": "Microsoft 365 E5",
+      "EligiblePlan": "Microsoft 365 E5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "MICROSOFT_365_E7",
+      "SkuId": "9a18296a-025f-4e37-9ffa-30bf8d1ce775",
+      "ProductName": "Microsoft 365 E7",
+      "EligiblePlan": "Microsoft 365 E7",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365_F1_COMM",
+      "SkuId": "50f60901-3181-4b75-8a2c-4c8e4c1d5a72",
+      "ProductName": "Microsoft 365 F1",
+      "EligiblePlan": "Microsoft 365 F1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "SPE_F1",
+      "SkuId": "66b55226-6b4f-492c-910c-a3b7a3c9d993",
+      "ProductName": "Microsoft 365 F3",
+      "EligiblePlan": "Microsoft 365 F3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "SPB",
+      "SkuId": "cbdc14ab-d96c-4c30-b9f4-6ada7cdc1d46",
+      "ProductName": "Microsoft 365 Business Premium",
+      "EligiblePlan": "Microsoft 365 Business Premium",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "O365_BUSINESS_PREMIUM",
+      "SkuId": "f245ecc8-75af-4f8e-b61f-27d8114de5f3",
+      "ProductName": "Microsoft 365 Business Standard",
+      "EligiblePlan": "Microsoft 365 Business Standard",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "O365_BUSINESS_ESSENTIALS",
+      "SkuId": "3b555118-da6a-4418-894f-7df1e2096870",
+      "ProductName": "Microsoft 365 Business Basic",
+      "EligiblePlan": "Microsoft 365 Business Basic",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "OFFICESUBSCRIPTION",
+      "SkuId": "c2273bd0-dff7-4215-9ef5-2c7bcfb06425",
+      "ProductName": "Microsoft 365 Apps for Enterprise",
+      "EligiblePlan": "Microsoft 365 Apps for Enterprise",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "O365_BUSINESS",
+      "SkuId": "cdd28e44-67e3-425e-be4c-737fab2899d3",
+      "ProductName": "Microsoft 365 Apps for Business",
+      "EligiblePlan": "Microsoft 365 Apps for Business",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPREMIUM",
+      "SkuId": "c7df2760-2c81-4ef7-b578-5b5392b571df",
+      "ProductName": "Office 365 E5",
+      "EligiblePlan": "Office 365 E5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPACK",
+      "SkuId": "6fd2c87f-b296-42f0-b197-1e91e994b900",
+      "ProductName": "Office 365 E3",
+      "EligiblePlan": "Office 365 E3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "STANDARDPACK",
+      "SkuId": "18181a46-0d4e-45cd-891e-60aabd171b4e",
+      "ProductName": "Office 365 E1",
+      "EligiblePlan": "Office 365 E1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "DESKLESSPACK",
+      "SkuId": "4b585984-651b-448a-9e53-3b10f069cf7f",
+      "ProductName": "Office 365 F3",
+      "EligiblePlan": "Office 365 F3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "Microsoft_Teams_Enterprise_New",
+      "SkuId": "7e31c0d9-9551-471d-836f-32ee72be4a01",
+      "ProductName": "Microsoft Teams Enterprise",
+      "EligiblePlan": "Microsoft Teams Enterprise",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "Microsoft_Teams_EEA_New",
+      "SkuId": "7e74bd05-2c47-404e-829a-ba95c66fe8e5",
+      "ProductName": "Microsoft Teams EEA",
+      "EligiblePlan": "Microsoft Teams EEA",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "Teams_Ess",
+      "SkuId": "fde42873-30b6-436b-b361-21af5a6b84ae",
+      "ProductName": "Microsoft Teams Essentials",
+      "EligiblePlan": "Microsoft Teams Essentials",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "EXCHANGEENTERPRISE",
+      "SkuId": "19ec0d23-8335-4cbd-94ac-6050e30712fa",
+      "ProductName": "Exchange Online (Plan 2)",
+      "EligiblePlan": "Exchange Online Plan 2",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "EXCHANGESTANDARD",
+      "SkuId": "4b9405b0-7788-4568-add1-99614e613b69",
+      "ProductName": "Exchange Online (Plan 1)",
+      "EligiblePlan": "Exchange Online Plan 1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "EXCHANGEDESKLESS",
+      "SkuId": "80b2d799-d2ba-4d2a-8842-fb0d0f3a4b82",
+      "ProductName": "Exchange Online Kiosk",
+      "EligiblePlan": "Exchange Online Kiosk",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "SHAREPOINTENTERPRISE",
+      "SkuId": "a9732ec9-17d9-494c-a51c-d6b45b384dcb",
+      "ProductName": "SharePoint Online (Plan 2)",
+      "EligiblePlan": "SharePoint Plan 2",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "SHAREPOINTSTANDARD",
+      "SkuId": "1fc08a02-8b3d-43b9-831e-f76859e04e1a",
+      "ProductName": "SharePoint Online (Plan 1)",
+      "EligiblePlan": "SharePoint Plan 1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "WACONEDRIVEENTERPRISE",
+      "SkuId": "ed01faf2-1d88-4947-ae91-45ca18703a96",
+      "ProductName": "OneDrive for Business (Plan 2)",
+      "EligiblePlan": "OneDrive for work or school Plan 2",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "WACONEDRIVESTANDARD",
+      "SkuId": "e6778190-713e-4e4f-9119-8b8238de25df",
+      "ProductName": "OneDrive for Business (Plan 1)",
+      "EligiblePlan": "OneDrive for work or school Plan 1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "PROJECTPROFESSIONAL",
+      "SkuId": "53818b1b-4a27-454b-8896-0dba576410e6",
+      "ProductName": "Planner and Project Plan 3",
+      "EligiblePlan": "Microsoft Project and Planner Plan 3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "PROJECT_P1",
+      "SkuId": "beb6439c-caad-48d3-bf46-0c82871e12be",
+      "ProductName": "Planner Plan 1",
+      "EligiblePlan": "Microsoft Planner Plan 1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "VISIOCLIENT",
+      "SkuId": "c5928f49-12ba-48f7-ada3-0d743a3601d5",
+      "ProductName": "Visio Plan 2",
+      "EligiblePlan": "Visio Plan 2",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "VISIOONLINE_PLAN1",
+      "SkuId": "4b244418-9658-4451-a2b8-b5e2b364e9bd",
+      "ProductName": "Visio Plan 1",
+      "EligiblePlan": "Visio Plan 1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365_G5_GCC",
+      "SkuId": "e2be619b-b125-455f-8660-fb503e431a5d",
+      "ProductName": "Microsoft 365 GCC G5",
+      "EligiblePlan": "Microsoft 365 G5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365_G3_GOV",
+      "SkuId": "e823ca47-49c4-46b3-b38d-ca11d5abe3d2",
+      "ProductName": "Microsoft 365 G3 GCC",
+      "EligiblePlan": "Microsoft 365 G3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPREMIUM_GOV",
+      "SkuId": "8900a2c0-edba-4079-bdf3-b276e293b6a8",
+      "ProductName": "Office 365 G5 GCC",
+      "EligiblePlan": "Office 365 G5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPACK_GOV",
+      "SkuId": "535a3a29-c5f0-42fe-8215-d3b9e1f38c4a",
+      "ProductName": "Office 365 G3 GCC",
+      "EligiblePlan": "Office 365 G3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "STANDARDPACK_GOV",
+      "SkuId": "3f4babde-90ec-47c6-995d-d223749065d1",
+      "ProductName": "Office 365 G1 GCC",
+      "EligiblePlan": "Office 365 G1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365EDU_A5_FACULTY",
+      "SkuId": "e97c048c-37a4-45fb-ab50-922fbf07a370",
+      "ProductName": "Microsoft 365 A5 for faculty",
+      "EligiblePlan": "Microsoft 365 A5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365EDU_A5_STUDENT",
+      "SkuId": "46c119d4-0379-4a9d-85e4-97c66d3f909e",
+      "ProductName": "Microsoft 365 A5 for Students",
+      "EligiblePlan": "Microsoft 365 A5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365EDU_A3_FACULTY",
+      "SkuId": "4b590615-0888-425a-a965-b3bf7789848d",
+      "ProductName": "Microsoft 365 A3 for Faculty",
+      "EligiblePlan": "Microsoft 365 A3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365EDU_A3_STUDENT",
+      "SkuId": "7cfd9a2b-e110-4c39-bf20-c6a3f36a3121",
+      "ProductName": "Microsoft 365 A3 for Students",
+      "EligiblePlan": "Microsoft 365 A3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "M365EDU_A1",
+      "SkuId": "b17653a4-2443-4e8c-a550-18249dda78bb",
+      "ProductName": "Microsoft 365 A1",
+      "EligiblePlan": "Microsoft 365 A1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPREMIUM_FACULTY",
+      "SkuId": "a4585165-0533-458a-97e3-c400570268c4",
+      "ProductName": "Office 365 A5 for faculty",
+      "EligiblePlan": "Office 365 A5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPREMIUM_STUDENT",
+      "SkuId": "ee656612-49fa-43e5-b67e-cb1fdf7699df",
+      "ProductName": "Office 365 A5 for students",
+      "EligiblePlan": "Office 365 A5",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPACKPLUS_FACULTY",
+      "SkuId": "e578b273-6db4-4691-bba0-8d691f4da603",
+      "ProductName": "Office 365 A3 for faculty",
+      "EligiblePlan": "Office 365 A3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ENTERPRISEPACKPLUS_STUDENT",
+      "SkuId": "98b6e773-24d4-4c0d-a968-6e787a1f8204",
+      "ProductName": "Office 365 A3 for students",
+      "EligiblePlan": "Office 365 A3",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "STANDARDWOFFPACK_FACULTY",
+      "SkuId": "94763226-9b3c-4e75-a931-5c89701abe66",
+      "ProductName": "Office 365 A1 for faculty",
+      "EligiblePlan": "Office 365 A1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "STANDARDWOFFPACK_STUDENT",
+      "SkuId": "314c4481-f395-4525-be8b-2ec4bb1e9d91",
+      "ProductName": "Office 365 A1 for students",
+      "EligiblePlan": "Office 365 A1",
+      "Source": "Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    }
+  ],
+  "NotOnEligibleList": [
+    {
+      "SkuPartNumber": "AAD_PREMIUM",
+      "SkuId": "078d2b04-f1bd-4111-bbd4-b4b1b354cef4",
+      "ProductName": "Microsoft Entra ID P1",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "AAD_PREMIUM_P2",
+      "SkuId": "84a661c4-e949-4bd2-a560-ed7766fcaf2b",
+      "ProductName": "Microsoft Entra ID P2",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "EMS",
+      "SkuId": "efccb6f7-5641-4e0e-bd10-b4976e1bf68e",
+      "ProductName": "Enterprise Mobility + Security E3",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "EMSPREMIUM",
+      "SkuId": "b05e124f-c7cc-45a0-a6aa-8cf78c946968",
+      "ProductName": "Enterprise Mobility + Security E5",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "INTUNE_A",
+      "SkuId": "061f9ace-7d42-4136-88ac-31dc755f143f",
+      "ProductName": "Intune",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "POWER_BI_PRO",
+      "SkuId": "f8a1db68-be16-40ed-86d5-cb42ce701560",
+      "ProductName": "Power BI Pro",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "POWER_BI_STANDARD",
+      "SkuId": "a403ebcc-fae0-4ca2-8c8c-7a907fd6c235",
+      "ProductName": "Microsoft Fabric (Free)",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "FLOW_FREE",
+      "SkuId": "f30db892-07e9-47e9-837c-80727f46fd3d",
+      "ProductName": "Microsoft Power Automate Free",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "ATP_ENTERPRISE",
+      "SkuId": "4ef96642-f096-40de-a3e9-d83fb2f90211",
+      "ProductName": "Microsoft Defender for Office 365 (Plan 1)",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "THREAT_INTELLIGENCE",
+      "SkuId": "3dd6cf57-d688-4eed-ba52-9e40b5468c3e",
+      "ProductName": "Microsoft Defender for Office 365 (Plan 2)",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "EXCHANGEESSENTIALS",
+      "SkuId": "7fc0182e-d107-4556-8329-7caaa511197b",
+      "ProductName": "Exchange Online Essentials (ExO P1 Based)",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "MCOEV",
+      "SkuId": "e43b5b99-8dfb-405f-9987-dc307f34bcbd",
+      "ProductName": "Microsoft Teams Phone Standard",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "TEAMS_EXPLORATORY",
+      "SkuId": "710779e8-3d4a-4c88-adb9-386c958d1fdf",
+      "ProductName": "Microsoft Teams Exploratory",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "IDENTITY_THREAT_PROTECTION",
+      "SkuId": "26124093-3d78-432b-b5dc-48bf992543d5",
+      "ProductName": "Microsoft 365 E5 Security",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    },
+    {
+      "SkuPartNumber": "INFORMATION_PROTECTION_COMPLIANCE",
+      "SkuId": "184efa21-98c3-4e5d-95ab-d07053a96e67",
+      "ProductName": "Microsoft 365 E5 Compliance",
+      "Source": "Not on Microsoft's list of eligible plans in Microsoft Learn, License options for Microsoft Copilot (learn.microsoft.com/copilot/plan/copilot-license-options); SKU part number and GUID from Microsoft Learn, Product names and service plan identifiers for licensing (CSV)",
+      "ReadOn": "2026-12-16"
+    }
+  ]
+}
