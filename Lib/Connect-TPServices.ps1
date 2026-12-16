@@ -119,6 +119,8 @@ function Get-TPGraphScopeList {
         #   OrgSettings-Forms.Read.All → AAD-17.9 (CIS 1.3.5)
         #   CopilotPolicySettings.Read → PPL-3.6 (delegated only; not in the
         #     app-only list)
+        #   ReportSettings.Read.All → no control: the AI readiness review's
+        #     app activity condition (whether usage reports hide names)
         'IdentityRiskyServicePrincipal.Read.All',
         'AttackSimulation.Read.All',
         'AccessReview.Read.All',
@@ -130,7 +132,8 @@ function Get-TPGraphScopeList {
         'BitlockerKey.ReadBasic.All',
         'OrgSettings-AppsAndServices.Read.All',
         'OrgSettings-Forms.Read.All',
-        'CopilotPolicySettings.Read'
+        'CopilotPolicySettings.Read',
+        'ReportSettings.Read.All'
     )
     return $scopes
 }
@@ -530,6 +533,10 @@ function Connect-TPServices {
                     $blocked = @($consentScopes | Where-Object { $_.Scope -in $missingScopes } | ForEach-Object { $_.ControlId })
                     if ($blocked.Count -gt 0) {
                         $consentNotice.Add(@("      Not assessed until consented: $($blocked -join ', ')", 'Yellow'))
+                    }
+                    $views = @(Get-TPConsentViewScopeMap | Where-Object { $_.Scope -in $missingScopes } | ForEach-Object { $_.View })
+                    if ($views.Count -gt 0) {
+                        $consentNotice.Add(@("      Not read until consented: $($views -join '; ')", 'Yellow'))
                     }
                     $fixHint = if ($isManagedIdentity) { '.\Onboard\Grant-TPManagedIdentityAccess.ps1 -ManagedIdentityObjectId <identity object ID> (grants only what is missing)' } elseif ($isAppOnly) { 'Entra admin center > App registrations > the NRG assessment app > API permissions: add these Microsoft Graph application permissions, then Grant admin consent' } else { '.\Grant-TPGraphConsent.ps1 -TenantDomain <tenant> (Global Administrator, once)' }
                     $consentNotice.Add(@("      Fix: $fixHint", 'DarkGray'))

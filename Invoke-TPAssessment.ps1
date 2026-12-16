@@ -1406,7 +1406,7 @@ function Invoke-TPCollectPhase {
     }
 
     if ($conn.Graph) {
-        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
+        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADReportSettings', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
         Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
         Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
         Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
@@ -1423,6 +1423,10 @@ function Invoke-TPCollectPhase {
         if ($MfaCoverage) {
             Invoke-TPCollectorStep 'MFA coverage per account (AI readiness)'  'Invoke-TPCollectAADMfaCoverage' -Params @{ ExtraGroupIds = [string[]]@($MfaCoverageGroupIds) }
         }
+        # One GET, read on every run (like the group list) so a tenant that has
+        # not consented to ReportSettings.Read.All is told so before the AI
+        # readiness review needs it. Read by no control.
+        Invoke-TPCollectorStep 'Usage report settings (AI readiness)'     'Invoke-TPCollectAADReportSettings'
         # Only a budget the operator gave is passed; otherwise the collector's
         # own default stands (one definition, in the collector).
         $signInParams = @{}

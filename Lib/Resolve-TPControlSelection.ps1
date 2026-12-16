@@ -87,6 +87,7 @@ function Get-TPCollectorCatalog {
         [ordered]@{ Function = 'Invoke-TPCollectAADDirectorySettings';   Keys = @('AAD-DirectorySettings');   Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectAADGroups';              Keys = @('AAD-Groups');              Service = 'Graph'; ViewOnly = $true }
         [ordered]@{ Function = 'Invoke-TPCollectAADMfaCoverage';         Keys = @('AAD-MfaCoverage');         Service = 'Graph'; ViewOnly = $true }
+        [ordered]@{ Function = 'Invoke-TPCollectAADReportSettings';      Keys = @('AAD-ReportSettings');      Service = 'Graph'; ViewOnly = $true }
         [ordered]@{ Function = 'Invoke-TPCollectAADSignInEvidence';      Keys = @('AAD-SignInEvidence');      Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectAADCAWhatIf';            Keys = @('AAD-CAWhatIf');            Service = 'Graph' }
         [ordered]@{ Function = 'Invoke-TPCollectSharePoint';             Keys = @('SharePoint');              Service = 'Graph' }

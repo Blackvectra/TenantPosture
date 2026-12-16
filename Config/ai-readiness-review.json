@@ -70,7 +70,8 @@
     "Teams"
   ],
   "ViewOnlyRawDataKeys": [
-    "AAD-MfaCoverage"
+    "AAD-MfaCoverage",
+    "AAD-ReportSettings"
   ],
   "relationships": {
     "AiSpecific": "A Copilot or Copilot Studio setting.",

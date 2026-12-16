@@ -55,14 +55,14 @@ Read each step's line:
 The run is read-only. Graph is called with GET only, except the Conditional Access What If
 evaluation, which changes nothing. Exchange, Purview and Teams are called with `Get-*` cmdlets only.
 
-**Graph (delegated).** The run requests 29 read scopes (`Get-TPGraphScopeList` in
+**Graph (delegated).** The run requests 30 read scopes (`Get-TPGraphScopeList` in
 `Lib/Connect-TPServices.ps1`, listed in `docs/agent/collection-and-evaluation.md#graph-scopes`).
 A delegated read is limited twice: by the scopes the tenant consented to, and by the signed-in
 account's directory role.
 
 - [ ] Consent once, as a Global Administrator or Privileged Role Administrator:
       `.\Grant-TPGraphConsent.ps1 -TenantDomain <tenant>.onmicrosoft.com`. Exit code 0 means every
-      scope is granted. Exit code 3 means some are still missing, and the script names them. Twelve
+      scope is granted. Exit code 3 means some are still missing, and the script names them. Thirteen
       scopes are newer than older consents and need this re-consent: `AccessReview.Read.All`
       (AAD-8.2), `IdentityRiskyServicePrincipal.Read.All` (AAD-11.3),
       `AttackSimulation.Read.All` (DEF-4.6), `RoleManagementAlert.Read.Directory` (AAD-8.1),
@@ -70,7 +70,8 @@ account's directory role.
       `DeviceManagementRBAC.Read.All` (INT-4.5), `OrgSettings-AppsAndServices.Read.All`
       (AAD-17.8), `OrgSettings-Forms.Read.All` (AAD-17.9), `CopilotPolicySettings.Read` (PPL-3.6),
       and `DeviceLocalCredential.ReadBasic.All` and `BitlockerKey.ReadBasic.All` (evidence on
-      AAD-16.7 and AAD-16.8). The signed-in account also needs a role that can read
+      AAD-16.7 and AAD-16.8), and `ReportSettings.Read.All` (the AI readiness review's app activity
+      condition; no control). The signed-in account also needs a role that can read
       the PIM alerts and the Defender XDR custom detection rules: Security Reader or Global Reader.
 - [ ] Optional, for the Microsoft Sentinel and Azure Monitor alert rules (AAD-10.3) and the
       Sentinel Microsoft 365 data connector (PVW-3.1): an Owner or User Access Administrator

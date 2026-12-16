@@ -330,10 +330,11 @@ $batchScopes = @(
     'BitlockerKey.ReadBasic.All',
     'OrgSettings-AppsAndServices.Read.All',
     'OrgSettings-Forms.Read.All',
-    'CopilotPolicySettings.Read'
+    'CopilotPolicySettings.Read',
+    'ReportSettings.Read.All'
 )
 try {
-    # Request the SAME 29 scopes as Connect-TPServices / CLAUDE.md. This one
+    # Request the SAME 30 scopes as Connect-TPServices / CLAUDE.md. This one
     # login must cover everything the per-client orchestrator needs, because the
     # orchestrator now REUSES this context instead of reconnecting (reconnecting
     # with a superset of scopes would trigger MSAL incremental-consent re-auth on

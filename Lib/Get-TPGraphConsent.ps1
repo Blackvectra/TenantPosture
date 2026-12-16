@@ -51,6 +51,28 @@ $script:TPAppOnlyConsentScopes = [ordered]@{
     'Policy.Read.DeviceConfiguration' = @('AAD-16.3', 'AAD-16.4', 'AAD-16.5', 'AAD-16.6', 'AAD-16.7')
 }
 
+# Scopes that need the same one-time consent but block no control: a view or
+# a view's section goes without them. Compared in both sign-in modes (each is
+# both a delegated and an application permission) and named in the console's
+# missing-permission notice; never in Get-TPConsentScopeMap, whose rows are
+# controls.
+$script:TPConsentViewScopes = [ordered]@{
+    'ReportSettings.Read.All' = @('AI readiness review: app activity condition (whether report names are hidden)')
+}
+
+function Get-TPConsentViewScopeMap {
+    <#
+    .SYNOPSIS
+        One row per consent-sensitive scope that blocks a view or a view's
+        section, not a control: Scope and View.
+    #>
+    [CmdletBinding()]
+    param()
+    foreach ($k in $script:TPConsentViewScopes.Keys) {
+        foreach ($v in @($script:TPConsentViewScopes[$k])) { [pscustomobject]@{ Scope = $k; View = $v } }
+    }
+}
+
 function Get-TPConsentScopeMap {
     <#
     .SYNOPSIS
@@ -79,7 +101,7 @@ function Set-TPGraphConsentState {
     # Only the consent-sensitive scopes are compared in app-only mode: the app
     # registration grants application permissions whose names differ from the
     # delegated list (RoleManagement.Read.Directory vs RoleManagement.Read.All).
-    $compare = if ($Mode -eq 'AppOnly') { @(Get-TPConsentScopeMap -Mode AppOnly | ForEach-Object Scope | Select-Object -Unique) } else { @(@($RequestedScopes) | Where-Object { $_ }) }
+    $compare = if ($Mode -eq 'AppOnly') { @(@(Get-TPConsentScopeMap -Mode AppOnly) + @(Get-TPConsentViewScopeMap) | ForEach-Object Scope | Select-Object -Unique) } else { @(@($RequestedScopes) | Where-Object { $_ }) }
     $missing = @()
     if ($granted.Count -gt 0) { $missing = @($compare | Where-Object { $granted -notcontains $_ }) }
     Set-TPRawData -Key 'Graph-Consent' -Data ([ordered]@{

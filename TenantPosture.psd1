@@ -60,6 +60,7 @@
         'Invoke-TPCollectAADDirectorySettings',
         'Invoke-TPCollectAADGroups',
         'Invoke-TPCollectAADMfaCoverage',
+        'Invoke-TPCollectAADReportSettings',
         'Test-TPControlAppPermTenantTakeover',
         'Test-TPControlAppPermDataAccess',
         'Get-TPAppPermissionRiskCatalog',
