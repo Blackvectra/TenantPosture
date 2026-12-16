@@ -278,6 +278,9 @@ function Get-TPMcpRunHeader {
         thirdPartyAwareness = [string](Get-TPObjectField -Item $Metadata -Key 'ThirdPartyAwareness' -Default '')
         baselineVersion     = [string](Get-TPObjectField -Item $Metadata -Key 'BaselineVersion' -Default '')
         targetTier          = [string](Get-TPObjectField -Item $Metadata -Key 'TargetTier' -Default '')
+        # Why a partial run was made: 'AiReadiness' for a run made for the AI
+        # readiness review (Metadata.ControlSelection.Purpose), '' otherwise.
+        purpose             = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $Metadata -Key 'ControlSelection' -Default $null) -Key 'Purpose' -Default '')
     }
 }
 
@@ -378,6 +381,7 @@ function Invoke-TPMcpListRuns {
                     Date         = $(if ($hdr.assessmentTime) { $hdr.assessmentTime } else { [string](Get-TPObjectField -Item $r -Key 'timestamp' -Default '') })
                     DateSource   = $(if ($hdr.assessmentTime) { 'Metadata.AssessmentTime' } else { 'file write time' })
                     ToolVersion  = $hdr.toolVersion
+                    Purpose      = $hdr.purpose
                     ControlCount = $ids.Count
                     FindingCount = @($run.Findings).Count
                     Baseline     = ($null -ne $run.BaselineCompliance)
@@ -390,7 +394,7 @@ function Invoke-TPMcpListRuns {
                 }
             } catch {
                 [Console]::Error.WriteLine("tenantposture-mcp: a results file was not read for the listing: $($_.Exception.Message)")
-                $summary = [ordered]@{ Skip = $false; Date = [string](Get-TPObjectField -Item $r -Key 'timestamp' -Default ''); DateSource = 'file write time'; ToolVersion = ''; ControlCount = $null; FindingCount = $null; Baseline = $false; MaturityScore = $null; MaturityLabel = ''; Unreadable = $true }
+                $summary = [ordered]@{ Skip = $false; Date = [string](Get-TPObjectField -Item $r -Key 'timestamp' -Default ''); DateSource = 'file write time'; ToolVersion = ''; Purpose = ''; ControlCount = $null; FindingCount = $null; Baseline = $false; MaturityScore = $null; MaturityLabel = ''; Unreadable = $true }
             }
             $Ctx.SummaryCache[$stamp] = $summary
         }
@@ -402,6 +406,7 @@ function Invoke-TPMcpListRuns {
             date             = $summary.Date
             dateSource       = $summary.DateSource
             toolVersion      = $summary.ToolVersion
+            purpose          = $summary.Purpose
             controlCount     = $summary.ControlCount
             findingCount     = $summary.FindingCount
             baselineRecorded = [bool]$summary.Baseline
@@ -433,7 +438,7 @@ function Invoke-TPMcpListRuns {
         hasMore    = $page.HasMore
         nextOffset = $page.NextOffset
         truncated  = $page.HasMore
-        note       = 'The tenant label is for display: pass folder and id, exactly as given, to the other tools. latestForTenant marks each tenant label''s newest run: by the recorded assessment time, and by file date only when no run of that tenant records one.'
+        note       = 'The tenant label is for display: pass folder and id, exactly as given, to the other tools. purpose AiReadiness marks a run made only for the AI readiness review, which is not a posture assessment. latestForTenant marks each tenant label''s newest run: by the recorded assessment time, and by file date only when no run of that tenant records one.'
     }
 }
 

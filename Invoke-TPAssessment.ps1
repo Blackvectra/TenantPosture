@@ -587,6 +587,26 @@ param(
     # in under a minute on most tenants instead of ~10 min for the full sweep.
     [switch] $Quick,
 
+    # ── AI readiness review ──────────────────────────────────────────────────
+    # A full run that is not -JsonOnly writes the AI readiness review beside the
+    # report. This names the client's readiness rules file (.psd1, see
+    # New-TPAiReadinessReview.ps1 -ValidateRulesOnly); it is checked before
+    # anything signs in and an invalid file stops the run with exit 4. Without
+    # it the review uses the default conditions.
+    [ValidateScript({
+        if ([string]::IsNullOrEmpty($_)) { return $true }
+        if ($_ -match '\.\.[\\/]') { throw "Path traversal not allowed in AiReadinessRules." }
+        if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { throw "AiReadinessRules file not found: $_" }
+        return $true
+    })]
+    [string] $AiReadinessRules,
+
+    # Set by Invoke-TPAiReadinessAssessment.ps1: assess only the controls the AI
+    # readiness review needs (Exchange Online is not connected) and end with
+    # exit 4 when the review cannot be written. Run that script rather than
+    # passing this switch.
+    [switch] $AiReadinessRun,
+
     # ── Automation-friendly threshold exit codes ────────────────────────────
     # Non-zero exit on failure threshold. Default 0 = disabled (preserves the
     # existing exit-code spec). When any of these fires, the run still produces
@@ -776,6 +796,13 @@ foreach ($c in @(Get-TPRunConflict -Bound $conflictBound)) { $runConflicts.Add($
 if ($ManagedIdentity -and -not ($OrganizationDomain -match '^[a-zA-Z0-9][a-zA-Z0-9-]*\.onmicrosoft\.com$')) {
     $runConflicts.Add('-ManagedIdentity: -OrganizationDomain <tenant>.onmicrosoft.com is required: Exchange Online needs the routing domain to sign a managed identity in.')
 }
+# An AI readiness run selects its own controls and needs the full catalog.
+if ($AiReadinessRun) {
+    foreach ($p in 'ControlId', 'ExcludeControlId', 'Quick', 'Framework') {
+        if ($PSBoundParameters.ContainsKey($p)) { $runConflicts.Add("-AiReadinessRun: -$p is not accepted in an AI readiness run; it selects the controls the review needs.") }
+    }
+    if ($JsonOnly) { $runConflicts.Add('-AiReadinessRun: -JsonOnly is not accepted; the run exists to write the AI readiness review.') }
+}
 if ($runConflicts.Count -gt 0) {
     foreach ($c in $runConflicts) { Write-Host "  [!] $c" -ForegroundColor Red }
     Write-Host "      Nothing was run." -ForegroundColor Red
@@ -787,9 +814,13 @@ if ($runConflicts.Count -gt 0) {
 # that matches nothing or an empty selection stops the run with exit 4 and
 # nothing collected (combinations that would hide results are refused above).
 $controlSelection = $null
-if ($ControlId -or $ExcludeControlId) {
+if ($ControlId -or $ExcludeControlId -or $AiReadinessRun) {
     try {
-        $controlSelection = Resolve-TPControlSelection -Include $ControlId -Exclude $ExcludeControlId -IncludeSharePointShell:$IncludeSharePointShell
+        $controlSelection = if ($AiReadinessRun) {
+            Resolve-TPControlSelection -Purpose AiReadiness -IncludeSharePointShell:$IncludeSharePointShell
+        } else {
+            Resolve-TPControlSelection -Include $ControlId -Exclude $ExcludeControlId -IncludeSharePointShell:$IncludeSharePointShell
+        }
     } catch {
         Write-Host "  [!] Control selection could not be resolved: $($_.Exception.Message) Nothing was run." -ForegroundColor Red
         exit 4
@@ -802,7 +833,12 @@ if ($ControlId -or $ExcludeControlId) {
     $selIds = @($controlSelection.SelectedControlIds)
     $selList = if ($selIds.Count -le 20) { $selIds -join ', ' } else { "$((@($controlSelection.Workloads.Keys | ForEach-Object { "$_ $($controlSelection.Workloads[$_])" })) -join ', ')" }
     Write-Host ""
-    Write-Host "[-] Partial run: $($controlSelection.SelectedCount) of $($controlSelection.TotalControls) controls selected: $selList" -ForegroundColor Yellow
+    if ($AiReadinessRun) {
+        Write-Host "[-] AI readiness run: the $($controlSelection.SelectedCount) controls the AI readiness review needs. It is not a posture assessment." -ForegroundColor Yellow
+        Write-Host "      Exchange Online is not connected in this run." -ForegroundColor DarkGray
+    } else {
+        Write-Host "[-] Partial run: $($controlSelection.SelectedCount) of $($controlSelection.TotalControls) controls selected: $selList" -ForegroundColor Yellow
+    }
     $selSvc = @($controlSelection.Services.Keys | Where-Object { $controlSelection.Services[$_] })
     Write-Host "      Evaluators: $(@($controlSelection.EvaluatorFunctions).Count); collectors: $(@($controlSelection.Collectors).Count); services: $($selSvc -join ', ')" -ForegroundColor DarkGray
     if ($controlSelection.Fallback) {
@@ -810,6 +846,28 @@ if ($ControlId -or $ExcludeControlId) {
         Write-Host "      The data a selected evaluator reads could not be determined from the code, so every collector runs (never under-collect)." -ForegroundColor Yellow
     }
     Write-Host "      The other $($controlSelection.TotalControls - $controlSelection.SelectedCount) control(s) are not assessed in this run; the reports say so." -ForegroundColor DarkGray
+}
+
+# ── AI readiness rules (-AiReadinessRules): read and checked here, before
+# anything signs in, so an invalid file costs no collection. Without the file
+# the review uses the default conditions.
+$aiReadinessRulesObject = $null
+try {
+    $aiReadinessRulesObject = if ($AiReadinessRules) { Get-TPAiReadinessRules -Path $AiReadinessRules } else { Get-TPAiReadinessRules }
+} catch {
+    Write-Host "  [!] The AI readiness rules could not be read: $($_.Exception.Message) Nothing was run." -ForegroundColor Red
+    exit 4
+}
+if ($aiReadinessRulesObject.Available -and -not $aiReadinessRulesObject.Valid) {
+    Write-Host "  [!] The AI readiness rules file was refused ($(@($aiReadinessRulesObject.Errors).Count) errors):" -ForegroundColor Red
+    foreach ($e in @($aiReadinessRulesObject.Errors)) { Write-Host "      $e" -ForegroundColor Red }
+    Write-Host "      Nothing was run." -ForegroundColor Red
+    exit 4
+}
+# The rollout groups the rules name: the MFA coverage read counts their members.
+$aiRolloutGroupIds = @()
+if ($aiReadinessRulesObject.Valid -and $aiReadinessRulesObject.Blocks.Contains('RolloutGroups')) {
+    $aiRolloutGroupIds = @($aiReadinessRulesObject.Blocks['RolloutGroups'].Content | ForEach-Object { $_['EntraGroupId'] } | Where-Object { $_ })
 }
 
 # ── Proof of fix (-ProofAgainst): the earlier results file is read and checked
@@ -1607,6 +1665,8 @@ function Invoke-TPEvaluatePhase {
 function Invoke-TPPublishPhase {
     # Writes the results JSON and every report the run asked for, from the findings,
     # the metadata and the views. Returns nothing; each file is named as it is written.
+    # AiReadinessOutcome, when given, is filled with Written (bool), Path and Note
+    # for the AI readiness review, so the caller can set an AI readiness run's exit.
     [CmdletBinding()]
     param(
         [AllowNull()] $Connection,
@@ -1625,6 +1685,8 @@ function Invoke-TPPublishPhase {
         [AllowNull()] $AccountLifecycleView,
         [AllowNull()] $GroupHygieneView,
         [AllowNull()] $ScapView,
+        [AllowNull()] $AiReadinessRules,
+        [AllowNull()] [System.Collections.IDictionary] $AiReadinessOutcome,
         [string] $OutputPath,
         [string] $TenantDomain,
         [string] $ClientName,
@@ -1736,6 +1798,29 @@ function Invoke-TPPublishPhase {
                 Write-Host "  [!] Proof of fix not written: $($proof.Note)" -ForegroundColor Yellow
             }
         } catch { Write-Warning "Proof of fix publish failed: $($_.Exception.Message)" }
+    }
+
+    # AI readiness review: built from the results file just written, which it
+    # only reads (a view: no finding, no score). A Quick run or a partial run
+    # that does not cover the review writes nothing and says why in one line.
+    if (-not $JsonOnly) {
+        $aiNote = $null
+        try {
+            $aiModel = Get-TPAiReadinessReview -ResultsPath $jsonPath -ClientName $ClientName -Hipaa:$HIPAA -Rules $AiReadinessRules
+            if ($aiModel.Available) {
+                $aiFiles = Publish-TPAiReadinessReview -Model $aiModel -OutputPath (Join-Path $OutputPath "$baseName-ai-readiness-review.html") -Pdf:$Pdf
+                Write-TPReportFile 'AI readiness review' $aiFiles.Html
+                if ($Pdf) {
+                    if ($aiFiles.Pdf) { Write-TPReportFile 'AI readiness review (pdf)' $aiFiles.Pdf }
+                    else { Write-Host "      $($aiFiles.PdfNote)" -ForegroundColor Yellow }
+                }
+                if ($null -ne $AiReadinessOutcome) { $AiReadinessOutcome['Written'] = $true; $AiReadinessOutcome['Path'] = $aiFiles.Html }
+            } else { $aiNote = $aiModel.Note }
+        } catch { $aiNote = "it could not be built: $($_.Exception.Message)" }
+        if ($aiNote) {
+            Write-Host "  [i] AI readiness review not written: $aiNote" -ForegroundColor Yellow
+            if ($null -ne $AiReadinessOutcome) { $AiReadinessOutcome['Note'] = $aiNote }
+        }
     }
 
     if (-not $JsonOnly) {
@@ -2593,7 +2678,7 @@ if (-not $skipCollection) {
         -ManagedIdentity:$ManagedIdentity -GroupHygiene:$GroupHygiene -AllFiles:$AllFiles -SignInEvidenceBudgetMinutes $SignInEvidenceBudgetMinutes `
         -DnsDomains $DnsDomains -DeviceResults $DeviceResults -SkipCAWhatIf:$SkipCAWhatIf -SkipPurview:$SkipPurview -SkipTeams:$SkipTeams `
         -SkipSharePoint:$SkipSharePoint -SkipIntune:$SkipIntune -SkipPowerPlatform:$SkipPowerPlatform -SkipAzure:$SkipAzure -SkipDNS:$SkipDNS -SkipSignInEvidence:$SkipSignInEvidence `
-        -CloudUnreadKeys $connectPhase.CloudUnreadKeys -MfaCoverage:$false -MfaCoverageGroupIds @()
+        -CloudUnreadKeys $connectPhase.CloudUnreadKeys -MfaCoverage:(-not $Quick) -MfaCoverageGroupIds $aiRolloutGroupIds
 
     Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'collect'; exceptions = @(Get-TPExceptions).Count; graph = (Get-TPRunGraphCounts) })
     Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'evaluate' })
@@ -2820,10 +2905,12 @@ if ($ScapResults -and (Get-Command Get-TPScapView -ErrorAction SilentlyContinue)
 
 # ── Publish reports ──────────────────────────────────────────────────────────
 Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'publish' })
+$aiReadinessOutcome = [ordered]@{ Written = $false; Path = $null; Note = $null }
 Invoke-TPPublishPhase -Connection $conn -Findings $findings -ReportMetadata $reportMetadata -BaseName $baseName -ClientLookup $clientLookup `
     -ProofBefore $proofBefore -BaselinePlan $baselinePlan -BaselineCompliance $baselineCompliance -BaselineRegressions $baselineRegressions `
     -BaselinePlanComparison $baselinePlanComparison -ChangeImpactView $changeImpactView -CAChecklistView $caChecklistView `
     -IntuneChecklistView $intuneChecklistView -AccountLifecycleView $accountLifecycleView -GroupHygieneView $groupHygieneView -ScapView $scapView `
+    -AiReadinessRules $aiReadinessRulesObject -AiReadinessOutcome $aiReadinessOutcome `
     -OutputPath $OutputPath -TenantDomain $TenantDomain -ClientName $ClientName -Framework $Framework -BaselineResults $BaselineResults `
     -ScubaResultsPath $ScubaResultsPath -SSPAnswers $SSPAnswers -SSPQuestionnaireFamily $SSPQuestionnaireFamily `
     -ManualReviewWorkload $ManualReviewWorkload -MonthlyDeltaPath $MonthlyDeltaPath -MonthlyPriorPath $MonthlyPriorPath -JsonOnly:$JsonOnly -Pdf:$Pdf `
@@ -2833,6 +2920,13 @@ Invoke-TPPublishPhase -Connection $conn -Findings $findings -ReportMetadata $rep
     -AccountLifecycle:$AccountLifecycle -GroupHygiene:$GroupHygiene -OnboardingReport:$OnboardingReport -ProspectSnapshot:$ProspectSnapshot `
     -MonthlyReport:$MonthlyReport
 Write-TPRunEvent -Name 'phase.end' -Data ([ordered]@{ phase = 'publish' })
+# An AI readiness run exists to write the review: collection may have succeeded,
+# but a review that could not be written ends the run with exit 4. The results
+# file is kept either way.
+if ($AiReadinessRun -and -not $aiReadinessOutcome['Written'] -and -not $script:TPFatalExitCode) {
+    Write-Host "  [!] AI readiness run: the review was not written; the results file is kept." -ForegroundColor Red
+    $script:TPFatalExitCode = 4
+}
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 # Error state is surfaced explicitly so an operator sees collector-failure

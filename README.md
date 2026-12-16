@@ -42,6 +42,7 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 |---|---|
 | `Invoke-TPAssessment.ps1` | Single-tenant interactive assessment |
 | `Invoke-TPBatchAssessment.ps1` | All clients in `Config/clients.json` via GDAP, one login |
+| `Invoke-TPAiReadinessAssessment.ps1` | **AI readiness run.** Signs in and assesses only the controls the AI readiness review needs, then writes the review beside the report. It is not a posture assessment. Never connects Exchange Online; connects the SharePoint Online shell only with `-IncludeSharePointShell`. Forwards the sign-in parameters, `-Profile`, `-AiReadinessRules`, `-Environment`, `-IncludeSharePointShell` and the `-Skip*` switches to `Invoke-TPAssessment.ps1 -AiReadinessRun`; refuses `-ControlId`, `-ExcludeControlId`, `-Quick` and `-Framework` with exit 4. Exit 4 when the review was not written; the results file is always kept. See [AI readiness review](#ai-readiness-review-client-facing) |
 | `Sync-TPClientRegistry.ps1` | **Setup helper, not an assessment.** Reads the operator's active GDAP relationships and adds any customer missing from `Config/clients.json`, switched off for review, with its tenant ID and domains read from the customer tenant. Never edits or removes an entry; reports entries with no active relationship and access ending soon. `-WhatIf` previews; writes only the local file. |
 | `Invoke-TPSignInTriage.ps1` (+ batch variant) | Admin-scope sign-in IoC triage — ranks likely-compromised users |
 | `Invoke-TPEmailAssessment.ps1` | Per-user mailbox incident-response deep-dive (Email-IR mode) |
@@ -217,6 +218,8 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-OnboardingReport` | The new-client onboarding report (`<base>-onboarding.html` / `.md`): executive one-pager, what is working, what needs attention, a 30/60/90-day plan from the operational-impact effort classes and the license gate, the license decisions, and the coming Microsoft changes when `Config/microsoft-changes.json` exists. Covers the whole tenant: refused with `-ControlId` (exit 4 before sign-in); implied by `-AllFiles`, which skips it with a note on a partial or quick run. |
 | `-ProspectSnapshot` | The prospect snapshot (`<base>-prospect-snapshot.html` / `.md`): one printable page for a prospective client. The tenant and run date; how complete the evidence is (controls scored and not assessed, from the Assessment Scope buckets, and the maturity label, provisional when the evidence is incomplete); the top five open findings (worst state per control, Gap then Partial by severity) with their business risk and current value; one line per kind of control the run did not assess; and the contact and offer from the profile (`ProspectOffer`). Names no account: a current value is shown only when it holds no address and none of the run's account names. A view: no finding, no score. Refused with `-ControlId` (exit 4 before sign-in); implied by `-AllFiles`, which skips it with a note on a partial or quick run; works with `-FromResults`. From a saved file: `New-TPProspectSnapshot.ps1`. |
 | `-ProofAgainst` | Proof of fix: after this run, compare it with an earlier results file of the same tenant and write `<tenant>-proof-<time>.html` / `.md` (each control this run covered: state before and after, Resolved / Improved / Not resolved / Regressed / Not verifiable / No earlier verdict / Already met). The file is checked before anything signs in; another tenant's file or an older "after" run is refused. Pair it with a `-ControlId` re-check after fixing. |
+| `-AiReadinessRules` | The client's AI readiness rules file (`.psd1`) for the AI readiness review written with the run. Read before anything connects: a file that cannot be read or is refused stops the run with exit 4. Without it the review uses the default conditions. |
+| `-AiReadinessRun` | Assess only the controls the AI readiness review needs (Exchange Online is not connected) and write the review. Refused with `-ControlId`, `-ExcludeControlId`, `-Quick`, `-Framework` and `-JsonOnly` (exit 4); exit 4 when the review was not written. `.\Invoke-TPAiReadinessAssessment.ps1` runs it. |
 | `-DistributionListsOnly` | **Deprecated:** forwards to `.\Invoke-TPDistributionListAssessment.ps1`. The distribution-list scan: signs in to Exchange Online only and writes `<tenant>-<time>-distribution-lists.txt` and `.csv` (members, settings, who can reach each list, the recommendation). Read-only; every other area is not assessed. See [Distribution-list scan](#distribution-list-scan--invoke-tpdistributionlistassessmentps1). Not part of `-AllFiles`. |
 | `-MaxMembersPerList`, `-MaxLists` | Passed on with `-DistributionListsOnly`. Bounds for the distribution-list scan: members read per list (default 500) and lists read per run (default 5000). A larger list or tenant is reported as truncated, never as complete. |
 | `-MonthlyReport`, `-MonthlyDeltaPath`, `-MonthlyPriorPath` | Monthly MSP report. Work state comes from the delta `.psd1`, the trend from last month's JSON. |
@@ -257,6 +260,8 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 # The monthly run in one command: every client, drift, then the fleet dashboard (output\fleet\)
 .\Invoke-TPBatchAssessment.ps1 -DriftReport -FleetDashboard
 ```
+
+Each client's run also writes its AI readiness review. When `Config/ai-readiness/<client slug>.psd1` exists the batch passes it as `-AiReadinessRules` (no `clients.json` field), and the summary's "AI Readiness Reviews" section links each review that was written.
 
 A client record may set `Profile` (a name in `Config/profiles/`), `ThirdPartyEDR` and `ThirdPartyAwareness`, so clients of
 different practices share one batch; without a `Profile` the run uses `TP_PROFILE`, else `Config/branding.psd1`. A profile
@@ -456,6 +461,7 @@ configuration, the limits of the redaction and the prompt-injection caution.
 ```
 Invoke-TPAssessment.ps1          ← Entry point (validated params, try/finally)
 Invoke-TPBatchAssessment.ps1     ← GDAP batch runner (one auth, all tenants)
+Invoke-TPAiReadinessAssessment.ps1 ← AI readiness run: only the review's controls, then the review (no Exchange Online)
 Start-TPViewer.ps1               ← Local report viewer over saved runs (loopback only; starts no scan)
 Register-TPTenant.ps1            ← One-time tenant onboarding: creates the read-only app (write scopes, -WhatIf)
 Invoke-TPDistributionListAssessment.ps1 ← Distribution-list scan: Exchange Online only, read-only
@@ -546,7 +552,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          205 Pester suites — the FULL suite gates every PR
+Testing/                          206 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -787,6 +793,14 @@ Thirteen sections, always in this order: **1. Summary** (what the review is and 
 
 **Accounts.** The review names an account only in Appendix A, by user principal name and display name. `-User` is no longer taken: `New-TPAiUseReview.ps1`, which forwards to this script for one release, refuses it with exit 4 and names Appendix A.
 
+**With the assessment.** Every full run that is not `-JsonOnly` also writes `<base>-ai-readiness-review.html` beside the report, from the results file it just wrote; `-AiReadinessRules` names the client's rules file (refused with exit 4 before anything connects when it cannot be read or is invalid; without it the default conditions apply). A quick run or a partial run that does not cover the review writes none and prints one line saying why. To run only what the review needs, use the AI readiness run:
+
+```powershell
+.\Invoke-TPAiReadinessAssessment.ps1 -TenantDomain contoso.com -ClientName 'Contoso Ltd' -AiReadinessRules .\Config\ai-readiness\contoso.psd1
+```
+
+It selects the review's controls (`Resolve-TPControlSelection -Purpose AiReadiness`), records `ControlSelection.Purpose = 'AiReadiness'` in the results file, never connects Exchange Online (so the Defender for Office 365 review controls are not assessed in it) and connects the SharePoint Online shell only with `-IncludeSharePointShell`. The report banner says "This run assessed only the N controls the AI readiness review needs. It is not a posture assessment."; the fleet dashboard, the viewer and the MCP server call it an AI readiness run, and drift, proof of fix and the maturity label treat it as the partial run it is. It exits 4 when the review was not written and keeps the results file either way.
+
 **Which results files it takes.** A full run, a full run with `-Skip` flags (each skipped read is named with its flag) and a partial (`-ControlId`) run that selected every review control and read every review key. A quick (`-Quick`) run, any other partial run (the console names the controls and reads it missed), an incident-response output and an oversized or non-results file are refused (exit 4) and nothing is written.
 
 Page one says what it is not before any number: not an AI risk assessment, not a compliance determination, not a statement that AI use is safe, approved or governed, and not a measure of use. It is not a score. The model and the page carry no finding detail, object id, agent or environment name, error text or tenant identifier; the facts are read through an allowlist and only from the raw-data keys the review definition lists. Vendor statements carry the date they were read from Microsoft Learn, kept apart from the assessment date and the catalog version. The PDF is optional and uses the same headless printer as the HIPAA report; when it cannot be printed the HTML is still written and the console says "HTML generated; PDF unavailable".
@@ -968,7 +982,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **205 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **206 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1031,7 +1045,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (205 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (206 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1067,4 +1081,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 592 exported functions · full Pester suite (205 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 592 exported functions · full Pester suite (206 suites) gating CI*

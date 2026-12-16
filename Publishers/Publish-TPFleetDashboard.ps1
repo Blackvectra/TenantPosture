@@ -109,7 +109,7 @@ function Publish-TPFleetDashboard {
     $recheckText = {
         param($rc)
         if ($null -eq $rc) { return '' }
-        $what = if ($rc.Kind -eq 'Partial') { "Partial re-check $($rc.RunDate): $($rc.Selected) of $($rc.TotalControls) controls$(if (@($rc.Patterns).Count) { ' (' + (@($rc.Patterns) -join ', ') + ')' })" } else { "Quick scan $($rc.RunDate): $($rc.Selected) controls" }
+        $what = if ($rc.Purpose -eq 'AiReadiness') { "AI readiness run $($rc.RunDate): $($rc.Selected) controls the AI readiness review needs" } elseif ($rc.Kind -eq 'Partial') { "Partial re-check $($rc.RunDate): $($rc.Selected) of $($rc.TotalControls) controls$(if (@($rc.Patterns).Count) { ' (' + (@($rc.Patterns) -join ', ') + ')' })" } else { "Quick scan $($rc.RunDate): $($rc.Selected) controls" }
         return "$what. $($rc.Satisfied) satisfied, $($rc.Open) open, $($rc.NoVerdict) without a verdict. Not scored; the full-run score stands."
     }
     $evidenceText = {
@@ -162,7 +162,7 @@ function Publish-TPFleetDashboard {
             $null = $cards.Append('<dt>Tool version</dt><dd>' + (Esc $(if ($lf.ToolVersion) { $lf.ToolVersion } else { 'Not recorded' })) + '</dd>')
             $null = $cards.Append('</dl>')
         }
-        if ($c.Recheck) { $null = $cards.Append('<p class="tp-small">' + (New-TPThemePill -Status Info -Text $(if ($c.Recheck.Kind -eq 'Partial') { 'Partial re-check' } else { 'Quick scan' })) + ' ' + (Esc (& $recheckText $c.Recheck)) + '</p>') }
+        if ($c.Recheck) { $null = $cards.Append('<p class="tp-small">' + (New-TPThemePill -Status Info -Text $(if ($c.Recheck.Purpose -eq 'AiReadiness') { 'AI readiness run' } elseif ($c.Recheck.Kind -eq 'Partial') { 'Partial re-check' } else { 'Quick scan' })) + ' ' + (Esc (& $recheckText $c.Recheck)) + '</p>') }
         if (@($c.Notes).Count) {
             $null = $cards.Append('<ul class="tp-list tp-small tp-muted">')
             foreach ($n in @($c.Notes)) { $null = $cards.Append('<li>' + (Esc $n) + '</li>') }

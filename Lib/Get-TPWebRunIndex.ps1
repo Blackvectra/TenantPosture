@@ -136,7 +136,7 @@ function Read-TPWebRunMetadata {
 
     Set-StrictMode -Version Latest
 
-    $empty    = [pscustomobject]@{ TenantDomain = ''; TenantId = ''; LogoOrigin = '' }
+    $empty    = [pscustomobject]@{ TenantDomain = ''; TenantId = ''; LogoOrigin = ''; Purpose = '' }
     $maxBytes = 128MB
     try {
         if ((Get-Item -LiteralPath $Path -ErrorAction Stop).Length -gt $maxBytes) { return $empty }
@@ -164,7 +164,12 @@ function Read-TPWebRunMetadata {
         # policy must allow when this run's report is served.
         $brand = Get-TPObjectField -Item $meta -Key 'Brand' -Default $null
         $logoOrigin = ConvertTo-TPWebImageOrigin -Url ([string](Get-TPObjectField -Item $brand -Key 'LogoUrl' -Default ''))
-        return [pscustomobject]@{ TenantDomain = $domain; TenantId = $tenantId; LogoOrigin = $logoOrigin }
+        # Why the run was made: 'AiReadiness' for a run made for the AI readiness
+        # review (Metadata.ControlSelection.Purpose), '' for any other run. Only
+        # the one known value is passed on.
+        $purpose = [string](Get-TPObjectField -Item (Get-TPObjectField -Item $meta -Key 'ControlSelection' -Default $null) -Key 'Purpose' -Default '')
+        if ($purpose -cne 'AiReadiness') { $purpose = '' }
+        return [pscustomobject]@{ TenantDomain = $domain; TenantId = $tenantId; LogoOrigin = $logoOrigin; Purpose = $purpose }
     } catch {
         Write-Verbose "Metadata not read from $Path : $($_.Exception.Message)"
         return $empty
@@ -273,6 +278,7 @@ function Resolve-TPWebRunLabel {
 #   sizeKb    results file size
 #   hasReport the single-page report exists and the report route would serve it
 #   hasSite   the multi-page report site exists and its pages would be served
+#   purpose   'AiReadiness' for a run made for the AI readiness review, else ''
 function Get-TPWebRunList {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -314,8 +320,9 @@ function Get-TPWebRunList {
     foreach ($e in @($entries | Sort-Object { $_.File.LastWriteTime } -Descending)) {
         $file  = $e.File
         $base  = $file.BaseName -replace '-results\z', ''
+        $meta  = Get-TPWebRunMetadata -File $file -Cache $MetadataCache
         $label = if ($e.Layout -eq 'flat') {
-            Resolve-TPWebRunLabel -File $file -Metadata (Get-TPWebRunMetadata -File $file -Cache $MetadataCache) -ClientMap $clientMap
+            Resolve-TPWebRunLabel -File $file -Metadata $meta -ClientMap $clientMap
         } else { $e.Label }
 
         $report = Resolve-TPWebRunPath -OutputRoot $OutputRoot -Folder $e.Folder -Id $base -Kind Report
@@ -330,6 +337,7 @@ function Get-TPWebRunList {
             sizeKb    = [int]($file.Length / 1KB)
             hasReport = ($report.Status -eq 'Ok')
             hasSite   = ($site.Status -eq 'Ok')
+            purpose   = [string](Get-TPObjectField -Item $meta -Key 'Purpose' -Default '')
         })
     }
     return $rows.ToArray()

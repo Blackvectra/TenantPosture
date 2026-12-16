@@ -71,6 +71,14 @@
         origin.textContent = ' · command line';
         tenant.appendChild(origin);
       }
+      // A run made only for the AI readiness review is not a posture
+      // assessment; textContent from a fixed string, never from the row.
+      if (r.purpose === 'AiReadiness') {
+        const purpose = document.createElement('span');
+        purpose.className = 'run-origin';
+        purpose.textContent = ' · AI readiness run';
+        tenant.appendChild(purpose);
+      }
       row.appendChild(tenant);
 
       const time = document.createElement('div');

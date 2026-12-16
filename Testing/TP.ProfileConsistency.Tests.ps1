@@ -69,12 +69,12 @@ Describe 'Profile consistency' {
                 Where-Object { $_.FullName -notmatch '[\\/](Testing|\.git|output)[\\/]' } |
                 Select-String -Pattern '\[a-z0-9\]\[a-z0-9-\]\{0,31\}' -SimpleMatch:$false)
             @($hits | ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique) |
-                Should -Be @('Invoke-TPAssessment.ps1', 'Invoke-TPDistributionListAssessment.ps1', 'New-TPProfile.ps1', 'Register-TPTenant.ps1', 'Resolve-TPProfilePath.ps1', 'Start-TPViewer.ps1') -Because 'the parameter ValidatePattern attributes (each entry script''s -Profile, New-TPProfile -Name) cannot call a function; everything else asks the resolver'
+                Should -Be @('Invoke-TPAiReadinessAssessment.ps1', 'Invoke-TPAssessment.ps1', 'Invoke-TPDistributionListAssessment.ps1', 'New-TPProfile.ps1', 'Register-TPTenant.ps1', 'Resolve-TPProfilePath.ps1', 'Start-TPViewer.ps1') -Because 'the parameter ValidatePattern attributes (each entry script''s -Profile, New-TPProfile -Name) cannot call a function; everything else asks the resolver'
         }
 
         It 'every entry script that takes -Profile validates it with the same attribute' {
             $attr = '[ValidatePattern(''\A(?:|[a-z0-9][a-z0-9-]{0,31})\z'', Options = ''None'')]'
-            foreach ($f in 'Invoke-TPAssessment.ps1', 'Start-TPViewer.ps1', 'Register-TPTenant.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
+            foreach ($f in 'Invoke-TPAssessment.ps1', 'Invoke-TPAiReadinessAssessment.ps1', 'Start-TPViewer.ps1', 'Register-TPTenant.ps1', 'Invoke-TPDistributionListAssessment.ps1') {
                 Get-Content -LiteralPath (Join-Path $script:Root $f) -Raw | Should -Match ([regex]::Escape($attr)) -Because $f
             }
         }

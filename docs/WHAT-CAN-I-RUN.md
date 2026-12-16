@@ -13,6 +13,7 @@ coming back to this after six months, start here.
 |---|---|
 | Assess one client's tenant | `Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com` |
 | Assess every client | `Invoke-TPBatchAssessment.ps1` |
+| AI readiness review only (not a posture assessment) | `Invoke-TPAiReadinessAssessment.ps1 -UserPrincipalName admin@client.com` |
 | Include their laptops | Add `-DeviceResults .\collected\client\` |
 | Hand a client a NIST document | Add `-NISTMatrix` |
 | Get closer to NIST, in order | Add `-ImprovementPlan` |
@@ -126,6 +127,22 @@ record sets nothing; a profile's own declaration still applies). Each assessment
 Per-client reports plus `output\batch-summary-<timestamp>.md`.
 
 **Always `-WhatIf` first after editing clients.json.**
+
+A client with `Config\ai-readiness\<slug>.psd1` gets it as `-AiReadinessRules`, and the summary links each AI
+readiness review that was written.
+
+### `Invoke-TPAiReadinessAssessment.ps1` — the AI readiness review only
+
+```powershell
+.\Invoke-TPAiReadinessAssessment.ps1 -UserPrincipalName admin@client.com
+.\Invoke-TPAiReadinessAssessment.ps1 -UserPrincipalName admin@client.com -AiReadinessRules .\Config\ai-readiness\client.psd1 -IncludeSharePointShell
+```
+
+Assesses only the controls the AI readiness review needs and writes `<base>-ai-readiness-review.html`. It never
+connects to Exchange Online and connects the SharePoint shell only with `-IncludeSharePointShell`. The report says
+it is not a posture assessment, and the fleet dashboard, viewer and MCP server list the run as an AI readiness run.
+`-ControlId`, `-ExcludeControlId`, `-Quick` and `-Framework` are refused (exit 4); so is an invalid rules file, before
+any sign-in. Exit 4 also when the review was not written. A full `Invoke-TPAssessment.ps1` run writes the same review.
 
 ---
 

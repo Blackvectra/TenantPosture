@@ -272,6 +272,16 @@ function Resolve-TPControlSelection {
         -Exclude narrows).
     .PARAMETER Controls
         The control catalog. Defaults to Get-TPControlDefinitions.
+    .PARAMETER RawDataKey
+        Raw-data keys to collect beside those the selected controls need, each
+        a key a collector in Get-TPCollectorCatalog sets.
+    .PARAMETER Purpose
+        'AiReadiness': the AI readiness run (Invoke-TPAiReadinessAssessment.ps1).
+        The controls are the review definition's Controls, the keys its
+        RawDataKeys and ViewOnlyRawDataKeys, and Exchange Online is not
+        connected: its collectors and keys are dropped, so the Defender
+        controls in the definition are not assessed in that run. Refused
+        together with -Include or -Exclude.
     #>
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -284,9 +294,24 @@ function Resolve-TPControlSelection {
         [switch] $SkipKeyDerivation,
         # The source read index (Get-TPRawDataReadIndex); tests pass one built
         # from a fixture folder. Defaults to the module's own source.
-        [AllowNull()] [hashtable] $ReadIndex
+        [AllowNull()] [hashtable] $ReadIndex,
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $RawDataKey = @(),
+        [ValidateSet('', 'AiReadiness')] [string] $Purpose = ''
     )
     Set-StrictMode -Version Latest
+
+    $purposeErrors = @()
+    $extraKeys = @($RawDataKey | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { ([string]$_).Trim() })
+    if ($Purpose -ceq 'AiReadiness') {
+        if (@($Include | Where-Object { $_ }).Count -gt 0 -or @($Exclude | Where-Object { $_ }).Count -gt 0) {
+            $purposeErrors += 'The AI readiness run selects its own controls; -ControlId and -ExcludeControlId are not accepted with it.'
+        }
+        # The one definition of what the review reads (Config/ai-readiness-review.json).
+        $aiDef = (Get-TPAiUseReviewCatalog).Definition
+        $Include = @($aiDef.Controls)
+        $Exclude = @()
+        $extraKeys = @($extraKeys + @($aiDef.RawDataKeys) + @($aiDef.ViewOnlyRawDataKeys) | Select-Object -Unique)
+    }
 
     $inc = @($Include | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { ([string]$_).Trim() })
     $exc = @($Exclude | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { ([string]$_).Trim() })
@@ -308,8 +333,16 @@ function Resolve-TPControlSelection {
         Services           = [ordered]@{ Graph = $true; Exchange = $false; Purview = $false; Teams = $false; SharePointShell = $false; PowerPlatform = $false; DNS = $false }
         Undetermined       = @()
         Fallback           = $false
+        Purpose            = $Purpose
+        ExtraRawDataKeys   = @($extraKeys)
     }
     $errors = [System.Collections.Generic.List[string]]::new()
+    foreach ($pe in $purposeErrors) { $errors.Add($pe) }
+    $catalogKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($cc0 in @(Get-TPCollectorCatalog)) { foreach ($k0 in $cc0.Keys) { $null = $catalogKeys.Add($k0) } }
+    foreach ($k0 in $extraKeys) {
+        if (-not $catalogKeys.Contains($k0)) { $errors.Add("'$k0' is not a raw-data key any collector sets.") }
+    }
     $rule = Get-TPControlIdPatternRule
     foreach ($p in @($inc + $exc)) {
         if ($p -cnotmatch $rule) { $errors.Add("'$p' is not a control pattern (letters, digits, '.', '-', '*' and '?' only, 1 to 40 characters).") }
@@ -358,6 +391,7 @@ function Resolve-TPControlSelection {
     $need = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $undetermined = [System.Collections.Generic.List[object]]::new()
     $null = $need.Add('AAD-Inventory')
+    foreach ($k in $extraKeys) { $null = $need.Add($k) }
     foreach ($c in $selected) {
         foreach ($k in @(Split-TPCollectorDependency ([string](Get-TPObjectField -Item $c -Key 'CollectorDependency' -Default '')))) { $null = $need.Add($k) }
     }
@@ -408,6 +442,11 @@ function Resolve-TPControlSelection {
         $result.Fallback = $true
         foreach ($cc in $cat) { foreach ($k in $cc.Keys) { $null = $need.Add($k) } }
     }
+    if ($Purpose -ceq 'AiReadiness') {
+        # The AI readiness run never connects Exchange Online: drop its keys,
+        # after the fallback too, so no Exchange collector runs.
+        foreach ($cc in $cat) { if ($cc.Service -ceq 'Exchange') { foreach ($k in $cc.Keys) { $null = $need.Remove($k) } } }
+    }
     $result.Undetermined = @($undetermined | ForEach-Object { [pscustomobject]$_ })
     $result.RawDataKeys = @($need | Where-Object { $keyToCollector.ContainsKey($_) })
     $result.Collectors = @($cat | Where-Object { $cc = $_; @($cc.Keys | Where-Object { $need.Contains($_) }).Count -gt 0 } | ForEach-Object { $_.Function })
@@ -449,6 +488,7 @@ function ConvertTo-TPControlSelectionRecord {
         RawDataKeys        = @(Get-TPObjectField -Item $Selection -Key 'RawDataKeys' -Default @())
         Services           = @($svcNames)
         Fallback           = [bool](Get-TPObjectField -Item $Selection -Key 'Fallback' -Default $false)
+        Purpose            = [string](Get-TPObjectField -Item $Selection -Key 'Purpose' -Default '')
         DroppedFindings    = @($DroppedFindings | Where-Object { $_ } | Sort-Object -Unique)
     }
 }
@@ -516,6 +556,11 @@ function Format-TPControlSelectionNotice {
     if (-not [bool](Get-TPObjectField -Item $Selection -Key 'Partial' -Default $true)) { return '' }
     $n = [int](Get-TPObjectField -Item $Selection -Key 'SelectedCount' -Default 0)
     $t = [int](Get-TPObjectField -Item $Selection -Key 'TotalControls' -Default 0)
+    # An AI readiness run (Invoke-TPAiReadinessAssessment.ps1) selects its own
+    # controls; its purpose, not a -ControlId list, is what a reader needs.
+    if ([string](Get-TPObjectField -Item $Selection -Key 'Purpose' -Default '') -eq 'AiReadiness') {
+        return "This run assessed only the $n controls the AI readiness review needs. It is not a posture assessment."
+    }
     $inc = @(Get-TPObjectField -Item $Selection -Key 'Include' -Default @() | Where-Object { $_ })
     $exc = @(Get-TPObjectField -Item $Selection -Key 'Exclude' -Default @() | Where-Object { $_ })
     $how = @()
