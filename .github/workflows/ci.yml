@@ -236,7 +236,7 @@ jobs:
         if: always() && hashFiles('psscriptanalyzer.sarif') != ''
         # Non-blocking: the upload fails while code scanning is off (private repo).
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: psscriptanalyzer.sarif
           # `category` namespaces results so PSScriptAnalyzer findings don't
@@ -270,7 +270,7 @@ jobs:
         if: always() && hashFiles('psscriptanalyzer-security.sarif') != ''
         # Non-blocking: the upload fails while code scanning is off (private repo).
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: psscriptanalyzer-security.sarif
           category: psscriptanalyzer-security
