@@ -174,6 +174,7 @@ Describe 'Profile consistency' {
                 'New-TPFleetDashboard.ps1'                 = @{ Code = 4; Args = @() }
                 'New-TPDriftReport.ps1'                    = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
                 'New-TPRemediationProof.ps1'               = @{ Code = 4; Args = @('-BeforeResults', $fake, '-AfterResults', $fake) }
+                'New-TPChangeTimeline.ps1'                 = @{ Code = 4; Args = @('-Results', $fake) }
                 'Compare-TPTenantBaseline.ps1'             = @{ Code = 4; Args = @('-ResultsA', $fake, '-ResultsB', $fake, '-OutputPath', $out) }
                 'New-TPHipaaReport.ps1'                    = @{ Code = 4; Args = @('-ResultsPath', $fake) }
                 'New-TPScapView.ps1'                       = @{ Code = 4; Args = @('-Path', $fake) }
