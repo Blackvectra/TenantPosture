@@ -107,10 +107,11 @@ function Add-TPFinding {
     # parameter's default ('Informational') is for controls outside the
     # catalog (EMAIL-* / SIGNIN-*): a catalog control filed as Informational
     # would drop out of the Critical/High counts the maturity tier reads.
-    if (-not $PSBoundParameters.ContainsKey('Severity') -and $ControlId -match '^[A-Z]{2,4}-\d{1,3}\.\d{1,3}$' -and
-        (Get-Command Get-TPControlById -ErrorAction SilentlyContinue)) {
+    # No Get-Command guard (it cost more than the lookup): a caller that
+    # dot-sources this file without the catalog lands in the catch.
+    if (-not $PSBoundParameters.ContainsKey('Severity') -and $ControlId -match '^[A-Z]{2,4}-\d{1,3}\.\d{1,3}$') {
         try {
-            $catalogSeverity = [string](Get-TPObjectField -Item (Get-TPControlById -ControlId $ControlId) -Key 'Severity' -Default '')
+            $catalogSeverity = Get-TPControlSeverity -ControlId $ControlId
             if ($catalogSeverity) { $Severity = $catalogSeverity }
         } catch { Write-Verbose "Catalog severity of $ControlId not read: $($_.Exception.Message)" }
     }

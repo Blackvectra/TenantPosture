@@ -107,6 +107,14 @@ Describe 'The tier says which limit set it' {
         $m.Description | Should -Match 'score \(95\) reaches Optimizing'
         $m.Description | Should -Not -Match 'coverage is uneven'
     }
+    It 'when the score and the open controls give the same tier, both are named' {
+        # 70% (Defined by score) with 5 open High (Defined by the High limit):
+        # a higher score alone would not lift it.
+        $m = Get-TPMaturityTier -Findings (@(Pass 70) + @(Open 25) + @(Open 5 'Gap' 'High'))
+        $m.ScoreTier | Should -Be 3
+        $m.GapTier   | Should -Be 3
+        $m.LimitedBy | Should -Be 'score below 75; 5 open High control(s) (5 gap)'
+    }
     It 'a score of exactly 40 with no Critical gap is Developing' {
         $m = Get-TPMaturityTier -Findings (@(Pass 40) + @(Open 60))
         $m.Tier      | Should -Be 2
@@ -181,6 +189,11 @@ Describe 'A finding without -Severity takes its control''s catalog severity' {
         Clear-TPState
         Add-TPFinding -ControlId 'DNS-1.3' -State 'Gap' -Category 'Email' -Title 't' -Severity 'Low'
         (Get-TPFindings)[0].Severity | Should -Be 'Low'
+    }
+    It 'reads the catalog through an index, not a scan per finding' {
+        $src = Get-Content (Join-Path $script:RepoRoot 'Lib' 'Add-TPFinding.ps1') -Raw
+        $src | Should -Match 'Get-TPControlSeverity -ControlId \$ControlId'
+        $src | Should -Not -Match 'Get-TPControlById'
     }
     It 'a control outside the catalog keeps the default' {
         Clear-TPState

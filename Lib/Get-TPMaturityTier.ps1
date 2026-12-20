@@ -210,6 +210,11 @@ function Get-TPMaturityTier {
         if ($tier -lt 5) {
             $next = @{ 1 = 40; 2 = 60; 3 = 75; 4 = 90 }[$tier]
             $limitedBy = "score below $next"
+            # Both limits at the same tier: a higher score alone would not
+            # lift it, so name the open controls too.
+            if ($gapTier -eq $scoreTier) {
+                $limitedBy += '; ' + $(if ($openCrit -gt 0) { & $openText 'Critical' $crit $critPartial } else { & $openText 'High' $high $highPartial })
+            }
             if ($score -ge $next) {
                 # Only when rounding hides it: the printed score reads as the cut point.
                 $desc += " The unrounded score ($([Math]::Round($rawScore, 2).ToString([cultureinfo]::InvariantCulture))) is below $next, the cut point for $($tierName[$tier + 1])."
