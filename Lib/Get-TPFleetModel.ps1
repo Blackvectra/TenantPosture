@@ -28,6 +28,12 @@
 #     (Config/tp-baseline.json freshnessWindowsDays): Current within the
 #     Weekly window, Aging within the Monthly window, Overdue beyond it. No
 #     other threshold is invented.
+#   - The collections the latest full run skipped that a control in it reads
+#     (Get-TPSkippedCollections, the maturity label's rule) are listed apart:
+#     SkippedCollections for a -Skip flag, CloudUnavailable for a service the
+#     run's Microsoft cloud cannot read, each with a note (#451). The run stays
+#     a full run. A results file with no Coverage block records no skips:
+#     SkipsRecorded is false and a note says so, never "nothing skipped".
 #   - An active client in the clients file with no run at all is listed as
 #     never assessed.
 #   - -Anonymize labels clients "Client A", "Client B", ... and the model then
@@ -35,7 +41,7 @@
 #     The model never carries a TenantId or an operator in either mode.
 #
 # Data consumed: <OutputRoot>/**/<base>-results.json (Metadata, finding
-#   states, BaselineCompliance); optionally Config/clients.json (ClientName,
+#   states, BaselineCompliance, the Coverage block's Skipped entries); optionally Config/clients.json (ClientName,
 #   TenantDomain, TenantId, DelegatedOrg, Active). Data set: none.
 # Graph scopes / cmdlets used: none.
 
@@ -176,6 +182,7 @@ function Get-TPFleetModel {
             Metadata    = $meta
             Worst       = (Get-TPControlWorstFindings -Findings @($rec.Findings))
             Baseline    = $rec.BaselineCompliance
+            SkippedCoverage = (Get-TPObjectField -Item $rec -Key 'SkippedCoverage' -Default $null)
             ToolVersion = [string](Get-TPObjectField -Item $meta -Key 'ToolVersion' -Default '')
         })
     }
@@ -259,6 +266,11 @@ function Get-TPFleetModel {
                 $cls = [string](Get-TPObjectField -Item $bRow -Key 'FreshnessClass' -Default '')
                 if ($cls -and $windows.Contains($cls) -and $age -gt [int]$windows[$cls]) { $past++ }
             }
+            # #451: the collections the run skipped that a control in it reads,
+            # by the one rule (Get-TPSkippedCollections). $null coverage: the
+            # file does not record them, which is unknown, never "none".
+            $skipsRecorded = ($null -ne $lf.SkippedCoverage)
+            $skips = if ($skipsRecorded) { Get-TPSkippedCollections -Coverage $lf.SkippedCoverage -Findings @($lf.Worst.Values) } else { [ordered]@{ Operator = [string[]]@(); Cloud = [string[]]@() } }
             $entry.Status = if ($age -le $currentDays) { 'Current' } elseif ($age -le $overdueDays) { 'Aging' } else { 'Overdue' }
             $entry.LatestFull = [ordered]@{
                 RunTime          = $lf.Time.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC'
@@ -285,9 +297,15 @@ function Get-TPFleetModel {
                 PastWindow       = $past
                 RequiredRows     = $required
                 OpenControlIds   = @($lf.Worst.Keys | Where-Object { [string](Get-TPObjectField -Item $lf.Worst[$_] -Key 'State' -Default '') -in @('Gap', 'Partial') })
+                SkipsRecorded      = $skipsRecorded
+                SkippedCollections = [string[]]@($skips.Operator)
+                CloudUnavailable   = [string[]]@($skips.Cloud)
             }
             if ($lf.TimeSource -eq 'file') { $notes.Add('The latest full run records no assessment time; the results file''s write time is used for its age.') }
             if (-not $entry.LatestFull.MaturityRecorded) { $notes.Add('The latest full run recorded no score or maturity label.') }
+            if (-not $skipsRecorded) { $notes.Add('The latest full run does not record which collections it skipped (its results file has no Coverage block).') }
+            if (@($skips.Operator).Count -gt 0) { $notes.Add("The latest full run skipped $(@($skips.Operator) -join ', ') with a -Skip flag; the controls that read it are not assessed in that run.") }
+            if (@($skips.Cloud).Count -gt 0) { $notes.Add("In the latest full run, $(@($skips.Cloud) -join ', ') $(if (@($skips.Cloud).Count -eq 1) { 'is' } else { 'are' }) not available in this Microsoft cloud; the controls that read it are not assessed.") }
 
             # Trend over full runs only, oldest first.
             $trend = [System.Collections.Generic.List[object]]::new()

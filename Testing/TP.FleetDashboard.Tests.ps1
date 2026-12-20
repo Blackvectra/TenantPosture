@@ -11,6 +11,8 @@
 #   - the score is the one the run recorded, never recomputed
 #   - an active client with no run is "never assessed"; an inactive one is not listed
 #   - Current / Aging / Overdue come from the baseline's own freshness classes
+#   - the collections the latest full run skipped are named, a -Skip flag apart
+#     from the Microsoft cloud, and a file that does not record them says so (#451)
 #   - change since the previous full run comes from Get-TPBaselineRegressions,
 #     with the tool-version and catalog differences stated
 #   - an incident-response output is never read
@@ -145,6 +147,41 @@ Describe 'Fleet model: runs and clients' {
     It 'an active client with no run is never assessed; an inactive one is not listed' {
         @($script:Model.NeverAssessed | ForEach-Object { $_.Name }) | Should -Be @('Adatum Corp')
         ($script:Model.Clients.Name + $script:Model.NeverAssessed.Name) | Should -Not -Contain 'Litware Inactive'
+    }
+}
+
+# #451: a -Skip flag leaves a run Full, so it sets the client's score; the
+# collections it skipped, and those the Microsoft cloud cannot read, are named
+# beside it. A results file with no Coverage block does not say: unknown,
+# never "nothing skipped".
+Describe 'Fleet model: skipped collections (#451)' {
+    BeforeAll {
+        $script:SkipRoot = Join-Path $script:Tmp 'skip-output'
+        $cloudNote = & $script:Mod { Get-TPCloudUnavailableNote -Environment 'gcchigh' -Service 'Teams' }
+        $coverage = [ordered]@{
+            'AAD-CAPolicies'   = [ordered]@{ Status = 'Collected'; Note = '' }
+            'DNS-EmailRecords' = [ordered]@{ Status = 'Skipped'; Note = 'Skipped for this run with -SkipDNS.' }
+            'Teams'            = [ordered]@{ Status = 'Skipped'; Note = $cloudNote }
+        }
+        $findings = @(@('AAD-1.1', 'Gap', 'High'), @('DNS-1.1', 'NotApplicable', 'Medium'), @('TMS-1.1', 'NotApplicable', 'Medium'))
+        Write-TPMspFixture -Object (New-TPMspFixtureResults -Domain 'contoso.example' -TenantId $script:Ids.contoso -Time $script:Now.AddDays(-2) -Findings $findings -Label 'Defined (provisional: collection skipped; not available in this cloud)' -NoBaseline -Coverage $coverage) -Path (Join-Path $script:SkipRoot 'contoso.example/contoso-a-results.json') | Out-Null
+        Write-TPMspFixture -Object (New-TPMspFixtureResults -Domain 'fabrikam.example' -TenantId $script:Ids.fabrikam -Time $script:Now.AddDays(-2) -Findings $findings -NoBaseline) -Path (Join-Path $script:SkipRoot 'fabrikam.example/fabrikam-a-results.json') | Out-Null
+        $script:SkipModel = Get-TPFleetModel -OutputRoot $script:SkipRoot -Now $script:Now
+        $script:SkipRow = { param([string] $Name) @($script:SkipModel.Clients | Where-Object { $_.Name -like "*$Name*" })[0] }
+    }
+    It 'names the collections the latest full run skipped, -Skip flags apart from the cloud' {
+        $c = & $script:SkipRow 'contoso'
+        $c.LatestFull.SkipsRecorded      | Should -BeTrue
+        $c.LatestFull.SkippedCollections | Should -Be @('DNS-EmailRecords')
+        $c.LatestFull.CloudUnavailable   | Should -Be @('Teams')
+        ($c.Notes -join ' ') | Should -Match 'skipped DNS-EmailRecords with a -Skip flag'
+        ($c.Notes -join ' ') | Should -Match 'Teams is not available in this Microsoft cloud'
+    }
+    It 'a run that does not record its skipped collections says so, never "nothing skipped"' {
+        $f = & $script:SkipRow 'fabrikam'
+        $f.LatestFull.SkipsRecorded | Should -BeFalse
+        @($f.LatestFull.SkippedCollections).Count | Should -Be 0
+        ($f.Notes -join ' ') | Should -Match 'does not record which collections it skipped'
     }
 }
 
