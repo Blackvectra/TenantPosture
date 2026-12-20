@@ -52,6 +52,14 @@ Describe 'Critical and High are counted once per control' {
         $m.CriticalGaps | Should -Be 1
         $m.Tier         | Should -Be 2
     }
+    It 'a per-domain control counts at its highest severity in its worst state, whichever domain came first' {
+        # DMARC: a High Gap (unrecognized policy) on one domain, a Critical Gap
+        # (no record) on another.
+        $f = @(Pass 94) + @((F 'DNS-1.3' 'Gap' 'High'), (F 'DNS-1.3' 'Gap' 'Critical'))
+        $m = Get-TPMaturityTier -Findings $f
+        $m.CriticalGaps | Should -Be 1
+        $m.HighGaps     | Should -Be 0
+    }
     It 'a linked pair (EXO-6.1 / EXO-7.1) is one open control' {
         $f = @(Pass 90) + @(F 'EXO-6.1' 'Gap' 'Critical') + @(F 'EXO-7.1' 'Gap' 'High')
         $m = Get-TPMaturityTier -Findings $f

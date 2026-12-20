@@ -128,11 +128,34 @@ function Get-TPMaturityTier {
     # Open Critical/High controls, one per control and link group (see the
     # header): the score's own unit, so a per-domain control or a linked pair
     # counts once.
+    # The severity of an entry is the HIGHEST among the control's (or link
+    # group's) findings in the entry's state, not the representative's own:
+    # a DMARC check can be a High Gap on one domain (unrecognized policy) and a
+    # Critical Gap on another (no record), and the representative is whichever
+    # came first.
+    $sevRank = @{ 'Critical' = 4; 'High' = 3; 'Medium' = 2; 'Low' = 1 }
+    $links   = if (Get-Command Get-TPControlLinkMap -ErrorAction SilentlyContinue) { Get-TPControlLinkMap } else { @{} }
+    $groupOf = { param($Cid) if ($links.ContainsKey($Cid)) { [string]$links[$Cid].Primary } else { $Cid } }
+    $topSeverity = @{}
+    foreach ($f in @($Findings)) {
+        if ($null -eq $f) { continue }
+        $cid = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
+        if (-not $cid) { continue }
+        $key = "$(& $groupOf $cid)|$([string](Get-TPObjectField -Item $f -Key 'State' -Default ''))"
+        $sev = [string](Get-TPObjectField -Item $f -Key 'Severity' -Default '')
+        if (-not $topSeverity.ContainsKey($key) -or ($sevRank[$sev] ?? 0) -gt ($sevRank[$topSeverity[$key]] ?? 0)) { $topSeverity[$key] = $sev }
+    }
+
     $crit = 0; $high = 0; $critPartial = 0; $highPartial = 0
     foreach ($f in @(Get-TPScoringFindings -Findings $Findings)) {
         if ($null -eq $f) { continue }
         $state    = [string](Get-TPObjectField -Item $f -Key 'State' -Default '')
         $severity = [string](Get-TPObjectField -Item $f -Key 'Severity' -Default '')
+        $cid      = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
+        if ($cid) {
+            $key = "$(& $groupOf $cid)|$state"
+            if ($topSeverity.ContainsKey($key)) { $severity = $topSeverity[$key] }
+        }
         if ($state -ceq 'Gap') {
             if     ($severity -eq 'Critical') { $crit++ }
             elseif ($severity -eq 'High')     { $high++ }
