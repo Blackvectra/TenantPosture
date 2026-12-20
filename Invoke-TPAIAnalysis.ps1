@@ -255,10 +255,11 @@ if ($isLedger) {
             Kind = 'ledger'; Tier = 'D'; Collector = $b.Collector; Status = $status; HttpStatus = $res.HttpStatus; ErrorKind = $res.ErrorKind; RequestId = $res.RequestId
             ApiErrorType = $res.ApiErrorType; ApiErrorMessage = $res.ApiErrorMessage; ServedModel = $res.Model; StopReason = $res.StopReason; Attempts = $res.Attempts
             DurationMs = $res.DurationMs; EstimatedInputTokens = $res.EstimatedInputTokens; Usage = $res.Usage; CostUsd = $res.CostUsd
+            CostBasis = $res.CostBasis; UncertainAttempts = $res.UncertainAttempts; RetryAfterSeconds = $res.RetryAfterSeconds
             ProposalsKept = @($items).Count; ProposalsDropped = @($rejected).Count; Rejections = @($rejected)
         }
         $color = if ($status -eq 'ok') { 'Green' } else { 'Yellow' }
-        Write-Host ('[{0}] {1}: {2}; {3} proposal(s) kept, {4} dropped; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $b.Collector, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(if ($null -ne $res.CostUsd) { 'USD {0:N4}' -f $res.CostUsd } else { 'cost unknown' })) -ForegroundColor $color
+        Write-Host ('[{0}] {1}: {2}; {3} proposal(s) kept, {4} dropped; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $b.Collector, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(Format-TPAICostLabel -Request $res)) -ForegroundColor $color
         if ($res.ApiErrorMessage) { Write-Host "    API message: $($res.ApiErrorMessage)" -ForegroundColor Yellow }
         if ($exit -eq 1) { break }
     }
@@ -432,10 +433,11 @@ foreach ($p in $plan) {
         ApiErrorType = $res.ApiErrorType; ApiErrorMessage = $res.ApiErrorMessage
         ServedModel = $res.Model; StopReason = $res.StopReason; Attempts = $res.Attempts; DurationMs = $res.DurationMs
         EstimatedInputTokens = $res.EstimatedInputTokens; Usage = $res.Usage; CostUsd = $res.CostUsd
+        CostBasis = $res.CostBasis; UncertainAttempts = $res.UncertainAttempts; RetryAfterSeconds = $res.RetryAfterSeconds
         ItemsAccepted = @($items).Count; ItemsRejected = @($rejected).Count; Rejections = @($rejected); Report = (Split-Path -Leaf $reportPath)
     }
     $color = if ($status -eq 'ok') { 'Green' } else { 'Yellow' }
-    Write-Host ('[{0}] {1,-10} {2}; {3} item(s) accepted, {4} rejected; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $p.Kind, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(if ($null -ne $res.CostUsd) { 'USD {0:N4}' -f $res.CostUsd } else { 'cost unknown' })) -ForegroundColor $color
+    Write-Host ('[{0}] {1,-10} {2}; {3} item(s) accepted, {4} rejected; {5:N1} s; {6}' -f $(if ($status -eq 'ok') { '+' } else { '!' }), $p.Kind, $status, @($items).Count, @($rejected).Count, ($res.DurationMs / 1000), $(Format-TPAICostLabel -Request $res)) -ForegroundColor $color
     # The API's own message for a failed request (key removed, capped): it names the fix, such as a header the key needs.
     if ($res.ApiErrorMessage) { Write-Host "    API message: $($res.ApiErrorMessage)" -ForegroundColor Yellow }
     if ($exit -eq 1) { break }

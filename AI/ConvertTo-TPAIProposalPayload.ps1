@@ -431,7 +431,7 @@ function ConvertTo-TPAIProposalReportMarkdown {
         [void]$sb.AppendLine("## $(& $md $(if ($b.Collector) { $b.Collector } else { '(the run as a whole)' }))").AppendLine()
         $usage = $req['Usage']
         $tok = if ($usage) { "$($usage.input_tokens) input, $($usage.output_tokens) output" } else { 'not recorded' }
-        $cost = if ($null -ne $req['CostUsd']) { ('USD {0:N4} (list-price estimate)' -f $req['CostUsd']) } else { 'unknown' }
+        $cost = Format-TPAICostLabel -Request $req
         $served = if ($req['Model']) { $req['Model'] } else { 'none served' }
         [void]$sb.AppendLine('| Request | Value |').AppendLine('|---|---|')
         [void]$sb.AppendLine("| Status | $(& $md $r.Status) |")

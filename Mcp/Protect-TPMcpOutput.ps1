@@ -191,9 +191,29 @@ function Protect-TPMcpText {
 # A whole value as it may leave the process: every string through
 # Protect-TPMcpText, dates as ISO 8601 text, lists cut at -MaxItems with a
 # marker string, nesting cut at -MaxDepth. Dictionaries and objects become
-# ordered hashtables; the key names are the tool's own and are kept, less any
-# invisible format character: a key reaches the client like any other string,
-# and a results file is input.
+# ordered hashtables. A key reaches the client like any other string, and a
+# results file is input that can key a table by a person (a map keyed by UPN or
+# display name), so a key goes through Protect-TPMcpText too, uncut: the tool's
+# own key names pass unchanged, an address or a learned name becomes its
+# pseudonym. Two keys that come out alike (case, a stripped character, two
+# spellings of one person) are both kept, the later one numbered.
+function Add-TPMcpProtectedKey {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.Specialized.OrderedDictionary] $Target,
+        [Parameter()] [AllowNull()] [object] $Key,
+        [Parameter()] [AllowNull()] [object] $Value,
+        [Parameter()] [AllowNull()] [hashtable] $State
+    )
+    $name = Protect-TPMcpText -Text ([string]$Key) -State $State -MaxLength 0
+    if ($Target.Contains($name)) {
+        $i = 2
+        while ($Target.Contains("$name ($i)")) { $i++ }
+        $name = "$name ($i)"
+    }
+    $Target[$name] = $Value
+}
+
 function Protect-TPMcpValue {
     [CmdletBinding()]
     param(
@@ -215,14 +235,14 @@ function Protect-TPMcpValue {
     if ($Value -is [System.Collections.IDictionary]) {
         $out = [ordered]@{}
         foreach ($k in @($Value.Keys)) {
-            $out[(Remove-TPMcpFormatCharacters -Text ([string]$k))] = Protect-TPMcpValue -Value $Value[$k] -State $State -MaxLength $MaxLength -MaxItems $MaxItems -MaxDepth $MaxDepth -Depth $next
+            Add-TPMcpProtectedKey -Target $out -Key $k -State $State -Value (Protect-TPMcpValue -Value $Value[$k] -State $State -MaxLength $MaxLength -MaxItems $MaxItems -MaxDepth $MaxDepth -Depth $next)
         }
         return $out
     }
     if ($Value -is [System.Management.Automation.PSCustomObject]) {
         $out = [ordered]@{}
         foreach ($p in $Value.PSObject.Properties) {
-            $out[(Remove-TPMcpFormatCharacters -Text ([string]$p.Name))] = Protect-TPMcpValue -Value $p.Value -State $State -MaxLength $MaxLength -MaxItems $MaxItems -MaxDepth $MaxDepth -Depth $next
+            Add-TPMcpProtectedKey -Target $out -Key $p.Name -State $State -Value (Protect-TPMcpValue -Value $p.Value -State $State -MaxLength $MaxLength -MaxItems $MaxItems -MaxDepth $MaxDepth -Depth $next)
         }
         return $out
     }
