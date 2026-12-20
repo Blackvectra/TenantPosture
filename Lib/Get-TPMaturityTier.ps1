@@ -12,7 +12,7 @@
 # Outputs: [ordered] hashtable with Tier (1-5), Label, Score, CriticalGaps,
 #          HighGaps, ScoredControls, ErrorFindings, UnknownStates, Description,
 #          ObservedLabel, EvidenceComplete, UnverifiedFindings, Qualification,
-#          IncompleteCollectors,
+#          IncompleteCollectors, SkippedCollectors, CloudUnavailableCollectors,
 #          plus per-state counts (Satisfied, Partial, Gap, NotApplicable, Total).
 #          Safe to serialize as JSON.
 #
@@ -50,6 +50,13 @@
 # complete (-Coverage Failed/Partial, -RawData SectionStatus Failed/Truncated),
 # even if every finding has a verdict; IncompleteCollectors names them.
 #
+# #451: a collection skipped for the run (-Coverage Skipped) that a control in
+# the run reads also makes the label provisional. A -Skip flag gives the reason
+# "collection skipped" (SkippedCollectors); a service the run's Microsoft cloud
+# cannot read (Skipped with Get-TPCloudUnavailableNote's note) gives "not
+# available in this cloud" (CloudUnavailableCollectors). The run scope stays
+# Full: Get-TPRunScope is about the control selection, not about skips.
+#
 # v4.10.1: the coverage-score computation moved into Lib/Get-TPCoverageScore.ps1
 # (one canonical formula across all publishers + this helper). The shape-agnostic
 # field reader moved into Lib/Get-TPObjectField.ps1. This file now does only
@@ -78,8 +85,11 @@ function Get-TPMaturityTier {
         # came back Partial, or a SectionStatus that Failed or was Truncated,
         # leaves the evidence incomplete even when every finding has a verdict:
         # the controls that read it may have judged a partial list. Skipped (an
-        # operator's -Skip flag), NotCollected and NotRun are not failures.
-        # Omitted (a replayed results file without them) changes nothing.
+        # operator's -Skip flag, or a service the run's cloud cannot read) is
+        # not a failure but leaves the controls that read it unassessed, so it
+        # makes the label provisional too when a control in the run reads it
+        # (#451). NotCollected and NotRun change nothing. Omitted (a replayed
+        # results file without them) changes nothing.
         [AllowNull()]
         [object] $Coverage,
 
@@ -167,7 +177,15 @@ function Get-TPMaturityTier {
     $incompleteCollectors = @($incomplete)
     $collectionIncomplete = $incompleteCollectors.Count -gt 0
 
-    $evidenceComplete = ($unverified -eq 0 -and [int]$cov.Scored -gt 0 -and -not $collectionIncomplete)
+    # Collections skipped for this run (#451): one rule, Get-TPSkippedCollections.
+    $skips = Get-TPSkippedCollections -Coverage $Coverage -Findings $Findings
+    $skippedCollectors          = @($skips.Operator)
+    $cloudUnavailableCollectors = @($skips.Cloud)
+
+    # $evidenceGap is "a finding produced no verdict or a collection did not
+    # complete" (the "evidence incomplete" reason); a skip is its own reason.
+    $evidenceGap = -not ($unverified -eq 0 -and [int]$cov.Scored -gt 0 -and -not $collectionIncomplete)
+    $evidenceComplete = -not $evidenceGap -and $skippedCollectors.Count -eq 0 -and $cloudUnavailableCollectors.Count -eq 0
     $observedLabel = $label
     $qualification = ''
     $partialRun = $false; $selectedCount = 0; $totalControls = 0
@@ -180,28 +198,39 @@ function Get-TPMaturityTier {
         "Partial run: $selectedCount of $totalControls controls were selected. The score and the tier describe those controls only and claim nothing about the other $([math]::Max(0, $totalControls - $selectedCount))."
     } else { '' }
     if (-not $evidenceComplete -or $partialRun) {
-        $evidenceIncomplete = -not $evidenceComplete
         $evidenceComplete = $false
-        $counted = [int]$cov.Scored + $unverified
-        $qualification = if ([int]$cov.Scored -eq 0) {
-            if ($counted -eq 0) { 'No control was scored, so the tier is a default, not a measurement of this tenant.' }
-            else { "None of the $counted finding(s) with a state the score formula counts produced a verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state), so the tier is a default, not a measurement of this tenant." }
-        } else {
-            "$unverified of $counted finding(s) produced no verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state). The score and the tier are computed over the $($cov.Scored) scored control(s) only and claim nothing about the rest; the Assessment Scope section names them. Not-applicable findings are excluded by design (license-gated, advisory, or not collected) and are listed there as well."
-        }
-        if ($unverified -eq 0 -and [int]$cov.Scored -gt 0) { $qualification = '' }
-        if ($collectionIncomplete) {
-            $collectionSentence = "$($incompleteCollectors.Count) collection(s) the run attempted did not complete: $($incompleteCollectors -join ', '). Controls that read them may have judged incomplete data, so the tier is provisional; the Assessment Scope section lists the collection status."
-            $qualification = (@($qualification, $collectionSentence) | Where-Object { $_ }) -join ' '
-        }
-        if (-not $evidenceIncomplete) { $qualification = '' }
+        # Each reason adds a phrase to the label and a sentence to the
+        # qualification, in this order: partial run, evidence incomplete,
+        # collection skipped, not available in this cloud.
+        $reasons   = [System.Collections.Generic.List[string]]::new()
+        $sentences = [System.Collections.Generic.List[string]]::new()
         if ($partialRun) {
-            $qualification = (@($partialSentence, $qualification) | Where-Object { $_ }) -join ' '
-            $label = if ($evidenceIncomplete) { "$observedLabel (provisional: partial run, $selectedCount of $totalControls controls; evidence incomplete)" }
-                     else { "$observedLabel (provisional: partial run, $selectedCount of $totalControls controls)" }
-        } else {
-            $label = "$observedLabel (provisional: evidence incomplete)"
+            $reasons.Add("partial run, $selectedCount of $totalControls controls")
+            $sentences.Add($partialSentence)
         }
+        if ($evidenceGap) {
+            $reasons.Add('evidence incomplete')
+            $counted = [int]$cov.Scored + $unverified
+            if ([int]$cov.Scored -eq 0) {
+                if ($counted -eq 0) { $sentences.Add('No control was scored, so the tier is a default, not a measurement of this tenant.') }
+                else { $sentences.Add("None of the $counted finding(s) with a state the score formula counts produced a verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state), so the tier is a default, not a measurement of this tenant.") }
+            } elseif ($unverified -gt 0) {
+                $sentences.Add("$unverified of $counted finding(s) produced no verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state). The score and the tier are computed over the $($cov.Scored) scored control(s) only and claim nothing about the rest; the Assessment Scope section names them. Not-applicable findings are excluded by design (license-gated, advisory, or not collected) and are listed there as well.")
+            }
+            if ($collectionIncomplete) {
+                $sentences.Add("$($incompleteCollectors.Count) collection(s) the run attempted did not complete: $($incompleteCollectors -join ', '). Controls that read them may have judged incomplete data, so the tier is provisional; the Assessment Scope section lists the collection status.")
+            }
+        }
+        if ($skippedCollectors.Count -gt 0) {
+            $reasons.Add('collection skipped')
+            $sentences.Add("$($skippedCollectors.Count) collection(s) were skipped for this run with a -Skip flag: $($skippedCollectors -join ', '). The controls that read them were not assessed, so the score and the tier claim nothing about them; the Assessment Scope section lists them.")
+        }
+        if ($cloudUnavailableCollectors.Count -gt 0) {
+            $reasons.Add('not available in this cloud')
+            $sentences.Add("$($cloudUnavailableCollectors.Count) collection(s) are not available in this Microsoft cloud: $($cloudUnavailableCollectors -join ', '). The controls that read them were not assessed, so the score and the tier claim nothing about them; the Assessment Scope section lists them.")
+        }
+        $qualification = $sentences -join ' '
+        $label = "$observedLabel (provisional: $($reasons -join '; '))"
     }
 
     [ordered]@{
@@ -223,6 +252,10 @@ function Get-TPMaturityTier {
         Qualification      = $qualification
         # Attempted collections that failed or came back partial (#298).
         IncompleteCollectors = $incompleteCollectors
+        # Collections skipped with a -Skip flag that a control in the run reads (#451).
+        SkippedCollectors    = $skippedCollectors
+        # Collections the run's Microsoft cloud cannot read that a control in the run reads (#451).
+        CloudUnavailableCollectors = $cloudUnavailableCollectors
         # A partial run (-ControlId): how many controls the tier covers.
         PartialRun         = $partialRun
         SelectedControls   = $selectedCount
@@ -236,4 +269,73 @@ function Get-TPMaturityTier {
         NotApplicable   = $cov.NA
         Total           = $cov.Total
     }
+}
+
+function Get-TPSkippedCollections {
+    <#
+    .SYNOPSIS
+        The collections a run skipped that a control in the run reads, split
+        into operator skips and services the Microsoft cloud cannot read (#451).
+    .DESCRIPTION
+        The one rule for "this run skipped a collection", used by the maturity
+        label (Get-TPMaturityTier), the drift report (Get-TPDriftSkipSet) and
+        the fleet model (Get-TPFleetModel).
+        A -Skip flag leaves every control that reads the collection unassessed.
+        Only a skip that a control in the run reads counts: one that no finding
+        depends on (the sign-in evidence only the baseline views read, or a
+        workload a partial run did not select) changes nothing. Without the
+        catalog every skip counts, which claims less, never more. A collection
+        that feeds only a view decides no verdict and is left out.
+
+        A service the run's Microsoft cloud cannot read is recorded as Skipped
+        with the cloud's own note (Get-TPCloudUnavailableNote); it is no
+        operator choice, so it is returned apart, in Cloud.
+    .PARAMETER Coverage
+        Get-TPCoverage output, or a results file's Coverage block: family ->
+        { Status, Note }. Only Status 'Skipped' is read.
+    .PARAMETER Findings
+        The run's findings; their ControlIds decide which collections are read.
+    .OUTPUTS
+        [ordered] @{ Operator = [string[]]; Cloud = [string[]] }, each sorted
+        ordinally.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()] [object] $Coverage,
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $Findings = @()
+    )
+    $familiesOf = if ($null -eq $Coverage) { @() }
+                  elseif ($Coverage -is [System.Collections.IDictionary]) { @($Coverage.Keys | ForEach-Object { [string]$_ }) }
+                  else { @($Coverage.PSObject.Properties | ForEach-Object { $_.Name }) }
+
+    $readKeys = $null
+    try {
+        if ((Get-Command Get-TPControlDefinitions -ErrorAction Ignore) -and (Get-Command Split-TPCollectorDependency -ErrorAction Ignore)) {
+            $dependencyOf = @{}
+            foreach ($c in @(Get-TPControlDefinitions)) { $dependencyOf[[string]$c.ControlId] = [string]$c.CollectorDependency }
+            $keys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            foreach ($f in @($Findings)) {
+                if ($null -eq $f) { continue }
+                $cid = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
+                if (-not $cid -or -not $dependencyOf.ContainsKey($cid)) { continue }
+                foreach ($dep in @(Split-TPCollectorDependency $dependencyOf[$cid])) { [void]$keys.Add($dep) }
+            }
+            $readKeys = $keys
+        }
+    } catch { Write-Verbose "controls.json unavailable to the skipped-collection rule, so every skipped collection counts: $($_.Exception.Message)"; $readKeys = $null }
+
+    $viewOnly     = @(try { Get-TPViewOnlyRawDataKeys } catch { @() })
+    $canTellCloud = [bool](Get-Command Test-TPCloudUnavailableNote -ErrorAction Ignore)
+    $operator = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    $cloud    = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($family in $familiesOf) {
+        if ($family -in $viewOnly) { continue }
+        $entry = Get-TPObjectField -Item $Coverage -Key $family -Default $null
+        if ([string](Get-TPObjectField -Item $entry -Key 'Status' -Default '') -cne 'Skipped') { continue }
+        if ($null -ne $readKeys -and -not $readKeys.Contains($family)) { continue }
+        $note = [string](Get-TPObjectField -Item $entry -Key 'Note' -Default '')
+        if ($canTellCloud -and (Test-TPCloudUnavailableNote -Text $note)) { [void]$cloud.Add($family) }
+        else { [void]$operator.Add($family) }
+    }
+    return [ordered]@{ Operator = [string[]]@($operator); Cloud = [string[]]@($cloud) }
 }

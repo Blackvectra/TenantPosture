@@ -2712,7 +2712,9 @@ if (-not $skipCollection) {
 # via the summary banner so a missing badge doesn't slip past the operator.
 try {
     # Collection records (#298): an attempted collector that failed or came
-    # back partial makes the tier provisional; a -Skip flag does not.
+    # back partial makes the tier provisional. So does a skipped collection a
+    # control reads (#451), with its own reason: "collection skipped" for a
+    # -Skip flag, "not available in this cloud" for the cloud's note.
     $reportMetadata['Maturity'] = Get-TPMaturityTier -Findings $findings -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null) `
         -Coverage (Get-TPCoverage) -RawData (Get-TPRawData)
     # One set of totals (#296): the control counts every surface prints come

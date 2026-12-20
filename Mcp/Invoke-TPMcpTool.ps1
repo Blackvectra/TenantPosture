@@ -454,7 +454,7 @@ function Invoke-TPMcpRunSummary {
     $mat = Get-TPObjectField -Item $meta -Key 'Maturity' -Default $null
     $maturity = if ($null -ne $mat) {
         $m = [ordered]@{ recorded = $true }
-        foreach ($k in 'Label', 'ObservedLabel', 'Tier', 'Score', 'EvidenceComplete', 'Qualification', 'ScoredControls', 'ErrorFindings', 'UnknownStates', 'CriticalGaps', 'HighGaps', 'Satisfied', 'Partial', 'Gap', 'NotApplicable', 'Total') {
+        foreach ($k in 'Label', 'ObservedLabel', 'Tier', 'Score', 'EvidenceComplete', 'Qualification', 'ScoredControls', 'ErrorFindings', 'UnknownStates', 'CriticalGaps', 'HighGaps', 'Satisfied', 'Partial', 'Gap', 'NotApplicable', 'Total', 'SkippedCollectors', 'CloudUnavailableCollectors') {
             $v = Get-TPObjectField -NoEnumerate -Item $mat -Key $k
             if ($null -ne $v) { $m[$k] = $v }
         }

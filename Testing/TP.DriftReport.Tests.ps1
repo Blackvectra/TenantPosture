@@ -9,8 +9,9 @@
 #   - a regression is found and exits 5; a control newly not assessed is
 #     reported apart from regressions and exits 6 when it is the only change
 #   - improvements are listed, after regressions and not-assessed controls
-#   - two tenants, two selections, or fewer than two runs are refused (exit 4)
-#     and nothing is written
+#   - two tenants, two selections, two sets of skipped collections (#451), or
+#     fewer than two runs are refused (exit 4) and nothing is written; a run
+#     that does not record its skipped collections is compared, with a note
 #   - "regressed" is the proof of fix's verdict rule, not a second one
 #   - the report creates no finding and makes no tenant or network call
 # Fixtures are results JSON files (Testing/TP.MspFixtures.ps1), every tenant
@@ -28,8 +29,8 @@ BeforeAll {
 
     # A run named as an assessment names it, in the folder given.
     $script:Write = {
-        param([string] $Folder, [object[]] $Findings, [datetime] $Time, [string] $TenantId = $script:Tid, [string] $Tag = 'contoso', [string[]] $Selected = $null, [switch] $Quick, [string] $Domain = 'contoso.example')
-        $o = New-TPMspFixtureResults -Domain $Domain -TenantId $TenantId -Time $Time -Findings $Findings -SelectedControlIds $Selected -Quick:$Quick
+        param([string] $Folder, [object[]] $Findings, [datetime] $Time, [string] $TenantId = $script:Tid, [string] $Tag = 'contoso', [string[]] $Selected = $null, [switch] $Quick, [string] $Domain = 'contoso.example', [System.Collections.IDictionary] $Coverage = $null)
+        $o = New-TPMspFixtureResults -Domain $Domain -TenantId $TenantId -Time $Time -Findings $Findings -SelectedControlIds $Selected -Quick:$Quick -Coverage $Coverage
         $name = "$Tag-$($Time.ToString('yyyyMMdd-HHmmss', [cultureinfo]::InvariantCulture))-results.json"
         Write-TPMspFixture -Object $o -Path (Join-Path $script:Tmp $Folder $name)
     }
@@ -154,6 +155,30 @@ Describe 'Drift: refusals' {
         $p3 = & $script:Write 'sel' $script:Fa $script:T0.AddDays(10) -Selected @('AAD-1.2', 'AAD-1.1')
         (& $script:Drift $p1 $p3).Available | Should -BeTrue -Because 'the same selected controls in another order are the same selection'
     }
+    # #451: a -Skip flag leaves a run Full, but the controls that read the
+    # skipped collection are not assessed, so a run with -SkipDNS against one
+    # without it would show DNS controls as newly not assessed or improved.
+    It 'refuses two runs made with different skipped collections (#451)' {
+        $skipDns = [ordered]@{ 'DNS-EmailRecords' = [ordered]@{ Status = 'Skipped'; Note = 'Skipped for this run with -SkipDNS.' } }
+        $read    = [ordered]@{ 'DNS-EmailRecords' = [ordered]@{ Status = 'Collected'; Note = '' } }
+        $b = & $script:Write 'skipset' $script:Fb $script:T0 -Coverage $skipDns
+        $a = & $script:Write 'skipset' $script:Fa $script:T0.AddDays(1) -Coverage $read
+        $d = & $script:Drift $b $a
+        $d.Refused | Should -BeTrue
+        $d.Note | Should -Match 'different skipped collections'
+        $d.Note | Should -Match 'DNS-EmailRecords'
+    }
+    # A results file written before the Coverage block was saved does not say
+    # what was skipped: unknown, never "nothing skipped". The comparison goes
+    # ahead, but says the skipped collections could not be compared.
+    It 'compares a run that does not record its skipped collections, and says so (#451)' {
+        $skipDns = [ordered]@{ 'DNS-EmailRecords' = [ordered]@{ Status = 'Skipped'; Note = 'Skipped for this run with -SkipDNS.' } }
+        $b = & $script:Write 'skipunknown' $script:Fb $script:T0
+        $a = & $script:Write 'skipunknown' $script:Fa $script:T0.AddDays(1) -Coverage $skipDns
+        $d = & $script:Drift $b $a
+        $d.Refused | Should -BeFalse
+        ($d.Notes -join ' ') | Should -Match 'earlier run does not record its skipped collections'
+    }
 }
 
 Describe 'Drift: the report' {
@@ -262,6 +287,19 @@ Describe 'Drift: the standalone script and its exit codes' {
         @($pair.Skipped).Count | Should -Be 1
         $pair.Skipped[0] | Should -Match 'partial run of 1 selected control'
         (& $script:Run @('-Path', (Join-Path $script:Tmp $folder))).Code | Should -Be 0
+    }
+    It 'in a folder, skips an earlier run made with other skipped collections and names it (#451)' {
+        $folder = 'skipflags'
+        $read    = [ordered]@{ 'DNS-EmailRecords' = [ordered]@{ Status = 'Collected'; Note = '' } }
+        $skipDns = [ordered]@{ 'DNS-EmailRecords' = [ordered]@{ Status = 'Skipped'; Note = 'Skipped for this run with -SkipDNS.' } }
+        $null = & $script:Write $folder $script:Fb $script:T0 -Coverage $read
+        $null = & $script:Write $folder $script:Fb $script:T0.AddDays(1) -Coverage $skipDns
+        $null = & $script:Write $folder $script:Fb $script:T0.AddDays(2) -Coverage $read
+        $pair = Get-TPDriftRunPair -Path (Join-Path $script:Tmp $folder)
+        $pair.Status | Should -Be 'Ok'
+        (Get-TPRunRecordTime -Record $pair.Before) | Should -Be $script:T0
+        @($pair.Skipped).Count | Should -Be 1
+        $pair.Skipped[0] | Should -Match 'DNS-EmailRecords skipped with a -Skip flag'
     }
     It 'asks for -Tenant when the folder holds several tenants, and uses it' {
         $folder = 'mixed'

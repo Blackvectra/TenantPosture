@@ -196,7 +196,9 @@ What to look for:
 - [ ] **Exceptions.** Each entry is a read that failed. Match each one to a coverage line or a
       section. An exception with no matching "not assessed" finding is worth an issue.
 - [ ] **Coverage.** `Failed` or `Partial` on a collector that was attempted makes the evidence
-      incomplete. `Skipped` is a `-Skip` flag and counts toward neither. On an interactive run,
+      incomplete. `Skipped` (a `-Skip` flag, or a service the tenant's Microsoft cloud does not offer) is not a
+      failure, but when a control reads it the label is provisional with its own reason
+      (Blackvectra/TenantPosture#451). On an interactive run,
       `DefenderEndpoint-Devices` reads `NotCollected` with section `Machines` `NotRun` (reason
       `SignInMode`): expected, and context on INT-2.1 only.
 - [ ] **SectionStatus.** Any `Failed`, `NotRun` or `Truncated` section means an empty list from that
@@ -225,9 +227,13 @@ What to look for:
       `Total`); and the HTML Assessment Scope section. All three equal query 6's `TotalControls` / `ScoredControls` /
       `UnscoredControls`.
 - [ ] **3. Observed values.** Query 4 prints nothing.
-- [ ] **4. Evidence completeness.** `EvidenceComplete` is False exactly when query 2 shows an
-      attempted collector as `Failed` or `Partial`. While it is False, the label carries
-      "(provisional: evidence incomplete)".
+- [ ] **4. Evidence completeness.** `EvidenceComplete` is False when query 2 shows an
+      attempted collector as `Failed` or `Partial`; the label then carries
+      "(provisional: evidence incomplete)". It is also False when query 2 shows a `Skipped`
+      collection that a control reads: "(provisional: collection skipped)" for a `-Skip` flag, named in
+      `Maturity.SkippedCollectors`, or "(provisional: not available in this cloud)" for the cloud's
+      note, named in `Maturity.CloudUnavailableCollectors`. `AAD-SignInEvidence` feeds no control, so
+      `-SkipSignInEvidence` changes none of this.
 
 ## 6. The newest behavior to watch
 

@@ -36,7 +36,10 @@ function New-TPMspFixtureResults {
         [string] $BaselineVersion = '2.0',
         [string] $TargetTier = 'Standard',
         [int] $EvidencePercent = 80,
-        [string] $Operator = 'operator@msp.example'
+        [string] $Operator = 'operator@msp.example',
+        # The results file's top-level Coverage block (family -> Status, Note),
+        # as Invoke-TPAssessment.ps1 writes it; omitted when $null.
+        [System.Collections.IDictionary] $Coverage = $null
     )
     $fl = foreach ($f in $Findings) {
         if ($f -is [System.Collections.IDictionary]) {
@@ -71,6 +74,7 @@ function New-TPMspFixtureResults {
         RawData    = [ordered]@{ 'AAD-Inventory' = [ordered]@{ Success = $true; Data = [ordered]@{ Secret = "rawdata-marker-$Domain" } } }
         Exceptions = @(@{ Source = 'x'; Message = "exception-marker-$Domain" })
     }
+    if ($null -ne $Coverage) { $obj['Coverage'] = $Coverage }
     if (-not $NoBaseline) {
         $rows = foreach ($r in $BaselineRows) {
             $status = [string]$r[1]
