@@ -220,8 +220,23 @@ function Invoke-TPAIHttp {
         response, or $null), HttpStatus, Attempts, ErrorKind (auth|rate_limit|
         spend_limit|overloaded|server|timeout|network|invalid_request, $null on
         HTTP 200), RequestId, ApiErrorType (the documented type, or 'other') and
-        ApiErrorMessage (ConvertTo-TPAIApiErrorMessage). An exception's text is
-        never kept: it can echo request headers.
+        ApiErrorMessage (ConvertTo-TPAIApiErrorMessage), UncertainAttempts and
+        RetryAfterSeconds. Every field but Attempts and UncertainAttempts
+        describes the last attempt only. An exception's text is never kept: it
+        can echo request headers.
+
+        UncertainAttempts counts the attempts the API may have processed, and
+        billed, without a usable answer: a timeout, a lost connection or a
+        5xx other than 529. A 429 or 529 is returned before the API accepts a
+        request (see RetryOn), so it is not counted.
+    .PARAMETER MaxUncertainAttempts
+        No retry follows an uncertain attempt once this many have been made:
+        the caller passes the number of worst-case requests its spend cap
+        still has room for.
+    .PARAMETER MaxRetryAfterSeconds
+        The longest retry-after that is waited out. A longer one ends the
+        call with its error kind and RetryAfterSeconds set, rather than
+        retrying before the API said it would accept a request.
     .PARAMETER RetryOn
         The error kinds that are retried. A batch create retries only
         rate_limit and overloaded, which the API returns before it accepts a
@@ -237,9 +252,12 @@ function Invoke-TPAIHttp {
         [System.Collections.IDictionary] $ExtraHeaders = @{},
         [ValidateRange(0, 10)] [int] $MaxRetries = 2,
         [ValidateRange(1, 3600)] [int] $TimeoutSeconds = 300,
-        [string[]] $RetryOn = @('rate_limit', 'overloaded', 'server', 'timeout', 'network')
+        [string[]] $RetryOn = @('rate_limit', 'overloaded', 'server', 'timeout', 'network'),
+        [ValidateRange(1, [int]::MaxValue)] [int] $MaxUncertainAttempts = [int]::MaxValue,
+        [ValidateRange(1, 3600)] [int] $MaxRetryAfterSeconds = 60
     )
-    $out = [ordered]@{ Response = $null; HttpStatus = $null; Attempts = 0; ErrorKind = $null; RequestId = $null; ApiErrorType = $null; ApiErrorMessage = $null }
+    $out = [ordered]@{ Response = $null; HttpStatus = $null; Attempts = 0; ErrorKind = $null; RequestId = $null; ApiErrorType = $null; ApiErrorMessage = $null
+                       UncertainAttempts = 0; RetryAfterSeconds = $null }
     $headers = @{ 'x-api-key' = $ApiKey; 'anthropic-version' = $script:TPAIApiVersion }
     foreach ($k in $ExtraHeaders.Keys) { $headers[$k] = $ExtraHeaders[$k] }
     # A redirect is never followed: the x-api-key header would go with it to wherever it points.
@@ -248,6 +266,9 @@ function Invoke-TPAIHttp {
     $resp = $null
     for ($attempt = 1; $attempt -le ($MaxRetries + 1); $attempt++) {
         $out.Attempts = $attempt
+        # Each attempt reports only itself: a failure with no response must not
+        # carry the previous attempt's status, request id or API error.
+        $out.HttpStatus = $null; $out.RequestId = $null; $out.ApiErrorType = $null; $out.ApiErrorMessage = $null; $out.RetryAfterSeconds = $null
         $retryAfter = $null
         try {
             $resp = Invoke-WebRequest @req
@@ -263,7 +284,6 @@ function Invoke-TPAIHttp {
             if ($rid) { $out.RequestId = [string](@($rid)[0]) }
             $code = $out.HttpStatus
             $errType = $null; $errCode = $null; $errMsg = $null
-            $out.ApiErrorType = $null; $out.ApiErrorMessage = $null
             if ($code -ne 200) {
                 try {
                     $e = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop
@@ -285,16 +305,36 @@ function Invoke-TPAIHttp {
             elseif ($code -ge 500) { $out.ErrorKind = 'server' }
             else { $out.ErrorKind = 'invalid_request'; break }
             $ra = $resp.Headers['retry-after']
-            if ($ra) { $v = 0; if ([int]::TryParse([string](@($ra)[0]), [ref]$v)) { $retryAfter = $v } }
+            if ($ra) { $v = 0; if ([int]::TryParse([string](@($ra)[0]), [ref]$v)) { $retryAfter = $v; $out.RetryAfterSeconds = $v } }
         }
+        if ($out.ErrorKind -cin 'timeout', 'network', 'server') { $out.UncertainAttempts++ }
         if ($out.ErrorKind -cnotin $RetryOn) { break }
+        if ($out.ErrorKind -cin 'timeout', 'network', 'server' -and $out.UncertainAttempts -ge $MaxUncertainAttempts) { break }
+        if ($null -ne $retryAfter -and $retryAfter -gt $MaxRetryAfterSeconds) { break }
         if ($attempt -le $MaxRetries) {
-            $wait = if ($null -ne $retryAfter) { [math]::Min([math]::Max($retryAfter, 1), 60) } else { [math]::Min([math]::Pow(2, $attempt), 30) }
+            $wait = if ($null -ne $retryAfter) { [math]::Max($retryAfter, 1) } else { [math]::Min([math]::Pow(2, $attempt), 30) }
             Start-Sleep -Seconds $wait
         }
     }
     $out.Response = $resp
     return $out
+}
+
+function Format-TPAICostLabel {
+    <#
+    .SYNOPSIS
+        The one wording of a request's cost (Invoke-TPAIClaudeRequest's CostUsd
+        and CostBasis) for the reports and the console.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Request)
+    $usd = $Request['CostUsd']
+    if ($null -eq $usd) { return 'none (not sent, or refused by the API before it accepted the request)' }
+    switch ([string]$Request['CostBasis']) {
+        'worst_case' { return ('USD {0:N4} (worst case counted against the cap: the request may have been billed without a usable answer)' -f $usd) }
+        'usage_and_worst_case' { return ('USD {0:N4} (list-price estimate, plus the worst case of {1} earlier attempt(s) that may have been billed without an answer)' -f $usd, $Request['UncertainAttempts']) }
+        default { return ('USD {0:N4} (list-price estimate)' -f $usd) }
+    }
 }
 
 function Invoke-TPAIClaudeRequest {
@@ -303,9 +343,16 @@ function Invoke-TPAIClaudeRequest {
         Sends one request. Returns an ordered result: Ok, ErrorKind
         (auth|rate_limit|spend_limit|overloaded|server|timeout|network|
         invalid_request|refusal|truncated|over_budget), HttpStatus, Attempts,
-        DurationMs, Model, StopReason, Usage, CostUsd, Text, RequestId, and on
-        an HTTP error ApiErrorType (the documented type, or 'other') and
-        ApiErrorMessage (ConvertTo-TPAIApiErrorMessage).
+        DurationMs, Model, StopReason, Usage, CostUsd, CostBasis, Text,
+        RequestId, UncertainAttempts, RetryAfterSeconds, and on an HTTP error
+        ApiErrorType (the documented type, or 'other') and ApiErrorMessage
+        (ConvertTo-TPAIApiErrorMessage).
+
+        CostUsd is what the spend cap counts: the usage the API reported at
+        list price, plus the worst case (MaxCostUsd) of each attempt that may
+        have been billed without an answer (UncertainAttempts). CostBasis says
+        which: usage, worst_case or usage_and_worst_case; $null with CostUsd
+        $null when nothing can have been billed.
     #>
     [CmdletBinding()]
     param(
@@ -317,7 +364,7 @@ function Invoke-TPAIClaudeRequest {
     $json = ConvertTo-Json -InputObject $Body -Depth 30 -Compress
     $result = [ordered]@{ Ok = $false; ErrorKind = $null; HttpStatus = $null; Attempts = 0; DurationMs = 0; Model = $null; StopReason = $null
                           Usage = $null; CostUsd = $null; EstimatedInputTokens = (Get-TPAIInputEstimate -Json $json); MaxCostUsd = $null; Text = $null; RequestId = $null
-                          ApiErrorType = $null; ApiErrorMessage = $null }
+                          ApiErrorType = $null; ApiErrorMessage = $null; CostBasis = $null; UncertainAttempts = 0; RetryAfterSeconds = $null }
     # Spend control: the worst case of this request (estimated input plus the
     # whole output allowance at list price) must fit what is left of the cap.
     if ($result.EstimatedInputTokens -gt $Config.MaxInputTokensPerRequest) { $result.ErrorKind = 'over_budget'; return $result }
@@ -327,14 +374,26 @@ function Invoke-TPAIClaudeRequest {
     $extra = @{}
     if ($Body.Contains('fallbacks')) { $extra['anthropic-beta'] = $script:TPAIFallbackBeta }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $http = Invoke-TPAIHttp -Method Post -Uri $script:TPAIEndpoint -ApiKey $ApiKey -Json $json -ExtraHeaders $extra -MaxRetries $Config.MaxRetries -TimeoutSeconds $Config.TimeoutSeconds
+    # A retry after an uncertain attempt is sent only while the cap still has
+    # room for its worst case, so the attempts together never pass the cap.
+    $room = if ($result.MaxCostUsd -gt 0) { [int][math]::Max(1, [math]::Min([int]::MaxValue, [math]::Floor(($Config.MaxCostUsdPerRun - $SpentUsd) / $result.MaxCostUsd))) } else { [int]::MaxValue }
+    $http = Invoke-TPAIHttp -Method Post -Uri $script:TPAIEndpoint -ApiKey $ApiKey -Json $json -ExtraHeaders $extra -MaxRetries $Config.MaxRetries -TimeoutSeconds $Config.TimeoutSeconds -MaxUncertainAttempts $room
     $sw.Stop()
-    foreach ($k in 'ErrorKind', 'HttpStatus', 'Attempts', 'RequestId', 'ApiErrorType', 'ApiErrorMessage') { $result[$k] = $http[$k] }
+    foreach ($k in 'ErrorKind', 'HttpStatus', 'Attempts', 'RequestId', 'ApiErrorType', 'ApiErrorMessage', 'UncertainAttempts', 'RetryAfterSeconds') { $result[$k] = $http[$k] }
     $result.DurationMs = [int]$sw.Elapsed.TotalMilliseconds
+    # Each attempt that may have been processed without an answer counts its worst case.
+    $uncertainUsd = $result.MaxCostUsd * $result.UncertainAttempts
     $resp = $http.Response
-    if (-not $resp -or $result.HttpStatus -ne 200) { return $result }
+    if (-not $resp -or $result.HttpStatus -ne 200) {
+        if ($result.UncertainAttempts -gt 0) { $result.CostUsd = [math]::Round($uncertainUsd, 6); $result.CostBasis = 'worst_case' }
+        return $result
+    }
 
-    try { $msg = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { $result.ErrorKind = 'invalid_response'; return $result }
+    try { $msg = $resp.Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch {
+        # Served but unreadable: it was billed, by an amount nothing reports.
+        $result.ErrorKind = 'invalid_response'; $result.CostUsd = [math]::Round($result.MaxCostUsd + $uncertainUsd, 6); $result.CostBasis = 'worst_case'
+        return $result
+    }
     $result.Model = [string]$msg['model']
     $result.StopReason = [string]$msg['stop_reason']
     $u = $msg['usage']
@@ -351,8 +410,13 @@ function Invoke-TPAIClaudeRequest {
         # configured model, so the spend cap still counts the request.
         if ($null -eq $result.CostUsd) { $result.CostUsd = Get-TPAICost -Prices $Config.Prices -Model $Config.Model -InputTokens $inTok -OutputTokens $result.Usage.output_tokens }
     }
+    $result.CostBasis = 'usage'
     # No usage reported on a served request: count the worst case against the cap.
-    if ($null -eq $result.CostUsd) { $result.CostUsd = $result.MaxCostUsd }
+    if ($null -eq $result.CostUsd) { $result.CostUsd = $result.MaxCostUsd; $result.CostBasis = 'worst_case' }
+    if ($result.UncertainAttempts -gt 0) {
+        $result.CostUsd = [math]::Round($result.CostUsd + $uncertainUsd, 6)
+        if ($result.CostBasis -eq 'usage') { $result.CostBasis = 'usage_and_worst_case' }
+    }
     if ($result.StopReason -eq 'refusal') { $result.ErrorKind = 'refusal'; return $result }
     if ($result.StopReason -eq 'max_tokens') { $result.ErrorKind = 'truncated'; return $result }
     $text = @(@($msg['content']) | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['type'] -eq 'text' } | ForEach-Object { [string]$_['text'] }) -join ''

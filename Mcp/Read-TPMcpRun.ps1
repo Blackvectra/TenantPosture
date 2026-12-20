@@ -62,6 +62,10 @@ function Read-TPMcpRunFile {
     $run = [ordered]@{
         Metadata           = $null
         Findings           = @()
+        # False until a Findings array (or a single finding object) was read
+        # whole: a file without one, or with an element that is not a finding,
+        # is a run whose findings are unknown, never a run that found nothing.
+        FindingsRead       = $false
         Coverage           = $null
         BaselineCompliance = $null
         ChangeImpact       = $null
@@ -98,12 +102,16 @@ function Read-TPMcpRunFile {
             if ($null -ne $fe) {
                 if ($fe.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
                     $list = [System.Collections.Generic.List[object]]::new()
+                    $dropped = 0
                     foreach ($f in $fe.EnumerateArray()) {
                         if ($f.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) { $list.Add((ConvertFrom-TPMcpJsonElement -Element $f)) }
+                        else { $dropped++ }
                     }
                     $run.Findings = $list.ToArray()
+                    $run.FindingsRead = ($dropped -eq 0)
                 } elseif ($fe.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
                     $run.Findings = @(ConvertFrom-TPMcpJsonElement -Element $fe)
+                    $run.FindingsRead = $true
                 }
             }
             foreach ($f in @($run.Findings)) {

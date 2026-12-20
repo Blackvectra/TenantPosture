@@ -49,6 +49,10 @@ server process:
    learned as an identity when the run is first read, and every later occurrence of it in
    any returned string (`Detail`, `CurrentValue`, a baseline or scope reason) becomes the
    same `user-<n>`.
+3. Both rules apply to the names (keys) of returned objects as well as to their values, so
+   a table keyed by user principal name returns `user-<n>` keys. When two keys become the
+   same pseudonym (`ann@contoso.example` and `ANN@contoso.example`), both are kept and
+   the later one is numbered (`user-1 (2)`).
 
 The map lives in memory only, is never written, and starts empty each time the client
 starts the server. Invisible format characters (bidirectional overrides, zero-width
@@ -185,10 +189,14 @@ The server follows the MCP builder best practices:
   `idempotentHint: true` and `openWorldHint: false`. They are hints to the client, not
   the guarantee: the guarantee is the static test that forbids every network, sign-in,
   tenant, write and process command in the server's files.
-- **Paging.** `tenantposture_list_runs`, `tenantposture_list_findings` and
-  `tenantposture_get_baseline` take `limit` and `offset` and return `total`,
-  `returned`, `offset`, `hasMore` and `nextOffset` (`null` on the last page);
-  `truncated` is kept and equals `hasMore`. Follow `nextOffset` while `hasMore` is true.
+- **Paging.** `tenantposture_list_runs`, `tenantposture_list_findings`,
+  `tenantposture_get_finding` and `tenantposture_get_baseline` take `limit` and `offset`
+  and return `total`, `returned`, `offset`, `hasMore` and `nextOffset` (`null` on the
+  last page); `truncated` is kept and equals `hasMore`. Follow `nextOffset` while
+  `hasMore` is true. `tenantposture_get_finding` lists a control's findings worst first
+  (Gap, Error, Partial, NotApplicable, Satisfied, then the order the run recorded them),
+  so a control with one finding per DNS domain shows its worst one on the first page, and
+  its `worstState` covers every finding, not only the page.
 - **Response format.** Every tool takes `response_format`: `json` (the default; the text
   is the JSON answer, as before) or `markdown` (the same answer laid out as headings,
   lists and tables for reading, `Mcp/Format-TPMcpMarkdown.ps1`). The Markdown is built
@@ -239,10 +247,10 @@ takes `response_format?` (`json` or `markdown`), and the three list tools take
 
 | Tool | Input | Returns |
 |---|---|---|
-| `tenantposture_list_runs` | `tenant?` (label contains, case-insensitive), `limit?` (default 50, max 200) | `runs[]`: `tenant`, `folder`, `id`, `date` (and `dateSource`), `toolVersion`, `controlCount`, `findingCount`, `baselineRecorded`; `total`, `returned`, `truncated`; `latestForTenant` marks each tenant label's newest run (by recorded assessment time; by file date only when no run of that tenant records one); `maturityScore` and `maturityLabel` as the run recorded them (`null` and empty when it recorded none; never recomputed) |
+| `tenantposture_list_runs` | `tenant?` (label contains, case-insensitive), `limit?` (default 50, max 200) | `runs[]`: `tenant`, `folder`, `id`, `date` (and `dateSource`), `toolVersion`, `controlCount`, `findingCount` (both `null`, and `readable` false, when the file has no readable `Findings` array: a missing array, a value that is not one, or an entry that is not a finding; the per-run tools then refuse that run rather than report it as finding nothing), `baselineRecorded`; `total`, `returned`, `truncated`; `latestForTenant` marks each tenant label's newest run (by recorded assessment time; by file date only when no run of that tenant records one); `maturityScore` and `maturityLabel` as the run recorded them (`null` and empty when it recorded none; never recomputed) |
 | `tenantposture_get_run_summary` | `folder`, `id` | `run` (domain, dates, tool version, quick scan, declared EDR or awareness product, baseline version and tier), `maturity` (as recorded, or `recorded: false`), `findingInstances` (by state, by severity), `controls` (worst state per control, open by severity), `baseline` (counts, `evidenceCoverage`, `effectivenessCoverage`), `license` (tier label and flags from the run's SKUs, or `read: false`), `notes` |
 | `tenantposture_list_findings` | `folder`, `id`, `state?`, `severity?`, `workload?` (ID prefix), `controlId?`, `limit?` (default 50, max 200) | `findings[]`: `controlId`, `title`, `state`, `severity`, `workload`, `instance`, short `detail`; `total`, `returned`, `truncated`, `note` |
-| `tenantposture_get_finding` | `folder`, `id`, `controlId` | every instance for the control (state, detail, current and required value, remediation, framework citations, affected objects capped at 50, coverage), `worstState`, `note`; no finding is stated as not a pass; `baseline`: the control's NRG Security Baseline row as the run recorded it (tier, observed state, status, `reasonCode`, `reason`), or `recorded: false` / `inBaseline: false` |
+| `tenantposture_get_finding` | `folder`, `id`, `controlId`, `limit?` (default 25, max 50) | the control's findings, worst first (state, detail cut at 4,000 characters, current and required value, remediation, framework citations, affected objects capped at 50, coverage), `worstState` over every finding, `total`, `returned`, `truncated`, `note`; no finding is stated as not a pass; `baseline`: the control's NRG Security Baseline row as the run recorded it (tier, observed state, status, `reasonCode`, `reason`), or `recorded: false` / `inBaseline: false` |
 | `tenantposture_get_control` | `controlId` | `control` (from `Config/controls.json`), `benchmarks` (`Get-TPBenchmarkMapping`: items, or the reason it is unmapped), `operationalImpact` (`Config/operational-impact.json`, or "Operational impact not documented", never "no impact"), `baseline` (its NRG Security Baseline row, or assessment-only) |
 | `tenantposture_compare_runs` | `folderA`, `idA` (the earlier run), `folderB`, `idB` (the later run) | `runA`, `runB`, `changed[]` (before, after, `Improved` / `Regressed` / `VerdictChanged`), `newGaps[]`, `resolvedGaps[]`, `onlyInA[]`, `onlyInB[]`, `unchangedCount`, `notes`. Refused unless both runs carry the same tenant ID (the guard `Publish-TPDeltaReport` applies); two different tenants are compared with `Compare-TPTenantBaseline.ps1`, offline |
 | `tenantposture_get_baseline` | `folder`, `id`, `status?` (`Satisfied`, `Failed`, `NotVerified`, `NotApplicable`, `LicenseBlocked`, `ApprovedException`), `limit?` (default 100, max 200) | the recorded `BaselineCompliance`: version, tier, summary, both coverage lines, `rows[]` (`controlId`, `title`, `tier`, `observedState`, `baselineStatus`, `constraint`, `disposition`, `effectivenessState`, `reasonCode`, `reason`), or `recorded: false` |

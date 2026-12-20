@@ -159,6 +159,19 @@ Describe 'Per-account MFA coverage' {
         @($r.Data.ByUpn.Values | Where-Object { $_.Reason -eq 'ReadTruncated' }).Count | Should -Be 2
         $r.Data.SectionStatus.PerUserMfa | Should -Be 'Truncated'
     }
+    It 'a per-user MFA state Graph does not document fails the section, never Collected (was: Collected)' {
+        # Learn, "strongAuthenticationRequirements resource type": "The possible
+        # values are: disabled, enforced, enabled, unknownFutureValue." The
+        # collector judges only the first three; any other value, or none, is a
+        # read that did not answer, so the section is not Collected.
+        $fx = @{ Policies = @(); Users = @((Usr 1), (Usr 2)); Assignments = @(); Eligibility = @(); SD = $false; Groups = @{}; PerUser = @{ (Uid 1) = 'enabled'; (Uid 2) = 'unknownFutureValue' } }
+        $r = Run $fx
+        (Rec $r 1).Status | Should -Be 'Meets'
+        (Rec $r 2).Status | Should -Not -Be 'Meets'
+        $r.Data.SectionStatus.PerUserMfa | Should -Be 'Failed'
+        @(Get-TPExceptions | Where-Object { "$($_.Message)" -match 'per-user MFA state' }).Count | Should -Be 1
+        @(Get-TPExceptions | Where-Object { "$($_.Message)" -match 'unknownFutureValue' }).Count | Should -Be 0
+    }
     It 'stores neither group member ids nor the raw per-user state' {
         $fx = @{ Policies = @((Pol -Name 'MFA finance' -Users @() -Groups @((Gid 1))))
                  Users = @((Usr 1), (Usr 2)); Assignments = @(); Eligibility = @(); SD = $false

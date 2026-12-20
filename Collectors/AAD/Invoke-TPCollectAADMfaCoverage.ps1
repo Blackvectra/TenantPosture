@@ -150,7 +150,18 @@ function Invoke-TPCollectAADMfaCoverage {
                 try {
                     $resp = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/beta/users/$([uri]::EscapeDataString($r.UserId))/authentication/requirements" -ErrorAction Stop
                     $v = [string](Get-TPObjectField -Item $resp -Key 'perUserMfaState' -Default '')
-                    $state[$r.UserId] = if ($v -in 'enabled', 'enforced', 'disabled') { $v } else { 'Failed' }
+                    if ($v -in 'enabled', 'enforced', 'disabled') {
+                        $state[$r.UserId] = $v
+                    } else {
+                        # unknownFutureValue, a new value or none: not an answer,
+                        # so the section fails rather than reading as Collected.
+                        # The value itself is not echoed (fixed sentence).
+                        $failed = $true; $state[$r.UserId] = 'Failed'
+                        if ($exceptions -lt 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
+                            Register-TPException -Source 'AAD-MfaCoverage' -Message "An account's per-user MFA state was not read: Graph returned a value other than disabled, enabled or enforced."
+                        }
+                        $exceptions++
+                    }
                 } catch {
                     $code = (Get-TPGraphErrorInfo -ErrorRecord $_).StatusCode
                     if ($code -eq 401 -or $code -eq 403) {
