@@ -107,7 +107,7 @@ Describe 'NIST 800-53 improvement plan' {
             $den = [double]$script:Plan['Baseline']['Scored']
             foreach ($s in $script:AllSteps) {
                 $num += if ($s['State'] -eq 'Gap') { 1.0 } else { 0.5 }
-                $expected = [int][Math]::Round(100 * $num / $den)
+                $expected = [int][Math]::Round(100 * $num / $den, [System.MidpointRounding]::AwayFromZero)
                 $s['CumulativeScore'] | Should -Be $expected -Because "step $($s['Rank']) ($($s['ControlId'])) must recompute from counts"
             }
         }

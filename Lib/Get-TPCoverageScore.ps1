@@ -8,6 +8,11 @@
 #
 #              Score = round(100 * (Satisfied + 0.5 * Partial) / Scored)
 #
+#          rounded half away from zero (74.5 is 75, 89.5 is 90), so every
+#          half point rounds the same way. RawScore is the unrounded value:
+#          a threshold (the maturity tier's cut points) compares RawScore, so
+#          89.5 is not promoted to a 90 cut point by rounding.
+#
 #          Created to consolidate the four divergent inline copies that
 #          previously existed in Get-TPMaturityTier, Publish-TPAssessmentHTML
 #          (3 sites: tenant / per-workload / per-framework), Publish-TPAssessmentSummary,
@@ -55,6 +60,7 @@
 #                Total          = <int>   non-null findings classified
 #                Scored         = <int>   the denominator (per -ErrorHandling)
 #                Score          = <int>   0..100, rounded; 0 when Scored == 0
+#                RawScore       = <double> 0..100, unrounded; 0 when Scored == 0
 #            }
 
 function Get-TPCoverageScore {
@@ -85,15 +91,23 @@ function Get-TPCoverageScore {
     $total = 0
     $sat = 0; $part = 0; $gap = 0; $na = 0; $err = 0; $unknown = 0
 
-    foreach ($f in (Get-TPScoringFindings -Findings $Findings)) {
-        if ($null -eq $f) { continue }
-
-        if ($Workload) {
-            $cid = Get-TPObjectField -Item $f -Key 'ControlId'
+    # The workload filter runs BEFORE the link grouping: a link group can span
+    # workloads (TMS-2.3 with SPO-2.5), and grouping first reported the group
+    # under its primary's workload only, so SPO-2.5 never reached the SPO
+    # score. Within one workload, linked members still count once.
+    $source = @($Findings)
+    if ($Workload) {
+        $source = @(foreach ($f in $source) {
+            if ($null -eq $f) { continue }
+            $cid = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
             if (-not $cid) { continue }
-            $prefix = ($cid -replace '-.*$','')
-            if ($prefix -ne $Workload) { continue }
-        }
+            if (($cid -replace '-.*$','') -ne $Workload) { continue }
+            $f
+        })
+    }
+
+    foreach ($f in (Get-TPScoringFindings -Findings $source)) {
+        if ($null -eq $f) { continue }
 
         if ($FrameworkId) {
             $fwIds = Get-TPObjectField -Item $f -Key 'FrameworkIds'
@@ -131,9 +145,8 @@ function Get-TPCoverageScore {
         'Gap'     { $total - $na - $unknown }
     }
 
-    $score = if ($scored -gt 0) {
-        [int][Math]::Round(100 * ($sat + 0.5 * $part) / $scored)
-    } else { 0 }
+    $rawScore = if ($scored -gt 0) { 100.0 * ($sat + 0.5 * $part) / $scored } else { 0.0 }
+    $score = ConvertTo-TPScorePercent -Percent $rawScore
 
     [ordered]@{
         Satisfied = $sat
@@ -145,7 +158,19 @@ function Get-TPCoverageScore {
         Total     = $total
         Scored    = $scored
         Score     = $score
+        RawScore  = $rawScore
     }
+}
+
+# The one rounding of a score percentage, for the score and every projection
+# of it (the remediation roadmap, the NIST improvement plan): half away from
+# zero. .NET's default rounds a half to the even number, which sent 74.5 down
+# to 74 and 89.5 up to 90.
+function ConvertTo-TPScorePercent {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([Parameter(Mandatory)] [double] $Percent)
+    return [int][Math]::Round($Percent, [System.MidpointRounding]::AwayFromZero)
 }
 
 # One finding per control for SCORING. The DNS evaluators emit one finding per
@@ -153,7 +178,7 @@ function Get-TPCoverageScore {
 # control once per domain: the same configuration scored differently on a
 # tenant with more domains, and a one-domain Gap could be outvoted by another
 # domain's pass. Collapse instances to the WORST state (Gap > Error > Partial >
-# Satisfied > NotApplicable), as Get-TPAssessmentScope already does, keeping
+# NotApplicable > Satisfied), as Get-TPAssessmentScope already does, keeping
 # the worst instance's citations. Findings without a ControlId pass through.
 function Get-TPStateSeverityRank {
     [CmdletBinding()]
