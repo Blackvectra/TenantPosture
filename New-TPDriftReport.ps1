@@ -10,10 +10,11 @@
     this script, and let the scheduler act on its exit code.
 
     With -Path (a folder; default .\output) it compares the newest run in the
-    folder with the newest earlier run made with the same control selection,
-    by the names an assessment writes, <tenant>-<yyyyMMdd-HHmmss>-results.json.
-    An earlier run made with a different selection (a -ControlId re-check, a
-    -Quick scan) is skipped and named. When the folder holds more than one
+    folder with the newest earlier run made with the same control selection
+    and the same skipped collections, by the names an assessment writes,
+    <tenant>-<yyyyMMdd-HHmmss>-results.json. An earlier run made with a
+    different selection (a -ControlId re-check, a -Quick scan) or with other
+    -Skip flags is skipped and named. When the folder holds more than one
     tenant, name one with -Tenant (the first label of its domain, as in the
     file name). With -BeforeResults and -AfterResults it compares exactly those
     two files.
@@ -29,7 +30,10 @@
     Refused (exit 4, nothing written): the runs are from different tenants
     (their TenantIds differ, or one has none), the later run is not newer, a
     file is an incident-response output or cannot be read, the two files were
-    made with different control selections, or fewer than two runs exist.
+    made with different control selections or different skipped collections
+    (a -Skip flag, or a service the Microsoft cloud does not offer), or fewer
+    than two runs exist. A results file with no Coverage block does not record
+    what it skipped: the pair is compared and a note says so.
 
     Output: <tenant>-drift-<yyyyMMdd-HHmmss>.html and .md in -OutputPath. A
     view: it creates no finding and changes no score.

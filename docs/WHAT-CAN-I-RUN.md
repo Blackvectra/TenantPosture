@@ -331,8 +331,8 @@ Internal: it names clients; `-Anonymize` labels them Client A, B, ...
 
 **Needs:** saved runs in `output\` (either layout) and, for client names and the
 "never assessed" list, `Config\clients.json`. No sign-in.
-**Gives you:** per client the latest FULL run's recorded score and maturity, a
-trend over full runs, open Critical/High, baseline coverage, what regressed or was
+**Gives you:** per client the latest FULL run's recorded score and maturity and
+the collections it skipped, a trend over full runs, open Critical/High, baseline coverage, what regressed or was
 resolved since the previous full run, and Current / Aging / Overdue by the
 baseline's own freshness windows (8 and 35 days). A `-ControlId` re-check is shown
 beside the score, never in its place.
@@ -378,7 +378,8 @@ What got worse since the previous run of one tenant, for a scheduled assessment
 **Gives you:** `<tenant>-drift-<time>.html` and `.md`: regressions first, then
 controls newly not assessed (never counted as regressions), then improvements.
 Exit 5 when something regressed, 6 when only coverage was lost, 0 otherwise, and
-4 when it could not compare (fewer than two runs, two tenants, two selections).
+4 when it could not compare (fewer than two runs, two tenants, two selections,
+two different sets of skipped collections).
 
 ---
 
