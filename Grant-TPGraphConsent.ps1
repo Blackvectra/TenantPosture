@@ -26,6 +26,25 @@
     read-only module for that reason. Every scope requested is *.Read.* —
     the same list Connect-TPServices requests on every run.
 
+    The consent outlives the sign-out. Ticking "Consent on behalf of your
+    organization" records a delegated permission grant (an
+    oAuth2PermissionGrant with consentType AllPrincipals, which Microsoft
+    describes as authorizing "all users in the tenant") on the enterprise
+    application the sign-in used, and Disconnect-MgGraph does not remove it.
+    To withdraw it when the engagement ends, a Cloud Application
+    Administrator opens the Microsoft Entra admin center, Entra ID >
+    Enterprise apps > All applications > the application > Permissions >
+    Admin consent, and selects Revoke permission for each scope; or deletes
+    the grant through the Microsoft Graph "Delete oAuth2PermissionGrant"
+    operation from a separate session (DEPLOYMENT.md names the cmdlet).
+    Microsoft documents that "existing access tokens will continue to be
+    valid for their lifetime, but new access tokens will not be granted",
+    and that revoking "doesn't stop users from re-consenting". Every user of
+    that application in the tenant shares the grant, so check who else signs
+    in through it before revoking. Sources (Microsoft Learn): "Review
+    permissions granted to enterprise applications" and "Delete
+    oAuth2PermissionGrant". This script never revokes anything itself.
+
     Data keys: none. Graph: sign-in only (Get-MgContext).
     Exit codes: 0 all granted, 1 sign-in failed, 3 some scopes still missing.
 

@@ -61,8 +61,13 @@ function Test-TPSectionCollected {
 
     # No envelope at all, or the collector itself failed: nothing to trust.
     if ($null -eq $Raw) { return $false }
+    # Only the boolean true counts as a completed collector. A string is truthy
+    # in PowerShell whatever it says, so "-not 'False'" would read a string
+    # Success of 'False' as completion; every collector sets a [bool] and
+    # ConvertFrom-Json returns a JSON boolean as one, so any other shape is
+    # not evidence. An envelope with no Success keeps its previous reading.
     $ok = Get-TPNestedProperty -Object $Raw -Path 'Success' -Default $null
-    if ($null -ne $ok -and -not $ok) { return $false }
+    if ($null -ne $ok -and -not ($ok -is [bool] -and $ok)) { return $false }
 
     # 1. The explicit contract wins wherever the collector publishes it.
     $status = Get-TPNestedProperty -Object $Raw -Path "Data.SectionStatus.$Section" -Default $null

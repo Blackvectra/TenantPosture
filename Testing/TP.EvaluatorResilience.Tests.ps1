@@ -77,4 +77,19 @@ Describe 'Evaluator resilience — no control silently vanishes' {
         # invocation completes and produced findings.
         { Invoke-AllEvaluators -Mode 'empty' } | Should -Not -Throw
     }
+
+    It 'an evaluator that is not loaded back-fills an Error finding for each control it owns (was: returned with no finding)' {
+        # The caller lists evaluators from the loaded module, so this path is
+        # defensive: a catalog EvaluatorFunction whose file failed to load. The
+        # control must surface as "could not be assessed", never vanish.
+        Mock -ModuleName TenantPosture Get-TPControlDefinitions {
+            @([pscustomobject]@{ ControlId = 'TST-9.1'; Category = 'Governance'; Title = 'Contoso test control'; EvaluatorFunction = 'Test-TPControlNotLoadedExample'; Automated = $true })
+        }
+        Clear-TPState
+        Invoke-TPEvaluatorSafe -EvaluatorFunction 'Test-TPControlNotLoadedExample' 3>$null
+        $f = @(Get-TPFindings | Where-Object { $_.ControlId -eq 'TST-9.1' })
+        $f.Count | Should -Be 1
+        $f[0].State | Should -Be 'Error'
+        $f[0].Detail | Should -Match 'not loaded'
+    }
 }

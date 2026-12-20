@@ -270,3 +270,143 @@ Describe 'Get-TPGraphErrorInfo' {
         (Format-TPGraphError $null) | Should -Be 'no HTTP status'
     }
 }
+
+Describe 'Get-TPGraphReadFailureNote' {
+    # A 401 means the token was not accepted, not that a permission is
+    # missing. Learn, "Microsoft Graph error responses and resource types"
+    # (https://learn.microsoft.com/graph/errors): 401 Unauthorized, "Required
+    # authentication information is either missing or not valid for the
+    # resource"; 403 Forbidden, "Access is denied to the requested resource.
+    # The user does not have enough permission or does not have a required
+    # license." Learn, "Resolve Microsoft Graph authorization errors"
+    # (https://learn.microsoft.com/graph/resolve-auth-errors), on a 401: "the
+    # access token might be missing in the HTTP authenticate request header or
+    # that the token is invalid or is expired."
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) {
+            Split-Path -Parent $PSScriptRoot
+        } else { (Get-Location).Path }
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPResourceToken.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Invoke-TPGraphRequest.ps1')
+        function script:Rec([string] $Message) {
+            [System.Management.Automation.ErrorRecord]::new([System.Exception]::new($Message), 'tp', 'NotSpecified', $null)
+        }
+    }
+
+    It 'a 403 names the permission and the delegated roles' {
+        $n = Get-TPGraphReadFailureNote -ErrorRecord (Rec 'Response status code does not indicate success: Forbidden (Forbidden).') -Permission 'Policy.Read.All' -DelegatedRoles 'Security Reader'
+        $n | Should -Match 'needs the Policy\.Read\.All permission'
+        $n | Should -Match 'Security Reader'
+    }
+    It 'a 401 says the session was rejected and never blames a permission (was: the 403 text)' {
+        $n = Get-TPGraphReadFailureNote -ErrorRecord (Rec 'Response status code does not indicate success: Unauthorized (Unauthorized).') -Permission 'Policy.Read.All' -DelegatedRoles 'Security Reader'
+        $n | Should -Match '401'
+        $n | Should -Match 'sign in again'
+        $n | Should -Not -Match 'Policy\.Read\.All'
+        $n | Should -Not -Match 'needs the .* permission'
+    }
+    It 'another status is the formatted error alone' {
+        $n = Get-TPGraphReadFailureNote -ErrorRecord (Rec 'Response status code does not indicate success: NotFound (Not Found).') -Permission 'Policy.Read.All'
+        $n | Should -Be (Format-TPGraphError -ErrorRecord (Rec 'Response status code does not indicate success: NotFound (Not Found).'))
+    }
+}
+
+Describe 'Microsoft Graph is only read (no write verb outside the What If evaluation)' {
+    # CLAUDE.md, Security Requirements: "All Graph calls use GET only, with one
+    # documented exception: the Conditional Access What If evaluation
+    # (Invoke-TPCAWhatIfEvaluation, an evaluation that changes nothing)."
+    # Apply/ and Onboard/ hold the write-mode and app-registration scripts by
+    # design and are outside the read-only module load, so they are not
+    # scanned. The scan reads the syntax tree, so a cmdlet named inside a
+    # remediation string (Remove-MgUserMailFolderMessageRule) is text, not a call.
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        $script:WhatIfFile = 'Lib/Invoke-TPCAWhatIf.ps1'
+        $script:WrapperFile = 'Lib/Invoke-TPGraphRequest.ps1'
+
+        # Returns one line per Graph call that may write, as "<file>:<line> <reason>".
+        function script:Find-TPGraphWriteCall([string] $Root) {
+            $dirs = 'Lib', 'Collectors', 'Evaluators', 'Publishers', 'Email-IR', 'AI', 'Mcp', 'Web', 'Cloud', 'Device'
+            $files = @(Get-ChildItem -LiteralPath $Root -Filter '*.ps1' -File) +
+                @($dirs | ForEach-Object {
+                    $p = Join-Path $Root $_
+                    if (Test-Path -LiteralPath $p) { Get-ChildItem -LiteralPath $p -Recurse -Include '*.ps1', '*.psm1' -File }
+                }) | Where-Object { $_.FullName -notmatch '[\\/]Testing[\\/]' }
+            $readVerbs = 'Get', 'Connect', 'Disconnect', 'Select', 'Find'
+            foreach ($f in $files) {
+                $rel = $f.FullName.Substring($Root.Length + 1).Replace('\', '/')
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+                foreach ($c in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                    $name = $c.GetCommandName()
+                    if (-not $name) { continue }
+                    $method = $null; $splat = $false
+                    $el = $c.CommandElements
+                    for ($i = 0; $i -lt $el.Count; $i++) {
+                        if ($el[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $el[$i].ParameterName -eq 'Method') {
+                            $arg = if ($el[$i].Argument) { $el[$i].Argument } elseif ($i + 1 -lt $el.Count) { $el[$i + 1] } else { $null }
+                            $method = if ($arg -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $arg.Value } else { "<$($arg.Extent.Text)>" }
+                        }
+                        if ($el[$i] -is [System.Management.Automation.Language.VariableExpressionAst] -and $el[$i].Splatted) { $splat = $true }
+                    }
+                    $where = "${rel}:$($c.Extent.StartLineNumber)"
+                    if ($name -eq 'Invoke-MgGraphRequest') {
+                        if ($rel -eq $script:WhatIfFile) { continue }
+                        # The wrapper splats a Method its ValidateSet holds to GET (asserted below).
+                        if ($rel -eq $script:WrapperFile -and $splat -and $null -eq $method) { continue }
+                        if ($splat -and $null -eq $method) { "$where Invoke-MgGraphRequest with a splatted, unprovable method"; continue }
+                        # The SDK's -Method defaults to GET.
+                        if ($null -ne $method -and $method -ne 'GET') { "$where Invoke-MgGraphRequest -Method $method" }
+                    } elseif ($name -match '^([A-Za-z]+)-Mg[A-Za-z]') {
+                        if ($Matches[1] -notin $readVerbs) { "$where $name (a Graph SDK cmdlet that is not a read)" }
+                    } elseif ($name -match '^Invoke-(RestMethod|WebRequest)$' -and $c.Extent.Text -match 'graph\.microsoft|Resolve-TPGraphUri') {
+                        if ($null -ne $method -and $method -ne 'GET') { "$where $name to Graph -Method $method" }
+                    }
+                }
+            }
+        }
+    }
+
+    It 'no module or entry script calls Graph with a write verb (the What If file aside)' {
+        @(Find-TPGraphWriteCall -Root $script:RepoRoot) -join "`n" | Should -BeNullOrEmpty
+    }
+
+    It 'the What If exception is the conditionalAccess/evaluate POST and nothing else' {
+        $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot $script:WhatIfFile) -Raw
+        $posts = [regex]::Matches($text, 'Invoke-MgGraphRequest\s+-Method\s+POST\s+-Uri\s+\(Resolve-TPGraphUri\s+-Uri\s+''([^'']+)''\)')
+        $posts.Count | Should -Be 1
+        $posts[0].Groups[1].Value | Should -Be 'https://graph.microsoft.com/v1.0/identity/conditionalAccess/evaluate'
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
+        @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] -and $args[0].GetCommandName() -eq 'Invoke-MgGraphRequest' }, $true)).Count |
+            Should -Be 1 -Because 'the file makes one Graph call, the evaluate POST'
+    }
+
+    It 'the wrapper the scan trusts accepts GET only' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot $script:WrapperFile), [ref]$null, [ref]$null)
+        $fn = $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Invoke-TPGraphRequest' }, $true)
+        $p = $fn.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Method' }
+        $vs = $p.Attributes | Where-Object { $_.TypeName.Name -eq 'ValidateSet' }
+        @($vs.PositionalArguments | ForEach-Object { $_.Value }) | Should -Be @('GET')
+    }
+
+    It 'the scan catches a planted write call (it is not vacuous)' {
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tp-graphro-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $tmp 'Collectors') -Force | Out-Null
+        try {
+            Set-Content -LiteralPath (Join-Path $tmp 'Collectors/Bad.ps1') -Value @(
+                'Invoke-MgGraphRequest -Method PATCH -Uri "https://graph.microsoft.com/v1.0/policies/x"'
+                'Update-MgPolicyAuthorizationPolicy -BodyParameter @{}'
+                'Invoke-RestMethod -Method Delete -Uri (Resolve-TPGraphUri -Uri "https://graph.microsoft.com/v1.0/x")'
+                'Invoke-MgGraphRequest @req'
+                '$r = "Remove-MgUserMailFolderMessageRule -UserId x"'
+                'Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/v1.0/users"'
+            )
+            $hits = @(Find-TPGraphWriteCall -Root $tmp)
+            $hits.Count | Should -Be 4 -Because ($hits -join '; ')
+            $hits -join "`n" | Should -Not -Match 'Remove-Mg' -Because 'a cmdlet named in a string is not a call'
+        } finally {
+            Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

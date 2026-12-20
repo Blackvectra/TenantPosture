@@ -10,6 +10,8 @@
 #   even if the evaluator hit an unhandled property error on partial tenant data.
 #
 # Behavior:
+#   - If the evaluator is not loaded (its file failed to load), back-fills an
+#     'Error' finding for every control it owns, as below.
 #   - Runs the evaluator.
 #   - If it throws, records the exception (console + JSON) AND back-fills an
 #     'Error' finding for every control that evaluator owns which does not
@@ -27,18 +29,10 @@ function Invoke-TPEvaluatorSafe {
         [Parameter(Mandatory)] [string] $EvaluatorFunction
     )
 
-    if (-not (Get-Command $EvaluatorFunction -ErrorAction SilentlyContinue)) { return }
-
-    try {
-        & $EvaluatorFunction
-    } catch {
-        $errMsg = $_.Exception.Message.Split([char]10)[0]
-        Write-Warning "Evaluator $EvaluatorFunction — $errMsg"
-        if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-            try { Register-TPException -Source $EvaluatorFunction -Message $errMsg } catch { }
-        }
-
-        # Back-fill: no control this evaluator owns may silently vanish.
+    # Back-fill: no control this evaluator owns may silently vanish. Shared by
+    # the not-loaded path and the throw path; it must never itself throw.
+    $backFill = {
+        param([string] $Detail)
         try {
             $owned = @(Get-TPControlDefinitions | Where-Object { $_.EvaluatorFunction -eq $EvaluatorFunction })
             if ($owned.Count -gt 0) {
@@ -48,13 +42,33 @@ function Invoke-TPEvaluatorSafe {
                 foreach ($c in $owned) {
                     if (-not $already.Contains([string]$c.ControlId)) {
                         Add-TPFinding -ControlId $c.ControlId -State 'Error' `
-                            -Category ([string]$c.Category) -Title ([string]$c.Title) `
-                            -Detail "Evaluator error — control could not be assessed on this tenant's data: $errMsg"
+                            -Category ([string]$c.Category) -Title ([string]$c.Title) -Detail $Detail
                     }
                 }
             }
         } catch {
             # The safety net must never itself throw.
         }
+    }
+
+    # An evaluator the catalog names but the module did not load (its file
+    # failed to dot-source; TenantPosture.psm1 registers that as a
+    # ModuleLoader exception) is the same defect as one that throws: its
+    # controls are Error, never absent.
+    if (-not (Get-Command $EvaluatorFunction -ErrorAction SilentlyContinue)) {
+        Write-Warning "Evaluator $EvaluatorFunction is not loaded"
+        & $backFill "Evaluator not loaded: $EvaluatorFunction is not defined in this session, so the control could not be assessed. Check the run's ModuleLoader exceptions."
+        return
+    }
+
+    try {
+        & $EvaluatorFunction
+    } catch {
+        $errMsg = $_.Exception.Message.Split([char]10)[0]
+        Write-Warning "Evaluator $EvaluatorFunction — $errMsg"
+        if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
+            try { Register-TPException -Source $EvaluatorFunction -Message $errMsg } catch { }
+        }
+        & $backFill "Evaluator error — control could not be assessed on this tenant's data: $errMsg"
     }
 }
