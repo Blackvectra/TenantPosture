@@ -17,6 +17,11 @@
 #     assessed" rather than vanishing. 'Error' is deliberate, not
 #     'NotApplicable': it flags a defect to fix, and the maturity scorer counts
 #     it separately (never as a pass or a gap).
+#   - Also adds an 'Error' finding to the control whose finding the evaluator
+#     added LAST before it threw, when that control already has one: a
+#     per-domain or per-policy evaluator that throws on the second instance has
+#     judged only part of the control, and its first instance's pass must not
+#     stand as the control's verdict (the worst state, Error, wins over it).
 #
 # Consumes: Get-TPControlDefinitions, Get-TPFindings, Add-TPFinding,
 #           Register-TPException.
@@ -29,6 +34,7 @@ function Invoke-TPEvaluatorSafe {
 
     if (-not (Get-Command $EvaluatorFunction -ErrorAction SilentlyContinue)) { return }
 
+    $before = try { @(Get-TPFindings).Count } catch { 0 }
     try {
         & $EvaluatorFunction
     } catch {
@@ -45,11 +51,20 @@ function Invoke-TPEvaluatorSafe {
                 $already = [System.Collections.Generic.HashSet[string]]::new(
                     [string[]]@(@(Get-TPFindings) | ForEach-Object { [string]$_.ControlId }),
                     [System.StringComparer]::OrdinalIgnoreCase)
+                # The control in progress when the evaluator threw: the one
+                # whose finding this run of the evaluator added last.
+                $added = @(@(Get-TPFindings) | Select-Object -Skip $before)
+                $inProgress = if ($added.Count -gt 0) { [string]$added[-1].ControlId } else { '' }
                 foreach ($c in $owned) {
-                    if (-not $already.Contains([string]$c.ControlId)) {
-                        Add-TPFinding -ControlId $c.ControlId -State 'Error' `
+                    $cid = [string]$c.ControlId
+                    if (-not $already.Contains($cid)) {
+                        Add-TPFinding -ControlId $cid -State 'Error' `
                             -Category ([string]$c.Category) -Title ([string]$c.Title) `
                             -Detail "Evaluator error — control could not be assessed on this tenant's data: $errMsg"
+                    } elseif ($cid -eq $inProgress) {
+                        Add-TPFinding -ControlId $cid -State 'Error' `
+                            -Category ([string]$c.Category) -Title ([string]$c.Title) `
+                            -Detail "Evaluator error right after this control's last result: the evaluator may have stopped before it finished this control, so its other results are not a complete verdict and the control is not assessed: $errMsg"
                     }
                 }
             }

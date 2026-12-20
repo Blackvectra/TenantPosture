@@ -272,16 +272,16 @@ function Get-TPNISTImprovementPlan {
     $rank        = 0
     foreach ($s in $ordered) {
         $rank++
-        $before   = [int][Math]::Round(100 * $running / $denominator)
+        $before   = (ConvertTo-TPScorePercent -Percent (100 * $running / $denominator))
         $running += [double]$s['Lift']
-        $after    = [int][Math]::Round(100 * $running / $denominator)
+        $after    = (ConvertTo-TPScorePercent -Percent (100 * $running / $denominator))
         $s['Rank']            = $rank
         $s['ScoreLift']       = [Math]::Round(100 * [double]$s['Lift'] / $denominator, 1)
         $s['CumulativeScore'] = $after
         $s['ScoreBefore']     = $before
     }
 
-    $projected = [int][Math]::Round(100 * $running / $denominator)
+    $projected = (ConvertTo-TPScorePercent -Percent (100 * $running / $denominator))
 
     # ── Per-family movement ──────────────────────────────────────────────────
     # Computed by replaying the plan against the findings and re-running the

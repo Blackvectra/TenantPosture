@@ -294,6 +294,7 @@
         'Resolve-TPClientEnvironment',
         'Test-TPTenantCloudMatch',
         'Get-TPCloudUnreadService',
+        'Get-TPUnconnectedServiceKeys',
         'Get-TPMsalConflictHint',
         'Get-TPGapSummary',
         'Format-TPGapSummary',

@@ -103,6 +103,18 @@ function Add-TPFinding {
         if ($linkNote -and $Detail -notlike "*$($linkNote.Trim())*") { $Detail = ($Detail.TrimEnd() + $linkNote).Trim() }
     }
 
+    # A finding without -Severity takes its control's catalog severity. The
+    # parameter's default ('Informational') is for controls outside the
+    # catalog (EMAIL-* / SIGNIN-*): a catalog control filed as Informational
+    # would drop out of the Critical/High counts the maturity tier reads.
+    if (-not $PSBoundParameters.ContainsKey('Severity') -and $ControlId -match '^[A-Z]{2,4}-\d{1,3}\.\d{1,3}$' -and
+        (Get-Command Get-TPControlById -ErrorAction SilentlyContinue)) {
+        try {
+            $catalogSeverity = [string](Get-TPObjectField -Item (Get-TPControlById -ControlId $ControlId) -Key 'Severity' -Default '')
+            if ($catalogSeverity) { $Severity = $catalogSeverity }
+        } catch { Write-Verbose "Catalog severity of $ControlId not read: $($_.Exception.Message)" }
+    }
+
     $finding = [PSCustomObject]@{
         ControlId     = $ControlId
         State         = $State
@@ -222,6 +234,9 @@ function Register-TPCoverage {
         [string] $Note = ''
     )
     Initialize-TPState
+    # ValidateSet matches without regard to case but keeps the case typed, and
+    # the readers compare case-sensitively (-cin): store the canonical name.
+    $Status = @('Collected','Partial','NotCollected','Failed','Skipped') | Where-Object { $_ -eq $Status } | Select-Object -First 1
     $script:TPCoverage[$Family] = "$Status|$Note"
 }
 

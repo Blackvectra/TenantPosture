@@ -17,13 +17,36 @@
 #          Safe to serialize as JSON.
 #
 # Tier rules (combination of coverage % across license-applicable controls
-# and absolute critical/high gap count — captures both "wide" and "deep"):
+# and the count of open Critical/High controls — captures both "wide" and
+# "deep"). The tier is the LOWER of two tiers:
 #
-#   5 Optimizing   Score >= 90 AND 0 Critical AND 0 High
-#   4 Managed      Score >= 75 AND 0 Critical AND High <= 3
-#   3 Defined      Score >= 60 AND 0 Critical
-#   2 Developing   Score >= 40 AND Critical <= 5
-#   1 Initial      Everything else (<40% coverage OR any critical gap with low score)
+#   tier  score tier (RawScore)   gap tier (open Critical / open High)
+#   5     >= 90                   0 Critical and 0 High
+#   4     >= 75                   0 Critical and High <= 3
+#   3     >= 60                   0 Critical and High <= 10
+#   2     >= 40                   Critical <= 5
+#   1     below 40                more than 5 Critical
+#
+# which is the same as the original chained rules (roadmap v4.7, Feature 1)
+# with a High limit at tier 3. ScoreTier, GapTier and LimitedBy say which one
+# set the tier, so a 95% tenant held at Developing by one Critical gap is
+# described as that, not as "coverage is uneven".
+#
+# Counting (one per control): the counts are over Get-TPScoringFindings, one
+# entry per control and per link group (Config/control-links.json), as the
+# score is. Counting raw findings counted DNS-1.3 once per domain (six domains
+# with one record missing dropped a tenant to Initial) and a linked pair such
+# as EXO-6.1/EXO-7.1 twice for one setting. An OPEN control is a Gap or a
+# Partial: a Critical control only part-way configured is not "0 Critical".
+# CriticalGaps / HighGaps stay the Gap-only counts (the -FailOnCritical /
+# -FailOnHigh gates read them); CriticalPartial / HighPartial are the rest.
+#
+# The cut points compare the UNROUNDED score (RawScore): a rounded 89.5 is 90,
+# which promoted a tenant to Optimizing it had not reached.
+#
+# Not implemented: the roadmap's "sustained" condition for Managed and
+# Optimizing (two or three consecutive assessments). The tier describes one
+# run; it reads no history.
 #
 # Score derivation matches Get-TPCoverageScore's default (Error excluded):
 #   score = round(100 * (Satisfied + 0.5*Partial) / ScoredControls)
@@ -60,8 +83,8 @@
 # v4.10.1: the coverage-score computation moved into Lib/Get-TPCoverageScore.ps1
 # (one canonical formula across all publishers + this helper). The shape-agnostic
 # field reader moved into Lib/Get-TPObjectField.ps1. This file now does only
-# the tier classification — CriticalGaps/HighGaps still computed locally because
-# they are severity-aware over Gap findings specifically (not coverage math).
+# the tier classification — the Critical/High counts are computed locally
+# because they are severity-aware (not coverage math).
 
 function Get-TPMaturityTier {
     [CmdletBinding()]
@@ -102,40 +125,73 @@ function Get-TPMaturityTier {
 
     $cov = Get-TPCoverageScore -Findings $Findings
 
-    # Severity-of-gap counters — computed inline because they aren't coverage
-    # math. One pass over findings; the coverage helper already validated and
-    # skipped nulls but we re-iterate here to count by severity.
-    $crit = 0; $high = 0
-    foreach ($f in $Findings) {
+    # Open Critical/High controls, one per control and link group (see the
+    # header): the score's own unit, so a per-domain control or a linked pair
+    # counts once.
+    $crit = 0; $high = 0; $critPartial = 0; $highPartial = 0
+    foreach ($f in @(Get-TPScoringFindings -Findings $Findings)) {
         if ($null -eq $f) { continue }
-        $state = Get-TPObjectField -Item $f -Key 'State'
-        if ($state -ne 'Gap') { continue }
-        $severity = Get-TPObjectField -Item $f -Key 'Severity'
-        if     ($severity -eq 'Critical') { $crit++ }
-        elseif ($severity -eq 'High')     { $high++ }
+        $state    = [string](Get-TPObjectField -Item $f -Key 'State' -Default '')
+        $severity = [string](Get-TPObjectField -Item $f -Key 'Severity' -Default '')
+        if ($state -ceq 'Gap') {
+            if     ($severity -eq 'Critical') { $crit++ }
+            elseif ($severity -eq 'High')     { $high++ }
+        } elseif ($state -ceq 'Partial') {
+            if     ($severity -eq 'Critical') { $critPartial++ }
+            elseif ($severity -eq 'High')     { $highPartial++ }
+        }
     }
+    $openCrit = $crit + $critPartial
+    $openHigh = $high + $highPartial
 
-    $score = $cov.Score
+    $score    = $cov.Score
+    $rawScore = [double]$cov.RawScore
 
-    $tier  = 1
-    $label = 'Initial'
-    $desc  = 'Foundational gaps remain — establish identity hardening, MFA, and audit logging before deepening other workloads.'
+    $scoreTier = if ($rawScore -ge 90) { 5 } elseif ($rawScore -ge 75) { 4 } elseif ($rawScore -ge 60) { 3 } elseif ($rawScore -ge 40) { 2 } else { 1 }
+    $gapTier   = if ($openCrit -eq 0 -and $openHigh -eq 0) { 5 }
+                 elseif ($openCrit -eq 0 -and $openHigh -le 3) { 4 }
+                 elseif ($openCrit -eq 0 -and $openHigh -le 10) { 3 }
+                 elseif ($openCrit -le 5) { 2 }
+                 else { 1 }
+    $tier = [Math]::Min($scoreTier, $gapTier)
 
-    if ($score -ge 90 -and $crit -eq 0 -and $high -eq 0) {
-        $tier = 5; $label = 'Optimizing'
-        $desc = 'Posture is continuously measured and tuned. Focus on threat-hunting depth, regression alerting, and supply-chain governance.'
+    $tierName = @{ 1 = 'Initial'; 2 = 'Developing'; 3 = 'Defined'; 4 = 'Managed'; 5 = 'Optimizing' }
+    $tierDesc = @{
+        1 = 'Foundational gaps remain — establish identity hardening, MFA, and audit logging before deepening other workloads.'
+        2 = 'Core controls exist but coverage is uneven. Close remaining Critical gaps and standardize identity + email hardening first.'
+        3 = 'Security baseline is in place across most workloads. Move toward measured operations — runbooks, change controls, evidence retention.'
+        4 = 'Controls are tracked and enforced. Drive remaining High-severity gaps to closure and add proactive drift detection.'
+        5 = 'Posture is continuously measured and tuned. Focus on threat-hunting depth, regression alerting, and supply-chain governance.'
     }
-    elseif ($score -ge 75 -and $crit -eq 0 -and $high -le 3) {
-        $tier = 4; $label = 'Managed'
-        $desc = 'Controls are tracked and enforced. Drive remaining High-severity gaps to closure and add proactive drift detection.'
+    $label = $tierName[$tier]
+
+    # Which limit set the tier. When the open controls hold the tier below what
+    # the score reaches, the description says so instead of the tier's generic
+    # sentence ("coverage is uneven" about a 95% tenant with one Critical gap).
+    $openText = {
+        param($Sev, $GapCount, $PartialCount)
+        $total = $GapCount + $PartialCount
+        $parts = @()
+        if ($GapCount -gt 0)     { $parts += "$GapCount gap" }
+        if ($PartialCount -gt 0) { $parts += "$PartialCount partial" }
+        "$total open $Sev control(s) ($($parts -join ', '))"
     }
-    elseif ($score -ge 60 -and $crit -eq 0) {
-        $tier = 3; $label = 'Defined'
-        $desc = 'Security baseline is in place across most workloads. Move toward measured operations — runbooks, change controls, evidence retention.'
-    }
-    elseif ($score -ge 40 -and $crit -le 5) {
-        $tier = 2; $label = 'Developing'
-        $desc = 'Core controls exist but coverage is uneven. Close remaining Critical gaps and standardize identity + email hardening first.'
+    $limitedBy = ''
+    if ($gapTier -lt $scoreTier) {
+        # Any open Critical control caps the gap tier at Developing, so it is
+        # the limit whenever there is one; otherwise the High count is.
+        $limitedBy = if ($openCrit -gt 0) { & $openText 'Critical' $crit $critPartial } else { & $openText 'High' $high $highPartial }
+        $desc = "The score ($score) reaches $($tierName[$scoreTier]), but $limitedBy keep the tier at $label. Close them first: the tier rises with them, not with more coverage."
+    } else {
+        $desc = $tierDesc[$tier]
+        if ($tier -lt 5) {
+            $next = @{ 1 = 40; 2 = 60; 3 = 75; 4 = 90 }[$tier]
+            $limitedBy = "score below $next"
+            if ($score -ge $next) {
+                # Only when rounding hides it: the printed score reads as the cut point.
+                $desc += " The unrounded score ($([Math]::Round($rawScore, 2).ToString([cultureinfo]::InvariantCulture))) is below $next, the cut point for $($tierName[$tier + 1])."
+            }
+        }
     }
 
     # Evidence completeness. Error and unknown-state findings are outside the
@@ -237,8 +293,18 @@ function Get-TPMaturityTier {
         Tier            = $tier
         Label           = $label
         Score           = $score
+        # Unrounded: the cut points compare this.
+        RawScore        = $rawScore
+        # One per control and link group; Gap only (the -FailOn* gates read these).
         CriticalGaps    = $crit
         HighGaps        = $high
+        # Controls part-way configured; they hold the tier like a gap.
+        CriticalPartial = $critPartial
+        HighPartial     = $highPartial
+        # The two tiers the tier is the lower of, and what set it.
+        ScoreTier       = $scoreTier
+        GapTier         = $gapTier
+        LimitedBy       = $limitedBy
         ScoredControls  = $cov.Scored
         ErrorFindings   = $cov.Error
         UnknownStates   = $cov.Unknown
