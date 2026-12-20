@@ -174,6 +174,18 @@ Describe 'Test-TPSectionCollected' {
         Test-TPSectionCollected $null 'A' | Should -BeFalse
     }
 
+    It 'trusts Success only when it is the boolean true or absent (was: the string "False" passed)' {
+        # A non-empty string is truthy in PowerShell, so "-not 'False'" is
+        # $false and a string Success read as a completed collector. Every
+        # collector sets a [bool], and ConvertFrom-Json returns a JSON boolean
+        # as [bool]; any other shape is not evidence of completion.
+        Test-TPSectionCollected @{ Success = 'False'; Data = @{ SectionStatus = @{ A = 'Collected' }; A = @() } } 'A' | Should -BeFalse
+        Test-TPSectionCollected @{ Success = 'True';  Data = @{ SectionStatus = @{ A = 'Collected' }; A = @() } } 'A' | Should -BeFalse
+        Test-TPSectionCollected @{ Success = 1;       Data = @{ SectionStatus = @{ A = 'Collected' }; A = @() } } 'A' | Should -BeFalse
+        Test-TPSectionCollected @{ Data = @{ SectionStatus = @{ A = 'Collected' }; A = @() } } 'A' | Should -BeTrue -Because 'an envelope without Success keeps its previous reading'
+        Test-TPSectionCollected ('{"Success":true,"Data":{"SectionStatus":{"A":"Collected"},"A":[]}}' | ConvertFrom-Json) 'A' | Should -BeTrue -Because 'a replayed results file carries a JSON boolean'
+    }
+
     It 'never throws on a malformed envelope' {
         # Replayed result JSON from an older version is the normal source of
         # shapes this was not written for. Under StrictMode a bare dot-access

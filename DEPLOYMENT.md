@@ -44,7 +44,7 @@ Install-PSResource -Name ExchangeOnlineManagement -Version '[3.10.0,3.99.99]' -T
 
 ### Required Permissions
 
-**Microsoft Graph (delegated):** the read scopes in [the Graph scope list](docs/agent/collection-and-evaluation.md#graph-scopes). `Get-TPGraphScopeList` in `Lib/Connect-TPServices.ps1` is the source of truth; every scope is read-only. A new scope needs admin re-consent in each client tenant (`Grant-TPGraphConsent.ps1`). For app-only runs, see [docs/AUTH-APP-ONLY.md](docs/AUTH-APP-ONLY.md).
+**Microsoft Graph (delegated):** the read scopes in [the Graph scope list](docs/agent/collection-and-evaluation.md#graph-scopes). `Get-TPGraphScopeList` in `Lib/Connect-TPServices.ps1` is the source of truth; every scope is read-only. A new scope needs admin re-consent in each client tenant (`Grant-TPGraphConsent.ps1`). That consent is a tenant-wide delegated permission grant on the enterprise application the sign-in used, and it stays after the session signs out. To withdraw it when an engagement ends, a Cloud Application Administrator revokes it in the Microsoft Entra admin center (Entra ID > Enterprise apps > All applications > the application > Permissions > Admin consent > Revoke permission) or deletes the grant with `Remove-MgOauth2PermissionGrant`; tokens already issued stay valid until they expire, and every user of that application in the tenant shares the grant (Microsoft Learn, "Review permissions granted to enterprise applications" and "Delete oAuth2PermissionGrant"). The tool never revokes it itself. For app-only runs, see [docs/AUTH-APP-ONLY.md](docs/AUTH-APP-ONLY.md).
 
 **Exchange Online:**  
 Global Reader or Exchange Administrator (read-only cmdlets only)
