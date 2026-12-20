@@ -322,7 +322,7 @@ function Get-TPSkippedCollections {
             }
             $readKeys = $keys
         }
-    } catch { $readKeys = $null }
+    } catch { Write-Verbose "controls.json unavailable to the skipped-collection rule, so every skipped collection counts: $($_.Exception.Message)"; $readKeys = $null }
 
     $viewOnly     = @(try { Get-TPViewOnlyRawDataKeys } catch { @() })
     $canTellCloud = [bool](Get-Command Test-TPCloudUnavailableNote -ErrorAction Ignore)
