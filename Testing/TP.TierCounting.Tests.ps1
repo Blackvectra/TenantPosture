@@ -68,6 +68,14 @@ Describe 'Critical and High are counted once per control' {
     }
 }
 
+Describe 'States are matched without regard to case, as the score matches them' {
+    It 'a lowercase Critical gap is still counted' {
+        $m = Get-TPMaturityTier -Findings (@(Pass 99) + @([pscustomobject]@{ State = 'gap'; Severity = 'Critical' }))
+        $m.CriticalGaps | Should -Be 1
+        $m.Tier         | Should -Be 2
+    }
+}
+
 Describe 'A Partial Critical or High control holds the tier like a gap' {
     It 'one Critical control left Partial keeps a 99% tenant at Developing' {
         $m = Get-TPMaturityTier -Findings (@(Pass 99) + @(Open 1 'Partial' 'Critical'))

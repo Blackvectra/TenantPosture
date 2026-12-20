@@ -156,10 +156,10 @@ function Get-TPMaturityTier {
             $key = "$(& $groupOf $cid)|$state"
             if ($topSeverity.ContainsKey($key)) { $severity = $topSeverity[$key] }
         }
-        if ($state -ceq 'Gap') {
+        if ($state -eq 'Gap') {
             if     ($severity -eq 'Critical') { $crit++ }
             elseif ($severity -eq 'High')     { $high++ }
-        } elseif ($state -ceq 'Partial') {
+        } elseif ($state -eq 'Partial') {
             if     ($severity -eq 'Critical') { $critPartial++ }
             elseif ($severity -eq 'High')     { $highPartial++ }
         }
