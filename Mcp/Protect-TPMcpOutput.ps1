@@ -42,7 +42,9 @@ function New-TPMcpPseudonymMap {
     param()
     return @{
         Map     = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        Names   = [System.Collections.Generic.List[string]]::new()
+        # Case-insensitive, as the pattern built from it is: "Alice Smith" and
+        # "alice smith" are one name, one branch.
+        Names   = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         Pattern = $null
         Next    = 1
     }
@@ -90,8 +92,7 @@ function Add-TPMcpIdentityName {
     if ($v -match '\A(user|group|role):') { return }
     if ($v -match '\Auser-\d+\z') { return }
     if ($v -cmatch ('\A(?:' + (Get-TPMcpEmailPattern) + ')\z')) { return }
-    if ($State.Names.Contains($v)) { return }
-    $State.Names.Add($v)
+    if (-not $State.Names.Add($v)) { return }
     $null = Get-TPMcpPseudonym -State $State -Value $v
     $State.Pattern = $null
 }
@@ -155,6 +156,15 @@ function Remove-TPMcpFormatCharacters {
 }
 
 # One string as it may leave the process.
+# How long the identity pattern may take on one string before the string is
+# withheld instead.
+function Get-TPMcpRedactionTimeout {
+    [CmdletBinding()]
+    [OutputType([timespan])]
+    param()
+    return [timespan]::FromSeconds(2)
+}
+
 function Protect-TPMcpText {
     [CmdletBinding()]
     [OutputType([string])]
@@ -177,10 +187,19 @@ function Protect-TPMcpText {
             foreach ($n in @($State.Names | Sort-Object -Property Length -Descending)) {
                 $alts.Add('(?<![\p{L}\p{N}])' + [regex]::Escape($n) + '(?![\p{L}\p{N}])')
             }
+            # A match timeout bounds the time one string can take; the
+            # alternatives are escaped literals, so it is a guard, not a fix.
             $State.Pattern = [regex]::new('(?:' + ($alts -join ')|(?:') + ')',
-                [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+                [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant,
+                (Get-TPMcpRedactionTimeout))
         }
-        $t = $State.Pattern.Replace($t, { param($m) Get-TPMcpPseudonym -State $State -Value $m.Value })
+        try {
+            $t = $State.Pattern.Replace($t, { param($m) Get-TPMcpPseudonym -State $State -Value $m.Value })
+        } catch [System.Text.RegularExpressions.RegexMatchTimeoutException] {
+            # Fail closed: a string the redaction could not finish is withheld,
+            # never returned as it was.
+            return '[withheld: the identity redaction did not finish within its time limit]'
+        }
     }
     if ($MaxLength -gt 0 -and $t.Length -gt $MaxLength) {
         $t = $t.Substring(0, $MaxLength) + " [truncated: $($t.Length - $MaxLength) more characters]"

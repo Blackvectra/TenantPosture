@@ -95,6 +95,11 @@ function Read-TPMcpRunFile {
 
             $meta = Get-TPMcpJsonChild -Element $root -Name 'Metadata'
             if ($null -ne $meta -and $meta.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+                # Both incident-response modes record themselves here, so a
+                # renamed or moved file with no finding is still recognized.
+                $mode = Get-TPMcpJsonChild -Element $meta -Name 'AssessmentMode'
+                if ($null -ne $mode -and $mode.ValueKind -eq [System.Text.Json.JsonValueKind]::String -and
+                    $mode.GetString() -in @('EmailIncidentResponse', 'SignInTriage')) { $run.IsIncidentResponse = $true; return $run }
                 $run.Metadata = ConvertFrom-TPMcpJsonElement -Element $meta
             }
 
