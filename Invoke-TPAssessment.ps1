@@ -3097,10 +3097,16 @@ if ($FailOnCritical -gt 0 -or $FailOnHigh -gt 0 -or $FailOnScoreBelow -gt 0) {
             $script:TPThresholdExitCode = 11
         }
         elseif ($FailOnScoreBelow -gt 0) {
-            if ($mat.Contains('Score') -and $null -ne $mat.Score) {
-                $maturityScore = [int]$mat.Score
-                if ($maturityScore -lt $FailOnScoreBelow) {
-                    Write-Host "[!] Threshold breached: score $maturityScore < $FailOnScoreBelow — exiting 12" -ForegroundColor Red
+            # Unrounded and worst case (Get-TPThresholdScore): a raw 69.6 does
+            # not pass 70 by rounding, and errored controls count as gaps, so a
+            # run whose checks errored cannot pass on the checks that ran.
+            $gateScore = Get-TPThresholdScore -Maturity $mat
+            if ($null -ne $gateScore) {
+                if ($gateScore.Value -lt $FailOnScoreBelow) {
+                    $why = if ($gateScore.ErroredControls -gt 0) { " (worst case: $($gateScore.ErroredControls) errored finding(s) counted as gaps; unrounded $([Math]::Round($gateScore.Value, 2).ToString([cultureinfo]::InvariantCulture)))" }
+                           elseif ($gateScore.Display -ge $FailOnScoreBelow) { " (unrounded $([Math]::Round($gateScore.Value, 2).ToString([cultureinfo]::InvariantCulture)))" }
+                           else { '' }
+                    Write-Host "[!] Threshold breached: score $($gateScore.Display) < $FailOnScoreBelow$why — exiting 12" -ForegroundColor Red
                     $script:TPThresholdExitCode = 12
                 }
             } else {

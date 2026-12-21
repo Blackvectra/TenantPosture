@@ -111,7 +111,8 @@ function Get-TPMaturityTier {
         # operator's -Skip flag, or a service the run's cloud cannot read) is
         # not a failure but leaves the controls that read it unassessed, so it
         # makes the label provisional too when a control in the run reads it
-        # (#451). NotCollected and NotRun change nothing. Omitted (a replayed
+        # (#451). NotCollected and NotRun change nothing. Statuses are compared
+        # without regard to case, so a collector that writes 'failed' still counts. Omitted (a replayed
         # results file without them) changes nothing.
         [AllowNull()]
         [object] $Coverage,
@@ -169,6 +170,14 @@ function Get-TPMaturityTier {
 
     $score    = $cov.Score
     $rawScore = [double]$cov.RawScore
+    # The worst case: every errored control counted as a gap (in the
+    # denominator, no credit). The score leaves errors out by design, so a run
+    # in which half the checks errored and the rest passed scores 100; the
+    # -FailOnScoreBelow gate compares this instead, so a broken run cannot
+    # pass it. Equal to the score when nothing errored.
+    $worst = Get-TPCoverageScore -Findings $Findings -ErrorHandling Gap
+    $worstScore    = [int]$worst.Score
+    $worstRawScore = [double]$worst.RawScore
 
     $scoreTier = if ($rawScore -ge 90) { 5 } elseif ($rawScore -ge 75) { 4 } elseif ($rawScore -ge 60) { 3 } elseif ($rawScore -ge 40) { 2 } else { 1 }
     $gapTier   = if ($openCrit -eq 0 -and $openHigh -eq 0) { 5 }
@@ -246,7 +255,7 @@ function Get-TPMaturityTier {
         if ($family -in $viewOnly) { continue }
         $entry  = Get-TPObjectField -Item $Coverage -Key $family -Default $null
         $status = [string](Get-TPObjectField -Item $entry -Key 'Status' -Default '')
-        if ($status -cin @('Failed', 'Partial')) { [void]$incomplete.Add("$family ($status)") }
+        if ($status -in @('Failed', 'Partial')) { [void]$incomplete.Add("$family ($status)") }
     }
     foreach ($key in (& $keysOf $RawData)) {
         if ($key -in $viewOnly) { continue }
@@ -255,7 +264,7 @@ function Get-TPMaturityTier {
         $sections = Get-TPObjectField -Item $data -Key 'SectionStatus' -Default $null
         foreach ($section in (& $keysOf $sections)) {
             $st = [string](Get-TPObjectField -Item $sections -Key $section -Default '')
-            if ($st -cin @('Failed', 'Truncated')) { [void]$incomplete.Add("$key.$section ($st)") }
+            if ($st -in @('Failed', 'Truncated')) { [void]$incomplete.Add("$key.$section ($st)") }
         }
     }
     $incompleteCollectors = @($incomplete)
@@ -323,6 +332,10 @@ function Get-TPMaturityTier {
         Score           = $score
         # Unrounded: the cut points compare this.
         RawScore        = $rawScore
+        # Errored controls counted as gaps: the -FailOnScoreBelow gate compares
+        # WorstCaseRawScore.
+        WorstCaseScore    = $worstScore
+        WorstCaseRawScore = $worstRawScore
         # One per control and link group; Gap only (the -FailOn* gates read these).
         CriticalGaps    = $crit
         HighGaps        = $high
@@ -432,4 +445,40 @@ function Get-TPSkippedCollections {
         else { [void]$operator.Add($family) }
     }
     return [ordered]@{ Operator = [string[]]@($operator); Cloud = [string[]]@($cloud) }
+}
+
+function Get-TPThresholdScore {
+    <#
+    .SYNOPSIS
+        The score the -FailOnScoreBelow gate compares, from a Get-TPMaturityTier
+        result: the unrounded worst-case score (errored controls counted as
+        gaps), else the unrounded score, else the rounded score of an older
+        result. $null when none is there.
+    .DESCRIPTION
+        Unrounded, so a raw 69.6 does not pass a threshold of 70 by rounding
+        to it. Worst case, so a run whose checks errored cannot pass the gate
+        on the checks that did run. Display is the rounded number the console
+        prints; ErroredControls is how many errored findings the worst case
+        counted.
+    .OUTPUTS
+        [ordered] @{ Value = [double]; Display = [int]; Basis = 'WorstCase' |
+        'Score' | 'RoundedScore'; ErroredControls = [int] }, or $null.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Maturity)
+    if ($null -eq $Maturity) { return $null }
+    $errored = [int](Get-TPObjectField -Item $Maturity -Key 'ErrorFindings' -Default 0)
+    foreach ($pair in @(@('WorstCaseRawScore', 'WorstCaseScore', 'WorstCase'), @('RawScore', 'Score', 'Score'), @('Score', 'Score', 'RoundedScore'))) {
+        $v = Get-TPObjectField -Item $Maturity -Key $pair[0] -Default $null
+        if ($null -eq $v -or "$v" -eq '') { continue }
+        $display = Get-TPObjectField -Item $Maturity -Key $pair[1] -Default $null
+        if ($pair[2] -eq 'WorstCase') { $display = Get-TPObjectField -Item $Maturity -Key 'WorstCaseScore' -Default $v }
+        return [ordered]@{
+            Value           = [double]$v
+            Display         = [int](ConvertTo-TPScorePercent -Percent ([double]$(if ($null -ne $display) { $display } else { $v })))
+            Basis           = $pair[2]
+            ErroredControls = $(if ($pair[2] -eq 'WorstCase') { $errored } else { 0 })
+        }
+    }
+    return $null
 }

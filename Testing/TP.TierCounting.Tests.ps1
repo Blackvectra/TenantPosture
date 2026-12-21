@@ -226,3 +226,85 @@ Describe 'An evaluator that throws part-way through a control' {
         $cov.Satisfied | Should -Be 0
     }
 }
+
+Describe 'An evaluator that throws after writing several controls' {
+    AfterEach { Clear-TPState }
+    It 'every control it wrote gets an Error, not only the last one' {
+        Clear-TPState
+        # A stand-in for an evaluator that judges two controls per domain: both
+        # pass on the first domain, the first is written again, then it throws.
+        InModuleScope TenantPosture {
+            $script:TPTierTestOriginal = (Get-Item -Path 'function:Test-TPControlDefender').ScriptBlock
+            Set-Item -Path 'function:script:Test-TPControlDefender' -Value {
+                Add-TPFinding -ControlId 'DEF-1.1' -State 'Satisfied' -Category 'Email' -Title 't' -Instance 'policy-a'
+                Add-TPFinding -ControlId 'DEF-1.2' -State 'Satisfied' -Category 'Email' -Title 't' -Instance 'policy-a'
+                Add-TPFinding -ControlId 'DEF-1.1' -State 'Satisfied' -Category 'Email' -Title 't' -Instance 'policy-b'
+                throw 'policy-b failed'
+            }
+            try { Invoke-TPEvaluatorSafe -EvaluatorFunction 'Test-TPControlDefender' -WarningAction SilentlyContinue }
+            finally { Set-Item -Path 'function:script:Test-TPControlDefender' -Value $script:TPTierTestOriginal }
+        }
+        foreach ($id in 'DEF-1.1', 'DEF-1.2') {
+            @((Get-TPFindings) | Where-Object { $_.ControlId -eq $id } | ForEach-Object { $_.State }) | Should -Contain 'Error' -Because "$id was written before the throw"
+        }
+        # A control it owns but never wrote is backfilled once, as before.
+        @((Get-TPFindings) | Where-Object { $_.ControlId -eq 'DEF-1.3' }).Count | Should -Be 1
+        $cov = Get-TPCoverageScore -Findings @(Get-TPFindings | Where-Object { $_.ControlId -in 'DEF-1.1', 'DEF-1.2' })
+        $cov.Satisfied | Should -Be 0
+    }
+}
+
+Describe 'Section and coverage statuses are compared without regard to case' {
+    It 'a lowercase failed section makes the label provisional' {
+        $raw = @{ 'EXO-Config' = [pscustomobject]@{ Success = $true; Data = [pscustomobject]@{ SectionStatus = [ordered]@{ Rules = 'failed' } } } }
+        $m = Get-TPMaturityTier -Findings @(Pass 10) -RawData $raw
+        $m.EvidenceComplete | Should -BeFalse
+        @($m.IncompleteCollectors) -join ';' | Should -Match 'EXO-Config'
+    }
+    It 'the source matches without -cin' {
+        $src = Get-Content (Join-Path $script:RepoRoot 'Lib' 'Get-TPMaturityTier.ps1') -Raw
+        $src | Should -Not -Match '-cin\s+@\(''Failed'''
+    }
+}
+
+Describe 'The worst-case score counts errored controls as gaps' {
+    It 'half passed and half errored: the score is 100, the worst case is 50' {
+        $f = @(Pass 50) + @(Open 50 -State 'Error')
+        $m = Get-TPMaturityTier -Findings $f
+        $m.Score             | Should -Be 100
+        $m.WorstCaseScore    | Should -Be 50
+        $m.WorstCaseRawScore | Should -Be 50
+    }
+    It 'with nothing errored it equals the score' {
+        $m = Get-TPMaturityTier -Findings (@(Pass 139) + @(Open 61))
+        $m.WorstCaseRawScore | Should -Be $m.RawScore
+    }
+}
+
+Describe 'The -FailOnScoreBelow gate compares the unrounded worst case' {
+    It '69.6 is below 70 though it rounds to 70' {
+        $m = Get-TPMaturityTier -Findings (@(Pass 348) + @(Open 152))
+        $m.Score | Should -Be 70
+        $t = Get-TPThresholdScore -Maturity $m
+        $t.Value   | Should -Be 69.6
+        $t.Basis   | Should -Be 'WorstCase'
+        ($t.Value -lt 70) | Should -BeTrue
+    }
+    It 'a run whose checks errored is judged on the worst case' {
+        $t = Get-TPThresholdScore -Maturity (Get-TPMaturityTier -Findings (@(Pass 50) + @(Open 50 -State 'Error')))
+        $t.Value           | Should -Be 50
+        $t.Display         | Should -Be 50
+        $t.ErroredControls | Should -Be 50
+    }
+    It 'an older maturity block falls back to RawScore, then Score' {
+        (Get-TPThresholdScore -Maturity ([pscustomobject]@{ Score = 70; RawScore = 69.6 })).Basis | Should -Be 'Score'
+        (Get-TPThresholdScore -Maturity ([pscustomobject]@{ Score = 70 })).Value | Should -Be 70
+        Get-TPThresholdScore -Maturity ([pscustomobject]@{ Tier = 3 }) | Should -BeNullOrEmpty
+        Get-TPThresholdScore -Maturity $null | Should -BeNullOrEmpty
+    }
+    It 'the assessment gate uses it, not the rounded score' {
+        $src = Get-Content (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src | Should -Match 'Get-TPThresholdScore -Maturity \$mat'
+        $src | Should -Not -Match '\[int\]\$mat\.Score'
+    }
+}
