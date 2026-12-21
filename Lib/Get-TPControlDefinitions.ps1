@@ -178,6 +178,31 @@ function Get-TPControlById {
     return $controls | Where-Object { $_.ControlId -eq $ControlId } | Select-Object -First 1
 }
 
+# A control's catalog severity by ID, from a lookup built once per loaded
+# catalog (Add-TPFinding calls it for every finding without -Severity; a
+# Where-Object scan per finding added seconds to a run). Rebuilt when the
+# cached catalog object changes. '' when the control is not in the catalog.
+$script:TPControlSeverityIndex  = $null
+$script:TPControlSeveritySource = $null
+function Get-TPControlSeverity {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $ControlId)
+    $controls = Get-TPControlDefinitions
+    if ($null -eq $script:TPControlSeverityIndex -or -not [object]::ReferenceEquals($script:TPControlSeveritySource, $controls)) {
+        $index = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($c in @($controls)) {
+            $id = [string]$c.ControlId
+            if ($id -and -not $index.ContainsKey($id)) { $index[$id] = [string]$c.Severity }
+        }
+        $script:TPControlSeverityIndex  = $index
+        $script:TPControlSeveritySource = $controls
+    }
+    $sev = ''
+    if ($script:TPControlSeverityIndex.TryGetValue($ControlId, [ref]$sev)) { return $sev }
+    return ''
+}
+
 function Get-TPFrameworkCitations {
     [CmdletBinding()]
     param(

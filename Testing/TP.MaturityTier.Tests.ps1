@@ -346,9 +346,9 @@ Describe 'TenantPosture Maturity Tier Classification' {
             }
         }
 
-        It 'a collector skipped by flag, a NotRun section and a clean collection leave the evidence complete' {
+        It 'a NotRun section and a clean collection leave the evidence complete' {
             $raw = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Guests = 'NotRun'; Members = 'Collected' } } }; 'DNS-EmailRecords' = @{ Success = $true; Data = @{ Domains = @() } } }
-            $m = Get-TPMaturityTier -Findings $script:AllPass -Coverage (& $script:Cov @{ 'DNS-EmailRecords' = 'Skipped'; 'EXO-Mailbox' = 'Collected' }) -RawData $raw
+            $m = Get-TPMaturityTier -Findings $script:AllPass -Coverage (& $script:Cov @{ 'DNS-EmailRecords' = 'Collected'; 'EXO-Mailbox' = 'Collected' }) -RawData $raw
             $m.EvidenceComplete | Should -BeTrue
             $m.Label            | Should -Be 'Optimizing'
             @($m.IncompleteCollectors).Count | Should -Be 0
@@ -357,6 +357,74 @@ Describe 'TenantPosture Maturity Tier Classification' {
         It 'without collection records the result is what it was (replayed older results)' {
             $m = Get-TPMaturityTier -Findings $script:AllPass
             $m.EvidenceComplete | Should -BeTrue
+        }
+    }
+
+    # #451: a -Skip flag leaves the controls that read the skipped collection
+    # unassessed, so the label is provisional and names what was skipped. The
+    # run scope stays Full; only the label and the qualification change.
+    Context 'A skipped collection makes the label provisional (#451)' {
+
+        BeforeAll {
+            . (Join-Path $script:RepoRoot 'Lib' 'Split-TPCollectorDependency.ps1')
+            . (Join-Path $script:RepoRoot 'Lib' 'Get-TPControlDefinitions.ps1')
+            . (Join-Path $script:RepoRoot 'Lib' 'Get-TPCloudEnvironment.ps1')
+            # Ten passes with no control behind them, plus the control the skip
+            # leaves unassessed (DNS-1.1 reads DNS-EmailRecords in Config/controls.json).
+            $script:WithDns = @(1..10 | ForEach-Object { @{ State = 'Satisfied'; Severity = 'Medium' } }) +
+                @(@{ ControlId = 'DNS-1.1'; State = 'NotApplicable'; Severity = 'High' })
+            $script:CovNote = {
+                param([hashtable] $Map)
+                $h = @{}
+                foreach ($k in $Map.Keys) { $h[$k] = [pscustomobject]@{ Status = $Map[$k][0]; Note = $Map[$k][1] } }
+                $h
+            }
+        }
+
+        It 'a collection skipped with a -Skip flag that a control in the run reads makes the label provisional and names it' {
+            $cov = & $script:CovNote @{ 'DNS-EmailRecords' = @('Skipped', 'Skipped for this run with -SkipDNS.'); 'EXO-Mailbox' = @('Collected', '') }
+            $m = Get-TPMaturityTier -Findings $script:WithDns -Coverage $cov
+            $m.EvidenceComplete  | Should -BeFalse
+            $m.ObservedLabel     | Should -Be 'Optimizing'
+            $m.Label             | Should -Be 'Optimizing (provisional: collection skipped)'
+            $m.SkippedCollectors | Should -Be @('DNS-EmailRecords')
+            $m.Qualification     | Should -Match 'skipped for this run with a -Skip flag: DNS-EmailRecords'
+            @($m.IncompleteCollectors).Count | Should -Be 0
+        }
+
+        It 'a skipped collection that no control in the run reads leaves the label as it was' {
+            # AAD-SignInEvidence feeds the baseline views only; no control's
+            # CollectorDependency names it.
+            $cov = & $script:CovNote @{ 'AAD-SignInEvidence' = @('Skipped', 'Skipped for this run with -SkipSignInEvidence.'); 'DNS-EmailRecords' = @('Collected', '') }
+            $m = Get-TPMaturityTier -Findings $script:WithDns -Coverage $cov
+            $m.EvidenceComplete | Should -BeTrue
+            $m.Label            | Should -Be 'Optimizing'
+            @($m.SkippedCollectors).Count | Should -Be 0
+        }
+
+        It 'a service this Microsoft cloud cannot read makes the label provisional with its own wording' {
+            $teams = @(@{ ControlId = 'TMS-1.3'; State = 'NotApplicable'; Severity = 'Medium' })
+            $note = Get-TPCloudUnavailableNote -Environment 'gcchigh' -Service 'Teams'
+            $cov = & $script:CovNote @{ 'Teams' = @('Skipped', $note) }
+            $m = Get-TPMaturityTier -Findings (@($script:WithDns) + $teams) -Coverage $cov
+            $m.EvidenceComplete           | Should -BeFalse
+            $m.Label                      | Should -Be 'Optimizing (provisional: not available in this cloud)'
+            $m.CloudUnavailableCollectors | Should -Be @('Teams')
+            @($m.SkippedCollectors).Count | Should -Be 0
+            $m.Qualification              | Should -Match 'not available in this Microsoft cloud: Teams'
+            $m.Qualification              | Should -Not -Match '-Skip flag'
+        }
+
+        # Was (#298): a -Skip flag left the evidence complete. When the catalog
+        # cannot be read, the tier cannot tell which skips a control reads and
+        # counts every one: it claims less, never more.
+        It 'when the control catalog cannot be read, every skipped collection counts' {
+            function Get-TPControlDefinitions { throw 'controls.json could not be read' }
+            $cov = & $script:CovNote @{ 'Teams' = @('Skipped', 'Skipped for this run with -SkipTeams.') }
+            $m = Get-TPMaturityTier -Findings $script:WithDns -Coverage $cov
+            $m.EvidenceComplete  | Should -BeFalse
+            $m.Label             | Should -Be 'Optimizing (provisional: collection skipped)'
+            $m.SkippedCollectors | Should -Be @('Teams')
         }
     }
 }

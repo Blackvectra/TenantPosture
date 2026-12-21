@@ -26,8 +26,9 @@
 #          Get-TPGraphAllPages reads a whole paged collection through it.
 #          Get-TPGraphErrorInfo / Format-TPGraphError turn a failure into its
 #          HTTP status and Graph error code only, never a message body, header
-#          or token; Get-TPGraphReadFailureNote adds, on a 401 or 403, the
-#          permission and roles the read needs. Throttling is not retried
+#          or token; Get-TPGraphReadFailureNote adds, on a 403, the
+#          permission and roles the read needs, and on a 401 that the token
+#          was not accepted and the operator must sign in again. Throttling is not retried
 #          here: the Microsoft Graph PowerShell SDK's own retry handler
 #          (Get-MgRequestContext: MaxRetry, RetryDelay) waits out a 429 by its
 #          Retry-After header before the error reaches the caller, so a second
@@ -335,7 +336,15 @@ function Get-TPGraphReadFailureNote {
     )
     $status = (Get-TPGraphErrorInfo -ErrorRecord $ErrorRecord).StatusCode
     $text = Format-TPGraphError -ErrorRecord $ErrorRecord
-    if ($status -eq 403 -or $status -eq 401) {
+    # A 401 is a token Graph did not accept (missing, invalid or expired), not
+    # a missing permission (Learn, "Resolve Microsoft Graph authorization
+    # errors"); naming a permission there sends the operator to re-consent an
+    # app that is already consented. A Conditional Access block is a 403
+    # (insufficient_claims, Learn, "Microsoft Graph error responses").
+    if ($status -eq 401) {
+        return "${text}: Microsoft Graph did not accept the session's access token (missing, invalid or expired), so the read was not attempted. Sign in again and rerun; this is not a missing permission."
+    }
+    if ($status -eq 403) {
         $role = if ($DelegatedRoles) { " For a delegated sign-in the account also needs a role that can read it ($DelegatedRoles)." } else { '' }
         return "${text}: Microsoft Graph refused the read. It needs the $Permission permission, granted with admin consent in this tenant.$role"
     }

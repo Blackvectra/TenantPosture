@@ -44,7 +44,9 @@ Use skip flags for tenants without specific licenses:
     -SkipPurview -SkipPowerPlatform -SkipIntune
 ```
 
-Controls for skipped services score `N/A` in the report.
+Controls for skipped services score `N/A` in the report, and the maturity label
+reads provisional ("collection skipped") when a control in the run reads the
+skipped collection.
 
 ---
 

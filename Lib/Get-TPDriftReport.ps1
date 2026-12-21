@@ -16,6 +16,13 @@
 #   - Same control selection, or refused: both full runs, both quick scans, or
 #     two partial runs that selected the same control IDs. A changed selection
 #     moves controls in and out of the comparison without the tenant changing.
+#   - Same skipped collections, or refused (#451): a -Skip flag leaves a run
+#     Full, so the selection cannot see it; the skipped collections that a
+#     control reads (Get-TPSkippedCollections over the results file's Coverage
+#     block, -Skip flags and services the cloud cannot read kept apart) must
+#     match. A file with no Coverage block does not record them: unknown,
+#     never "nothing skipped", so the pair is compared and a note says so.
+#     In a folder, an earlier run with other skips is passed over and named.
 #   - Every control either run has a finding for is compared, each run judged
 #     at its worst finding (Get-TPControlWorstFindings), and the per-control
 #     verdict is Get-TPRemediationProofVerdict: there is ONE definition of
@@ -72,6 +79,26 @@ function Get-TPDriftSelection {
     return [ordered]@{ Key = "$scope|$quick|$($ids -join ',')"; Text = $text }
 }
 
+# The collections a run skipped (#451), as a comparable key and a phrase,
+# from the run's own record (the Skipped entries of its Coverage block) through
+# Get-TPSkippedCollections, the rule the maturity label uses. A -Skip flag
+# leaves a run Full, so the selection key cannot see it. Recorded is $false
+# when the file has no Coverage block (written before coverage was saved):
+# unknown, never "nothing skipped".
+function Get-TPDriftSkipSet {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([AllowNull()] [object] $Record)
+    $coverage = Get-TPObjectField -Item $Record -Key 'SkippedCoverage' -Default $null
+    if ($null -eq $coverage) { return [ordered]@{ Recorded = $false; Key = ''; Text = 'skipped collections not recorded' } }
+    $s = Get-TPSkippedCollections -Coverage $coverage -Findings @(Get-TPObjectField -Item $Record -Key 'Findings' -Default @())
+    $parts = @()
+    if (@($s.Operator).Count -gt 0) { $parts += "$(@($s.Operator) -join ', ') skipped with a -Skip flag" }
+    if (@($s.Cloud).Count -gt 0) { $parts += "$(@($s.Cloud) -join ', ') not available in this Microsoft cloud" }
+    $text = if ($parts.Count -gt 0) { $parts -join '; ' } else { 'nothing skipped' }
+    return [ordered]@{ Recorded = $true; Key = "$(@($s.Operator) -join ',')|$(@($s.Cloud) -join ',')"; Text = $text }
+}
+
 # The runs of one tenant in an output folder, newest first, by the name an
 # assessment writes: <tenant>-<yyyyMMdd-HHmmss>-results.json (flat output\, or
 # a batch client's output\<domain>\). Not recursive. Incident-response outputs
@@ -116,11 +143,12 @@ function Get-TPDriftRunCandidates {
 }
 
 # The pair to compare in a folder: the newest run of the tenant, and the
-# newest earlier run made with the same control selection. An earlier run made
-# with another selection, or one that cannot be read, is skipped and named in
-# Skipped; the pair guard (tenant, order) is the model's, not this function's.
+# newest earlier run made with the same control selection and the same skipped
+# collections (#451). An earlier run made with another selection or other -Skip
+# flags, or one that cannot be read, is skipped and named in Skipped; the pair
+# guard (tenant, order) is the model's, not this function's.
 # Status: Ok, or Failed with a Message (fewer than two runs, several tenants,
-# the newest run unreadable, no earlier run with the same selection).
+# the newest run unreadable, no earlier run with the same selection and skips).
 function Get-TPDriftRunPair {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -136,17 +164,20 @@ function Get-TPDriftRunPair {
     try { $out.After = Read-TPRunRecord -Path $cand.Files[0] -Hash }
     catch { $out.Message = "$(Split-Path -Leaf $cand.Files[0]) could not be read: $($_.Exception.Message)"; return $out }
     $wanted = Get-TPDriftSelection -Metadata (Get-TPObjectField -Item $out.After -Key 'Metadata' -Default $null)
+    $wantedSkip = Get-TPDriftSkipSet -Record $out.After
     foreach ($file in @($cand.Files | Select-Object -Skip 1)) {
         $rec = $null
         try { $rec = Read-TPRunRecord -Path $file -Hash } catch { $skipped.Add("$(Split-Path -Leaf $file) could not be read: $($_.Exception.Message)"); continue }
         $sel = Get-TPDriftSelection -Metadata (Get-TPObjectField -Item $rec -Key 'Metadata' -Default $null)
         if ($sel.Key -ne $wanted.Key) { $skipped.Add("$(Split-Path -Leaf $file) is $($sel.Text), and the latest run is $($wanted.Text)."); continue }
+        $skip = Get-TPDriftSkipSet -Record $rec
+        if ($skip.Recorded -and $wantedSkip.Recorded -and $skip.Key -cne $wantedSkip.Key) { $skipped.Add("$(Split-Path -Leaf $file) was made with $($skip.Text), and the latest run with $($wantedSkip.Text)."); continue }
         $out.Before = $rec
         break
     }
     $out.Skipped = $skipped.ToArray()
     if ($null -eq $out.Before) {
-        $out.Message = "No earlier run in the folder was made with the same control selection as the latest run ($($wanted.Text)), so there is nothing to compare it with. Skipped: $(@($skipped) -join ' ')"
+        $out.Message = "No earlier run in the folder was made with the same control selection and skipped collections as the latest run ($($wanted.Text); $($wantedSkip.Text)), so there is nothing to compare it with. Skipped: $(@($skipped) -join ' ')"
         return $out
     }
     $out.Status = 'Ok'
@@ -161,7 +192,9 @@ function Get-TPDriftReport {
     .DESCRIPTION
         Returns Available = $false with Refused = $true and a Note when the two
         runs are not the same tenant, the later run is not newer, either is an
-        incident-response output, or the control selections differ;
+        incident-response output, the control selections differ, or the
+        skipped collections differ (#451; a run whose results file does not
+        record them is compared, with a note);
         Available = $false with Refused = $false when neither run has a
         finding. HasRegressions and HasNewlyNotAssessed drive the exit code of
         New-TPDriftReport.ps1.
@@ -188,6 +221,11 @@ function Get-TPDriftReport {
     $selA = Get-TPDriftSelection -Metadata $ma
     if ($selB.Key -ne $selA.Key) {
         return (& $refuse "Refusing: the two runs were made with different control selections (the earlier run is $($selB.Text), the later run is $($selA.Text)). A changed selection moves controls in and out of the comparison without the tenant changing; compare two runs made with the same selection.")
+    }
+    $skipB = Get-TPDriftSkipSet -Record $Before
+    $skipA = Get-TPDriftSkipSet -Record $After
+    if ($skipB.Recorded -and $skipA.Recorded -and $skipB.Key -cne $skipA.Key) {
+        return (& $refuse "Refusing: the two runs were made with different skipped collections (the earlier run: $($skipB.Text); the later run: $($skipA.Text)). A skipped collection leaves the controls that read it unassessed in that run, so they would move in and out of the comparison without the tenant changing; compare two runs made with the same -Skip flags.")
     }
 
     $worstB = Get-TPControlWorstFindings -Findings @(Get-TPObjectField -Item $Before -Key 'Findings' -Default @())
@@ -250,6 +288,12 @@ function Get-TPDriftReport {
     if ($onlyAfter.Count -gt 0) { $notes.Add("$($onlyAfter.Count) control(s) have a finding in the later run and none in the earlier run: $(@($onlyAfter) -join ', ').") }
     if ($stillNotAssessed -gt 0) { $notes.Add("$stillNotAssessed control(s) produced no verdict in either run and are not listed.") }
     if (-not $beforeInfo.Sha256 -or -not $afterInfo.Sha256) { $notes.Add('A file hash was not computed for one of the runs.') }
+    # #451: a results file written before the Coverage block was saved does
+    # not say what was skipped, so the refusal above could not check it.
+    $unrecorded = if (-not $skipB.Recorded -and -not $skipA.Recorded) { 'Neither run records its skipped collections (their results files have no Coverage block)' }
+                  elseif (-not $skipB.Recorded) { 'The earlier run does not record its skipped collections (its results file has no Coverage block)' }
+                  elseif (-not $skipA.Recorded) { 'The later run does not record its skipped collections (its results file has no Coverage block)' }
+    if ($unrecorded) { $notes.Add("$unrecorded, so whether both runs were made with the same -Skip flags could not be checked; a control that reads a collection skipped in only one run can show as newly not assessed or improved without the tenant changing.") }
 
     $domain = ([string](Get-TPObjectField -Item $ma -Key 'TenantDomain' -Default '')).ToLowerInvariant()
     if (-not (Test-TPDomainName -Value $domain)) { $domain = '' }

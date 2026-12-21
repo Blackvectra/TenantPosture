@@ -125,10 +125,16 @@ function Get-TPMcpToolDefinitions {
             }) @('folder', 'id') `
             ([ordered]@{ findings = $findingRow; total = $int; returned = $int; truncated = $bool; note = $str }) @('findings', 'total', 'returned', 'truncated', 'note'))
 
-        (& $tool 'tenantposture_get_finding' 'Get the findings for one control' ('Returns every finding one run recorded for one control, in full: state, detail, current and required value, remediation, framework citations and affected objects (capped). ' +
+        (& $tool 'tenantposture_get_finding' 'Get the findings for one control' ('Returns the findings one run recorded for one control, worst first (Gap, Error, Partial, NotApplicable, Satisfied), then in the order the run recorded them: state, detail (up to 4,000 characters), current and required value, remediation, framework citations and affected objects (up to 50 per list). ' +
+            'worstState is the worst state across all of the control''s findings, not only this page. A control with one finding per DNS domain can have more than one page: page with limit and offset. ' +
             'Also returns the control''s NRG Security Baseline row as the run recorded it (tier, observed state, status, reasonCode and reason), which says why the baseline did or did not verify it. A control with no finding in the run is reported as not evaluated, never as a pass.') `
-            ([ordered]@{ folder = $folder; id = $id; controlId = $cid }) @('folder', 'id', 'controlId') `
-            ([ordered]@{ controlId = $str; instances = $arr; worstState = $str; baseline = $obj; note = $str }) @('controlId', 'instances', 'baseline', 'note'))
+            ([ordered]@{
+                folder    = $folder
+                id        = $id
+                controlId = $cid
+                limit     = [ordered]@{ type = 'integer'; description = 'Maximum findings to return (default 25, at most 50).'; minimum = 1; maximum = 50 }
+            }) @('folder', 'id', 'controlId') `
+            ([ordered]@{ controlId = $str; instances = $arr; worstState = $str; baseline = $obj; total = $int; returned = $int; truncated = $bool; note = $str }) @('controlId', 'instances', 'baseline', 'total', 'returned', 'truncated', 'note'))
 
         (& $tool 'tenantposture_get_control' 'Describe one control' ('Describes one control from the tool''s catalog; no run is needed. Returns its definition and license requirement (control.LicenseRequirement), framework references (NIST, CIS, SCuBA and others), configuration benchmark mapping, the operational impact of remediating it (operationalImpact: who notices, whether it is reversible, and its effort class in operationalImpact.Effort, such as Single setting, Staged rollout or Project), and its NRG Security Baseline definition if it has one. ' +
             'Use it to explain what a control checks or what fixing it changes.') `
@@ -230,6 +236,8 @@ function Get-TPMcpRunByAddress {
         Stop-TPMcpTool -Message 'That run''s results file could not be read.'
     }
     if ($run.IsIncidentResponse) { Stop-TPMcpTool -Message 'No assessment run with that folder and id. Incident-response outputs are never served.' }
+    # A run without a readable Findings array is not a run that found nothing.
+    if (-not $run.FindingsRead) { Stop-TPMcpTool -Message 'That run''s findings could not be read: its results file has no Findings array, or the array holds entries that are not findings. Nothing about the run is reported from it.' }
     if ($null -ne $Ctx.Pseudo -and -not $run.Contains('IdentitiesLearned')) {
         foreach ($f in @($run.Findings)) {
             Import-TPMcpIdentities -State $Ctx.Pseudo -Value (Get-TPObjectField -Item $f -Key 'AffectedObjects' -Default $null)
@@ -382,8 +390,10 @@ function Invoke-TPMcpListRuns {
                     DateSource   = $(if ($hdr.assessmentTime) { 'Metadata.AssessmentTime' } else { 'file write time' })
                     ToolVersion  = $hdr.toolVersion
                     Purpose      = $hdr.purpose
-                    ControlCount = $ids.Count
-                    FindingCount = @($run.Findings).Count
+                    # Unknown, never 0, when the findings were not read.
+                    ControlCount = $(if ($run.FindingsRead) { $ids.Count } else { $null })
+                    FindingCount = $(if ($run.FindingsRead) { @($run.Findings).Count } else { $null })
+                    Unreadable   = (-not $run.FindingsRead)
                     Baseline     = ($null -ne $run.BaselineCompliance)
                     # As the run recorded it (Metadata.Maturity); a run without it has no score here.
                     MaturityScore = $(
@@ -454,7 +464,7 @@ function Invoke-TPMcpRunSummary {
     $mat = Get-TPObjectField -Item $meta -Key 'Maturity' -Default $null
     $maturity = if ($null -ne $mat) {
         $m = [ordered]@{ recorded = $true }
-        foreach ($k in 'Label', 'ObservedLabel', 'Tier', 'Score', 'EvidenceComplete', 'Qualification', 'ScoredControls', 'ErrorFindings', 'UnknownStates', 'CriticalGaps', 'HighGaps', 'Satisfied', 'Partial', 'Gap', 'NotApplicable', 'Total') {
+        foreach ($k in 'Label', 'ObservedLabel', 'Tier', 'Score', 'EvidenceComplete', 'Qualification', 'ScoredControls', 'ErrorFindings', 'UnknownStates', 'CriticalGaps', 'HighGaps', 'Satisfied', 'Partial', 'Gap', 'NotApplicable', 'Total', 'SkippedCollectors', 'CloudUnavailableCollectors') {
             $v = Get-TPObjectField -NoEnumerate -Item $mat -Key $k
             if ($null -ne $v) { $m[$k] = $v }
         }
@@ -567,7 +577,7 @@ function Invoke-TPMcpListFindings {
         hasMore    = $page.HasMore
         nextOffset = $page.NextOffset
         truncated  = $page.HasMore
-        note       = (Get-TPMcpNotPassNote) + ' Detail is shortened here; tenantposture_get_finding returns it in full.'
+        note       = (Get-TPMcpNotPassNote) + ' Detail is shortened here to 300 characters; tenantposture_get_finding returns up to 4,000 characters of it, and the results file holds all of it.'
     }
 }
 
@@ -587,22 +597,46 @@ function Invoke-TPMcpGetFinding {
         $instances.Add($one)
     }
     $baseline = Get-TPMcpBaselineRowFor -Run $run -ControlId $cid
+    $limit = Get-TPMcpIntArg -Value $Arguments['limit'] -Default 25 -Max 50
+    $offset = Get-TPMcpOffsetArg -Value $Arguments['offset']
     if ($instances.Count -eq 0) {
         return [ordered]@{
             controlId  = $cid
             instances  = @()
             worstState = ''
             baseline   = $baseline
+            total      = 0
+            returned   = 0
+            offset     = $offset
+            hasMore    = $false
+            nextOffset = $null
+            truncated  = $false
             note       = 'This run recorded no finding for this control. That is not a pass: the control was not evaluated in this run (tenantposture_get_scope with this controlId says why when it can).'
         }
     }
+    # worstState is judged over every finding, before paging. The page order is
+    # worst first by the one state rank (Get-TPStateSeverityRank), then the
+    # order the run recorded, so a Gap is never behind a page of passes and
+    # paging is stable. A state the rank does not know sorts last, as it ranks
+    # in the worst-state rule.
     $w = Get-TPMcpWorstStates -Ctx $Ctx -Findings $instances.ToArray()
+    $rank = $Ctx.StateRank
+    $ordered = @(for ($i = 0; $i -lt $instances.Count; $i++) {
+        [pscustomobject]@{ Rank = ($rank[[string]$instances[$i]['State']] ?? 0); Index = $i; Item = $instances[$i] }
+    }) | Sort-Object -Property @{ Expression = 'Rank'; Descending = $true }, @{ Expression = 'Index'; Descending = $false } | ForEach-Object { $_.Item }
+    $page = Get-TPMcpPage -Items @($ordered) -Offset $offset -Limit $limit
     return [ordered]@{
         controlId  = $cid
-        instances  = $instances.ToArray()
+        instances  = $page.Items
         worstState = [string](Get-TPObjectField -Item $w[$cid] -Key 'State' -Default '')
         baseline   = $baseline
-        note       = (Get-TPMcpNotPassNote) + ' AffectedObjects lists are capped; the results file holds every entry. baseline is this control''s NRG Security Baseline row as the run recorded it (its reasonCode says why it was or was not verified); tenantposture_get_scope says why a control reached no verdict.'
+        total      = $page.Total
+        returned   = $page.Returned
+        offset     = $page.Offset
+        hasMore    = $page.HasMore
+        nextOffset = $page.NextOffset
+        truncated  = $page.HasMore
+        note       = (Get-TPMcpNotPassNote) + ' Findings are worst first; worstState covers every finding of the control, not only this page. Detail and other text fields are cut at 4,000 characters and AffectedObjects lists at 50 entries (each cut says so); the results file holds every entry in full. baseline is this control''s NRG Security Baseline row as the run recorded it (its reasonCode says why it was or was not verified); tenantposture_get_scope says why a control reached no verdict.'
     }
 }
 

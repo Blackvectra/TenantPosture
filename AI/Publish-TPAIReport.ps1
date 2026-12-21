@@ -50,7 +50,7 @@ function ConvertTo-TPAIReportMarkdown {
     }
     $usage = $Request['Usage']
     $tok = if ($usage) { "$($usage.input_tokens) input, $($usage.output_tokens) output" } else { 'not recorded' }
-    $cost = if ($null -ne $Request['CostUsd']) { ('USD {0:N4} (list-price estimate)' -f $Request['CostUsd']) } else { 'unknown' }
+    $cost = Format-TPAICostLabel -Request $Request
     [void]$sb.AppendLine('| Run | Value |').AppendLine('|---|---|')
     [void]$sb.AppendLine("| Status | $(& $md $Status) |")
     # Model is the one the API reports serving; a request that was never served has none.

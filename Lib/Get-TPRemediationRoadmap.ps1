@@ -224,7 +224,7 @@ function Get-TPRemediationRoadmap {
     foreach ($q in $ranked) {
         $rank++
         $cumDelta += [double]$q.Delta
-        $projected = [int][Math]::Min(100, [Math]::Round(100 * ($baseNum + $cumDelta) / $scored))
+        $projected = [int][Math]::Min(100, (ConvertTo-TPScorePercent -Percent (100 * ($baseNum + $cumDelta) / $scored)))
         $marginal  = [Math]::Round(100 * ([double]$q.Delta) / $scored, 1)
         $quickWins.Add([ordered]@{
             Rank            = $rank

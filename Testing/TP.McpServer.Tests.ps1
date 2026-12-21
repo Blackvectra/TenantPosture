@@ -599,6 +599,45 @@ Describe 'MCP server: privacy' {
         }
     }
 
+    # A results file is input, and a collector or a hand-edited file can key a
+    # table by a person (a per-user map keyed by UPN, a mailbox keyed by display
+    # name). A key leaves the process like any other string, so it gets the same
+    # pseudonym as the value it names (was: only format characters were removed).
+    It 'a dictionary key or property name that names a person is pseudonymized like a value' {
+        . (Join-Path $script:RepoRoot 'Mcp' 'Protect-TPMcpOutput.ps1')
+        $st = New-TPMcpPseudonymMap
+        Import-TPMcpIdentities -State $st -Value @(@{ DisplayName = 'Ann Lee' })
+        $v = Protect-TPMcpValue -State $st -Value ([ordered]@{
+                'ann.lee@contoso.example' = 'enforced'
+                'Ann Lee'                 = [pscustomobject]@{ 'bo.chen@contoso.example' = 1; State = 'Gap' }
+            })
+        $json = ConvertTo-Json -InputObject $v -Compress -Depth 5
+        $json | Should -Not -Match 'ann\.lee@|Ann Lee|bo\.chen@'
+        @($v.Keys) | Should -MatchExactly '\Auser-\d+\z'
+        # The tool's own key names are kept.
+        $json | Should -Match '"State":"Gap"'
+        # The same person is the same pseudonym as a key and as a value.
+        $key = @($v.Keys)[0]
+        Protect-TPMcpText -Text 'ann.lee@contoso.example' -State $st | Should -Be $key
+    }
+
+    It 'two keys that pseudonymize alike are both kept, never one overwriting the other' {
+        . (Join-Path $script:RepoRoot 'Mcp' 'Protect-TPMcpOutput.ps1')
+        $st = New-TPMcpPseudonymMap
+        $h = [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::Ordinal)
+        $h['ann@contoso.example'] = 'a'
+        $h['ANN@contoso.example'] = 'b'
+        $v = Protect-TPMcpValue -State $st -Value $h
+        @($v.Values) | Should -Be @('a', 'b')
+        @($v.Keys).Count | Should -Be 2
+    }
+
+    It 'with -IncludeIdentities (no pseudonym map) keys are kept as recorded' {
+        . (Join-Path $script:RepoRoot 'Mcp' 'Protect-TPMcpOutput.ps1')
+        $v = Protect-TPMcpValue -Value ([ordered]@{ 'ann@contoso.example' = 1 })
+        @($v.Keys) | Should -Be @('ann@contoso.example')
+    }
+
     It 'the redaction rule catches the Exchange "x@y" [SMTP:x@y] form and learns names only from identity keys' {
         . (Join-Path $script:RepoRoot 'Mcp' 'Protect-TPMcpOutput.ps1')
         $st = New-TPMcpPseudonymMap
@@ -1011,5 +1050,145 @@ Describe 'MCP server: list_runs carries the recorded maturity' {
         $latest = @((& $script:Answer $resp)['runs'] | Where-Object { $_['latestForTenant'] })
         $latest.Count | Should -Be 3
         ($latest | Sort-Object { $_['maturityScore'] } | Select-Object -First 1)['tenant'] | Should -Be 'fabrikam.example'
+    }
+}
+
+Describe 'MCP server: get_finding pages a control''s findings, worst first' {
+    # One control with more findings than one answer carries, its only Gap far
+    # down the recorded order. Before: get_finding returned every finding and the
+    # dispatcher kept the first 50 items with no sign anything was cut, so the
+    # Gap was lost and the answer still said "every finding ... in full".
+    BeforeAll {
+        $out = Join-Path $script:Tmp 'paging'
+        $dir = Join-Path $out 'contoso.example'
+        $null = New-Item -ItemType Directory -Force -Path $dir
+        $rows = foreach ($i in 0..59) {
+            $gap = ($i -eq 55)
+            [ordered]@{
+                ControlId = 'DNS-1.1'; State = $(if ($gap) { 'Gap' } else { 'Satisfied' }); Category = 'Test'; Title = 'SPF'; Severity = 'High'
+                Detail = $(if ($gap) { 'x' * 5000 } else { 'SPF present.' }); CurrentValue = ''; RequiredValue = ''; Remediation = 'Fix it.'
+                AffectedObjects = @(); Instance = "domain$i.example"; FrameworkIds = @('NIST:SC-8'); Timestamp = '2026-10-16T10:00:00.0000000+00:00'
+            }
+        }
+        Set-Content -LiteralPath (Join-Path $dir 'PAGED-20261016-100000-results.json') -Encoding utf8 -Value (([ordered]@{
+            Metadata = [ordered]@{ TenantDomain = 'contoso.onmicrosoft.com'; AssessmentTime = '2026-10-16T10:00:00.0000000+00:00'; ToolVersion = '4.14.3' }
+            Findings = @($rows); RawData = [ordered]@{}; Exceptions = @()
+        }) | ConvertTo-Json -Depth 20)
+        $a = @{ folder = 'contoso.example'; id = 'PAGED-20261016-100000'; controlId = 'DNS-1.1' }
+        $raw = @((@(& $script:Init) + @(
+            (& $script:Request 1 'tools/list' $null)
+            (& $script:Call 2 'tenantposture_get_finding' $a)
+            (& $script:Call 3 'tenantposture_get_finding' ($a + @{ limit = 50 }))
+            (& $script:Call 4 'tenantposture_get_finding' ($a + @{ limit = 50; offset = 50 }))
+            (& $script:Call 5 'tenantposture_list_findings' @{ folder = 'contoso.example'; id = 'PAGED-20261016-100000' })
+        )) | & $script:Pwsh -NoProfile -NonInteractive -File $script:Entry -OutputRoot $out 2>$null)
+        $script:Pg = @{}
+        foreach ($l in $raw) { $o = $l | ConvertFrom-Json -AsHashtable -Depth 64; if ($null -ne $o['id']) { $script:Pg[[int]$o['id']] = $o } }
+        $script:PgA = { param([int] $Id) & $script:Answer $script:Pg[$Id] }
+    }
+    It 'puts the worst finding on the first page and says more follow' {
+        $r = & $script:PgA 2
+        $r['worstState'] | Should -Be 'Gap'
+        $r['instances'][0]['State'] | Should -Be 'Gap'
+        $r['instances'][0]['Instance'] | Should -Be 'domain55.example'
+        $r['total'] | Should -Be 60
+        $r['returned'] | Should -Be @($r['instances']).Count
+        $r['returned'] | Should -BeLessThan 60
+        $r['hasMore'] | Should -BeTrue
+        $r['truncated'] | Should -BeTrue
+        $r['nextOffset'] | Should -Be $r['returned']
+    }
+    It 'reaches every finding by paging, each once, in a stable order' {
+        $p1 = & $script:PgA 3; $p2 = & $script:PgA 4
+        @($p1['instances']).Count | Should -Be 50
+        @($p2['instances']).Count | Should -Be 10
+        $p2['hasMore'] | Should -BeFalse
+        $p2['nextOffset'] | Should -BeNullOrEmpty
+        $all = @(@($p1['instances']) + @($p2['instances']) | ForEach-Object { $_['Instance'] })
+        @($all | Sort-Object -Unique).Count | Should -Be 60
+        # Worst first, then the order the run recorded.
+        $all[0] | Should -Be 'domain55.example'
+        $all[1] | Should -Be 'domain0.example'
+        $all[-1] | Should -Be 'domain59.example'
+    }
+    It 'states the caps instead of claiming the findings are returned in full' {
+        $r = & $script:PgA 2
+        $r['note'] | Should -Match '4,000 characters'
+        $r['note'] | Should -Match '50'
+        $r['instances'][0]['Detail'] | Should -Match 'truncated'
+        $t = @($script:Pg[1]['result']['tools'] | Where-Object { $_['name'] -eq 'tenantposture_get_finding' })[0]
+        $t['description'] | Should -Not -Match 'in full'
+        $t['inputSchema']['properties'].Keys | Should -Contain 'limit'
+        $t['inputSchema']['properties'].Keys | Should -Contain 'offset'
+        $t['outputSchema']['required'] | Should -Contain 'total'
+        $t['outputSchema']['required'] | Should -Contain 'hasMore'
+    }
+    It 'list_findings says how short its detail is and how long get_finding''s is' {
+        $n = (& $script:PgA 5)['note']
+        $n | Should -Match '300 characters'
+        $n | Should -Match '4,000 characters'
+        $n | Should -Not -Match 'in full'
+    }
+}
+
+Describe 'MCP server: a run whose findings were not read is not reported as zero findings' {
+    # Before: Read-TPMcpRunFile started Findings at @() and kept it there when
+    # the file had no Findings array or a non-array value, so list_runs said 0
+    # controls and 0 findings and every per-run tool answered as if the run had
+    # found nothing (empty-is-not-clean).
+    BeforeAll {
+        $out = Join-Path $script:Tmp 'unread-findings'
+        $dir = Join-Path $out 'contoso.example'
+        $null = New-Item -ItemType Directory -Force -Path $dir
+        $meta = [ordered]@{ TenantDomain = 'contoso.onmicrosoft.com'; AssessmentTime = '2026-10-16T10:00:00.0000000+00:00'; ToolVersion = '4.14.3' }
+        $good = [ordered]@{ ControlId = 'DNS-1.1'; State = 'Gap'; Category = 'Test'; Title = 'SPF'; Severity = 'High'; Detail = 'No SPF.'; Instance = 'contoso.example' }
+        $files = [ordered]@{
+            'NOFIND-20261016-100000'  = [ordered]@{ Metadata = $meta; RawData = [ordered]@{}; Exceptions = @() }
+            'STRFIND-20261016-100000' = [ordered]@{ Metadata = $meta; Findings = 'oops'; RawData = [ordered]@{}; Exceptions = @() }
+            'MIXFIND-20261016-100000' = [ordered]@{ Metadata = $meta; Findings = @($good, 'oops', 7); RawData = [ordered]@{}; Exceptions = @() }
+            'EMPTY-20261016-100000'   = [ordered]@{ Metadata = $meta; Findings = @(); RawData = [ordered]@{}; Exceptions = @() }
+        }
+        foreach ($k in $files.Keys) {
+            Set-Content -LiteralPath (Join-Path $dir "$k-results.json") -Encoding utf8 -Value ($files[$k] | ConvertTo-Json -Depth 20)
+        }
+        $calls = [System.Collections.Generic.List[object]]::new()
+        $calls.Add((& $script:Call 1 'tenantposture_list_runs' @{ limit = 50 }))
+        $script:UfIds = [ordered]@{}
+        $n = 10
+        foreach ($k in $files.Keys) {
+            $a = @{ folder = 'contoso.example'; id = $k }
+            $script:UfIds[$k] = $n
+            $calls.Add((& $script:Call $n 'tenantposture_get_run_summary' $a))
+            $calls.Add((& $script:Call ($n + 1) 'tenantposture_list_findings' $a))
+            $n += 10
+        }
+        $raw = @((@(& $script:Init) + @($calls)) | & $script:Pwsh -NoProfile -NonInteractive -File $script:Entry -OutputRoot $out 2>$null)
+        $script:Uf = @{}
+        foreach ($l in $raw) { $o = $l | ConvertFrom-Json -AsHashtable -Depth 64; if ($null -ne $o['id']) { $script:Uf[[int]$o['id']] = $o } }
+        $script:UfRow = { param([string] $Id) @((& $script:Answer $script:Uf[1])['runs'] | Where-Object { $_['id'] -eq $Id })[0] }
+    }
+    It 'list_runs gives no counts for a run whose Findings is missing or not an array' {
+        foreach ($k in 'NOFIND-20261016-100000', 'STRFIND-20261016-100000', 'MIXFIND-20261016-100000') {
+            $row = & $script:UfRow $k
+            $row | Should -Not -BeNullOrEmpty -Because $k
+            $row['findingCount'] | Should -BeNullOrEmpty -Because $k
+            $row['controlCount'] | Should -BeNullOrEmpty -Because $k
+            $row['readable'] | Should -BeFalse -Because $k
+        }
+    }
+    It 'the per-run tools refuse such a run instead of answering with no findings' {
+        foreach ($k in 'NOFIND-20261016-100000', 'STRFIND-20261016-100000', 'MIXFIND-20261016-100000') {
+            foreach ($id in $script:UfIds[$k], ($script:UfIds[$k] + 1)) {
+                $res = $script:Uf[$id]['result']
+                $res['isError'] | Should -BeTrue -Because "$k call $id"
+                $res['content'][0]['text'] | Should -Match 'findings could not be read' -Because "$k call $id"
+            }
+        }
+    }
+    It 'a run that recorded an empty Findings array is still a run with no findings' {
+        $row = & $script:UfRow 'EMPTY-20261016-100000'
+        $row['findingCount'] | Should -Be 0
+        $row['readable'] | Should -BeTrue
+        $script:Uf[$script:UfIds['EMPTY-20261016-100000']]['result'].Contains('isError') | Should -BeFalse
     }
 }

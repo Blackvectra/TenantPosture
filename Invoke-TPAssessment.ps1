@@ -1245,6 +1245,21 @@ function Invoke-TPConnectPhase {
         foreach ($k in $newKeys) { Register-TPCoverage -Family $k -Status 'Skipped' -Note $svc.Note }
     }
 
+    # A service the run meant to read but has no session for. Its collectors
+    # never run, so nothing else records the gap: the controls that read it
+    # came out not assessed and the maturity label stayed unqualified. Recorded
+    # as Failed, so the label is provisional and the scope section says the
+    # collection did not complete. Not recorded: a service the operator
+    # skipped, one the control selection does not need, and one this cloud
+    # does not read (each recorded above, or no control in the run reads it).
+    $alreadyRecorded = [System.Collections.Generic.HashSet[string]]::new([string[]]@($operatorSkipped + @($cloudUnreadKeys)), [System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($gap in @(Get-TPUnconnectedServiceKeys -Connection $conn -ConnectParams $connectParams -AppOnly:([bool]($certAppOnly -or $ManagedIdentity)) -ManagedIdentity:$ManagedIdentity)) {
+        $keys = @($gap.Keys | Where-Object { -not $alreadyRecorded.Contains([string]$_) })
+        if ($keys.Count -eq 0) { continue }
+        Write-Host "  [!] $($gap.Note)" -ForegroundColor Yellow
+        foreach ($k in $keys) { Register-TPCoverage -Family $k -Status 'Failed' -Note $gap.Note }
+    }
+
     # Never write a report for a tenant other than the one requested.
     if ($TenantDomain) {
         $mismatch = $null
@@ -2712,7 +2727,9 @@ if (-not $skipCollection) {
 # via the summary banner so a missing badge doesn't slip past the operator.
 try {
     # Collection records (#298): an attempted collector that failed or came
-    # back partial makes the tier provisional; a -Skip flag does not.
+    # back partial makes the tier provisional. So does a skipped collection a
+    # control reads (#451), with its own reason: "collection skipped" for a
+    # -Skip flag, "not available in this cloud" for the cloud's note.
     $reportMetadata['Maturity'] = Get-TPMaturityTier -Findings $findings -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null) `
         -Coverage (Get-TPCoverage) -RawData (Get-TPRawData)
     # One set of totals (#296): the control counts every surface prints come

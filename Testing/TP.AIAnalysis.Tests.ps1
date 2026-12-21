@@ -502,6 +502,71 @@ Describe 'AI commentary (BYOK)' {
             (Invoke-TPAIClaudeRequest -Config (New-TestConfig @{ MaxInputTokensPerRequest = 1 }) -Body $script:Body -ApiKey 'k').ErrorKind | Should -Be 'over_budget'
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
+        # TP-007: a failed attempt kept the previous attempt's HTTP status, request id
+        # and API error, so a network failure after a 500 was reported as HTTP 500.
+        It 'a network failure after a 500 reports no HTTP status, request id or API error from the earlier attempt (was: kept them)' {
+            $script:n = 0
+            Mock Invoke-WebRequest {
+                $script:n++
+                if ($script:n -eq 1) { New-ApiResponse -Status 500 -Content '{"type":"error","error":{"type":"api_error","message":"boom"}}' -Headers @{ 'request-id' = @('req_old') } }
+                else { throw [System.Net.Http.HttpRequestException]::new('connection reset') }
+            }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig @{ MaxRetries = 1 }) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'network'
+            $r.HttpStatus | Should -BeNullOrEmpty
+            $r.RequestId | Should -BeNullOrEmpty
+            $r.ApiErrorType | Should -BeNullOrEmpty
+            $r.ApiErrorMessage | Should -BeNullOrEmpty
+        }
+        # TP-006: a request that timed out, lost its connection or got a 5xx may
+        # have been processed, and billed, by the API; it was counted as USD 0, so
+        # the run's spend cap stopped counting. Each such attempt now counts its
+        # worst case. A 429 or 529 is returned before the API accepts a request
+        # (the batch create's RetryOn rule) and still counts nothing.
+        It 'counts the worst case of every attempt that may have been billed when the request fails (was: no cost)' {
+            Mock Invoke-WebRequest { throw [System.TimeoutException]::new('timed out') }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig @{ MaxRetries = 1 }) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'timeout'; $r.Attempts | Should -Be 2
+            $r.CostUsd | Should -Be ([math]::Round(2 * $r.MaxCostUsd, 6))
+            $r.CostBasis | Should -Be 'worst_case'
+            Mock Invoke-WebRequest { New-ApiResponse -Status 500 -Content '{"type":"error","error":{"type":"api_error"}}' }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig @{ MaxRetries = 0 }) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'server'
+            $r.CostUsd | Should -Be $r.MaxCostUsd
+            Format-TPAICostLabel -Request $r | Should -Match '^USD [0-9.]+ \(worst case counted against the cap'
+        }
+        It 'adds the worst case of an earlier uncertain attempt to the cost of the request that succeeded (was: usage only)' {
+            $script:n = 0
+            Mock Invoke-WebRequest { $script:n++; if ($script:n -lt 2) { throw [System.TimeoutException]::new('timed out') } else { New-ApiResponse -Content (New-MessageJson -Text '{"items":[]}') } }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig) -Body $script:Body -ApiKey 'k'
+            $r.Ok | Should -BeTrue
+            $r.CostUsd | Should -Be ([math]::Round((1000 * 4 + 500 * 20) / 1e6 + $r.MaxCostUsd, 6))
+            $r.CostBasis | Should -Be 'usage_and_worst_case'
+        }
+        It 'counts nothing for a 429 or 529 the API rejected before accepting the request' {
+            Mock Invoke-WebRequest { New-ApiResponse -Status 529 -Content '{"type":"error","error":{"type":"overloaded_error"}}' }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'overloaded'
+            $r.CostUsd | Should -BeNullOrEmpty
+        }
+        It 'does not retry an uncertain attempt whose worst case would no longer fit the spend cap (was: retried past it)' {
+            Mock Invoke-WebRequest { throw [System.TimeoutException]::new('timed out') }
+            # One worst case (about USD 0.32) fits USD 0.5; a second does not.
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig @{ MaxCostUsdPerRun = 0.5 }) -Body $script:Body -ApiKey 'k'
+            $r.Attempts | Should -Be 1
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+            $r.CostUsd | Should -BeLessOrEqual 0.5
+        }
+        # TP-010: a retry-after above the 60-second wait was shortened to 60, so the
+        # retry went out before the API said it would accept one.
+        It 'stops as rate_limit, without retrying early, when retry-after is longer than it will wait (was: waited 60 s and retried)' {
+            Mock Invoke-WebRequest { New-ApiResponse -Status 429 -Content '{"type":"error","error":{"type":"rate_limit_error"}}' -Headers @{ 'retry-after' = @('120') } }
+            $r = Invoke-TPAIClaudeRequest -Config (New-TestConfig) -Body $script:Body -ApiKey 'k'
+            $r.ErrorKind | Should -Be 'rate_limit'; $r.Attempts | Should -Be 1
+            $r.RetryAfterSeconds | Should -Be 120
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+            Should -Invoke Start-Sleep -Times 0 -Exactly
+        }
     }
 
     # Fixes from the 2026-12-09 live run on the synthetic golden file: the

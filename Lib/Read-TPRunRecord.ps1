@@ -6,8 +6,10 @@
 #   deliverables (the fleet dashboard, the proof of fix and the drift report),
 #   keeping only what
 #   they render: Metadata, each finding's ControlId / State / Severity / Title /
-#   CurrentValue / RequiredValue / Category, and the BaselineCompliance block.
-#   RawData, Exceptions, Connections and every finding's Detail and
+#   CurrentValue / RequiredValue / Category, the BaselineCompliance block, and
+#   the Coverage block's Skipped entries (SkippedCoverage, #451), each note kept
+#   only when it is the cloud's fixed sentence, since another note can carry
+#   exception text. RawData, Exceptions, Connections and every finding's Detail and
 #   AffectedObjects are never materialized, so they cannot reach an output.
 #   An incident-response file (DeepDives, EMAIL-* / SIGNIN-* findings) is
 #   flagged and carries nothing else.
@@ -98,6 +100,10 @@ function Read-TPRunRecord {
         CAChecklist        = $null
         IntuneChecklist    = $null
         AccountLifecycle   = $null
+        # The run's skipped collections (#451): family -> { Status = 'Skipped';
+        # Note }, from the results file's Coverage block. $null when the file
+        # has none (written before coverage was saved): unknown, never "none".
+        SkippedCoverage    = $null
     }
 
     $fields = Get-TPRunRecordFindingFields
@@ -156,6 +162,25 @@ function Read-TPRunRecord {
 
             if ($root.TryGetProperty('BaselineCompliance', [ref]$el) -and $el.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
                 $record.BaselineCompliance = $el.GetRawText() | ConvertFrom-Json -Depth 64 -ErrorAction Stop
+            }
+
+            # Only the Skipped entries of the Coverage block, and a note only
+            # when it is the cloud's own fixed sentence: another note can carry
+            # exception text, which an offline deliverable never shows.
+            if ($root.TryGetProperty('Coverage', [ref]$el) -and $el.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+                $skippedCoverage = [ordered]@{}
+                foreach ($p in $el.EnumerateObject()) {
+                    if ($p.Value.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { continue }
+                    $v = [System.Text.Json.JsonElement]::new()
+                    if (-not ($p.Value.TryGetProperty('Status', [ref]$v) -and $v.ValueKind -eq [System.Text.Json.JsonValueKind]::String -and $v.GetString() -ceq 'Skipped')) { continue }
+                    $note = ''
+                    if ($p.Value.TryGetProperty('Note', [ref]$v) -and $v.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                        $text = $v.GetString()
+                        if ((Get-Command Test-TPCloudUnavailableNote -ErrorAction Ignore) -and (Test-TPCloudUnavailableNote -Text $text)) { $note = $text }
+                    }
+                    $skippedCoverage[$p.Name] = [pscustomobject]@{ Status = 'Skipped'; Note = $note }
+                }
+                $record.SkippedCoverage = $skippedCoverage
             }
 
             if ($IncludeChecklists) {

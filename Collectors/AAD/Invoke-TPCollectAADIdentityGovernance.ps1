@@ -628,7 +628,7 @@ function Invoke-TPCollectAADIdentityGovernance {
             }
         } catch {
             # Why the list was not read, as the status and Graph error code
-            # (and on a 401 or 403 the permission), for AAD-3.3 to AAD-3.6.
+            # (and on a 403 the permission), for AAD-3.3 to AAD-3.6.
             $result.Data.SectionErrors['PIMRolePolicies'] = Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'RoleManagement.Read.Directory'
             # The one reading of a failed PIM read (Get-TPPIMReadFailure), shared
             # with the PIM and directory roles collectors. Graph's license code

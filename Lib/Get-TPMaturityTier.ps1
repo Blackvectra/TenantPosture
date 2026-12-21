@@ -12,18 +12,41 @@
 # Outputs: [ordered] hashtable with Tier (1-5), Label, Score, CriticalGaps,
 #          HighGaps, ScoredControls, ErrorFindings, UnknownStates, Description,
 #          ObservedLabel, EvidenceComplete, UnverifiedFindings, Qualification,
-#          IncompleteCollectors,
+#          IncompleteCollectors, SkippedCollectors, CloudUnavailableCollectors,
 #          plus per-state counts (Satisfied, Partial, Gap, NotApplicable, Total).
 #          Safe to serialize as JSON.
 #
 # Tier rules (combination of coverage % across license-applicable controls
-# and absolute critical/high gap count — captures both "wide" and "deep"):
+# and the count of open Critical/High controls — captures both "wide" and
+# "deep"). The tier is the LOWER of two tiers:
 #
-#   5 Optimizing   Score >= 90 AND 0 Critical AND 0 High
-#   4 Managed      Score >= 75 AND 0 Critical AND High <= 3
-#   3 Defined      Score >= 60 AND 0 Critical
-#   2 Developing   Score >= 40 AND Critical <= 5
-#   1 Initial      Everything else (<40% coverage OR any critical gap with low score)
+#   tier  score tier (RawScore)   gap tier (open Critical / open High)
+#   5     >= 90                   0 Critical and 0 High
+#   4     >= 75                   0 Critical and High <= 3
+#   3     >= 60                   0 Critical and High <= 10
+#   2     >= 40                   Critical <= 5
+#   1     below 40                more than 5 Critical
+#
+# which is the same as the original chained rules (roadmap v4.7, Feature 1)
+# with a High limit at tier 3. ScoreTier, GapTier and LimitedBy say which one
+# set the tier, so a 95% tenant held at Developing by one Critical gap is
+# described as that, not as "coverage is uneven".
+#
+# Counting (one per control): the counts are over Get-TPScoringFindings, one
+# entry per control and per link group (Config/control-links.json), as the
+# score is. Counting raw findings counted DNS-1.3 once per domain (six domains
+# with one record missing dropped a tenant to Initial) and a linked pair such
+# as EXO-6.1/EXO-7.1 twice for one setting. An OPEN control is a Gap or a
+# Partial: a Critical control only part-way configured is not "0 Critical".
+# CriticalGaps / HighGaps stay the Gap-only counts (the -FailOnCritical /
+# -FailOnHigh gates read them); CriticalPartial / HighPartial are the rest.
+#
+# The cut points compare the UNROUNDED score (RawScore): a rounded 89.5 is 90,
+# which promoted a tenant to Optimizing it had not reached.
+#
+# Not implemented: the roadmap's "sustained" condition for Managed and
+# Optimizing (two or three consecutive assessments). The tier describes one
+# run; it reads no history.
 #
 # Score derivation matches Get-TPCoverageScore's default (Error excluded):
 #   score = round(100 * (Satisfied + 0.5*Partial) / ScoredControls)
@@ -50,11 +73,18 @@
 # complete (-Coverage Failed/Partial, -RawData SectionStatus Failed/Truncated),
 # even if every finding has a verdict; IncompleteCollectors names them.
 #
+# #451: a collection skipped for the run (-Coverage Skipped) that a control in
+# the run reads also makes the label provisional. A -Skip flag gives the reason
+# "collection skipped" (SkippedCollectors); a service the run's Microsoft cloud
+# cannot read (Skipped with Get-TPCloudUnavailableNote's note) gives "not
+# available in this cloud" (CloudUnavailableCollectors). The run scope stays
+# Full: Get-TPRunScope is about the control selection, not about skips.
+#
 # v4.10.1: the coverage-score computation moved into Lib/Get-TPCoverageScore.ps1
 # (one canonical formula across all publishers + this helper). The shape-agnostic
 # field reader moved into Lib/Get-TPObjectField.ps1. This file now does only
-# the tier classification — CriticalGaps/HighGaps still computed locally because
-# they are severity-aware over Gap findings specifically (not coverage math).
+# the tier classification — the Critical/High counts are computed locally
+# because they are severity-aware (not coverage math).
 
 function Get-TPMaturityTier {
     [CmdletBinding()]
@@ -78,8 +108,11 @@ function Get-TPMaturityTier {
         # came back Partial, or a SectionStatus that Failed or was Truncated,
         # leaves the evidence incomplete even when every finding has a verdict:
         # the controls that read it may have judged a partial list. Skipped (an
-        # operator's -Skip flag), NotCollected and NotRun are not failures.
-        # Omitted (a replayed results file without them) changes nothing.
+        # operator's -Skip flag, or a service the run's cloud cannot read) is
+        # not a failure but leaves the controls that read it unassessed, so it
+        # makes the label provisional too when a control in the run reads it
+        # (#451). NotCollected and NotRun change nothing. Omitted (a replayed
+        # results file without them) changes nothing.
         [AllowNull()]
         [object] $Coverage,
 
@@ -92,40 +125,101 @@ function Get-TPMaturityTier {
 
     $cov = Get-TPCoverageScore -Findings $Findings
 
-    # Severity-of-gap counters — computed inline because they aren't coverage
-    # math. One pass over findings; the coverage helper already validated and
-    # skipped nulls but we re-iterate here to count by severity.
-    $crit = 0; $high = 0
-    foreach ($f in $Findings) {
+    # Open Critical/High controls, one per control and link group (see the
+    # header): the score's own unit, so a per-domain control or a linked pair
+    # counts once.
+    # The severity of an entry is the HIGHEST among the control's (or link
+    # group's) findings in the entry's state, not the representative's own:
+    # a DMARC check can be a High Gap on one domain (unrecognized policy) and a
+    # Critical Gap on another (no record), and the representative is whichever
+    # came first.
+    $sevRank = @{ 'Critical' = 4; 'High' = 3; 'Medium' = 2; 'Low' = 1 }
+    $links   = if (Get-Command Get-TPControlLinkMap -ErrorAction SilentlyContinue) { Get-TPControlLinkMap } else { @{} }
+    $groupOf = { param($Cid) if ($links.ContainsKey($Cid)) { [string]$links[$Cid].Primary } else { $Cid } }
+    $topSeverity = @{}
+    foreach ($f in @($Findings)) {
         if ($null -eq $f) { continue }
-        $state = Get-TPObjectField -Item $f -Key 'State'
-        if ($state -ne 'Gap') { continue }
-        $severity = Get-TPObjectField -Item $f -Key 'Severity'
-        if     ($severity -eq 'Critical') { $crit++ }
-        elseif ($severity -eq 'High')     { $high++ }
+        $cid = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
+        if (-not $cid) { continue }
+        $key = "$(& $groupOf $cid)|$([string](Get-TPObjectField -Item $f -Key 'State' -Default ''))"
+        $sev = [string](Get-TPObjectField -Item $f -Key 'Severity' -Default '')
+        if (-not $topSeverity.ContainsKey($key) -or ($sevRank[$sev] ?? 0) -gt ($sevRank[$topSeverity[$key]] ?? 0)) { $topSeverity[$key] = $sev }
     }
 
-    $score = $cov.Score
+    $crit = 0; $high = 0; $critPartial = 0; $highPartial = 0
+    foreach ($f in @(Get-TPScoringFindings -Findings $Findings)) {
+        if ($null -eq $f) { continue }
+        $state    = [string](Get-TPObjectField -Item $f -Key 'State' -Default '')
+        $severity = [string](Get-TPObjectField -Item $f -Key 'Severity' -Default '')
+        $cid      = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
+        if ($cid) {
+            $key = "$(& $groupOf $cid)|$state"
+            if ($topSeverity.ContainsKey($key)) { $severity = $topSeverity[$key] }
+        }
+        if ($state -eq 'Gap') {
+            if     ($severity -eq 'Critical') { $crit++ }
+            elseif ($severity -eq 'High')     { $high++ }
+        } elseif ($state -eq 'Partial') {
+            if     ($severity -eq 'Critical') { $critPartial++ }
+            elseif ($severity -eq 'High')     { $highPartial++ }
+        }
+    }
+    $openCrit = $crit + $critPartial
+    $openHigh = $high + $highPartial
 
-    $tier  = 1
-    $label = 'Initial'
-    $desc  = 'Foundational gaps remain — establish identity hardening, MFA, and audit logging before deepening other workloads.'
+    $score    = $cov.Score
+    $rawScore = [double]$cov.RawScore
 
-    if ($score -ge 90 -and $crit -eq 0 -and $high -eq 0) {
-        $tier = 5; $label = 'Optimizing'
-        $desc = 'Posture is continuously measured and tuned. Focus on threat-hunting depth, regression alerting, and supply-chain governance.'
+    $scoreTier = if ($rawScore -ge 90) { 5 } elseif ($rawScore -ge 75) { 4 } elseif ($rawScore -ge 60) { 3 } elseif ($rawScore -ge 40) { 2 } else { 1 }
+    $gapTier   = if ($openCrit -eq 0 -and $openHigh -eq 0) { 5 }
+                 elseif ($openCrit -eq 0 -and $openHigh -le 3) { 4 }
+                 elseif ($openCrit -eq 0 -and $openHigh -le 10) { 3 }
+                 elseif ($openCrit -le 5) { 2 }
+                 else { 1 }
+    $tier = [Math]::Min($scoreTier, $gapTier)
+
+    $tierName = @{ 1 = 'Initial'; 2 = 'Developing'; 3 = 'Defined'; 4 = 'Managed'; 5 = 'Optimizing' }
+    $tierDesc = @{
+        1 = 'Foundational gaps remain — establish identity hardening, MFA, and audit logging before deepening other workloads.'
+        2 = 'Core controls exist but coverage is uneven. Close remaining Critical gaps and standardize identity + email hardening first.'
+        3 = 'Security baseline is in place across most workloads. Move toward measured operations — runbooks, change controls, evidence retention.'
+        4 = 'Controls are tracked and enforced. Drive remaining High-severity gaps to closure and add proactive drift detection.'
+        5 = 'Posture is continuously measured and tuned. Focus on threat-hunting depth, regression alerting, and supply-chain governance.'
     }
-    elseif ($score -ge 75 -and $crit -eq 0 -and $high -le 3) {
-        $tier = 4; $label = 'Managed'
-        $desc = 'Controls are tracked and enforced. Drive remaining High-severity gaps to closure and add proactive drift detection.'
+    $label = $tierName[$tier]
+
+    # Which limit set the tier. When the open controls hold the tier below what
+    # the score reaches, the description says so instead of the tier's generic
+    # sentence ("coverage is uneven" about a 95% tenant with one Critical gap).
+    $openText = {
+        param($Sev, $GapCount, $PartialCount)
+        $total = $GapCount + $PartialCount
+        $parts = @()
+        if ($GapCount -gt 0)     { $parts += "$GapCount gap" }
+        if ($PartialCount -gt 0) { $parts += "$PartialCount partial" }
+        "$total open $Sev control(s) ($($parts -join ', '))"
     }
-    elseif ($score -ge 60 -and $crit -eq 0) {
-        $tier = 3; $label = 'Defined'
-        $desc = 'Security baseline is in place across most workloads. Move toward measured operations — runbooks, change controls, evidence retention.'
-    }
-    elseif ($score -ge 40 -and $crit -le 5) {
-        $tier = 2; $label = 'Developing'
-        $desc = 'Core controls exist but coverage is uneven. Close remaining Critical gaps and standardize identity + email hardening first.'
+    $limitedBy = ''
+    if ($gapTier -lt $scoreTier) {
+        # Any open Critical control caps the gap tier at Developing, so it is
+        # the limit whenever there is one; otherwise the High count is.
+        $limitedBy = if ($openCrit -gt 0) { & $openText 'Critical' $crit $critPartial } else { & $openText 'High' $high $highPartial }
+        $desc = "The score ($score) reaches $($tierName[$scoreTier]), but $limitedBy keep the tier at $label. Close them first: the tier rises with them, not with more coverage."
+    } else {
+        $desc = $tierDesc[$tier]
+        if ($tier -lt 5) {
+            $next = @{ 1 = 40; 2 = 60; 3 = 75; 4 = 90 }[$tier]
+            $limitedBy = "score below $next"
+            # Both limits at the same tier: a higher score alone would not
+            # lift it, so name the open controls too.
+            if ($gapTier -eq $scoreTier) {
+                $limitedBy += '; ' + $(if ($openCrit -gt 0) { & $openText 'Critical' $crit $critPartial } else { & $openText 'High' $high $highPartial })
+            }
+            if ($score -ge $next) {
+                # Only when rounding hides it: the printed score reads as the cut point.
+                $desc += " The unrounded score ($([Math]::Round($rawScore, 2).ToString([cultureinfo]::InvariantCulture))) is below $next, the cut point for $($tierName[$tier + 1])."
+            }
+        }
     }
 
     # Evidence completeness. Error and unknown-state findings are outside the
@@ -167,7 +261,15 @@ function Get-TPMaturityTier {
     $incompleteCollectors = @($incomplete)
     $collectionIncomplete = $incompleteCollectors.Count -gt 0
 
-    $evidenceComplete = ($unverified -eq 0 -and [int]$cov.Scored -gt 0 -and -not $collectionIncomplete)
+    # Collections skipped for this run (#451): one rule, Get-TPSkippedCollections.
+    $skips = Get-TPSkippedCollections -Coverage $Coverage -Findings $Findings
+    $skippedCollectors          = @($skips.Operator)
+    $cloudUnavailableCollectors = @($skips.Cloud)
+
+    # $evidenceGap is "a finding produced no verdict or a collection did not
+    # complete" (the "evidence incomplete" reason); a skip is its own reason.
+    $evidenceGap = -not ($unverified -eq 0 -and [int]$cov.Scored -gt 0 -and -not $collectionIncomplete)
+    $evidenceComplete = -not $evidenceGap -and $skippedCollectors.Count -eq 0 -and $cloudUnavailableCollectors.Count -eq 0
     $observedLabel = $label
     $qualification = ''
     $partialRun = $false; $selectedCount = 0; $totalControls = 0
@@ -180,36 +282,57 @@ function Get-TPMaturityTier {
         "Partial run: $selectedCount of $totalControls controls were selected. The score and the tier describe those controls only and claim nothing about the other $([math]::Max(0, $totalControls - $selectedCount))."
     } else { '' }
     if (-not $evidenceComplete -or $partialRun) {
-        $evidenceIncomplete = -not $evidenceComplete
         $evidenceComplete = $false
-        $counted = [int]$cov.Scored + $unverified
-        $qualification = if ([int]$cov.Scored -eq 0) {
-            if ($counted -eq 0) { 'No control was scored, so the tier is a default, not a measurement of this tenant.' }
-            else { "None of the $counted finding(s) with a state the score formula counts produced a verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state), so the tier is a default, not a measurement of this tenant." }
-        } else {
-            "$unverified of $counted finding(s) produced no verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state). The score and the tier are computed over the $($cov.Scored) scored control(s) only and claim nothing about the rest; the Assessment Scope section names them. Not-applicable findings are excluded by design (license-gated, advisory, or not collected) and are listed there as well."
-        }
-        if ($unverified -eq 0 -and [int]$cov.Scored -gt 0) { $qualification = '' }
-        if ($collectionIncomplete) {
-            $collectionSentence = "$($incompleteCollectors.Count) collection(s) the run attempted did not complete: $($incompleteCollectors -join ', '). Controls that read them may have judged incomplete data, so the tier is provisional; the Assessment Scope section lists the collection status."
-            $qualification = (@($qualification, $collectionSentence) | Where-Object { $_ }) -join ' '
-        }
-        if (-not $evidenceIncomplete) { $qualification = '' }
+        # Each reason adds a phrase to the label and a sentence to the
+        # qualification, in this order: partial run, evidence incomplete,
+        # collection skipped, not available in this cloud.
+        $reasons   = [System.Collections.Generic.List[string]]::new()
+        $sentences = [System.Collections.Generic.List[string]]::new()
         if ($partialRun) {
-            $qualification = (@($partialSentence, $qualification) | Where-Object { $_ }) -join ' '
-            $label = if ($evidenceIncomplete) { "$observedLabel (provisional: partial run, $selectedCount of $totalControls controls; evidence incomplete)" }
-                     else { "$observedLabel (provisional: partial run, $selectedCount of $totalControls controls)" }
-        } else {
-            $label = "$observedLabel (provisional: evidence incomplete)"
+            $reasons.Add("partial run, $selectedCount of $totalControls controls")
+            $sentences.Add($partialSentence)
         }
+        if ($evidenceGap) {
+            $reasons.Add('evidence incomplete')
+            $counted = [int]$cov.Scored + $unverified
+            if ([int]$cov.Scored -eq 0) {
+                if ($counted -eq 0) { $sentences.Add('No control was scored, so the tier is a default, not a measurement of this tenant.') }
+                else { $sentences.Add("None of the $counted finding(s) with a state the score formula counts produced a verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state), so the tier is a default, not a measurement of this tenant.") }
+            } elseif ($unverified -gt 0) {
+                $sentences.Add("$unverified of $counted finding(s) produced no verdict ($($cov.Error) errored, $($cov.Unknown) with an unrecognized state). The score and the tier are computed over the $($cov.Scored) scored control(s) only and claim nothing about the rest; the Assessment Scope section names them. Not-applicable findings are excluded by design (license-gated, advisory, or not collected) and are listed there as well.")
+            }
+            if ($collectionIncomplete) {
+                $sentences.Add("$($incompleteCollectors.Count) collection(s) the run attempted did not complete: $($incompleteCollectors -join ', '). Controls that read them may have judged incomplete data, so the tier is provisional; the Assessment Scope section lists the collection status.")
+            }
+        }
+        if ($skippedCollectors.Count -gt 0) {
+            $reasons.Add('collection skipped')
+            $sentences.Add("$($skippedCollectors.Count) collection(s) were skipped for this run with a -Skip flag: $($skippedCollectors -join ', '). The controls that read them were not assessed, so the score and the tier claim nothing about them; the Assessment Scope section lists them.")
+        }
+        if ($cloudUnavailableCollectors.Count -gt 0) {
+            $reasons.Add('not available in this cloud')
+            $sentences.Add("$($cloudUnavailableCollectors.Count) collection(s) are not available in this Microsoft cloud: $($cloudUnavailableCollectors -join ', '). The controls that read them were not assessed, so the score and the tier claim nothing about them; the Assessment Scope section lists them.")
+        }
+        $qualification = $sentences -join ' '
+        $label = "$observedLabel (provisional: $($reasons -join '; '))"
     }
 
     [ordered]@{
         Tier            = $tier
         Label           = $label
         Score           = $score
+        # Unrounded: the cut points compare this.
+        RawScore        = $rawScore
+        # One per control and link group; Gap only (the -FailOn* gates read these).
         CriticalGaps    = $crit
         HighGaps        = $high
+        # Controls part-way configured; they hold the tier like a gap.
+        CriticalPartial = $critPartial
+        HighPartial     = $highPartial
+        # The two tiers the tier is the lower of, and what set it.
+        ScoreTier       = $scoreTier
+        GapTier         = $gapTier
+        LimitedBy       = $limitedBy
         ScoredControls  = $cov.Scored
         ErrorFindings   = $cov.Error
         UnknownStates   = $cov.Unknown
@@ -223,6 +346,10 @@ function Get-TPMaturityTier {
         Qualification      = $qualification
         # Attempted collections that failed or came back partial (#298).
         IncompleteCollectors = $incompleteCollectors
+        # Collections skipped with a -Skip flag that a control in the run reads (#451).
+        SkippedCollectors    = $skippedCollectors
+        # Collections the run's Microsoft cloud cannot read that a control in the run reads (#451).
+        CloudUnavailableCollectors = $cloudUnavailableCollectors
         # A partial run (-ControlId): how many controls the tier covers.
         PartialRun         = $partialRun
         SelectedControls   = $selectedCount
@@ -236,4 +363,73 @@ function Get-TPMaturityTier {
         NotApplicable   = $cov.NA
         Total           = $cov.Total
     }
+}
+
+function Get-TPSkippedCollections {
+    <#
+    .SYNOPSIS
+        The collections a run skipped that a control in the run reads, split
+        into operator skips and services the Microsoft cloud cannot read (#451).
+    .DESCRIPTION
+        The one rule for "this run skipped a collection", used by the maturity
+        label (Get-TPMaturityTier), the drift report (Get-TPDriftSkipSet) and
+        the fleet model (Get-TPFleetModel).
+        A -Skip flag leaves every control that reads the collection unassessed.
+        Only a skip that a control in the run reads counts: one that no finding
+        depends on (the sign-in evidence only the baseline views read, or a
+        workload a partial run did not select) changes nothing. Without the
+        catalog every skip counts, which claims less, never more. A collection
+        that feeds only a view decides no verdict and is left out.
+
+        A service the run's Microsoft cloud cannot read is recorded as Skipped
+        with the cloud's own note (Get-TPCloudUnavailableNote); it is no
+        operator choice, so it is returned apart, in Cloud.
+    .PARAMETER Coverage
+        Get-TPCoverage output, or a results file's Coverage block: family ->
+        { Status, Note }. Only Status 'Skipped' is read.
+    .PARAMETER Findings
+        The run's findings; their ControlIds decide which collections are read.
+    .OUTPUTS
+        [ordered] @{ Operator = [string[]]; Cloud = [string[]] }, each sorted
+        ordinally.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()] [object] $Coverage,
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $Findings = @()
+    )
+    $familiesOf = if ($null -eq $Coverage) { @() }
+                  elseif ($Coverage -is [System.Collections.IDictionary]) { @($Coverage.Keys | ForEach-Object { [string]$_ }) }
+                  else { @($Coverage.PSObject.Properties | ForEach-Object { $_.Name }) }
+
+    $readKeys = $null
+    try {
+        if ((Get-Command Get-TPControlDefinitions -ErrorAction Ignore) -and (Get-Command Split-TPCollectorDependency -ErrorAction Ignore)) {
+            $dependencyOf = @{}
+            foreach ($c in @(Get-TPControlDefinitions)) { $dependencyOf[[string]$c.ControlId] = [string]$c.CollectorDependency }
+            $keys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            foreach ($f in @($Findings)) {
+                if ($null -eq $f) { continue }
+                $cid = [string](Get-TPObjectField -Item $f -Key 'ControlId' -Default '')
+                if (-not $cid -or -not $dependencyOf.ContainsKey($cid)) { continue }
+                foreach ($dep in @(Split-TPCollectorDependency $dependencyOf[$cid])) { [void]$keys.Add($dep) }
+            }
+            $readKeys = $keys
+        }
+    } catch { Write-Verbose "controls.json unavailable to the skipped-collection rule, so every skipped collection counts: $($_.Exception.Message)"; $readKeys = $null }
+
+    $viewOnly     = @(try { Get-TPViewOnlyRawDataKeys } catch { @() })
+    $canTellCloud = [bool](Get-Command Test-TPCloudUnavailableNote -ErrorAction Ignore)
+    $operator = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    $cloud    = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($family in $familiesOf) {
+        if ($family -in $viewOnly) { continue }
+        $entry = Get-TPObjectField -Item $Coverage -Key $family -Default $null
+        if ([string](Get-TPObjectField -Item $entry -Key 'Status' -Default '') -cne 'Skipped') { continue }
+        if ($null -ne $readKeys -and -not $readKeys.Contains($family)) { continue }
+        $note = [string](Get-TPObjectField -Item $entry -Key 'Note' -Default '')
+        if ($canTellCloud -and (Test-TPCloudUnavailableNote -Text $note)) { [void]$cloud.Add($family) }
+        else { [void]$operator.Add($family) }
+    }
+    return [ordered]@{ Operator = [string[]]@($operator); Cloud = [string[]]@($cloud) }
 }
