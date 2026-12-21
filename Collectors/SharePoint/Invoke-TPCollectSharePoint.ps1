@@ -11,6 +11,7 @@
 #   /v1.0/sites/root  (for root site)
 #
 # Required Graph scopes: SharePointTenantSettings.Read.All, Sites.Read.All
+# Sets: SharePoint (Data.SectionStatus TenantSettings / TenantSettingsShell; coverage family SharePoint)
 #   (v4.6.4 EMERGENCY FIX Medium #9 added SharePointTenantSettings.Read.All to
 #    Connect-TPServices — /admin/sharepoint/settings now requires it; the
 #    Sites.Read.All path Microsoft historically permitted is being deprecated.)
@@ -34,6 +35,12 @@ function Invoke-TPCollectSharePoint {
             # NOT expose these fields; the five SPO-2.2/2.4/2.6/3.2/3.4 controls
             # depend on them. $null → those evaluators report NotApplicable.
             TenantSettingsSPO = $null
+            # The reads verdicts depend on (empty-is-not-clean): a refused or
+            # failed read is Failed, so the maturity label says the evidence is
+            # incomplete instead of the SPO controls quietly reading "not
+            # assessed". The root-site read feeds no verdict and is not listed.
+            # TenantSettingsShell stays NotRun when no shell session exists.
+            SectionStatus = [ordered]@{ TenantSettings = 'NotRun'; TenantSettingsShell = 'NotRun' }
         }
     }
 
@@ -86,8 +93,12 @@ function Invoke-TPCollectSharePoint {
                     SharingBlockedDomainList             = @(Get-TPObjectField -Item $settings -Key 'sharingBlockedDomainList' -Default @())
                 }
                 $result.Data.ExternalSharing = [string](Get-TPObjectField -Item $settings -Key 'sharingCapability' -Default '')
+                $result.Data.SectionStatus.TenantSettings = 'Collected'
+            } else {
+                $result.Data.SectionStatus.TenantSettings = 'Failed'
             }
         } catch {
+            $result.Data.SectionStatus.TenantSettings = 'Failed'
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                 Register-TPException -Source 'SPO-TenantSettings' -Message $_.Exception.Message
             }
@@ -163,8 +174,12 @@ function Invoke-TPCollectSharePoint {
                         WhoCanShareAnonymousAllowListCount          = (& $shellCount 'WhoCanShareAnonymousAllowList')           # SPO-5.6 (context)
                         DefaultLinkPermission             = (& $shellStr 'DefaultLinkPermission')              # SPO-5.7
                     }
+                    $result.Data.SectionStatus.TenantSettingsShell = 'Collected'
+                } else {
+                    $result.Data.SectionStatus.TenantSettingsShell = 'Failed'
                 }
             } catch {
+                $result.Data.SectionStatus.TenantSettingsShell = 'Failed'
                 if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
                     Register-TPException -Source 'SPO-TenantSettingsShell' -Message $_.Exception.Message
                 }
@@ -179,4 +194,10 @@ function Invoke-TPCollectSharePoint {
     }
 
     Set-TPRawData -Key 'SharePoint' -Data $result
+    # Coverage from the sections, never a literal Collected (CLAUDE.md: every
+    # collector registers coverage; this one used to register none).
+    if (Get-Command Register-TPCoverage -ErrorAction SilentlyContinue) {
+        $cov = Get-TPSectionCoverageStatus -SectionStatus $result.Data.SectionStatus
+        Register-TPCoverage -Family 'SharePoint' -Status $cov.Status -Note $cov.Note
+    }
 }

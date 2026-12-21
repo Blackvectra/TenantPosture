@@ -416,11 +416,19 @@ function Connect-TPServices {
         }
 
         if ($reuseGraphContext) {
-            Write-Host "  [*] Microsoft Graph (reusing the caller's existing session)..." -ForegroundColor Cyan
+            # Name the tenant: with no tenant requested, the session is reused as
+            # it is, so the operator sees which tenant the run will assess.
+            Write-Host "  [*] Microsoft Graph (reusing the caller's existing session, tenant $($existingCtx.TenantId))..." -ForegroundColor Cyan
         } else {
-            # Force-load the LATEST Microsoft.Graph.Authentication to prevent assembly conflicts
-            # when multiple versions exist or EOM has loaded an older bundled version
+            # Force-load the latest Microsoft.Graph.Authentication WITHIN the manifest's
+            # range (Get-TPRequiredModuleRange) to prevent assembly conflicts when several
+            # versions exist or EOM has loaded an older bundled version. The latest of all
+            # installed versions could be a major the manifest caps out (MaximumVersion),
+            # which this re-import used to load anyway.
+            $mgRange = $null
+            try { $mgRange = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication' } catch { $mgRange = $null }
             $mgAuthVersions = @(Get-Module -ListAvailable -Name Microsoft.Graph.Authentication |
+                Where-Object { $null -eq $mgRange -or ($_.Version -ge [version]$mgRange.Min -and (-not $mgRange.Max -or $_.Version -le [version]$mgRange.Max)) } |
                 Sort-Object Version -Descending)
             if ($mgAuthVersions) {
                 Import-Module $mgAuthVersions[0].Path -Force -ErrorAction SilentlyContinue -WarningAction SilentlyContinue 3>$null

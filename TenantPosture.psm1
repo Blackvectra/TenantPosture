@@ -108,6 +108,19 @@ if ($script:TPBrand -is [System.Collections.IDictionary] -and -not $script:TPBra
 $loadOrder = @('Lib', 'Collectors', 'Evaluators', 'Publishers',
                'Email-IR/Lib', 'Email-IR/Collectors', 'Email-IR/Evaluators', 'Email-IR/Publishers')
 
+# The loader's guard (Lib/Test-TPPathInsideRoot.ps1) is loaded first, by fixed
+# name, after checking that neither Lib nor the file is a link: it is the one
+# file this loop cannot vet with itself.
+$guardFile = Join-Path $PSScriptRoot 'Lib' 'Test-TPPathInsideRoot.ps1'
+foreach ($guardPart in @((Join-Path $PSScriptRoot 'Lib'), $guardFile)) {
+    $guardItem = Get-Item -LiteralPath $guardPart -Force -ErrorAction Stop
+    if ($guardItem.LinkType -in @('SymbolicLink', 'Junction') -or -not [string]::IsNullOrEmpty([string]$guardItem.LinkTarget)) {
+        throw "TenantPosture: '$guardPart' is a link, so the module is not loaded."
+    }
+}
+. $guardFile
+$guardChecked = @{}
+
 foreach ($folder in $loadOrder) {
     $folderPath = Join-Path $PSScriptRoot $folder
 
@@ -119,22 +132,13 @@ foreach ($folder in $loadOrder) {
     $files = Get-ChildItem -LiteralPath $folderPath -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue
 
     foreach ($file in $files) {
-        # OWASP ASVS V12.3.1 / CWE-22 — verify the resolved path is inside
-        # PSScriptRoot before dot-sourcing. Use Resolve-Path which follows
-        # symlinks (vs. [Path]::GetFullPath, which canonicalizes but does
-        # NOT resolve symlinks). A symlink under a Collectors/ subdirectory
-        # pointing outside the module root would have passed the prior
-        # GetFullPath check; Resolve-Path catches it.
-        try {
-            $resolvedFile   = (Resolve-Path -LiteralPath $file.FullName).ProviderPath
-            $resolvedModule = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
-        } catch {
-            Write-Warning "Skipping file with unresolvable path: $($file.FullName)"
-            continue
-        }
-
-        if (-not $resolvedFile.StartsWith($resolvedModule, [StringComparison]::OrdinalIgnoreCase)) {
-            Write-Warning "Skipping file outside module root (symlink/path traversal?): $($file.FullName) -> $resolvedFile"
+        # OWASP ASVS V12.3.1 / CWE-22: dot-source only a file under the module
+        # root (separator-bounded) with no symbolic link or junction anywhere
+        # below the root. Resolve-Path does NOT follow links (an earlier comment
+        # here said it did), so the old prefix check passed a link that pointed
+        # outside the module.
+        if (-not (Test-TPPathInsideRoot -Path $file.FullName -Root $PSScriptRoot -Checked $guardChecked)) {
+            Write-Warning "Skipping file outside the module root or reached through a link: $($file.FullName)"
             continue
         }
 
