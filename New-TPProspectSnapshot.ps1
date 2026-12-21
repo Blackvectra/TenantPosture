@@ -92,7 +92,7 @@ try {
         -SelectedControls (Get-TPSelectedControlIds -Metadata $meta)
     $maturity = Get-TPMaturityTier -Findings $run.Findings -Selection $selection -Coverage $run.Coverage -RawData $run.RawData
     $model = Get-TPProspectSnapshot -Findings $run.Findings -Metadata $meta -Scope $scope -Maturity $maturity `
-        -AccountNames (Get-TPProspectAccountNames -RawData $run.RawData)
+        -AccountNames (Get-TPProspectAccountNames -RawData $run.RawData) -ChangeImpact $run.ChangeImpact
     if (-not $model.Available) {
         Write-Host "  [!] $($model.Note)" -ForegroundColor Yellow
         Write-Host '      Nothing was written.' -ForegroundColor Yellow

@@ -25,11 +25,21 @@
 #     only as the whole value);
 #     when those names could not be read the value is not shown, because
 #     "not checked" is not "holds no names".
+#   - The trace follows the first top finding (the most severe open one, never
+#     a chosen one) through five steps: the risk, what the review read and
+#     how completely, why it is open (from its state; the finding's Detail
+#     can name groups and policies and is never shown), who a fix affects (Get-TPChangeImpact's
+#     tier and counts; "not determined" when the change-impact view is
+#     absent) and the fix. Its tenant values pass the same screen as the
+#     CurrentValue, and every count says how complete its read was ("at
+#     least" for an unfinished read, "not established" when an unfinished
+#     read found nobody). No account, group or policy is named.
 #
 # Data consumed: findings, Metadata (TenantDomain, AssessmentTime,
 #   ToolVersion, ControlSelection, QuickScan), the Get-TPAssessmentScope and
 #   Get-TPMaturityTier results, controls.json (Title, BusinessRisk, Severity),
-#   raw data (account names only, for the CurrentValue check).
+#   raw data (account names only, for the CurrentValue check), the
+#   Get-TPChangeImpact result (tier and evidence counts, for the trace).
 # Data set: none. Graph scopes / cmdlets used: none.
 
 # The most findings the page lists; the rest are counted.
@@ -136,14 +146,18 @@ function ConvertTo-TPProspectValue {
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
     param(
         [AllowNull()] [AllowEmptyString()] [string] $Value,
-        [AllowNull()] [object] $AccountNames
+        [AllowNull()] [object] $AccountNames,
+        # What the value is, for the note that replaces it ("current value",
+        # "finding's detail"); the screening is the same for every subject.
+        [string] $Subject = 'current value',
+        [ValidateRange(20, 2000)] [int] $MaxLength = 200
     )
     $v = ([string]$Value -replace '[\r\n\t]+', ' ').Trim()
     if (-not $v) { return [ordered]@{ Value = ''; Note = '' } }
-    $hidden = 'The current value is not shown on this page because it names accounts; the full report has it.'
+    $hidden = "The $Subject is not shown on this page because it names accounts; the full report has it."
     if ($v.Contains('@')) { return [ordered]@{ Value = ''; Note = $hidden } }
     if (-not [bool](Get-TPObjectField -Item $AccountNames -Key 'Read' -Default $false)) {
-        return [ordered]@{ Value = ''; Note = 'The current value is not shown on this page because the account names it could contain were not read in this run; the full report has it.' }
+        return [ordered]@{ Value = ''; Note = "The $Subject is not shown on this page because the account names it could contain were not read in this run; the full report has it." }
     }
     foreach ($n in @(Get-TPObjectField -Item $AccountNames -Key 'Names' -Default @())) {
         $name = [string]$n
@@ -160,8 +174,161 @@ function ConvertTo-TPProspectValue {
             return [ordered]@{ Value = ''; Note = $hidden }
         }
     }
-    if ($v.Length -gt 200) { $v = $v.Substring(0, 197).TrimEnd() + '...' }
+    if ($v.Length -gt $MaxLength) { $v = $v.Substring(0, $MaxLength - 3).TrimEnd() + '...' }
     return [ordered]@{ Value = $v; Note = '' }
+}
+
+# How a change-impact evidence count reads on the trace, with its
+# completeness: a count from a read that did not finish is "at least", a read
+# that finished and found nobody is "none found", and one that did not finish
+# and found nobody is "not established", never "none" (principle 9).
+function Format-TPProspectTraceCount {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object] $Block)
+    $status = [string](Get-TPObjectField -Item $Block -Key 'Status' -Default '')
+    $count = [int](Get-TPObjectField -Item $Block -Key 'Count' -Default 0)
+    $complete = [bool](Get-TPObjectField -Item $Block -Key 'Complete' -Default $false)
+    switch ($status) {
+        'Named' {
+            if ($complete) { return "$count account(s)" }
+            return "at least $count account(s); the read did not complete, so there may be more"
+        }
+        'NoneFound' { return 'none found after a complete read' }
+        'NotEstablished' { return 'not established: the read did not complete and found none' }
+        'NotRead' { return 'not read in this run' }
+        default { return 'not determined' }
+    }
+}
+
+# One plain sentence per change-impact tier, the trace's own words.
+function Get-TPProspectTraceTierLines {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    return [ordered]@{
+        ImplementNow       = 'Documented as a change users do not notice, so it can go in without a change window.'
+        NeedsPlanning      = 'Documented as a change people will notice: plan a window and tell the people affected first.'
+        CouldBreakAccounts = 'Documented as a change that can lock accounts out. The counts below are what this run''s data shows; no account is named on this page.'
+        LicenseDecision    = 'Needs a license decision before it can be fixed.'
+    }
+}
+
+function Get-TPProspectTrace {
+    <#
+    .SYNOPSIS
+        The prospect snapshot's trace: one open finding followed from the
+        risk, through what the review read and why the finding is open, to
+        who a fix affects and the fix itself.
+    .DESCRIPTION
+        A view over one finding the snapshot already lists; it creates no
+        finding and changes none. Every value that comes from the tenant is
+        screened through ConvertTo-TPProspectValue, so no account is named,
+        and every count says how complete the read behind it was.
+        -ChangeImpact is Get-TPChangeImpact's result for the same run; when it
+        is absent (an older results file) the step says "not determined".
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory)] [object] $Item,
+        [AllowNull()] [object] $Finding,
+        [AllowNull()] [object] $Definition,
+        [AllowNull()] [object] $Maturity,
+        [AllowNull()] [object] $ChangeImpact,
+        [AllowNull()] [object] $AccountNames
+    )
+
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+
+    $cid = [string]$Item.ControlId
+
+    # ── 1. The risk ──
+    $refs = Get-TPObjectField -Item $Definition -Key 'References' -Default $null
+    $techniques = @(@(Get-TPObjectField -Item $refs -Key 'MITRE' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ -match '\AT\d{4}(\.\d{3})?\z' })
+
+    # ── 2. What the review read, and how completely ──
+    $deps = @(Split-TPCollectorDependency ([string](Get-TPObjectField -Item $Definition -Key 'CollectorDependency' -Default '')))
+    $matRead = $null -ne $Maturity
+    $incomplete = @()
+    if ($matRead) {
+        foreach ($entry in @(Get-TPObjectField -Item $Maturity -Key 'IncompleteCollectors' -Default @())) {
+            $e = [string]$entry
+            foreach ($d in $deps) { if ($e.StartsWith("$d ", [System.StringComparison]::Ordinal) -or $e.StartsWith("$d.", [System.StringComparison]::Ordinal)) { $incomplete += $e; break } }
+        }
+    }
+    $readText = if ($deps.Count -eq 0) { 'The data this control reads is not recorded in the catalog.' }
+        elseif (-not $matRead) { "Data read: $($deps -join ', '). Whether those reads completed was not determined for this run." }
+        elseif ($incomplete.Count -gt 0) { "Data read: $($deps -join ', '). Recorded as incomplete in this run: $($incomplete -join ', '). The finding stands on what was read; more may exist." }
+        else { "Data read: $($deps -join ', '). None of these reads was recorded as incomplete in this run." }
+    $found = ConvertTo-TPProspectValue -Value ([string](Get-TPObjectField -Item $Finding -Key 'CurrentValue' -Default '')) -AccountNames $AccountNames
+    $required = ConvertTo-TPProspectValue -Value ([string](Get-TPObjectField -Item $Finding -Key 'RequiredValue' -Default '')) -AccountNames $AccountNames -Subject 'required value'
+
+    # ── 3. Why it is open ──
+    # Said from the state, never from the finding's Detail: an evaluator's
+    # detail can name groups and policies, which the account-name screen does
+    # not catch, so it stays in the full report.
+    $whyText = if ([string]$Item.State -eq 'Partial') {
+        'Part of the configuration the control expects was in place and part was not, so the finding is Partial. It counts as half met in the score.'
+    } else {
+        'The review compared what it read with the configuration the control expects, and the expected configuration was not in place, so the finding is a Gap. It counts as not met in the score.'
+    }
+
+    # ── 4. Who a fix affects ──
+    $tierLines = Get-TPProspectTraceTierLines
+    $impact = [ordered]@{ Known = $false; Tier = ''; Line = 'Who a fix affects was not determined in this run.'; Summary = ''; Counts = @(); Unseen = '' }
+    if ([bool](Get-TPObjectField -Item $ChangeImpact -Key 'Available' -Default $false)) {
+        foreach ($tier in $tierLines.Keys) {
+            $hit = @(@(Get-TPObjectField -Item $ChangeImpact -Key $tier -Default @()) | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'ControlId' -Default '') -eq $cid }) | Select-Object -First 1
+            if ($null -eq $hit) { continue }
+            $impact.Known = $true
+            $impact.Tier = $tier
+            $impact.Line = $tierLines[$tier]
+            if ($tier -eq 'CouldBreakAccounts') {
+                $impact.Summary = ([string](Get-TPObjectField -Item $hit -Key 'Why' -Default '')).Trim()
+                $counts = [System.Collections.Generic.List[object]]::new()
+                foreach ($b in @(Get-TPObjectField -Item $hit -Key 'Evidence' -Default @() | Where-Object { $null -ne $_ })) {
+                    $counts.Add([ordered]@{ Label = [string](Get-TPObjectField -Item $b -Key 'Label' -Default ''); Text = (Format-TPProspectTraceCount -Block $b) })
+                }
+                $ea = Get-TPObjectField -Item $hit -Key 'EmergencyAccess' -Default $null
+                if ($null -ne $ea) { $counts.Add([ordered]@{ Label = 'Emergency-access accounts to exclude from the change'; Text = (Format-TPProspectTraceCount -Block $ea) }) }
+                $impact.Counts = $counts.ToArray()
+                $impact.Unseen = ([string](Get-TPObjectField -Item $hit -Key 'Unseen' -Default '')).Trim()
+            } elseif ($tier -eq 'LicenseDecision') {
+                $impact.Summary = ([string](Get-TPObjectField -Item $hit -Key 'Reason' -Default '')).Trim()
+            } else {
+                $impact.Summary = ([string](Get-TPObjectField -Item $hit -Key 'ImpactSummary' -Default '')).Trim()
+            }
+            break
+        }
+    }
+
+    # ── 5. The fix ──
+    $fixRaw = if ($null -ne $Finding) { [string](Get-TPFindingRemediation -Finding $Finding -Control $Definition) } else { [string](Get-TPObjectField -Item $Definition -Key 'Remediation' -Default '') }
+    $fix = ConvertTo-TPProspectValue -Value $fixRaw -AccountNames $AccountNames -Subject 'remediation' -MaxLength 400
+    $license = ([string](Get-TPObjectField -Item $Definition -Key 'LicenseRequirement' -Default '')).Trim()
+
+    return [ordered]@{
+        Available     = $true
+        ControlId     = $cid
+        Title         = [string]$Item.Title
+        Severity      = [string]$Item.Severity
+        State         = [string]$Item.State
+        Risk          = [string]$Item.BusinessRisk
+        Techniques    = $techniques
+        ReadText      = $readText
+        Incomplete    = @($incomplete)
+        Found         = $found.Value
+        FoundNote     = $found.Note
+        Required      = $required.Value
+        RequiredNote  = $required.Note
+        Why           = $whyText
+        Impact        = $impact
+        Fix           = $fix.Value
+        FixNote       = $fix.Note
+        License       = $(if ($license) { $license } else { 'Not recorded' })
+    }
 }
 
 function Get-TPProspectSnapshot {
@@ -181,7 +348,8 @@ function Get-TPProspectSnapshot {
         [Parameter(Mandatory)] [AllowNull()] [object] $Metadata,
         [AllowNull()] [object] $Scope,
         [AllowNull()] [object] $Maturity,
-        [AllowNull()] [object] $AccountNames
+        [AllowNull()] [object] $AccountNames,
+        [AllowNull()] [object] $ChangeImpact
     )
 
     Set-StrictMode -Version Latest
@@ -214,10 +382,19 @@ function Get-TPProspectSnapshot {
             State        = $state
             BusinessRisk = $(if ($risk) { $risk } else { 'No business-risk statement is recorded for this control.' })
             RawValue     = [string](Get-TPObjectField -Item $f -Key 'CurrentValue' -Default '')
+            Finding      = $f
+            Definition   = $def
         })
     }
     $sorted = @($open | Sort-Object @{ Expression = { $sevRank[[string]$_.Severity] ?? 9 } }, @{ Expression = { if ($_.State -eq 'Gap') { 0 } else { 1 } } }, @{ Expression = { $_.ControlId } })
     $top = @($sorted | Select-Object -First (Get-TPProspectSnapshotTopCount))
+    # The trace follows the first finding the page lists, so it is never a
+    # finding chosen to look good: the most severe open one.
+    $trace = [ordered]@{ Available = $false; Note = 'No Gap or Partial finding was recorded among the scored controls, so there is no finding to trace.' }
+    if ($top.Count -gt 0) {
+        $trace = Get-TPProspectTrace -Item $top[0] -Finding $top[0].Finding -Definition $top[0].Definition -Maturity $Maturity -ChangeImpact $ChangeImpact -AccountNames $AccountNames
+    }
+    foreach ($it in $open) { $it.Remove('Finding'); $it.Remove('Definition') }
     foreach ($it in $top) {
         $shown = ConvertTo-TPProspectValue -Value $it.RawValue -AccountNames $AccountNames
         $it['CurrentValue'] = $shown.Value
@@ -277,6 +454,7 @@ function Get-TPProspectSnapshot {
         OpenBySeverity   = $openBySev
         TopFindings      = $top
         MoreOpen         = [math]::Max(0, $open.Count - $top.Count)
+        Trace            = $trace
         Statement        = 'This page summarizes what an automated, read-only review of Microsoft 365 configuration observed at the time shown. It lists what was checked, what was found and what was not checked. It is not a penetration test or an audit, and it does not show that anything outside the findings listed is in order.'
         ScopeNote        = 'The review reads Microsoft 365 tenant configuration only. It does not test whether a setting works in practice and does not look at devices, network equipment, on-premises systems or other services.'
     }
@@ -332,5 +510,9 @@ function Read-TPProspectSnapshotInput {
         Metadata           = $meta
         Coverage           = $coverage
         RawData            = $raw
+        # The change-impact view the run recorded, for the trace; $null in a
+        # file from before it was recorded, which the trace reports as not
+        # determined.
+        ChangeImpact       = $(if ((Get-TPObjectField -Item $full -Key 'ChangeImpact' -Default $null) -is [System.Collections.IDictionary]) { $full['ChangeImpact'] } else { $null })
     }
 }

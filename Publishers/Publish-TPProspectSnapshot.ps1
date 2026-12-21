@@ -16,8 +16,9 @@
 #   - No account is named: the model carries counts and screened values only.
 #   - The closing section is the profile's CompanyName, Email, Phone, Website
 #     and ProspectOffer; when no contact is configured it says so.
-#   - Every string is escaped for its format; the page loads nothing; every
-#   section stays on one printed page (no forced page breaks).
+#   - Every string is escaped for its format; the page loads nothing; the
+#     four summary sections stay on one printed page, and the trace of the
+#     top finding, when there is one, starts a second page.
 #
 # Inputs:  -Model, -OutputPath (file path of the .html; the .md sits beside
 #          it), -Brand (defaults to the loaded profile), -GeneratedAt (tests).
@@ -77,6 +78,7 @@ function Publish-TPProspectSnapshot {
     if ($siteUrl) { $contact.Add(@('Website', $siteText)) }
     $noContact = 'Contact details are not configured in this profile.'
     $nextStep = 'The full assessment report lists every finding, the evidence behind it and the steps to address it.'
+    $traceNote = 'This traces the first entry in Top findings, not a finding chosen for this page. Counts describe accounts without naming them, and each says how complete the read behind it was. The full report has the evidence for every finding.'
 
     $tenantText = if ($Model.TenantDomain) { $Model.TenantDomain } else { 'this tenant' }
     $sevTone = @{ Critical = 'Bad'; High = 'Warn'; Medium = 'Info'; Low = 'Neutral'; Informational = 'Neutral' }
@@ -141,6 +143,42 @@ function Publish-TPProspectSnapshot {
     $cHtml += '</div>'
     $null = $sb.Append((New-TPThemeSection -Id 'next-steps' -Title 'Next steps' -Kicker $theme.CompanyName -BodyHtml $cHtml -First))
 
+    # ── The trace: one finding, step by step, on its own printed page ──
+    $tr = Get-TPObjectField -Item $Model -Key 'Trace' -Default $null
+    $trOn = [bool](Get-TPObjectField -Item $tr -Key 'Available' -Default $false)
+    $trSteps = @()
+    if ($trOn) {
+        $imp = $tr.Impact
+        $riskText = $tr.Risk + $(if (@($tr.Techniques).Count -gt 0) { " MITRE ATT&CK: $(@($tr.Techniques) -join ', ')." } else { '' })
+        $readLines = @($tr.ReadText)
+        $readLines += if ($tr.Found) { "Found: $($tr.Found)" } elseif ($tr.FoundNote) { $tr.FoundNote } else { 'Found: no current value was recorded.' }
+        $readLines += if ($tr.Required) { "Expected: $($tr.Required)" } elseif ($tr.RequiredNote) { $tr.RequiredNote } else { 'Expected: no required value was recorded; the full report states the control''s expected state.' }
+        $whyLines = @($tr.Why, 'The full report has the evaluator''s detail, which can name accounts, groups and policies.')
+        $impLines = @($imp.Line)
+        if ($imp.Summary) { $impLines += $imp.Summary }
+        foreach ($c in @($imp.Counts)) { $impLines += "$($c.Label): $($c.Text)." }
+        if ($imp.Unseen) { $impLines += "Not visible to this review: $($imp.Unseen)" }
+        $fixLines = @($(if ($tr.Fix) { $tr.Fix } elseif ($tr.FixNote) { $tr.FixNote } else { 'No remediation is recorded for this control.' }))
+        $fixLines += "License needed: $($tr.License)."
+        $trSteps = @(
+            @('The risk', @($riskText)),
+            @('What the review read', $readLines),
+            @('Why it is open', $whyLines),
+            @('Who a fix affects', $impLines),
+            @('The fix', $fixLines)
+        )
+        $tHtml = '<div class="tp-card"><div class="tp-card-head"><div class="tp-card-title">' + (Esc $tr.Title) + '</div>' + (New-TPThemePill -Status $sevTone[[string]$tr.Severity] -Text $tr.Severity) + '</div>'
+        $tHtml += '<div class="tp-row tp-small tp-muted"><span class="tp-mono">' + (Esc $tr.ControlId) + '</span><span>' + (Esc $tr.State) + '</span></div></div>'
+        $tHtml += '<ol class="tp-list">'
+        foreach ($st in $trSteps) {
+            $tHtml += '<li><strong>' + (Esc $st[0]) + '.</strong>'
+            foreach ($l in @($st[1])) { $tHtml += '<p class="tp-small">' + (Esc $l) + '</p>' }
+            $tHtml += '</li>'
+        }
+        $tHtml += '</ol><p class="tp-note">' + (Esc $traceNote) + '</p>'
+        $null = $sb.Append((New-TPThemeSection -Id 'trace' -Title 'How one finding was traced' -Kicker "The most severe open finding, $($tr.ControlId)" -BodyHtml $tHtml))
+    }
+
     $null = $sb.Append((New-TPThemeFooter -GeneratedAt $GeneratedAt -ToolVersion $ToolVersion -CompanyName $theme.CompanyName -Note 'What the review observed at the time shown'))
     $html = New-TPThemeDocument -Title "Microsoft 365 snapshot: $tenantText" -Theme $theme -BodyHtml $sb.ToString() -CompactPrint
 
@@ -192,6 +230,18 @@ function Publish-TPProspectSnapshot {
         $null = $md.AppendLine($noContact)
     }
     $null = $md.AppendLine()
+    if ($trOn) {
+        $null = $md.AppendLine("## How one finding was traced: $(EscMd $tr.Title) (``$($tr.ControlId)``, $(EscMd $tr.Severity), $(EscMd $tr.State))")
+        $null = $md.AppendLine()
+        $n = 0
+        foreach ($st in $trSteps) {
+            $n++
+            $null = $md.AppendLine("$n. **$(EscMd $st[0]).** $((@($st[1]) | ForEach-Object { EscMd $_ }) -join ' ')")
+        }
+        $null = $md.AppendLine()
+        $null = $md.AppendLine((EscMd $traceNote))
+        $null = $md.AppendLine()
+    }
     $null = $md.AppendLine("_Generated $($GeneratedAt.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC by TenantPosture $(EscMd $ToolVersion)_")
 
     Set-TPSensitiveFileContent -Path $htmlPath -Content $html

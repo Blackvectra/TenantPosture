@@ -2308,7 +2308,8 @@ function Invoke-TPPublishPhase {
                 }
                 $psModel = Get-TPProspectSnapshot -Findings $findings -Metadata $reportMetadata -Scope $psScope `
                     -Maturity (Get-TPObjectField -Item $reportMetadata -Key 'Maturity' -Default $null) `
-                    -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData))
+                    -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData)) `
+                    -ChangeImpact $changeImpactView
                 if ($psModel.Available) {
                     $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $OutputPath "$baseName-prospect-snapshot.html")
                     Write-TPReportFile 'Prospect snapshot (html)' $psFiles.Html
