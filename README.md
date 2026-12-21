@@ -50,6 +50,7 @@ Four assessment entry points, and standalone offline tools that connect to nothi
 | `New-TPRemediationProof.ps1` | **Offline, client-facing.** A proof-of-fix certificate from two results files of one tenant: each re-checked control's state before and after, with a verdict, both run times, tool versions and the files' SHA-256. Also `Invoke-TPAssessment.ps1 -ProofAgainst <before results>` |
 | `New-TPProspectSnapshot.ps1` | **Offline, client-facing.** The prospect snapshot from a saved full-run results file: one printable page for a prospective client with how complete the evidence is, the top five open findings with their business risk, what was not assessed, and the contact and offer from the profile. Names no account. Also `Invoke-TPAssessment.ps1 -ProspectSnapshot`. See [MSP deliverables](#msp-deliverables-fleet-dashboard-proof-of-fix-onboarding-report) |
 | `New-TPDriftReport.ps1` | **Offline, internal.** Drift for scheduled monitoring: the controls that got worse since the previous run of one tenant, then the controls that stopped being assessed (kept apart from regressions), then improvements. HTML and Markdown, a result object with `-PassThru`, and an exit code a scheduler can act on (5 regressions, 6 newly not assessed, 4 could not compare). See [Scheduled drift monitoring](#scheduled-drift-monitoring) |
+| `New-TPChangeTimeline.ps1` | **Offline, internal.** A change timeline from one results file: the configuration objects that carry a created or last-modified date (Conditional Access policies, Intune endpoint security policies, Exchange Online connectors and transport rules, application permission grants, groups), newest first, flagged with `-Since <date>` as created or changed since then. Names the sources it could not read and the areas the results file holds no dates for; a date says when, never who. HTML, Markdown and CSV. See [Change timeline](#change-timeline-internal) |
 | `New-TPHipaaReport.ps1` | **Offline, client-facing.** The HIPAA Security Rule report as HTML and PDF from a saved full-run results file: what was verified in Microsoft 365, what needs attention, what could not be checked, and the documentation checklist. `-ClientName`, `-PreparedBy`, `-Profile`, `-NoPdf`. See [Client-facing HIPAA report](#client-facing-hipaa-report-pdf) |
 | `New-TPAiReadinessReview.ps1` | **Offline, client-facing.** The AI readiness review as HTML (and PDF with `-Pdf`) from a saved results file, in thirteen sections: the controls to fix before any rollout of Microsoft Copilot (proposed until the list is approved; no verdict word), Copilot licensing and seats, Copilot Studio agents, the tenant controls that bear on AI with Microsoft Secure Score as Microsoft reports it, the organization's own decisions, next steps, and Appendix B, generated from the evidence line that ends every section. Each part it cannot assess says why and what would fill it. No score. `-ClientName`, `-PreparedBy`, `-Profile`, `-HIPAA` (ePHI wording only), `-AiReadinessRules` (the client's declared readiness rules; default `Config/ai-readiness/<client slug>.psd1`), `-ValidateOnly` (check the rules file, write nothing), `-Pdf`. `New-TPAiUseReview.ps1` forwards to it for one release and refuses `-User`. See [AI readiness review](#ai-readiness-review-client-facing), [`docs/TP-AI-READINESS-REVIEW.md`](docs/TP-AI-READINESS-REVIEW.md) and, for government-cloud clients, [`docs/TP-COPILOT-VENDOR-EVIDENCE.md`](docs/TP-COPILOT-VENDOR-EVIDENCE.md) |
 | `Invoke-TPAIAnalysis.ps1` | **Offline, optional, off by default.** AI commentary on a saved `-results.json` with the operator's own Anthropic API key (ADR 0002): developer and performance commentary from run evidence, and with `-IncludeTenantData` tenant and framework commentary from control states and an explanation of the AI readiness review's Copilot deployment gate (the gate is the tool's outcome, never the model's). Sends an allowlisted extract with no tenant or user identifiers and no free text, writes the exact request as a manifest first, is a dry run without `-Send`, and never changes a finding, score or report. `-Category ledger` reads the run ledger instead of a results file: one Tier D request per collector, with its fingerprints, run summaries and the tracked source of the collector functions they name, and each validated proposal (a likely cause from a closed list, a hypothesis and a next check, never code) is recorded in the ledger as `Proposed` for you to accept or reject. See [`docs/TP-AI-COMMENTARY.md`](docs/TP-AI-COMMENTARY.md) |
@@ -470,6 +471,7 @@ Compare-TPTenantBaseline.ps1     ← Offline two-tenant baseline comparison (con
 New-TPFleetDashboard.ps1         ← Offline fleet dashboard across every client's saved runs (connects to nothing)
 New-TPRemediationProof.ps1       ← Offline proof-of-fix certificate from two runs of one tenant (connects to nothing)
 New-TPDriftReport.ps1            ← Offline drift report: what got worse since the previous run of one tenant (connects to nothing)
+New-TPChangeTimeline.ps1         ← Offline change timeline: dated configuration objects in one run, since a date (connects to nothing)
 New-TPProspectSnapshot.ps1       ← Offline one-page prospect snapshot from one full run (connects to nothing)
 New-TPAiReadinessReview.ps1      ← Offline client-facing AI readiness review from one results file (connects to nothing)
 New-TPAiUseReview.ps1            ← Deprecated: forwards to New-TPAiReadinessReview.ps1 for one release
@@ -479,7 +481,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (594 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (599 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -531,12 +533,13 @@ Cloud/   (1 file)                 Azure Automation runbook for managed-identity 
 
 AI/      (11 files)               Optional AI commentary: allowlisted payloads (run evidence, control states, AI readiness review, run-ledger proposals), configuration and key, Claude request, answer validation, reports; and the development-time code review's source reader, request builder, result reader and Batches client (tools/Invoke-TPCodeReview.ps1); NOT loaded by the module
 
-Publishers/                       (34 files; the main deliverables below)
+Publishers/                       (35 files; the main deliverables below)
   Publish-TPAssessmentHTML.ps1   Interactive HTML report with exec summary + findings
   Publish-TPAssessmentSummary.ps1 Markdown report for OneNote / GitHub
   Publish-TPComplianceMatrix.ps1 Framework compliance matrix (XLSX when openpyxl present)
   Publish-TPDeltaReport.ps1      Baseline-vs-current delta report (-BaselineResults)
   Publish-TPDriftReport.ps1      Scheduled-monitoring drift report (New-TPDriftReport.ps1)
+  Publish-TPChangeTimeline.ps1   Change timeline from one run (New-TPChangeTimeline.ps1)
   Publish-TPBaselineTenantComparison.ps1  Tenant-vs-tenant baseline comparison (Markdown, HTML, CSV)
   Publish-TPMonthlyReport.ps1    Monthly maturity-tier trend report
   Publish-TPRemediationPlaybook.ps1 / -RemediationScript.ps1  Remediation guidance
@@ -552,7 +555,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          208 Pester suites — the FULL suite gates every PR
+Testing/                          209 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -671,6 +674,14 @@ These deliverables and the prospect snapshot share one modern, self-contained lo
 
 **Prospect snapshot (client-facing).** `-ProspectSnapshot` (implied by `-AllFiles`, works with `-FromResults`), or `.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-<time>-results.json [-OutputPath folder]` from a saved full run, writes one printable page to hand a prospective client after a first run: the tenant and run date, how many controls were scored and how many were not assessed and why (the Assessment Scope buckets), the maturity label (provisional when the evidence is incomplete), the top five open findings with one business-risk line each, one line per kind of control the run did not assess, and the contact and offer text from the profile (`Email`, `Phone`, `Website`, `ProspectOffer`; "Contact details are not configured" when none is set). It names no account: counts only, and a finding's current value is shown only when it holds no address and none of the account names in the run's raw data (when those names were not read, the value is not shown). It never says compliant, secure, safe or "no issues found". A view: no finding, no score. A partial or quick run and an incident-response file are refused.
 **Drift report (internal).** `.\New-TPDriftReport.ps1 [-Path .\output] [-Tenant <label>]` or `-BeforeResults earlier.json -AfterResults later.json` compares two runs of one tenant and writes `<tenant>-drift-<time>.html` / `.md` (same theme) beside the later run. See [Scheduled drift monitoring](#scheduled-drift-monitoring).
+
+### Change timeline (internal)
+
+`.\New-TPChangeTimeline.ps1 -Results .\output\contoso-<time>-results.json [-Since 2025-11-01] [-OutputPath folder]` lists the configuration objects a saved run holds a created or last-modified date for, newest first, and writes `<tenant>-changes-<time>.html`, `.md` and `.csv`. With `-Since`, each object is flagged Created since, Changed since, Before or No date recorded: use it to show what was built or changed since an engagement began or since the last review. Dates live on the objects, so the timeline reaches further back than the audit log's retention.
+
+What it reads: Conditional Access policies (`AAD-CAPolicies`), Intune endpoint security policies from the settings catalog (`Intune-EndpointSecurity`; policies from the older templates are listed without a date), Exchange Online inbound and outbound connectors (created) and transport rules (last changed) (`EXO-Inventory`), application permission grants (`AAD-AppPermissions`) and groups (`AAD-Groups`). Of each object it keeps only the name, the dates and one descriptive field; it never reads user accounts. A source whose collection failed, or whose section did not complete, is listed as not read and contributes no row: it is not "no changes". Application permission grants are read per resource: a grant is listed only when its resource (Microsoft Graph, Exchange Online, ...) was read in full, and when one was not, the source reads `Read in part` and the page names it.
+
+What it cannot show, stated on the page: who made a change (only the unified audit log records that); any change before the latest one to the same object; objects deleted before the run; and the areas a results file carries no dates for (Intune configuration profiles, compliance policies, scripts and apps; Exchange Online protection policies; Purview policies; DNS). Exchange dates may be in the local time zone of the computer that ran the assessment. A view: no finding, no score. Exit 0 written, 2 no dated object in the sources read, 4 refused (an incident-response file, or a file with none of these raw-data keys) or fatal.
 
 ### Scheduled drift monitoring
 
@@ -982,7 +993,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **208 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **209 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1045,7 +1056,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (208 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (209 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1081,4 +1092,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 594 exported functions · full Pester suite (208 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 599 exported functions · full Pester suite (209 suites) gating CI*
