@@ -67,7 +67,7 @@ function Publish-TPChangeTimeline {
     $since = [string]$Timeline.Since
     $tenantText = if ($domain) { $domain } else { 'tenant domain not recorded' }
     $tone = @{ 'Created since' = 'Good'; 'Changed since' = 'Info'; 'Before' = 'Neutral'; 'No date recorded' = 'Warn' }
-    $srcTone = { param($s) if ($s -eq 'Read') { 'Good' } elseif ($s -eq 'Read (truncated)') { 'Warn' } else { 'Bad' } }
+    $srcTone = { param($s) if ($s -eq 'Read') { 'Good' } elseif ($s -in @('Read (truncated)', 'Read in part')) { 'Warn' } else { 'Bad' } }
     $dash = { param($v) if ($v) { $v } else { '-' } }
 
     # ── HTML ──

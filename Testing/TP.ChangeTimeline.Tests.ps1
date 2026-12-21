@@ -130,6 +130,30 @@ Describe 'Change timeline: the model' {
         @($script:T.Rows.Name) | Should -Not -Contain 'Should not appear'
         @($script:T.Rows.Name) | Should -Not -Contain '<script>alert(1)</script>'
     }
+    It 'lists application grants only from resources whose section completed, and names the rest' {
+        # The collector keeps the grants read before a resource failed, marks
+        # that resource Failed and still sets Success (Invoke-TPCollectAADAppPermissions).
+        $raw = @{ 'AAD-AppPermissions' = @{ CollectorId = 'AAD-AppPermissions'; Success = $true; CollectedAt = '2026-12-19T09:00:00Z'; Data = @{
+            Grants = @(
+                @{ PrincipalName = 'Backup app'; Resource = 'Microsoft Graph'; Permission = 'Files.Read.All'; GrantedOn = '2026-10-11T00:00:00Z'; PrincipalType = 'Application' }
+                @{ PrincipalName = 'Partial read'; Resource = 'Office 365 Exchange Online'; Permission = 'full_access_as_app'; GrantedOn = '2026-10-12T00:00:00Z'; PrincipalType = 'Application' }
+            )
+            SectionStatus = @{ 'Microsoft Graph' = 'Collected'; 'Office 365 Exchange Online' = 'Failed'; 'SharePoint' = 'NotRun' } } } }
+        $t = Get-TPChangeTimeline -Record (Read-TPChangeTimelineSource -Path (& $script:Save 'partial-grants-results.json' (& $script:NewResults $raw)))
+        $src = @($t.Sources | Where-Object Kind -eq 'Application permission grant')[0]
+        $src.State   | Should -Be 'Read in part'
+        @($src.NotRead) | Should -Be @('Office 365 Exchange Online')
+        @($t.Rows.Name) | Should -Contain 'Backup app / Microsoft Graph / Files.Read.All'
+        @($t.Rows.Name) | Should -Not -Contain 'Partial read / Office 365 Exchange Online / full_access_as_app'
+        ($t.Notes -join ' ') | Should -Match 'not read for Office 365 Exchange Online'
+    }
+    It 'reads every application grant from an older file that records no per-resource status' {
+        $raw = @{ 'AAD-AppPermissions' = @{ CollectorId = 'AAD-AppPermissions'; Success = $true; CollectedAt = '2026-12-19T09:00:00Z'; Data = @{
+            Grants = @(@{ PrincipalName = 'Old app'; Resource = 'Microsoft Graph'; Permission = 'Mail.Read'; GrantedOn = '2026-10-11T00:00:00Z' }) } } }
+        $t = Get-TPChangeTimeline -Record (Read-TPChangeTimelineSource -Path (& $script:Save 'old-grants-results.json' (& $script:NewResults $raw)))
+        @($t.Sources | Where-Object Kind -eq 'Application permission grant')[0].State | Should -Be 'Read'
+        @($t.Rows.Name) | Should -Contain 'Old app / Microsoft Graph / Mail.Read'
+    }
     It 'names the areas it carries no dates for and what dates cannot show' {
         @($script:T.Uncovered).Count | Should -BeGreaterThan 3
         ($script:T.Notes -join ' ') | Should -Match 'not who'

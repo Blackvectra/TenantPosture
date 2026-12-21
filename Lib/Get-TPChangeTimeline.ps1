@@ -17,6 +17,9 @@
 #   - A source whose raw-data key is absent, whose Success is not true, or
 #     whose section status is not Collected/Truncated is listed as not read,
 #     never as "no changes" (principles 1 and 2). Truncated is read and named.
+#     Application grants carry one section per resource: a grant is listed
+#     only when its resource's section completed, and the source then reads
+#     "Read in part" and names the resources not read.
 #   - A date that is absent or unreadable is "No date recorded", never placed
 #     before or after -Since.
 #   - A date says when, never who. A last-modified date is only the latest
@@ -34,6 +37,11 @@
 # section status that governs it ('' when the list is governed by Success
 # alone), the fields that name an object, its created and modified date
 # fields ('' when the source records none) and one descriptive field.
+# PerItemSection names an object field whose value is itself a section of
+# Data.SectionStatus: the application-permission collector publishes one
+# section per resource (Microsoft Graph, Exchange Online, ...), keeps the
+# grants it read before a resource failed, and still sets Success.
+# Get-TPChangeTimelineSourceMap's other entries leave it out.
 function Get-TPChangeTimelineSourceMap {
     [CmdletBinding()]
     [OutputType([object[]])]
@@ -44,7 +52,7 @@ function Get-TPChangeTimelineSourceMap {
         [ordered]@{ Id = 'Inbound';   Key = 'EXO-Inventory';           List = 'InboundConnectors';        Section = 'MailFlowConnectors';       Area = 'Exchange Online';    Kind = 'Inbound connector';                   NameFields = @('Name');                                     Created = 'WhenCreated';     Modified = '';                     Detail = 'ConnectorType' }
         [ordered]@{ Id = 'Outbound';  Key = 'EXO-Inventory';           List = 'OutboundConnectors';       Section = 'MailFlowConnectors';       Area = 'Exchange Online';    Kind = 'Outbound connector';                  NameFields = @('Name');                                     Created = 'WhenCreated';     Modified = '';                     Detail = 'ConnectorType' }
         [ordered]@{ Id = 'Transport'; Key = 'EXO-Inventory';           List = 'TransportRules';           Section = 'TransportRules';           Area = 'Exchange Online';    Kind = 'Mail flow (transport) rule';          NameFields = @('Name');                                     Created = '';                Modified = 'WhenChanged';          Detail = 'State' }
-        [ordered]@{ Id = 'AppGrant';  Key = 'AAD-AppPermissions';      List = 'Grants';                   Section = '';                         Area = 'Entra ID';           Kind = 'Application permission grant';        NameFields = @('PrincipalName', 'Resource', 'Permission'); Created = 'GrantedOn';       Modified = '';                     Detail = 'PrincipalType' }
+        [ordered]@{ Id = 'AppGrant';  Key = 'AAD-AppPermissions';      List = 'Grants';                   Section = '';  PerItemSection = 'Resource'; Area = 'Entra ID';  Kind = 'Application permission grant';        NameFields = @('PrincipalName', 'Resource', 'Permission'); Created = 'GrantedOn';       Modified = '';                     Detail = 'PrincipalType' }
         [ordered]@{ Id = 'Group';     Key = 'AAD-Groups';              List = 'Groups';                   Section = 'Groups';                   Area = 'Entra ID';           Kind = 'Group';                               NameFields = @('DisplayName');                              Created = 'CreatedDateTime'; Modified = '';                     Detail = '' }
     )
 }
@@ -141,7 +149,7 @@ function Read-TPChangeTimelineSource {
             }
             $raw = & $prop $root 'RawData'
             foreach ($src in (Get-TPChangeTimelineSourceMap)) {
-                $entry = [ordered]@{ Present = $false; Success = $null; CollectedAt = ''; Section = ''; Items = @() }
+                $entry = [ordered]@{ Present = $false; Success = $null; CollectedAt = ''; Section = ''; ItemSections = $null; Items = @() }
                 $record.Sources[$src.Id] = $entry
                 $keyEl = & $prop $raw $src.Key
                 if ($null -eq $keyEl -or $keyEl.ValueKind -ne $kinds::Object) { continue }
@@ -154,9 +162,23 @@ function Read-TPChangeTimelineSource {
                     $st = & $text (& $prop (& $prop $data 'SectionStatus') $src.Section)
                     $entry.Section = if ($st -cin $sectionStates) { $st } else { '' }
                 }
+                if ($src.Contains('PerItemSection')) {
+                    # Every section's status, as text; a status outside the
+                    # known names is kept as '' (not read). $null when the
+                    # file records no SectionStatus (an older collector).
+                    $ss = & $prop $data 'SectionStatus'
+                    if ($null -ne $ss -and $ss.ValueKind -eq $kinds::Object) {
+                        $map = [ordered]@{}
+                        foreach ($p in $ss.EnumerateObject()) {
+                            $v = & $text $p.Value
+                            $map[$p.Name] = if ($v -cin $sectionStates) { $v } else { '' }
+                        }
+                        $entry.ItemSections = $map
+                    }
+                }
                 $list = & $prop $data $src.List
                 if ($null -eq $list -or $list.ValueKind -ne $kinds::Array) { continue }
-                $fields = @($src.NameFields) + @($src.Created, $src.Modified, $src.Detail) | Where-Object { $_ } | Select-Object -Unique
+                $fields = @($src.NameFields) + @($src.Created, $src.Modified, $src.Detail, $(if ($src.Contains('PerItemSection')) { $src.PerItemSection })) | Where-Object { $_ } | Select-Object -Unique
                 $items = [System.Collections.Generic.List[object]]::new()
                 foreach ($o in $list.EnumerateArray()) {
                     if ($o.ValueKind -ne $kinds::Object) { continue }
@@ -235,10 +257,30 @@ function Get-TPChangeTimeline {
                  elseif ($src.Section -and $section -notin @('Collected', 'Truncated')) { $(if ($section) { "Section $section" } else { 'Section status not recorded' }) }
                  elseif ($section -eq 'Truncated') { 'Read (truncated)' }
                  else { 'Read' }
-        $read = $state -in @('Read', 'Read (truncated)')
+        # Per-item sections (application grants, one section per resource): an
+        # object is listed only when its own section completed. A section that
+        # failed (or holds an unknown status) makes the source "Read in part"
+        # and is named; NotRun (the resource is not in the tenant) is no
+        # failure. No SectionStatus at all (an older results file) reads every
+        # object, as Success alone governed it then.
+        $itemSections = Get-TPObjectField -Item $s -Key 'ItemSections' -Default $null
+        $perItem = $src.Contains('PerItemSection') -and $null -ne $itemSections
+        $notRead = @()
+        if ($perItem -and $state -eq 'Read') {
+            $notRead = @(foreach ($e in $itemSections.GetEnumerator()) { if ([string]$e.Value -notin @('Collected', 'Truncated', 'NotRun')) { [string]$e.Key } })
+            $truncatedItems = @(foreach ($e in $itemSections.GetEnumerator()) { if ([string]$e.Value -eq 'Truncated') { [string]$e.Key } })
+            if ($notRead.Count -gt 0) { $state = 'Read in part' }
+            elseif ($truncatedItems.Count -gt 0) { $state = 'Read (truncated)' }
+        }
+        $read = $state -in @('Read', 'Read (truncated)', 'Read in part')
         $count = 0; $dated = 0
         if ($read) {
             foreach ($o in @(Get-TPObjectField -Item $s -Key 'Items' -Default @())) {
+                if ($perItem) {
+                    $sec = [string](Get-TPObjectField -Item $o -Key $src.PerItemSection -Default '')
+                    $secState = if ($itemSections.Contains($sec)) { [string]$itemSections[$sec] } else { '' }
+                    if ($secState -notin @('Collected', 'Truncated')) { continue }
+                }
                 $name = (@($src.NameFields | ForEach-Object { [string](Get-TPObjectField -Item $o -Key $_ -Default '') } | Where-Object { $_ }) -join ' / ')
                 if (-not $name) { $name = '(no name recorded)' }
                 $cRaw = if ($src.Created) { [string](Get-TPObjectField -Item $o -Key $src.Created -Default '') } else { '' }
@@ -263,7 +305,7 @@ function Get-TPChangeTimeline {
             }
         }
         $status.Add([ordered]@{ Kind = $src.Kind; Key = $src.Key; State = $state; Objects = $count; Dated = $dated
-                                HasCreated = [bool]$src.Created; HasModified = [bool]$src.Modified })
+                                HasCreated = [bool]$src.Created; HasModified = [bool]$src.Modified; NotRead = [string[]]@($notRead) })
     }
 
     if (-not $anyPresent) {
@@ -292,6 +334,9 @@ function Get-TPChangeTimeline {
     $notes.Add('A date shows when an object was created or last changed, not who did it. Only the unified audit log records who, and it keeps 180 days on Audit (Standard).')
     $notes.Add('A last-modified date is the most recent change only; earlier changes to the same object are not kept. An object deleted before this run is not listed, and one deleted and re-created carries its new date.')
     $notes.Add('Exchange Online dates (connectors, transport rules) are as the Exchange module returned them and may be in the time zone of the computer that ran the assessment.')
+    foreach ($p in @($status | Where-Object { $_.State -eq 'Read in part' })) {
+        $notes.Add("$($p.Kind)s were read only in part: not read for $(@($p.NotRead) -join ', '). Those grants are not listed and may have changed.")
+    }
     if (@($status | Where-Object { $_.State -eq 'Read (truncated)' }).Count) { $notes.Add('At least one source stopped at its page cap; its list is a lower bound and objects beyond the cap are missing.') }
 
     $result.Available = $true
