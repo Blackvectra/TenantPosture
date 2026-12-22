@@ -276,6 +276,44 @@ Describe 'SharePoint settings are read for the control that names them' {
         }
     }
 
+    # The collector registered no coverage, so a refused settings read left the
+    # SPO controls not assessed under a maturity label that did not say so.
+    Context 'a refused tenant-settings read is recorded as failed coverage' {
+        BeforeAll {
+            $script:Collect = {
+                param([scriptblock] $Graph)
+                $mod = Get-Module 'TenantPosture'
+                $orig = & $mod { ${function:Invoke-TPGraphRequest} }
+                & $mod { param($g)
+                    # No shell session: a stand-in another test left in the
+                    # module (Remove-Item ignores the script: prefix) goes too.
+                    Remove-Item -LiteralPath 'function:Get-SPOTenant' -ErrorAction Ignore
+                    Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $g
+                } $Graph
+                try {
+                    Clear-TPState
+                    Invoke-TPCollectSharePoint 3>$null | Out-Null
+                    [pscustomobject]@{ Sections = (Get-TPRawData -Key 'SharePoint').Data['SectionStatus']; Coverage = (Get-TPCoverage)['SharePoint'] }
+                } finally { & $mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $orig }
+            }
+        }
+        It 'a 403 is Failed, and the maturity label becomes provisional' {
+            $r = & $script:Collect { throw 'Response status code does not indicate success: Forbidden (Forbidden).' }
+            $r.Sections.TenantSettings | Should -Be 'Failed'
+            $r.Coverage.Status | Should -Be 'Failed'
+            $r.Coverage.Note   | Should -Match 'TenantSettings'
+            $pass = @(Get-TPControlDefinitions | Select-Object -First 40 | ForEach-Object { [pscustomobject]@{ ControlId = $_.ControlId; State = 'Satisfied'; Severity = $_.Severity } })
+            (Get-TPMaturityTier -Findings $pass).Label | Should -Be 'Optimizing' -Because 'the findings alone are complete'
+            (Get-TPMaturityTier -Findings $pass -Coverage @{ SharePoint = $r.Coverage }).Label | Should -Be 'Optimizing (provisional: evidence incomplete)'
+        }
+        It 'a read that answered is Collected, and a shell that was never opened does not count against it' {
+            $r = & $script:Collect { @{ sharingCapability = 'disabled' } }
+            $r.Sections.TenantSettings      | Should -Be 'Collected'
+            $r.Sections.TenantSettingsShell | Should -Be 'NotRun'
+            $r.Coverage.Status | Should -Be 'Collected'
+        }
+    }
+
     # CIS Microsoft 365 v7.0.0 SharePoint / OneDrive recommendations no earlier
     # control read (SPO-5.x, Evaluators/Test-TPControlCollabCis.ps1).
     Context 'CIS v7 SharePoint settings (SPO-5.1 .. SPO-5.7)' {

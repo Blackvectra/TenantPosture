@@ -98,6 +98,10 @@ param(
 # variables, and indexing past array end all throw rather than silently coerce
 # to $null and produce a wrong remediation.
 Set-StrictMode -Version Latest
+# A write tool stops on an error it did not plan for. Every tenant write in
+# Apply/ already passes -ErrorAction; this covers the orchestrator's own reads,
+# where a non-terminating error used to let the run go on with partial input.
+$ErrorActionPreference = 'Stop'
 
 # OWASP ASVS V11.2.2 — TLS 1.2 minimum
 [System.Net.ServicePointManager]::SecurityProtocol =
@@ -164,32 +168,50 @@ function Assert-TPApplyHelperSigned {
     }
 }
 
-$aclHelperPath = Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1'
-if (Test-Path -LiteralPath $aclHelperPath) {
-    Assert-TPApplyHelperSigned -Path $aclHelperPath
-    . $aclHelperPath
-} else {
-    Write-Warning "Set-TPSensitiveFileAcl.ps1 not found at $aclHelperPath — output files will not be ACL-hardened."
+# The path guard first, by fixed name: neither Lib nor the file may be a link.
+$libDir = Join-Path $scriptDir 'Lib'
+$guardFile = Join-Path $scriptDir 'Lib' 'Test-TPPathInsideRoot.ps1'
+if (-not (Test-Path -LiteralPath $guardFile -PathType Leaf)) { throw "Required helper not found: $guardFile" }
+foreach ($guardPart in @($libDir, $guardFile)) {
+    $guardItem = Get-Item -LiteralPath $guardPart -Force -ErrorAction Stop
+    if ($guardItem.LinkType -in @('SymbolicLink', 'Junction') -or -not [string]::IsNullOrEmpty([string]$guardItem.LinkTarget)) {
+        throw "Refusing to dispatch: '$guardPart' is a link."
+    }
 }
+Assert-TPApplyHelperSigned -Path $guardFile
+. $guardFile
+
+# Every Lib helper is required and vetted here before its dot-source; a missing
+# one stops the run. The paths are joined from the script folder where they are
+# used, so the release-package test can trace them.
+# A missing ACL helper used to leave the rollback log readable by
+# other users, and a missing break-glass helper used to create Conditional
+# Access policies with no emergency-access exclusion; both only warned.
+function Assert-TPApplyHelper {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Required helper not found: $Path" }
+    if (-not (Test-TPPathInsideRoot -Path $Path -Root $libDir)) { throw "Refusing to dispatch: $Path is reached through a link or lies outside Lib/." }
+    Assert-TPApplyHelperSigned -Path $Path
+}
+
+$aclHelperPath = Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1'
+Assert-TPApplyHelper -Path $aclHelperPath
+. $aclHelperPath
 
 # Break-glass exclusion helper (H7) — looked up by AAD CA-creating Apply
 # functions before writing a policy body, to prevent tenant-wide lockout if
 # a future operator promotes the report-only policy to enabled via portal.
 $bgHelperPath = Join-Path $scriptDir 'Lib' 'Get-TPBreakGlassExclusions.ps1'
-if (Test-Path -LiteralPath $bgHelperPath) {
-    Assert-TPApplyHelperSigned -Path $bgHelperPath
-    . $bgHelperPath
-} else {
-    Write-Warning "Get-TPBreakGlassExclusions.ps1 not found at $bgHelperPath — CA policies will be created with empty exclusion lists."
-}
+Assert-TPApplyHelper -Path $bgHelperPath
+. $bgHelperPath
 
 # Get-TPNestedProperty (Lib/Add-TPFinding.ps1, function definitions only) and
 # the Apply-owned CA policy name helpers (Lib/Get-TPApplyPolicyName.ps1) are
 # called by the AAD Apply functions; without them every AAD apply fails.
-foreach ($helper in @('Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1')) {
+foreach ($helper in @('Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1')) {
     $helperPath = Join-Path $scriptDir 'Lib' $helper
-    if (-not (Test-Path -LiteralPath $helperPath)) { throw "Required helper not found: $helperPath" }
-    Assert-TPApplyHelperSigned -Path $helperPath
+    Assert-TPApplyHelper -Path $helperPath
     . $helperPath
 }
 
@@ -203,7 +225,6 @@ $applyDir = Join-Path $scriptDir 'Apply'
 if (-not (Test-Path -LiteralPath $applyDir)) {
     throw "Apply directory not found: $applyDir"
 }
-$resolvedApplyDir = [System.IO.Path]::GetFullPath($applyDir)
 $applyScripts = @(Get-ChildItem -LiteralPath $applyDir -Filter 'Apply-TP*.ps1' -File -ErrorAction Stop)
 Write-Host "[-] Loading $($applyScripts.Count) apply function(s)..." -ForegroundColor Cyan
 
@@ -228,6 +249,7 @@ if (-not (Get-Command Test-TPSignatureStatus -ErrorAction SilentlyContinue)) {
                 throw "Refusing to dispatch: -RequireSignedCode is set and Lib/Test-TPSignatureStatus.ps1 does not carry a valid Authenticode signature ($($helperSig.Status)), so it cannot be loaded to verify the Apply scripts."
             }
         }
+        if (-not (Test-TPPathInsideRoot -Path $sigHelper -Root $libDir)) { throw "Refusing to dispatch: $sigHelper is reached through a link or lies outside Lib/." }
         . $sigHelper
     }
 }
@@ -265,12 +287,12 @@ if (Get-Command Test-TPSignatureStatus -ErrorAction SilentlyContinue) {
 
 $loadedCount = 0
 foreach ($s in $applyScripts) {
-    $resolvedFile = [System.IO.Path]::GetFullPath($s.FullName)
-    if (-not $resolvedFile.StartsWith($resolvedApplyDir, [StringComparison]::OrdinalIgnoreCase)) {
-        Write-Warning "Skipping file outside Apply/ root (path traversal?): $($s.FullName)"
-        continue
+    # A write tool fails closed: a file outside Apply/ or reached through a
+    # link stops the run instead of being skipped.
+    if (-not (Test-TPPathInsideRoot -Path $s.FullName -Root $applyDir)) {
+        throw "Refusing to dispatch: $($s.FullName) is outside Apply/ or reached through a link."
     }
-    . $resolvedFile
+    . $s.FullName
     $loadedCount++
     Write-Verbose "  Loaded: $($s.Name)"
 }
@@ -313,23 +335,31 @@ function Assert-TPApplyTenantPin {
     }
     Write-Host "  [+] Tenant pin: Graph $($mgCtx.TenantId) matches $Source" -ForegroundColor Green
 
-    # EXO context check (best-effort — only fires if EOM is loaded and a
-    # session is open; the auth gate further below handles the "not
+    # EXO context check (only fires if EOM is loaded and a session is open,
+    # and then fails closed; the auth gate further below handles the "not
     # connected at all" case for EXO-dependent controls).
     if (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue) {
         $exoInfo = $null
-        try { $exoInfo = @(Get-ConnectionInformation -ErrorAction SilentlyContinue) } catch { }
+        try { $exoInfo = @(Get-ConnectionInformation -ErrorAction Stop) }
+        catch { throw "Tenant pin (EXO): the open Exchange Online sessions could not be read ($($_.Exception.Message)), so they cannot be verified against $Source ($ExpectedTenantId). Refusing to apply." }
         $exoActive = @($exoInfo | Where-Object { $_.State -eq 'Connected' -or $_.TokenStatus -eq 'Active' })
         if ($exoActive.Count -gt 0) {
-            $exoTenantId = $null
-            foreach ($p in 'TenantId','TenantID','TenantGuid') {
-                if ($exoActive[0].PSObject.Properties.Match($p).Count -gt 0 -and $exoActive[0].$p) {
-                    $exoTenantId = [string]$exoActive[0].$p
-                    break
+            # Fail closed: EVERY open Exchange session must name the expected
+            # tenant. Only the first was checked, and a session whose tenant ID
+            # could not be read passed, so a second session to another tenant
+            # (which an Exchange cmdlet can run against) went unnoticed.
+            foreach ($session in $exoActive) {
+                $exoTenantId = $null
+                foreach ($p in 'TenantId','TenantID','TenantGuid') {
+                    $exoTenantId = [string](Get-TPObjectField -Item $session -Key $p -Default '')
+                    if ($exoTenantId) { break }
                 }
-            }
-            if ($exoTenantId -and $exoTenantId -ne $ExpectedTenantId) {
-                throw "Tenant mismatch (EXO): $Source TenantId $ExpectedTenantId, EXO session TenantId $exoTenantId. Refusing to apply."
+                if (-not $exoTenantId) {
+                    throw "Tenant pin (EXO): an open Exchange Online session does not report its tenant ID, so it cannot be verified against $Source ($ExpectedTenantId). Disconnect-ExchangeOnline, reconnect to the expected tenant, and run again."
+                }
+                if ($exoTenantId -ne $ExpectedTenantId) {
+                    throw "Tenant mismatch (EXO): $Source TenantId $ExpectedTenantId, EXO session TenantId $exoTenantId. Refusing to apply."
+                }
             }
             # If EXO exposes Organization (the .onmicrosoft.com routing domain)
             # and results carry TenantDomain, surface a warning on mismatch
@@ -609,8 +639,8 @@ if ($DryRun -or $WhatIfPreference) {
     foreach ($f in $dispatchable) {
         $fn = $script:TPApplyDispatch[$f.ControlId].Function
         Write-Host ""
-        Write-Host "  [$($f.ControlId)] $($f.Title)" -ForegroundColor Cyan
-        Write-Host "      State    : $($f.State) / $($f.Severity)" -ForegroundColor Gray
+        Write-Host "  [$($f.ControlId)] $(Get-TPObjectField -Item $f -Key 'Title' -Default '')" -ForegroundColor Cyan
+        Write-Host "      State    : $(Get-TPObjectField -Item $f -Key 'State' -Default '') / $(Get-TPObjectField -Item $f -Key 'Severity' -Default '')" -ForegroundColor Gray
         Write-Host "      Apply fn : $fn" -ForegroundColor Gray
         Write-Host "      Service  : $($script:TPApplyDispatch[$f.ControlId].RequiredService)" -ForegroundColor Gray
     }
@@ -618,7 +648,7 @@ if ($DryRun -or $WhatIfPreference) {
         Write-Host ""
         Write-Host "  Manual remediation required (not in v1):" -ForegroundColor DarkYellow
         foreach ($f in $noRemediation) {
-            Write-Host "    - [$($f.ControlId)] $($f.Title)" -ForegroundColor DarkYellow
+            Write-Host "    - [$($f.ControlId)] $(Get-TPObjectField -Item $f -Key 'Title' -Default '')" -ForegroundColor DarkYellow
         }
     }
     Write-Host ""
@@ -874,7 +904,7 @@ Write-Host ""
 if ($noRemediation.Count -gt 0) {
     Write-Warning "Manual remediation required for the following controls (no v1 apply function):"
     foreach ($f in $noRemediation) {
-        Write-Warning "  $($f.ControlId) — $($f.Title)"
+        Write-Warning "  $($f.ControlId) — $(Get-TPObjectField -Item $f -Key 'Title' -Default '')"
     }
 }
 

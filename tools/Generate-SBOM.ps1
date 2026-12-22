@@ -94,7 +94,7 @@ $optional = @(
     @{ Name = 'Microsoft.Graph.Users';                  Version = '2.20.0';         Scope = 'optional' }
     @{ Name = 'MicrosoftTeams';                         Version = '6.5.0';          Scope = 'optional' }
     @{ Name = 'Microsoft.Online.SharePoint.PowerShell'; Version = '16.0.24720.12000'; Scope = 'optional' }
-    # The -Web GUI (Lib/Start-TPWebServer.ps1) imports Pode and requires 2.10.0 or later.
+    # The -Web GUI (Lib/Start-TPWebServer.ps1) imports Pode 2.x and requires 2.10.0 or later.
     @{ Name = 'Pode';                                   Version = '2.10.0';         Scope = 'optional'; Semantics = 'declared minimum; imported by -Web on demand' }
     # The XLSX publishers run openpyxl through Lib/Invoke-TPPython.ps1;
     # tools/runtime-xlsx-requirements.txt pins this version by SHA-256 and the installer

@@ -157,15 +157,12 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         It 'Module loader verifies dot-sourced files resolve inside PSScriptRoot' {
             $modPath = Join-Path $script:RepoRoot 'TenantPosture.psm1'
             $content = Get-Content -LiteralPath $modPath -Raw
-            # OWASP A01 / CWE-22 — the loader must (a) canonicalize the module
-            # root from $PSScriptRoot via Resolve-Path, (b) canonicalize each
-            # dot-sourced file's path the same way, and (c) StartsWith-bound
-            # (b) against (a) before dot-sourcing. Three pinned assertions —
-            # cosmetic refactors don't break the test, but removing any one of
-            # the three security primitives still fails it.
-            $content | Should -Match 'Resolve-Path\s+-LiteralPath\s+\$PSScriptRoot' -Because 'module root must be canonicalized via Resolve-Path on PSScriptRoot (resolves symlinks)'
-            $content | Should -Match 'Resolve-Path\s+-LiteralPath\s+\$file' -Because 'each dot-sourced file path must be canonicalized via Resolve-Path before comparison (resolves symlinks)'
-            $content | Should -Match '\$resolvedFile\.StartsWith\(\s*\$resolvedModule' -Because 'StartsWith-bound against the canonicalized module root (OWASP A01)'
+            # OWASP A01 / CWE-22 — the loader dot-sources only what
+            # Test-TPPathInsideRoot accepts: under the module root, separator-
+            # bounded, with no symbolic link or junction below the root.
+            # Resolve-Path does not follow links, so a prefix check on its
+            # output is not this guard (TP.LoaderGuard.Tests.ps1 tests it).
+            $content | Should -Match 'Test-TPPathInsideRoot -Path \$file\.FullName -Root \$PSScriptRoot' -Because 'every dot-sourced file goes through the guard (OWASP A01)'
         }
 
         It 'HTML auto-open is bound-checked against output directory' -Skip:(-not (Get-Command Open-TPReport -ErrorAction SilentlyContinue)) {

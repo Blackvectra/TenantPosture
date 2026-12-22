@@ -95,14 +95,25 @@ Describe 'Apply-TPBaseline -RequireSignedCode covers the Lib helpers' {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
         $script:Src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Apply-TPBaseline.ps1') -Raw
     }
+    # The path guard is checked and loaded by fixed name; every other helper
+    # goes through Assert-TPApplyHelper, which checks the signature, before its
+    # dot-source.
     It 'checks each helper before its dot-source: <Helper>' -ForEach @(
-        @{ Helper = 'aclHelperPath' }
-        @{ Helper = 'bgHelperPath' }
-        @{ Helper = 'helperPath' }) {
-        $check = $script:Src.IndexOf("Assert-TPApplyHelperSigned -Path `$$Helper")
-        $load  = $script:Src.IndexOf(". `$$Helper")
-        $check | Should -BeGreaterThan 0
-        $check | Should -BeLessThan $load
+        @{ Helper = 'guardFile';     Check = 'Assert-TPApplyHelperSigned' }
+        @{ Helper = 'aclHelperPath'; Check = 'Assert-TPApplyHelper' }
+        @{ Helper = 'bgHelperPath';  Check = 'Assert-TPApplyHelper' }
+        @{ Helper = 'helperPath';    Check = 'Assert-TPApplyHelper' }) {
+        $at   = $script:Src.IndexOf("$Check -Path `$$Helper")
+        $load = $script:Src.IndexOf(". `$$Helper")
+        $at | Should -BeGreaterThan 0
+        $at | Should -BeLessThan $load
+    }
+    It 'Assert-TPApplyHelper refuses a missing, linked or unsigned helper' {
+        $fn = $script:Src.Substring($script:Src.IndexOf('function Assert-TPApplyHelper {'))
+        $fn = $fn.Substring(0, $fn.IndexOf("`n}") + 2)
+        $fn | Should -Match 'throw "Required helper not found'
+        $fn | Should -Match 'Test-TPPathInsideRoot -Path \$Path -Root \$libDir'
+        $fn | Should -Match 'Assert-TPApplyHelperSigned -Path \$Path'
     }
     It 'refuses an unsigned helper in a real run, before loading any Apply script' -Skip:($IsWindows) {
         # Off Windows no signature can be verified, so the first helper is refused.
@@ -116,7 +127,7 @@ Describe 'Apply-TPBaseline -RequireSignedCode covers the Lib helpers' {
             # prefixes each line with '| ' (and CI adds ANSI colors), so the
             # sentence is matched on the output with those taken out.
             $flat = (($out -replace '\x1b\[[0-9;]*m', '') -replace '(?m)^\s*\|\s?', '') -replace '\s+', ' '
-            $flat | Should -Match 'Lib/Set-TPSensitiveFileAcl\.ps1 does not carry a valid Authenticode signature'
+            $flat | Should -Match 'Lib/Test-TPPathInsideRoot\.ps1 does not carry a valid Authenticode signature'
             $flat | Should -Not -Match 'Loading \d+ apply function'
         } finally { Remove-Item -LiteralPath $wd -Recurse -Force -ErrorAction SilentlyContinue }
     }

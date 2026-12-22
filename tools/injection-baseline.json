@@ -4,13 +4,6 @@
   "reviewed": "2026-10-18",
   "entries": [
     {
-      "Path": "Apply-TPBaseline.ps1",
-      "Rule": "InjectionRisk.StaticPropertyInjection",
-      "Text": "$exoActive[0].$p",
-      "Count": 1,
-      "Reason": "Instance property read on the Exchange connection object; $p iterates the literal list 'TenantId','TenantID','TenantGuid' and is checked with PSObject.Properties.Match first. No input chooses the name."
-    },
-    {
       "Path": "Device/Invoke-TPDeviceCompliance.ps1",
       "Rule": "InjectionRisk.StaticPropertyInjection",
       "Text": "$item.$Name",

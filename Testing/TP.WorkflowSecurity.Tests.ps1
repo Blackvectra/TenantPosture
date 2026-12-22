@@ -362,7 +362,7 @@ Describe 'Workflow security' {
             # folder each lists is joined from the script's folder, so it is checked.
             $reviewed = @{
                 'TenantPosture.psm1|$file.FullName'  = 'the *.ps1 files under each $loadOrder folder; the foreach over $loadOrder is traced'
-                'Apply-TPBaseline.ps1|$resolvedFile' = 'the Apply-TP*.ps1 files under Join-Path $scriptDir ''Apply'', which is traced'
+                'Apply-TPBaseline.ps1|$s.FullName'   = 'the Apply-TP*.ps1 files under Join-Path $scriptDir ''Apply'', which is traced'
                 'Install-TPPrerequisites.ps1|$helper' = 'each entry of $helperPaths, every one a Join-Path $scriptDir ''Lib'' <file>, which is traced'
             }
             $keys = @($script:Scan.Untraced | ForEach-Object { '{0}|{1}' -f $_.File, $_.Text })

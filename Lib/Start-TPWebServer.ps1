@@ -20,7 +20,7 @@
 # Tenant data never leaves the workstation.
 #
 # Consumed:
-#   - Pode 2.10+ (PSGallery)  — soft import; user-installed
+#   - Pode 2.x, 2.10 or later (PSGallery)  — soft import; user-installed
 #   - Config/clients.json     — names for the run list (read only)
 #   - <ScriptDir>/output/     — prior scan results, the same folder the command
 #                               line writes to (read only; the server never
@@ -103,17 +103,19 @@ function Start-TPWebServer {
     # ── Soft import Pode ──────────────────────────────────────────────────
     # Not in RequiredModules so CLI users aren't forced to install it. The
     # one-line install instruction below is the only friction.
-    if (-not (Get-Module -ListAvailable -Name Pode | Where-Object { $_.Version -ge [version]'2.10.0' })) {
+    # Major version 2 only: a Pode 3.x would load untested, as the manifest's
+    # MaximumVersion does for the Graph and Exchange modules.
+    if (-not (Get-Module -ListAvailable -Name Pode | Where-Object { $_.Version -ge [version]'2.10.0' -and $_.Version -le [version]'2.99.99' })) {
         Write-Host ''
         Write-Host '  [!] The Pode module is required for the report viewer and was not found.' -ForegroundColor Red
         Write-Host '      Install it once (free, MIT-licensed) with:'
         Write-Host ''
-        Write-Host '          Install-Module Pode -MinimumVersion 2.10.0 -Scope CurrentUser' -ForegroundColor Yellow
+        Write-Host '          Install-Module Pode -MinimumVersion 2.10.0 -MaximumVersion 2.99.99 -Scope CurrentUser' -ForegroundColor Yellow
         Write-Host ''
         Write-Host '      Then run .\Start-TPViewer.ps1 again.' -ForegroundColor DarkGray
         return
     }
-    Import-Module Pode -ErrorAction Stop
+    Import-Module Pode -MinimumVersion 2.10.0 -MaximumVersion 2.99.99 -ErrorAction Stop
 
     # ── Locate static assets and config ───────────────────────────────────
     # Canonical before anything is built from it: Pode resolves a relative path
