@@ -12,7 +12,8 @@
       the prefix had no separator after the root. Apply-TPBaseline.ps1 used
       GetFullPath the same way and only skipped the file.
     - Assert-TPApplyTenantPin checked only the first Exchange session and
-      passed one whose tenant ID it could not read.
+      passed one whose tenant ID it could not read; a failed read of the
+      sessions counted as no session.
     - Apply-TPBaseline.ps1 only warned when the ACL or break-glass helper was
       missing, and did not stop on an unplanned error.
     - Connect-TPServices force-imported the newest Graph authentication module
@@ -104,17 +105,21 @@ Describe 'Assert-TPApplyTenantPin checks every Exchange session' {
         $script:PinSrc = $fn.Extent.Text
         $script:Expected = '11111111-1111-1111-1111-111111111111'
         $script:Other    = '22222222-2222-2222-2222-222222222222'
-        $script:Pin = {
-            param($Sessions)
-            $sb = [scriptblock]::Create(@"
-function Get-MgContext { [pscustomobject]@{ TenantId = '$($script:Expected)' } }
-function Get-ConnectionInformation { `$script:PinSessions }
+        # The function alone, written to a file with stand-ins for the two
+        # session reads, so the write tool itself is never run.
+        $script:PinFile = Join-Path $script:Tmp 'pin.ps1'
+        $stub = @'
+param($Sessions, [string] $Expected, [string] $FieldHelper, [switch] $ReadFails)
+. $FieldHelper
+function Get-MgContext { [pscustomobject]@{ TenantId = $Expected } }
+function Get-ConnectionInformation { [CmdletBinding()] param() if ($ReadFails) { Write-Error 'module fault' } else { $Sessions } }
 function Write-Host { }
-$($script:PinSrc)
-Assert-TPApplyTenantPin -ExpectedTenantId '$($script:Expected)' -ExpectedTenantDomain '' -Source 'the results file'
-"@)
-            $script:PinSessions = $Sessions
-            & $sb
+'@
+        $call = "Assert-TPApplyTenantPin -ExpectedTenantId `$Expected -ExpectedTenantDomain '' -Source 'the results file'"
+        Set-Content -LiteralPath $script:PinFile -Value ($stub, $script:PinSrc, $call -join "`n") -Encoding utf8
+        $script:Pin = {
+            param($Sessions, [switch] $ReadFails)
+            & $script:PinFile -Sessions $Sessions -Expected $script:Expected -ReadFails:$ReadFails -FieldHelper (Join-Path $script:Root 'Lib' 'Get-TPObjectField.ps1')
         }
     }
     It 'passes when every session is the expected tenant' {
@@ -125,6 +130,9 @@ Assert-TPApplyTenantPin -ExpectedTenantId '$($script:Expected)' -ExpectedTenantD
     }
     It 'refuses a session whose tenant ID cannot be read (was: it passed)' {
         { & $script:Pin @([pscustomobject]@{ State = 'Connected'; Organization = 'contoso.onmicrosoft.com' }) } | Should -Throw '*does not report its tenant ID*'
+    }
+    It 'refuses when the open sessions cannot be read (was: read as no session, so it passed)' {
+        { & $script:Pin @() -ReadFails } | Should -Throw '*could not be read*'
     }
     It 'needs no Exchange session at all' {
         { & $script:Pin @() } | Should -Not -Throw

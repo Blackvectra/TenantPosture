@@ -329,12 +329,13 @@ function Assert-TPApplyTenantPin {
     }
     Write-Host "  [+] Tenant pin: Graph $($mgCtx.TenantId) matches $Source" -ForegroundColor Green
 
-    # EXO context check (best-effort — only fires if EOM is loaded and a
-    # session is open; the auth gate further below handles the "not
+    # EXO context check (only fires if EOM is loaded and a session is open,
+    # and then fails closed; the auth gate further below handles the "not
     # connected at all" case for EXO-dependent controls).
     if (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue) {
         $exoInfo = $null
-        try { $exoInfo = @(Get-ConnectionInformation -ErrorAction SilentlyContinue) } catch { }
+        try { $exoInfo = @(Get-ConnectionInformation -ErrorAction Stop) }
+        catch { throw "Tenant pin (EXO): the open Exchange Online sessions could not be read ($($_.Exception.Message)), so they cannot be verified against $Source ($ExpectedTenantId). Refusing to apply." }
         $exoActive = @($exoInfo | Where-Object { $_.State -eq 'Connected' -or $_.TokenStatus -eq 'Active' })
         if ($exoActive.Count -gt 0) {
             # Fail closed: EVERY open Exchange session must name the expected
@@ -344,10 +345,8 @@ function Assert-TPApplyTenantPin {
             foreach ($session in $exoActive) {
                 $exoTenantId = $null
                 foreach ($p in 'TenantId','TenantID','TenantGuid') {
-                    if ($session.PSObject.Properties.Match($p).Count -gt 0 -and $session.$p) {
-                        $exoTenantId = [string]$session.$p
-                        break
-                    }
+                    $exoTenantId = [string](Get-TPObjectField -Item $session -Key $p -Default '')
+                    if ($exoTenantId) { break }
                 }
                 if (-not $exoTenantId) {
                     throw "Tenant pin (EXO): an open Exchange Online session does not report its tenant ID, so it cannot be verified against $Source ($ExpectedTenantId). Disconnect-ExchangeOnline, reconnect to the expected tenant, and run again."

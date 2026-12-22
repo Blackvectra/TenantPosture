@@ -453,9 +453,9 @@ Describe 'Prospect snapshot: the trace of one finding' {
         $source = (Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Collectors') -Filter '*.ps1' -Recurse | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
         $deps = @(Get-TPControlDefinitions | ForEach-Object { & $script:Mod { param($d) Split-TPCollectorDependency $d } $_.CollectorDependency } | Sort-Object -Unique)
         $deps.Count | Should -BeGreaterThan 15
-        # These three collectors register no coverage; their own Success and
+        # These two collectors register no coverage; their own Success and
         # SectionStatus are read instead. A new one is a decision, not a drift.
-        foreach ($d in @($deps | Where-Object { $_ -notin @('Teams', 'SharePoint', 'Purview') })) {
+        foreach ($d in @($deps | Where-Object { $_ -notin @('Teams', 'Purview') })) {
             $family = & $script:Mod { param($k) Get-TPDependencyCoverageFamily $k } $d
             [regex]::IsMatch($source, "Register-TPCoverage\s+-Family\s+'$([regex]::Escape($family))'") | Should -BeTrue -Because "$d is recorded under $family"
         }

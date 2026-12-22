@@ -1505,7 +1505,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         }
     }
 
-    Context 'Server actually starts and serves' -Skip:(-not (Get-Module -ListAvailable -Name Pode | Where-Object { $_.Version -ge [version]'2.10.0' })) {
+    Context 'Server actually starts and serves' -Skip:(-not (Get-Module -ListAvailable -Name Pode | Where-Object { $_.Version -ge [version]'2.10.0' -and $_.Version -le [version]'2.99.99' })) {
         # The test that would have caught the shipped bug. Everything else in
         # this file is a grep or a pure-function check; neither can tell you
         # the server never came up.

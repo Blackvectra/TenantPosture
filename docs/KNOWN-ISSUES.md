@@ -205,7 +205,8 @@ These fixes passed their tests but have not been seen working against a real ten
   EMAIL-4.1 (an app that was never looked up is "not identified", High until identified) changed
   after the first live run on a real mailbox. Re-run on the same mailbox to confirm.
 - **Pode 2.10.0.** It is the minimum supported version. It warns that it has not been tested on
-  PowerShell 7.6.6; the server started and listened. Try a newer Pode first if the GUI misbehaves.
+  PowerShell 7.6.6; the server started and listened. Try a newer Pode 2.x first if the GUI misbehaves
+  (the viewer does not load Pode 3).
 - **`-Environment` outside commercial.** The GCC High and DoD sign-ins (Graph, Exchange Online,
   Purview, Teams, the SharePoint shell) and their Graph hosts use the values Microsoft Learn
   documents, and were tested against stand-in modules only. So were the US Government hosts of

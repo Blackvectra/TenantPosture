@@ -20,7 +20,7 @@
 # Tenant data never leaves the workstation.
 #
 # Consumed:
-#   - Pode 2.10+ (PSGallery)  — soft import; user-installed
+#   - Pode 2.x, 2.10 or later (PSGallery)  — soft import; user-installed
 #   - Config/clients.json     — names for the run list (read only)
 #   - <ScriptDir>/output/     — prior scan results, the same folder the command
 #                               line writes to (read only; the server never
