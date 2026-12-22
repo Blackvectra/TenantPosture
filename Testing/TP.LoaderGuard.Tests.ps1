@@ -107,8 +107,8 @@ Describe 'The loader and the write tool use the guard' {
     It 'Apply-TPBaseline requires its helpers (was: a missing ACL or break-glass helper only warned)' {
         $script:Apply | Should -Not -Match 'will not be ACL-hardened'
         $script:Apply | Should -Not -Match 'empty exclusion lists'
-        $script:Apply | Should -Match "Import-TPApplyHelper -Name 'Set-TPSensitiveFileAcl\.ps1'"
-        $script:Apply | Should -Match "Import-TPApplyHelper -Name 'Get-TPBreakGlassExclusions\.ps1'"
+        $script:Apply | Should -Match '(?m)^Assert-TPApplyHelper -Path \$aclHelperPath'
+        $script:Apply | Should -Match '(?m)^Assert-TPApplyHelper -Path \$bgHelperPath'
     }
     It 'Apply-TPBaseline stops on an unplanned error' {
         $script:Apply | Should -Match "(?m)^\`$ErrorActionPreference = 'Stop'"

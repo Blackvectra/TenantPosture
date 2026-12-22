@@ -170,7 +170,7 @@ function Assert-TPApplyHelperSigned {
 
 # The path guard first, by fixed name: neither Lib nor the file may be a link.
 $libDir = Join-Path $scriptDir 'Lib'
-$guardFile = Join-Path $libDir 'Test-TPPathInsideRoot.ps1'
+$guardFile = Join-Path $scriptDir 'Lib' 'Test-TPPathInsideRoot.ps1'
 if (-not (Test-Path -LiteralPath $guardFile -PathType Leaf)) { throw "Required helper not found: $guardFile" }
 foreach ($guardPart in @($libDir, $guardFile)) {
     $guardItem = Get-Item -LiteralPath $guardPart -Force -ErrorAction Stop
@@ -181,32 +181,38 @@ foreach ($guardPart in @($libDir, $guardFile)) {
 Assert-TPApplyHelperSigned -Path $guardFile
 . $guardFile
 
-# Every Lib helper is required, vetted by the guard and loaded; a missing one
-# stops the run. A missing ACL helper used to leave the rollback log readable by
+# Every Lib helper is required and vetted here before its dot-source; a missing
+# one stops the run. The paths are joined from the script folder where they are
+# used, so the release-package test can trace them.
+# A missing ACL helper used to leave the rollback log readable by
 # other users, and a missing break-glass helper used to create Conditional
 # Access policies with no emergency-access exclusion; both only warned.
-function Import-TPApplyHelper {
+function Assert-TPApplyHelper {
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Name)
-    $path = Join-Path $libDir $Name
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required helper not found: $path" }
-    if (-not (Test-TPPathInsideRoot -Path $path -Root $libDir)) { throw "Refusing to dispatch: $path is reached through a link or lies outside Lib/." }
-    Assert-TPApplyHelperSigned -Path $path
-    return $path
+    param([Parameter(Mandatory)] [string] $Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Required helper not found: $Path" }
+    if (-not (Test-TPPathInsideRoot -Path $Path -Root $libDir)) { throw "Refusing to dispatch: $Path is reached through a link or lies outside Lib/." }
+    Assert-TPApplyHelperSigned -Path $Path
 }
 
-. (Import-TPApplyHelper -Name 'Set-TPSensitiveFileAcl.ps1')
+$aclHelperPath = Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1'
+Assert-TPApplyHelper -Path $aclHelperPath
+. $aclHelperPath
 
 # Break-glass exclusion helper (H7) — looked up by AAD CA-creating Apply
 # functions before writing a policy body, to prevent tenant-wide lockout if
 # a future operator promotes the report-only policy to enabled via portal.
-. (Import-TPApplyHelper -Name 'Get-TPBreakGlassExclusions.ps1')
+$bgHelperPath = Join-Path $scriptDir 'Lib' 'Get-TPBreakGlassExclusions.ps1'
+Assert-TPApplyHelper -Path $bgHelperPath
+. $bgHelperPath
 
 # Get-TPNestedProperty (Lib/Add-TPFinding.ps1, function definitions only) and
 # the Apply-owned CA policy name helpers (Lib/Get-TPApplyPolicyName.ps1) are
 # called by the AAD Apply functions; without them every AAD apply fails.
 foreach ($helper in @('Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1')) {
-    . (Import-TPApplyHelper -Name $helper)
+    $helperPath = Join-Path $scriptDir 'Lib' $helper
+    Assert-TPApplyHelper -Path $helperPath
+    . $helperPath
 }
 
 # ── Dot-source the Apply functions ──────────────────────────────────────────

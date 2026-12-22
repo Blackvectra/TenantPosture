@@ -96,27 +96,24 @@ Describe 'Apply-TPBaseline -RequireSignedCode covers the Lib helpers' {
         $script:Src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Apply-TPBaseline.ps1') -Raw
     }
     # The path guard is checked and loaded by fixed name; every other helper
-    # goes through Import-TPApplyHelper, which checks the signature before it
-    # returns the path that is dot-sourced.
-    It 'checks the path guard before its dot-source' {
-        $check = $script:Src.IndexOf('Assert-TPApplyHelperSigned -Path $guardFile')
-        $load  = $script:Src.IndexOf('. $guardFile')
-        $check | Should -BeGreaterThan 0
-        $check | Should -BeLessThan $load
+    # goes through Assert-TPApplyHelper, which checks the signature, before its
+    # dot-source.
+    It 'checks each helper before its dot-source: <Helper>' -ForEach @(
+        @{ Helper = 'guardFile';     Check = 'Assert-TPApplyHelperSigned' }
+        @{ Helper = 'aclHelperPath'; Check = 'Assert-TPApplyHelper' }
+        @{ Helper = 'bgHelperPath';  Check = 'Assert-TPApplyHelper' }
+        @{ Helper = 'helperPath';    Check = 'Assert-TPApplyHelper' }) {
+        $at   = $script:Src.IndexOf("$Check -Path `$$Helper")
+        $load = $script:Src.IndexOf(". `$$Helper")
+        $at | Should -BeGreaterThan 0
+        $at | Should -BeLessThan $load
     }
-    It 'Import-TPApplyHelper checks the signature before returning the path' {
-        $fn = $script:Src.Substring($script:Src.IndexOf('function Import-TPApplyHelper'))
+    It 'Assert-TPApplyHelper refuses a missing, linked or unsigned helper' {
+        $fn = $script:Src.Substring($script:Src.IndexOf('function Assert-TPApplyHelper {'))
         $fn = $fn.Substring(0, $fn.IndexOf("`n}") + 2)
-        $fn.IndexOf('Assert-TPApplyHelperSigned -Path $path') | Should -BeGreaterThan 0
-        $fn.IndexOf('Assert-TPApplyHelperSigned -Path $path') | Should -BeLessThan $fn.IndexOf('return $path')
-    }
-    It 'loads every Lib helper through Import-TPApplyHelper: <Helper>' -ForEach @(
-        @{ Helper = 'Set-TPSensitiveFileAcl.ps1' }
-        @{ Helper = 'Get-TPBreakGlassExclusions.ps1' }) {
-        $script:Src | Should -Match ("\. \(Import-TPApplyHelper -Name '" + [regex]::Escape($Helper) + "'\)")
-    }
-    It 'loads the loop helpers through Import-TPApplyHelper' {
-        $script:Src | Should -Match '\. \(Import-TPApplyHelper -Name \$helper\)'
+        $fn | Should -Match 'throw "Required helper not found'
+        $fn | Should -Match 'Test-TPPathInsideRoot -Path \$Path -Root \$libDir'
+        $fn | Should -Match 'Assert-TPApplyHelperSigned -Path \$Path'
     }
     It 'refuses an unsigned helper in a real run, before loading any Apply script' -Skip:($IsWindows) {
         # Off Windows no signature can be verified, so the first helper is refused.
