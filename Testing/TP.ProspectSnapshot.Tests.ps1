@@ -15,8 +15,14 @@
 #     not shown
 #   - the offline script scopes controls with the license profile from the
 #     file's own SubscribedSkus, unknown when that read did not succeed
-#   - the page prints on one sheet (compact print stylesheet; a real print in
-#     headless Chromium when one is present)
+#   - the summary prints on one sheet and the trace on a second (compact
+#     print stylesheet; a real print in headless Chromium when one is present)
+#   - no policy, group or other object the raw data names reaches the page
+#   - the trace follows the first top finding through five steps, never shows
+#     the finding's Detail or CurrentValue, says how each collection it depends
+#     on was read, gives every count its unit, completeness and reason, always
+#     says whether an emergency-access account is on record, and shows the
+#     catalog's fix whole
 #   - the page's own words never say compliant, secure, safe or "no issues found"
 #   - a results file from before a field existed still renders
 #   - the closing section comes from the profile, or says contact is not configured
@@ -76,10 +82,10 @@ BeforeAll {
     $script:Coverage = @{ 'AAD-Users' = @{ Status = 'Collected'; Note = '' } }
     $script:Meta = @{ TenantDomain = 'contoso.example'; TenantId = 'aaaaaaaa-1111-4111-8111-000000000001'; AssessmentTime = $script:Now.AddHours(-1).ToString('o'); ToolVersion = '4.14.3'; Operator = 'operator@msp.example' }
     $script:Build = {
-        param([object] $Meta = $script:Meta, [object[]] $Findings = $script:Findings, [object] $Raw = $script:Raw)
+        param([object] $Meta = $script:Meta, [object[]] $Findings = $script:Findings, [object] $Raw = $script:Raw, [object] $ChangeImpact = $null)
         $scope = Get-TPAssessmentScope -Findings $Findings -Coverage $script:Coverage -RawData $Raw -SelectedControls $null
         $mat = Get-TPMaturityTier -Findings $Findings -Coverage $script:Coverage -RawData $Raw
-        Get-TPProspectSnapshot -Findings $Findings -Metadata $Meta -Scope $scope -Maturity $mat -AccountNames (Get-TPProspectAccountNames -RawData $Raw)
+        Get-TPProspectSnapshot -Findings $Findings -Metadata $Meta -Scope $scope -Maturity $mat -AccountNames (Get-TPProspectAccountNames -RawData $Raw) -ChangeImpact $ChangeImpact -RawData $Raw -Coverage $script:Coverage
     }
     $script:M = & $script:Build
     $script:Brand = @{ CompanyName = 'Example Managed IT'; Email = 'hello@msp.example'; Phone = '555 0100'; Website = 'www.msp.example'; ProspectOffer = 'A walkthrough of these results.'; PrimaryColor = '#2563eb' }
@@ -203,7 +209,7 @@ Describe 'Prospect snapshot: no account is named' {
         }
         $c2 = @($script:M.TopFindings | Where-Object { $_.ControlId -eq $script:Id.C2 })[0]
         $c2.CurrentValue | Should -BeNullOrEmpty
-        $c2.CurrentValueNote | Should -Match 'names accounts'
+        $c2.CurrentValueNote | Should -Match 'matching an account name'
         $h1 = @($script:M.TopFindings | Where-Object { $_.ControlId -eq $script:Id.H1 })[0]
         $h1.CurrentValue | Should -BeNullOrEmpty
     }
@@ -218,7 +224,7 @@ Describe 'Prospect snapshot: no account is named' {
         $names.Names | Should -Contain 'Al'
         $shown = { param([string] $v) & $script:Mod { param($v, $n) ConvertTo-TPProspectValue -Value $v -AccountNames $n } $v $names }
         (& $shown 'Break-glass owner: Al').Value | Should -BeNullOrEmpty
-        (& $shown 'Break-glass owner: Al').Note | Should -Match 'names accounts'
+        (& $shown 'Break-glass owner: Al').Note | Should -Match 'matching an account name'
         (& $shown 'Owner (AL), permanent').Value | Should -BeNullOrEmpty
         (& $shown 'Total: 12 policies, all enabled').Value | Should -Be 'Total: 12 policies, all enabled' -Because '"al" inside a word is not the name'
     }
@@ -229,6 +235,32 @@ Describe 'Prospect snapshot: no account is named' {
         $shown = { param([string] $v) & $script:Mod { param($v, $n) ConvertTo-TPProspectValue -Value $v -AccountNames $n } $v $names }
         (& $shown 'Grant a role to every guest').Value | Should -Be 'Grant a role to every guest' -Because 'one letter names nobody'
         (& $shown ' a ').Value | Should -BeNullOrEmpty
+    }
+    It 'a policy name the real evaluator wrote into the current value never reaches either page' {
+        $policy = 'Block legacy - Jordan Example pilot (Contoso Acquisitions)'
+        $raw = @{} + $script:Raw
+        $raw['AAD-CAPolicies'] = @{ Success = $true; Data = @{ SectionStatus = @{ Policies = 'Collected' }; Policies = @(@{ Id = 'p1'; DisplayName = $policy; State = 'enabled' }); NamedLocations = @(@{ Id = 'n1'; DisplayName = 'Default' }) } }
+        $finding = [pscustomobject]@{ ControlId = 'AAD-1.1'; State = 'Partial'; Severity = 'Critical'; Title = 't'; Category = 'Identity'; Detail = 'd'; CurrentValue = "Legacy block: Exceptions coverage by $policy"; RequiredValue = 'x'; Remediation = ''; FrameworkIds = @() }
+        # The shape is the evaluator's own, not this test's invention.
+        Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Evaluators/Test-TPControl-AAD.ps1') -Raw | Should -Match 'Legacy block: \$\(\$cov\.Kind\) coverage by \$\(\$cov\.Names'
+        $m = & $script:Build -Findings @($finding) -Raw $raw
+        $top = @($m.TopFindings)[0]
+        $top.CurrentValue | Should -BeNullOrEmpty
+        $top.CurrentValueNote | Should -Match 'name of a policy, group or other object'
+        $f = Publish-TPProspectSnapshot -Model $m -OutputPath (Join-Path $script:Tmp 'policy.html') -Brand $script:Brand -GeneratedAt $script:Now
+        (Get-Content -LiteralPath $f.Html -Raw) + (Get-Content -LiteralPath $f.Markdown -Raw) | Should -Not -Match 'Jordan Example|Contoso Acquisitions'
+    }
+    It 'a name Microsoft or DNS gives does not hide a value, and a policy name matches as a whole phrase' {
+        $raw = @{ 'AAD-Users' = @{ Success = $true; Data = @{ SectionStatus = @{ Users = 'Collected' }; Users = @() } }
+            'AAD-DirectoryRoles' = @{ Success = $true; Data = @{ RoleDefinitions = @(@{ DisplayName = 'Global Administrator'; IsBuiltIn = $true }, @{ DisplayName = 'Contoso Helpdesk'; IsBuiltIn = $false }) } }
+            'EXO-MailboxConfig' = @{ Success = $true; Data = @{ AcceptedDomains = @(@{ Name = 'contoso.example' }); AntiSpamPolicies = @(@{ Name = 'Default' }, @{ Name = 'All' }) } } }
+        $names = Get-TPProspectAccountNames -RawData $raw
+        $names.ObjectNames | Sort-Object | Should -Be @('All', 'Contoso Helpdesk')
+        $shown = { param([string] $v) & $script:Mod { param($v, $n) ConvertTo-TPProspectValue -Value $v -AccountNames $n } $v $names }
+        (& $shown '7 Global Administrator assignments').Value | Should -Not -BeNullOrEmpty
+        (& $shown 'DKIM not signing: contoso.example').Value | Should -Not -BeNullOrEmpty
+        (& $shown 'Allowed: 3 locations').Value | Should -Not -BeNullOrEmpty
+        (& $shown 'Held by contoso helpdesk').Value | Should -BeNullOrEmpty
     }
     It 'when the account names were not read, a value is not shown' {
         $m = & $script:Build -Raw @{}
@@ -243,6 +275,10 @@ Describe 'Prospect snapshot: what the page says' {
         # the page's own words, with and without findings.
         $neutral = & $script:Build
         foreach ($t in $neutral.TopFindings) { $t.Title = 'DATA'; $t.BusinessRisk = 'DATA'; $t.CurrentValue = 'DATA' }
+        # The trace's catalog and tenant text is data too (a remediation can
+        # say "compliant device"); its own words are judged.
+        foreach ($k in 'Title', 'Risk') { $neutral.Trace[$k] = 'DATA' }
+        foreach ($k in 'Required', 'Fix') { $neutral.Trace[$k] = [ordered]@{ Value = 'DATA'; Note = '' } }
         $none = & $script:Build -Findings @($script:Findings | Where-Object { $_.State -notin @('Gap', 'Partial') })
         foreach ($m in $neutral, $none) {
             foreach ($brand in $script:Brand, @{ CompanyName = 'Example Managed IT' }) {
@@ -284,7 +320,7 @@ Describe 'Prospect snapshot: what the page says' {
         $theme = Get-TPReportTheme -Brand @{ CompanyName = 'X' }
         & $script:Mod { param($t) New-TPThemeDocument -Title 'x' -Theme $t -BodyHtml '' } $theme | Should -Match '<main class="tp-page">'
     }
-    It 'prints on one page with five long findings and every scope bucket (headless Chromium)' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
+    It 'prints the summary on one page and the trace on a second, with five long findings and every scope bucket (headless Chromium)' -Skip:(-not $script:Headless) -ForEach @(@{ Browser = $script:Headless }) {
         # The worst case the page can hold: the five longest business-risk
         # statements in controls.json, a long current value, every bucket
         # line, errors, incomplete collections, a provisional label and a
@@ -302,11 +338,28 @@ Describe 'Prospect snapshot: what the page says' {
         $m.OpenTotal = 25; $m.MoreOpen = 20
         foreach ($t in $m.TopFindings) { $t.CurrentValue = 'Security defaults off; 3 of 7 Conditional Access policies in report-only mode; legacy authentication not blocked for 12 service accounts' }
         $brand = @{ CompanyName = 'Example Managed IT Services, LLC'; Email = 'hello@msp.example'; Phone = '555 0100'; Website = 'www.msp.example'; ProspectOffer = 'A free 30-minute walkthrough of these results with a senior engineer, and a fixed-price quote for the top three items.'; PrimaryColor = '#2563eb' }
-        $files = Publish-TPProspectSnapshot -Model $m -OutputPath (Join-Path $script:Tmp 'print-worst.html') -Brand $brand -GeneratedAt $script:Now
-        $r = ConvertTo-TPPdf -HtmlPath $files.Html -PdfPath (Join-Path $script:Tmp 'print-worst.pdf') -Browser $Browser -TimeoutSeconds 60
-        $r.Written | Should -BeTrue -Because $r.Reason
-        $pdf = [System.IO.File]::ReadAllText($r.Path, [System.Text.Encoding]::Latin1)
-        ([regex]::Matches($pdf, '/Type\s*/Page(?![s\w])')).Count | Should -Be 1
+        # The trace's longest case: a long remediation and every count shape.
+        $longest = @(Get-TPControlDefinitions | Sort-Object { ([string]$_.Remediation).Length } -Descending)[0].Remediation
+        $longest.Length | Should -BeGreaterThan 1000 -Because 'the fix is shown whole, so the longest one in the catalog must fit'
+        $m.Trace.Fix = [ordered]@{ Value = $longest; Note = '' }
+        $m.Trace.Required = [ordered]@{ Value = ('expected ' * 50).Trim(); Note = '' }
+        $m.Trace.ReadLines = @(foreach ($i in 1..4) { "Data this control depends on: AAD-Collection$i, read, but whether it was complete was not recorded." })
+        $m.Trace.LicenseState = 'This run found the tenant licensed for it.'; $m.Trace.Track = 'Schedule'
+        $m.Trace.Impact = [ordered]@{ Known = $true; Tier = 'CouldBreakAccounts'; Line = ('line ' * 32).Trim(); Summary = ('summary ' * 38).Trim(); Unseen = ('unseen ' * 43).Trim(); Caveat = 'None found in what the tool read; this does not mean nothing can break.'
+            Counts = @(foreach ($i in 1..4) { [ordered]@{ Label = "Accounts of kind $i"; Text = 'at least 12 account(s); the list is not complete. ' + ('reason ' * 28).Trim() } }) }
+        $pages = {
+            param($Model, [string] $Name)
+            $files = Publish-TPProspectSnapshot -Model $Model -OutputPath (Join-Path $script:Tmp "$Name.html") -Brand $brand -GeneratedAt $script:Now
+            $r = ConvertTo-TPPdf -HtmlPath $files.Html -PdfPath (Join-Path $script:Tmp "$Name.pdf") -Browser $Browser -TimeoutSeconds 60
+            $r.Written | Should -BeTrue -Because $r.Reason
+            $pdf = [System.IO.File]::ReadAllText($r.Path, [System.Text.Encoding]::Latin1)
+            ([regex]::Matches($pdf, '/Type\s*/Page(?![s\w])')).Count
+        }
+        # The summary alone fits one sheet; the trace adds exactly one.
+        $withTrace = & $pages $m 'print-worst'
+        $m.Trace = [ordered]@{ Available = $false; Note = 'x' }
+        & $pages $m 'print-worst-notrace' | Should -Be 1
+        $withTrace | Should -Be 2
     }
     It 'escapes hostile text' {
         $m = & $script:Build
@@ -330,6 +383,227 @@ Describe 'Prospect snapshot: refusals' {
     It 'refuses a quick scan' {
         $meta = $script:Meta.Clone(); $meta['QuickScan'] = $true
         (& $script:Build -Meta $meta).Note | Should -Match 'quick scan'
+    }
+}
+
+Describe 'Prospect snapshot: the trace of one finding' {
+    BeforeAll {
+        # A change-impact view in Get-TPChangeImpact's shape. The accounts in
+        # its blocks carry names, which must never reach the page.
+        $script:Block = {
+            param([string] $Label, [string] $Status, [int] $Count, [bool] $Complete, [string] $Role = 'WouldBreak', [string] $Type = 'MfaUnregistered', [string] $Note = '')
+            $acc = @(for ($i = 1; $i -le $Count; $i++) { [ordered]@{ DisplayName = "Blocked Person$i"; UserPrincipalName = "blocked$i@contoso.example"; ObjectId = "id-$i"; Detail = 'x' } })
+            [ordered]@{ Type = $Type; Label = $Label; Role = $Role; Status = $Status; Complete = $Complete; Count = $Count; Accounts = $acc; NotShown = 0; Note = $Note }
+        }
+        $script:CI = {
+            param([string] $Tier, [object] $Item)
+            $v = [ordered]@{ Available = $true; ImplementNow = @(); NeedsPlanning = @(); CouldBreakAccounts = @(); LicenseDecision = @() }
+            $v[$Tier] = @($Item)
+            $v
+        }
+        $script:TopId = $script:Id.C2
+    }
+    It 'traces the first finding the page lists, in five steps, on its own printed page' {
+        $script:M.Trace.Available | Should -BeTrue
+        $script:M.Trace.ControlId | Should -Be @($script:M.TopFindings)[0].ControlId
+        $script:M.Trace.ControlId | Should -Be $script:TopId
+        foreach ($step in 'The risk', 'What the review read', 'Why it is open', 'Who a fix affects', 'The fix') {
+            $script:Html | Should -Match ([regex]::Escape("<strong>$step.</strong>"))
+            $script:Md | Should -Match ([regex]::Escape("**$step.**"))
+        }
+        # Not -First: the theme starts it on a new printed page.
+        $script:Html | Should -Match '<section class="tp-section" id="trace"'
+        $script:Html | Should -Match 'not a finding chosen for this page'
+    }
+    It 'states the risk with the control''s MITRE ATT&CK techniques' {
+        $def = Get-TPControlDefinitions | Where-Object ControlId -eq $script:TopId
+        $script:M.Trace.Risk | Should -Be $def.BusinessRisk
+        @($script:M.Trace.Techniques) | Should -Be @(@($def.References.MITRE) | Where-Object { $_ -match '\AT\d{4}(\.\d{3})?\z' })
+    }
+    It 'heads the page with the tenant and when it was assessed' {
+        $trace = $script:Html.Substring($script:Html.IndexOf('id="trace"'))
+        $trace | Should -Match "contoso\.example, assessed $([regex]::Escape($script:M.AssessedAt))"
+    }
+    It 'never shows the finding''s Detail or its current value' {
+        $p = & $script:Build -Findings @($script:Findings | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.ControlId -eq $script:Id.C2) { $c.State = 'Satisfied' }; $c })
+        $p.Trace.ControlId | Should -Be $script:Id.C1
+        $p.Trace.Why | Should -Match 'Partial\. It counts as half met'
+        $script:M.Trace.Why | Should -Match 'finding is a Gap'
+        $f = Publish-TPProspectSnapshot -Model $p -OutputPath (Join-Path $script:Tmp 'trace-c1.html') -Brand $script:Brand -GeneratedAt $script:Now
+        $md = Get-Content -LiteralPath $f.Markdown -Raw
+        $trace = $md.Substring($md.IndexOf('## How one finding was traced'))
+        $trace | Should -Not -Match 'plain current value one|fixture detail'
+        $trace | Should -Match 'What was found instead is in the full report'
+    }
+    It 'says how each collection the control depends on was read, from its own record' {
+        $status = { param($raw, $cov) & $script:Mod { param($r, $c) Get-TPProspectDependencyStatus -Key 'AAD-DirectoryRoles' -RawData $r -Coverage $c } $raw $cov }
+        $ok = @{ 'AAD-DirectoryRoles' = @{ Success = $true; Data = @{ SectionStatus = @{ A = 'Collected'; B = 'NotRun' } } } }
+        & $status $ok @{} | Should -Be 'read, with no part recorded as incomplete'
+        & $status $ok @{ 'AAD-Roles' = @{ Status = 'Skipped' } } | Should -Match 'skipped or not available' -Because 'the coverage family has another name than the raw-data key'
+        & $status $ok @{ 'AAD-DirectoryRoles' = @{ Status = 'Skipped' } } | Should -Match 'skipped or not available' -Because 'a -Skip flag is recorded under the raw-data key'
+        & $status $ok @{ 'AAD-Roles' = @{ Status = 'Partial' } } | Should -Be 'read in part'
+        & $status @{ 'AAD-DirectoryRoles' = @{ Success = $true; Data = @{ SectionStatus = @{ A = 'Collected'; B = 'Truncated' } } } } @{} | Should -Be 'read in part'
+        & $status @{ 'AAD-DirectoryRoles' = @{ Success = $false; Data = @{} } } @{} | Should -Be 'did not complete'
+        & $status @{} @{} | Should -Be 'not collected in this run'
+        & $status @{ 'AAD-DirectoryRoles' = @{ Success = $true; Data = @{} } } @{} | Should -Match 'whether it was complete was not recorded'
+        # A results file read back is objects, not hashtables.
+        & $status ($ok | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $null | Should -Be 'read, with no part recorded as incomplete'
+    }
+    It 'maps every control''s dependency to a coverage family a collector registers' {
+        $source = (Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Collectors') -Filter '*.ps1' -Recurse | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+        $deps = @(Get-TPControlDefinitions | ForEach-Object { & $script:Mod { param($d) Split-TPCollectorDependency $d } $_.CollectorDependency } | Sort-Object -Unique)
+        $deps.Count | Should -BeGreaterThan 15
+        # These three collectors register no coverage; their own Success and
+        # SectionStatus are read instead. A new one is a decision, not a drift.
+        foreach ($d in @($deps | Where-Object { $_ -notin @('Teams', 'SharePoint', 'Purview') })) {
+            $family = & $script:Mod { param($k) Get-TPDependencyCoverageFamily $k } $d
+            [regex]::IsMatch($source, "Register-TPCoverage\s+-Family\s+'$([regex]::Escape($family))'") | Should -BeTrue -Because "$d is recorded under $family"
+        }
+    }
+    It 'shows the expected value whole, and no evaluator builds one from an object''s name' {
+        $f = [pscustomobject]@{ ControlId = 'AAD-1.2'; State = 'Gap'; RequiredValue = 'MFA for all users'; CurrentValue = ''; Remediation = '' }
+        $item = [ordered]@{ ControlId = 'AAD-1.2'; Title = 't'; Severity = 'High'; State = 'Gap'; BusinessRisk = 'r' }
+        $def = Get-TPControlDefinitions | Where-Object ControlId -eq 'AAD-1.2'
+        $t = & $script:Mod { param($i, $f, $d) Get-TPProspectTrace -Item $i -Finding $f -Definition $d -AccountNames @{ Read = $true; Names = @('MFA'); ObjectNames = @('MFA for all') } } $item $f $def
+        $t.Required.Value | Should -Be 'MFA for all users'
+        $hits = foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Evaluators') -Filter '*.ps1') {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            foreach ($cmd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $e = $cmd.CommandElements
+                for ($i = 0; $i -lt $e.Count - 1; $i++) {
+                    if ($e[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $e[$i].ParameterName -eq 'RequiredValue' -and $e[$i + 1].Extent.Text -match '(?i)displayname|principalname|\$names?\b|\$upn|\.Names?\b') { "$($file.Name):$($e[$i + 1].Extent.StartLineNumber) $($e[$i + 1].Extent.Text)" }
+                }
+            }
+        }
+        # The one exception names the CIS benchmark, not a tenant object.
+        @($hits | Where-Object { $_ -notmatch '\$\(\$baseline\.Name\)' }) | Should -BeNullOrEmpty
+    }
+    It 'shows the catalog''s fix whole, the exclusion warning included, whatever the accounts are called' {
+        $def = Get-TPControlDefinitions | Where-Object ControlId -eq 'AAD-1.3'
+        $item = [ordered]@{ ControlId = 'AAD-1.3'; Title = 't'; Severity = 'Critical'; State = 'Gap'; BusinessRisk = 'r' }
+        $run = { param([string] $Fix, $Names, [string] $Detail = 'd') & $script:Mod { param($i, $f, $d, $n) Get-TPProspectTrace -Item $i -Finding $f -Definition $d -AccountNames $n } $item ([pscustomobject]@{ ControlId = 'AAD-1.3'; State = 'Gap'; Detail = $Detail; RequiredValue = 'x'; CurrentValue = ''; Remediation = $Fix }) $def $Names }
+        foreach ($names in @{ Read = $true; Names = @('Admin'); ObjectNames = @() }, @{ Read = $false; Names = @(); ObjectNames = @() }) {
+            $t = & $run $def.Remediation $names
+            $t.Fix.Value | Should -Be $def.Remediation.Trim()
+            $t.Fix.Value | Should -Match 'Exclude emergency access accounts'
+        }
+        # A finding's own fix text (Security Defaults) is still screened.
+        $own = 'Security Defaults is enabled. x'
+        (& $run 'Turn on the policies.' @{ Read = $true; Names = @('Jo Example'); ObjectNames = @() } $own).Fix.Value | Should -Be 'Turn on the policies.'
+        (& $run 'Remove Jo Example from the role.' @{ Read = $true; Names = @('Jo Example'); ObjectNames = @() } $own).Fix.Value | Should -BeNullOrEmpty
+    }
+    It 'with no change-impact view, says who a fix affects was not determined' {
+        $script:M.Trace.Impact.Known | Should -BeFalse
+        $script:Html | Should -Match 'Who a fix affects was not determined in this run\.'
+    }
+    It 'counts what a fix could stop, with the unit, the completeness and the reason, and names nobody' {
+        $item = [ordered]@{ ControlId = $script:TopId; Why = 'Users not yet registered cannot sign in.'; Unseen = 'Accounts outside this tenant.'
+            Evidence = @(
+                (& $script:Block 'No MFA method' 'Named' 3 $true),
+                (& $script:Block 'SMTP AUTH' 'Named' 1 $false 'WouldBreak' 'SmtpAuthMailboxes' '500 mailbox(es) have it enabled; the results file names the first 1.'),
+                (& $script:Block 'Rules' 'Named' 3 $true 'WouldBreak' 'ForwardingRules'),
+                (& $script:Block 'Roles' 'Named' 2 $true 'WouldBreak' 'PrivilegedPermanent'),
+                (& $script:Block 'Service accounts' 'NotEstablished' 0 $false),
+                (& $script:Block 'Guests' 'NoneFound' 0 $true),
+                (& $script:Block 'Devices' 'NotRead' 0 $false 'WouldBreak' 'NonCompliantDevices' 'The Intune device list was not read in this run.'))
+            EmergencyAccess = (& $script:Block 'Emergency-access accounts to exclude' 'Named' 1 $true 'MustExclude' 'EmergencyAccess' 'From Config/baseline-exceptions/contoso.psd1') }
+        $m = & $script:Build -ChangeImpact (& $script:CI 'CouldBreakAccounts' $item)
+        $texts = @($m.Trace.Impact.Counts | ForEach-Object { "$($_.Label): $($_.Text)" })
+        $texts | Should -Be @(
+            'No MFA method: 3 account(s), from a complete list.'
+            'SMTP AUTH: at least 1 mailbox(es); the list is not complete. 500 mailbox(es) have it enabled; the results file names the first 1.'
+            'Rules: 3 rule(s), from a complete list.'
+            'Roles: 2 role holder(s) (accounts, groups or service principals), from a complete list.'
+            'Service accounts: not established; the list is not complete.'
+            'Guests: none found, from a complete list.'
+            'Devices: not read. The Intune device list was not read in this run.'
+            'Emergency-access accounts to exclude: 1 on record (accounts or groups).')
+        $m.Trace.Impact.Caveat | Should -Match 'does not mean nothing can break'
+        $m.Trace.LicenseState | Should -Match 'found the tenant licensed|\A\z'
+        $m.Trace.Track | Should -Be 'Schedule'
+        $f = Publish-TPProspectSnapshot -Model $m -OutputPath (Join-Path $script:Tmp 'trace-ci.html') -Brand $script:Brand -GeneratedAt $script:Now
+        foreach ($text in (Get-Content -LiteralPath $f.Html -Raw), (Get-Content -LiteralPath $f.Markdown -Raw)) {
+            $text | Should -Match 'at least 1 mailbox\(es\)'
+            $text | Should -Match 'Not visible to this review: Accounts outside this tenant\.'
+            $text | Should -Match 'Improvement plan: Schedule\.'
+            $text | Should -Not -Match 'Blocked Person|blocked\d@|id-1|baseline-exceptions'
+            $text | Should -Not -Match $script:Banned
+        }
+    }
+    It 'gives the caveat only when a list was empty' {
+        $item = [ordered]@{ ControlId = $script:TopId; Why = 'w'; Unseen = ''; Evidence = @((& $script:Block 'A' 'Named' 1 $true)); EmergencyAccess = $null }
+        (& $script:Build -ChangeImpact (& $script:CI 'CouldBreakAccounts' $item)).Trace.Impact.Caveat | Should -BeNullOrEmpty
+    }
+    It 'with no emergency-access account on record, warns before the change, from the real view (was: "not read in this run")' {
+        $meta = $script:Meta.Clone(); $meta['TenantDomain'] = 'no-such-record.example'
+        $finding = [pscustomobject]@{ ControlId = 'AAD-1.2'; State = 'Gap'; Severity = 'Critical'; Title = 't'; Category = 'Identity'; Detail = 'd'; CurrentValue = ''; RequiredValue = 'x'; Remediation = ''; FrameworkIds = @() }
+        $lic = Get-TPTenantLicenseProfile -SubscribedSkus @(@{ SkuPartNumber = 'SPB'; ServicePlans = @('AAD_PREMIUM', 'INTUNE_A') })
+        $ci = Get-TPChangeImpact -Findings @($finding) -Metadata $meta -RawData $script:Raw -LicenseProfile $lic -EmergencyAccessRecord $null
+        $m = & $script:Build -Meta $meta -Findings @($finding) -ChangeImpact $ci
+        $m.Trace.Impact.Tier | Should -Be 'CouldBreakAccounts'
+        $ea = @($m.Trace.Impact.Counts)[-1]
+        $ea.Text | Should -Be 'no emergency-access account is on record; confirm one exists and is excluded.'
+        $m.Trace.Impact.Unseen | Should -Match 'has not signed in since then'
+        $m.Trace.LicenseState | Should -Be 'This run found the tenant licensed for it.'
+        # The change-impact report prints the same sentence from one place.
+        Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Publishers/Publish-TPChangeImpact.ps1') -Raw | Should -Match 'Get-TPChangeImpactSentence -Name NoEmergencyAccess'
+    }
+    It 'gives the tier line and impact summary for a change that needs no account count' {
+        $m = & $script:Build -ChangeImpact (& $script:CI 'NeedsPlanning' ([ordered]@{ ControlId = $script:TopId; ImpactSummary = 'Users see a new prompt.' }))
+        $m.Trace.Impact.Tier | Should -Be 'NeedsPlanning'
+        $m.Trace.Impact.Line | Should -Match 'plan a window'
+        $m.Trace.Impact.Summary | Should -Be 'Users see a new prompt.'
+        $m = & $script:Build -ChangeImpact (& $script:CI 'LicenseDecision' ([ordered]@{ ControlId = $script:TopId; Reason = 'Not licensed.' }))
+        $m.Trace.Impact.Line | Should -Match 'license question'
+        $m.Trace.Track | Should -Be 'Buy first'
+        # A view that does not list this control is not a claim about it.
+        $m = & $script:Build -ChangeImpact (& $script:CI 'ImplementNow' ([ordered]@{ ControlId = 'AAD-0.0'; ImpactSummary = 'other' }))
+        $m.Trace.Impact.Known | Should -BeFalse
+    }
+    It 'never says a tenant holds a license because the fix needs none (Security Defaults, Business Basic)' {
+        $marker = & $script:Mod { $script:TPSecurityDefaultsDetailPrefix + $script:TPSecurityDefaultsShortfallMarker }
+        $mkf = { param([string] $Detail) [pscustomobject]@{ ControlId = 'AAD-1.2'; State = 'Partial'; Severity = 'Critical'; Title = 't'; Category = 'Identity'; Detail = $Detail; CurrentValue = ''; RequiredValue = 'x'; Remediation = 'Run a registration campaign.'; FrameworkIds = @() } }
+        $trace = { param($Finding, [string] $Sku, [string[]] $Plans)
+            $lic = Get-TPTenantLicenseProfile -SubscribedSkus @(@{ SkuPartNumber = $Sku; ServicePlans = $Plans })
+            $ci = Get-TPChangeImpact -Findings @($Finding) -Metadata $script:Meta -RawData $script:Raw -LicenseProfile $lic -EmergencyAccessRecord $null
+            (& $script:Build -Findings @($Finding) -ChangeImpact $ci).Trace }
+        $basic = 'O365_BUSINESS_ESSENTIALS'; $basicPlans = @('EXCHANGE_S_STANDARD', 'TEAMS1')
+        $t = & $trace (& $mkf $marker) $basic $basicPlans
+        $t.Impact.Tier | Should -Be 'CouldBreakAccounts' -Because 'the fixture must take the license-free route'
+        $t.License | Should -Be 'None for this fix'
+        $t.LicenseState | Should -Not -Match 'found the tenant licensed'
+        $t.LicenseState | Should -Match 'Entra ID P1.*Conditional Access'
+        # The same tenant without Security Defaults does need the license.
+        $t = & $trace (& $mkf 'No policy requires MFA.') $basic $basicPlans
+        $t.Impact.Tier | Should -Be 'LicenseDecision'
+        $t.LicenseState | Should -Match 'Not licensed'
+        (& $trace (& $mkf 'No policy requires MFA.') 'SPB' @('AAD_PREMIUM', 'INTUNE_A')).LicenseState | Should -Be 'This run found the tenant licensed for it.'
+    }
+    It 'has no trace when nothing is open' {
+        $none = & $script:Build -Findings @($script:Findings | Where-Object { $_.State -notin @('Gap', 'Partial') })
+        $none.Trace.Available | Should -BeFalse
+        $f = Publish-TPProspectSnapshot -Model $none -OutputPath (Join-Path $script:Tmp 'trace-none.html') -Brand $script:Brand -GeneratedAt $script:Now
+        (Get-Content -LiteralPath $f.Html -Raw) | Should -Not -Match 'id="trace"'
+    }
+    It 'is a view: building and publishing the trace changes no finding' {
+        $before = ($script:Findings | ConvertTo-Json -Depth 5)
+        $null = & $script:Build -ChangeImpact (& $script:CI 'ImplementNow' ([ordered]@{ ControlId = $script:TopId; ImpactSummary = 's' }))
+        ($script:Findings | ConvertTo-Json -Depth 5) | Should -Be $before
+    }
+    It 'reads the recorded change-impact view from a saved results file, and the live run passes its own' {
+        $item = [ordered]@{ ControlId = $script:TopId; Why = 'w'; Unseen = ''; Evidence = @((& $script:Block 'Users not registered for MFA' 'Named' 4 $false)); EmergencyAccess = $null }
+        $f = & $script:WriteResults 'ci-results.json' ([ordered]@{
+            Metadata = $script:Meta; Findings = $script:Findings; RawData = $script:Raw; Coverage = $script:Coverage; ChangeImpact = (& $script:CI 'CouldBreakAccounts' $item) })
+        $run = Read-TPProspectSnapshotInput -Path $f
+        $run.ChangeImpact | Should -Not -BeNullOrEmpty
+        $out = Join-Path $script:Tmp 'offline-ci'
+        $r = & $script:RunScript $f $out
+        $r.Code | Should -Be 0 -Because $r.Text
+        $html = Get-Content -LiteralPath (Join-Path $out 'ci-prospect-snapshot.html') -Raw
+        $html | Should -Match 'at least 4 account\(s\)'
+        $html | Should -Not -Match 'Blocked Person|blocked\d@'
+        $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+        $src | Should -Match '-ChangeImpact \$changeImpactView -RawData \(Get-TPRawData\) -Coverage \(Get-TPCoverage\)'
     }
 }
 

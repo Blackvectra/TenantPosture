@@ -471,7 +471,8 @@ param(
     # always in the results JSON (AccountLifecycle). Implied by -AllFiles.
     [switch] $AccountLifecycle,
 
-    # The prospect snapshot: one printable page for a prospective client
+    # The prospect snapshot: one printable page for a prospective client, and a
+    # second tracing its first finding from risk to fix
     # (<base>-prospect-snapshot.html / .md): the tenant and run date, how
     # complete the evidence is (controls scored and not assessed, and why; the
     # maturity label, provisional when the evidence is incomplete), the top five
@@ -2294,7 +2295,7 @@ function Invoke-TPPublishPhase {
             } catch { Write-Warning "Account lifecycle publish failed: $($_.Exception.Message)" }
         }
 
-        # Prospect snapshot: one page for a prospective client. Its own switch,
+        # Prospect snapshot, for a prospective client. Its own switch,
         # implied by -AllFiles; it covers the whole tenant, so a partial or quick run
         # is skipped with a note (an explicit -ProspectSnapshot with -ControlId
         # already stopped the run). A view: no finding, no score.
@@ -2308,7 +2309,8 @@ function Invoke-TPPublishPhase {
                 }
                 $psModel = Get-TPProspectSnapshot -Findings $findings -Metadata $reportMetadata -Scope $psScope `
                     -Maturity (Get-TPObjectField -Item $reportMetadata -Key 'Maturity' -Default $null) `
-                    -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData))
+                    -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData)) `
+                    -ChangeImpact $changeImpactView -RawData (Get-TPRawData) -Coverage (Get-TPCoverage)
                 if ($psModel.Available) {
                     $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $OutputPath "$baseName-prospect-snapshot.html")
                     Write-TPReportFile 'Prospect snapshot (html)' $psFiles.Html
@@ -3097,10 +3099,16 @@ if ($FailOnCritical -gt 0 -or $FailOnHigh -gt 0 -or $FailOnScoreBelow -gt 0) {
             $script:TPThresholdExitCode = 11
         }
         elseif ($FailOnScoreBelow -gt 0) {
-            if ($mat.Contains('Score') -and $null -ne $mat.Score) {
-                $maturityScore = [int]$mat.Score
-                if ($maturityScore -lt $FailOnScoreBelow) {
-                    Write-Host "[!] Threshold breached: score $maturityScore < $FailOnScoreBelow — exiting 12" -ForegroundColor Red
+            # Unrounded and worst case (Get-TPThresholdScore): a raw 69.6 does
+            # not pass 70 by rounding, and errored controls count as gaps, so a
+            # run whose checks errored cannot pass on the checks that ran.
+            $gateScore = Get-TPThresholdScore -Maturity $mat
+            if ($null -ne $gateScore) {
+                if ($gateScore.Value -lt $FailOnScoreBelow) {
+                    $why = if ($gateScore.ErroredControls -gt 0) { " (worst case: $($gateScore.ErroredControls) errored finding(s) counted as gaps; unrounded $([Math]::Round($gateScore.Value, 2).ToString([cultureinfo]::InvariantCulture)))" }
+                           elseif ($gateScore.Display -ge $FailOnScoreBelow) { " (unrounded $([Math]::Round($gateScore.Value, 2).ToString([cultureinfo]::InvariantCulture)))" }
+                           else { '' }
+                    Write-Host "[!] Threshold breached: score $($gateScore.Display) < $FailOnScoreBelow$why — exiting 12" -ForegroundColor Red
                     $script:TPThresholdExitCode = 12
                 }
             } else {
