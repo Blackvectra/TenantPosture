@@ -29,3 +29,20 @@ function Split-TPCollectorDependency {
     if ([string]::IsNullOrWhiteSpace($Dependency)) { return [string[]]@() }
     return [string[]]@($Dependency -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
+
+function Get-TPDependencyCoverageFamily {
+    <#
+    .SYNOPSIS
+        The coverage family that records a raw-data key's collection. Most
+        collectors register the key itself; these three register another name.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory, Position = 0)] [string] $Key)
+    switch ($Key) {
+        'AAD-DirectoryRoles' { return 'AAD-Roles' }
+        'AAD-PIMSchedules'   { return 'AAD-PIM' }
+        'Defender-Policies'  { return 'Defender' }
+        default              { return $Key }
+    }
+}

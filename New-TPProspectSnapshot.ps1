@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 <#
 .SYNOPSIS
-    Build the prospect snapshot, a one-page summary for a prospective client,
-    from a saved results file. Offline: it connects to nothing.
+    Build the prospect snapshot, a one-page summary for a prospective client and
+    a second page tracing its first finding, from a saved results file. Offline: it connects to nothing.
 
 .DESCRIPTION
     The same page Invoke-TPAssessment.ps1 -ProspectSnapshot writes after a run:
@@ -10,7 +10,8 @@
     not assessed, and why, with the maturity label, provisional when the
     evidence is incomplete), the top five open findings with their business
     risk, one line per kind of control the run did not assess, and the contact
-    and offer from the loaded profile (Config/branding.psd1, or TP_PROFILE).
+    and offer from the loaded profile (Config/branding.psd1, or TP_PROFILE); and
+    a second page tracing the first of those findings from risk to fix.
 
     The scope and the maturity label are computed from the file as -FromResults
     computes them: the replayed findings, the recorded coverage and raw data,
@@ -92,7 +93,8 @@ try {
         -SelectedControls (Get-TPSelectedControlIds -Metadata $meta)
     $maturity = Get-TPMaturityTier -Findings $run.Findings -Selection $selection -Coverage $run.Coverage -RawData $run.RawData
     $model = Get-TPProspectSnapshot -Findings $run.Findings -Metadata $meta -Scope $scope -Maturity $maturity `
-        -AccountNames (Get-TPProspectAccountNames -RawData $run.RawData)
+        -AccountNames (Get-TPProspectAccountNames -RawData $run.RawData) -ChangeImpact $run.ChangeImpact `
+        -RawData $run.RawData -Coverage $run.Coverage
     if (-not $model.Available) {
         Write-Host "  [!] $($model.Note)" -ForegroundColor Yellow
         Write-Host '      Nothing was written.' -ForegroundColor Yellow

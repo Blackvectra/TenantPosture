@@ -422,8 +422,9 @@ function New-TPThemeDocument {
         [Parameter(Mandatory)] [string] $Title,
         [Parameter(Mandatory)] [object] $Theme,
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $BodyHtml,
-        # A one-page deliverable (the prospect snapshot): the print stylesheet
-        # shrinks type, spacing and margins so the page fits one printed sheet.
+        # A deliverable laid out by the sheet (the prospect snapshot): the print
+        # stylesheet shrinks type, spacing and margins so its -First sections
+        # fit one printed sheet.
         # Screen rendering is unchanged.
         [switch] $CompactPrint
     )
