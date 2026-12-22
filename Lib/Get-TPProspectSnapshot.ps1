@@ -343,7 +343,8 @@ function Get-TPProspectTrace {
             $impact.Known = $true
             $impact.Tier = $tier
             $impact.Line = $tierLines[$tier]
-            # A control outside LicenseDecision was confirmed licensed there.
+            # A control outside LicenseDecision was confirmed licensed there, or
+            # its fix needs no license (handled with the fix, below).
             $licensed = $tier -ne 'LicenseDecision'
             $licenseState = if ($licensed) { 'This run found the tenant licensed for it.' } else { ([string](Get-TPObjectField -Item $hit -Key 'Reason' -Default $licenseState)).Trim() }
             $track = Get-TPRemediationTrack -Licensed $licensed -Impact $hit
@@ -370,6 +371,12 @@ function Get-TPProspectTrace {
            else { ConvertTo-TPProspectValue -Value $fixText -AccountNames $AccountNames -Subject 'remediation' -MaxLength 2000 }
     $license = ([string](Get-TPObjectField -Item $Definition -Key 'LicenseRequirement' -Default '')).Trim()
     if ($license -match '\AIncluded') { $licenseState = '' }   # nothing to hold
+    elseif ($license -and (Test-TPSecurityDefaultsLicenseFree -Finding $Finding)) {
+        # Licensing exempts this finding whatever the tenant holds, so its tier
+        # says nothing about the tenant's subscriptions.
+        $licenseState = "The license the control lists ($license) is for meeting it with Conditional Access."
+        $license = 'None for this fix'
+    }
 
     return [ordered]@{
         Available    = $true

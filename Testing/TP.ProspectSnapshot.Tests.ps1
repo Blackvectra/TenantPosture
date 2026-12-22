@@ -560,6 +560,25 @@ Describe 'Prospect snapshot: the trace of one finding' {
         $m = & $script:Build -ChangeImpact (& $script:CI 'ImplementNow' ([ordered]@{ ControlId = 'AAD-0.0'; ImpactSummary = 'other' }))
         $m.Trace.Impact.Known | Should -BeFalse
     }
+    It 'never says a tenant holds a license because the fix needs none (Security Defaults, Business Basic)' {
+        $marker = & $script:Mod { $script:TPSecurityDefaultsDetailPrefix + $script:TPSecurityDefaultsShortfallMarker }
+        $mkf = { param([string] $Detail) [pscustomobject]@{ ControlId = 'AAD-1.2'; State = 'Partial'; Severity = 'Critical'; Title = 't'; Category = 'Identity'; Detail = $Detail; CurrentValue = ''; RequiredValue = 'x'; Remediation = 'Run a registration campaign.'; FrameworkIds = @() } }
+        $trace = { param($Finding, [string] $Sku, [string[]] $Plans)
+            $lic = Get-TPTenantLicenseProfile -SubscribedSkus @(@{ SkuPartNumber = $Sku; ServicePlans = $Plans })
+            $ci = Get-TPChangeImpact -Findings @($Finding) -Metadata $script:Meta -RawData $script:Raw -LicenseProfile $lic -EmergencyAccessRecord $null
+            (& $script:Build -Findings @($Finding) -ChangeImpact $ci).Trace }
+        $basic = 'O365_BUSINESS_ESSENTIALS'; $basicPlans = @('EXCHANGE_S_STANDARD', 'TEAMS1')
+        $t = & $trace (& $mkf $marker) $basic $basicPlans
+        $t.Impact.Tier | Should -Be 'CouldBreakAccounts' -Because 'the fixture must take the license-free route'
+        $t.License | Should -Be 'None for this fix'
+        $t.LicenseState | Should -Not -Match 'found the tenant licensed'
+        $t.LicenseState | Should -Match 'Entra ID P1.*Conditional Access'
+        # The same tenant without Security Defaults does need the license.
+        $t = & $trace (& $mkf 'No policy requires MFA.') $basic $basicPlans
+        $t.Impact.Tier | Should -Be 'LicenseDecision'
+        $t.LicenseState | Should -Match 'Not licensed'
+        (& $trace (& $mkf 'No policy requires MFA.') 'SPB' @('AAD_PREMIUM', 'INTUNE_A')).LicenseState | Should -Be 'This run found the tenant licensed for it.'
+    }
     It 'has no trace when nothing is open' {
         $none = & $script:Build -Findings @($script:Findings | Where-Object { $_.State -notin @('Gap', 'Partial') })
         $none.Trace.Available | Should -BeFalse
