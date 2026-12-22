@@ -155,7 +155,6 @@ function Remove-TPMcpFormatCharacters {
     return ($Text -creplace $pattern, '')
 }
 
-# One string as it may leave the process.
 # How long the identity pattern may take on one string before the string is
 # withheld instead.
 function Get-TPMcpRedactionTimeout {
@@ -165,6 +164,7 @@ function Get-TPMcpRedactionTimeout {
     return [timespan]::FromSeconds(2)
 }
 
+# One string as it may leave the process.
 function Protect-TPMcpText {
     [CmdletBinding()]
     [OutputType([string])]
