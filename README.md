@@ -228,7 +228,7 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-BaselineResults` | Compare with a prior results JSON (delta report). |
 | `-ScubaResultsPath` | A ScubaGear `ScubaResults.csv` or `ScubaResults_<id>.json` (one file, not the folder). A file that is not a ScubaGear result is reported and skipped; the site is still built. The report site shows each mapped result beside the NRG control as an independent comparison (a separate standard, never a score). |
 | `-SkipReportSite` | The multi-page report site (`<base>-report/`: landing page, one page per workload, `ActionPlan.csv`) is written automatically with every run that writes reports and with `-FromResults`; this turns it off. |
-| `-FailOnCritical`, `-FailOnHigh`, `-FailOnScoreBelow` | Exit 10, 11 or 12 when the threshold is crossed; 0 (default) turns it off. |
+| `-FailOnCritical`, `-FailOnHigh`, `-FailOnScoreBelow` | Exit 10, 11 or 12 when the threshold is crossed; 0 (default) turns it off. `-FailOnScoreBelow` compares the unrounded worst-case score, which counts every errored control as a gap, so a score of 69.6 does not pass 70 and a run whose checks errored cannot pass on the checks that ran. |
 | `-NonInteractive` | Never prompts. Missing modules end the run with exit code 1 instead of an install prompt. |
 | `-WhatIfConnections` | Connects, prints the connection table, and stops before collecting anything. Refused with `-DistributionListsOnly`, `-FromResults`, `-RegisterApp` or `-Web` (exit 4), which would otherwise run in full. |
 | `-KeepSession` | Leaves the shared sign-in connected afterwards. The batch runner passes it. |
@@ -481,7 +481,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (599 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (600 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -1092,4 +1092,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 599 exported functions · full Pester suite (209 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 600 exported functions · full Pester suite (209 suites) gating CI*
