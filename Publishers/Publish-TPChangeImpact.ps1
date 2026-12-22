@@ -65,7 +65,8 @@ function Publish-TPChangeImpact {
     $sevTone = @{ Critical = 'Bad'; High = 'Warn'; Medium = 'Info'; Low = 'Neutral'; Informational = 'Neutral' }
     $statusText = @{ Named = 'Named'; NoneFound = 'None found'; NotEstablished = 'Not established'; NotRead = 'Not read' }
     $statusTone = @{ Named = 'Bad'; NoneFound = 'Good'; NotEstablished = 'Warn'; NotRead = 'Neutral' }
-    $noneFoundCaveat = 'None found in what the tool read; this does not mean nothing can break.'
+    $noneFoundCaveat = Get-TPChangeImpactSentence -Name NoneFound
+    $noEmergencyAccess = Get-TPChangeImpactSentence -Name NoEmergencyAccess
     $sum = $Model.Summary
     $tiers = [ordered]@{
         ImplementNow       = @{ Title = 'Implement now'; Id = 'implement-now' }
@@ -122,7 +123,7 @@ function Publish-TPChangeImpact {
         foreach ($b in $blocks) { $html += & $blockHtml $b }
         if ($it.Unseen) { $html += '<p class="tp-small"><strong>Not visible to the tool:</strong> ' + (Esc $it.Unseen) + '</p>' }
         if ($null -ne $it.EmergencyAccess) {
-            $html += '<p class="tp-small"><strong>Before turning it on:</strong> ' + (Esc $(if ($it.EmergencyAccess.Status -eq 'Named') { "exclude the $($it.EmergencyAccess.Count) emergency-access account(s) on record (listed at the end of this report)." } else { 'no emergency-access account is on record; confirm one exists and is excluded.' })) + '</p>'
+            $html += '<p class="tp-small"><strong>Before turning it on:</strong> ' + (Esc $(if ($it.EmergencyAccess.Status -eq 'Named') { "exclude the $($it.EmergencyAccess.Count) emergency-access account(s) on record (listed at the end of this report)." } else { $noEmergencyAccess })) + '</p>'
         }
         if ($it.Reversible) { $html += '<p class="tp-small tp-muted"><strong>Reversible:</strong> ' + (Esc $it.Reversible) + '</p>' }
         if ($it.Remediation) { $html += '<details><summary>What to change</summary><p class="tp-small">' + (Esc $it.Remediation) + '</p></details>' }
@@ -216,7 +217,7 @@ function Publish-TPChangeImpact {
             if ($it.Unseen) { $null = $md.AppendLine(); $null = $md.AppendLine("**Not visible to the tool:** $(EscMd $it.Unseen)") }
             if ($null -ne $it.EmergencyAccess) {
                 $null = $md.AppendLine()
-                $null = $md.AppendLine("**Before turning it on:** $(EscMd $(if ($it.EmergencyAccess.Status -eq 'Named') { "exclude the $($it.EmergencyAccess.Count) emergency-access account(s) on record (listed at the end of this report)." } else { 'no emergency-access account is on record; confirm one exists and is excluded.' }))")
+                $null = $md.AppendLine("**Before turning it on:** $(EscMd $(if ($it.EmergencyAccess.Status -eq 'Named') { "exclude the $($it.EmergencyAccess.Count) emergency-access account(s) on record (listed at the end of this report)." } else { $noEmergencyAccess }))")
             }
             if ($it.Reversible) { $null = $md.AppendLine(); $null = $md.AppendLine("_Reversible: $(EscMd $it.Reversible)_") }
             $null = $md.AppendLine()

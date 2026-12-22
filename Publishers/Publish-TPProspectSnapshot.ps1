@@ -6,8 +6,9 @@
 #   printable page for a prospective client: the tenant and run date, how
 #   complete the evidence is, the top findings with their business risk, what
 #   the run did not assess, and the practice's contact and offer from the
-#   loaded profile. Self-contained HTML in the shared report theme (light and
-#   dark), plus Markdown, written as <base>-prospect-snapshot.html / .md.
+#   loaded profile, then a second page tracing the first top finding.
+#   Self-contained HTML in the shared report theme (light and dark), plus
+#   Markdown, written as <base>-prospect-snapshot.html / .md.
 #
 # Rendering rules (pinned by TP.ProspectSnapshot.Tests.ps1):
 #   - The page's own words never say "compliant", "secure", "safe" or "no
@@ -78,7 +79,7 @@ function Publish-TPProspectSnapshot {
     if ($siteUrl) { $contact.Add(@('Website', $siteText)) }
     $noContact = 'Contact details are not configured in this profile.'
     $nextStep = 'The full assessment report lists every finding, the evidence behind it and the steps to address it.'
-    $traceNote = 'This traces the first entry in Top findings, not a finding chosen for this page. Counts describe accounts without naming them, and each says how complete the read behind it was. The full report has the evidence for every finding.'
+    $traceNote = 'This traces the first entry in Top findings, not a finding chosen for this page. Nobody is named: each count says how complete the list behind it was. The full report has the evidence for every finding.'
 
     $tenantText = if ($Model.TenantDomain) { $Model.TenantDomain } else { 'this tenant' }
     $sevTone = @{ Critical = 'Bad'; High = 'Warn'; Medium = 'Info'; Low = 'Neutral'; Informational = 'Neutral' }
@@ -88,7 +89,8 @@ function Publish-TPProspectSnapshot {
     $open = $Model.OpenBySeverity
 
     # ── HTML ──
-    # Every section is marked -First so the print stylesheet keeps them on one page.
+    # The summary sections are marked -First so the print stylesheet keeps them on
+    # one page; the trace is not, so it starts the second.
     $sb = [System.Text.StringBuilder]::new()
     $null = $sb.Append((New-TPThemeMasthead -CompanyName $theme.CompanyName -Title "Microsoft 365 snapshot: $tenantText" -Subtitle 'What a read-only review of the tenant''s configuration checked, what it found, and what it did not check.' -Chips @("Assessed $($Model.AssessedAt)")))
 
@@ -149,17 +151,22 @@ function Publish-TPProspectSnapshot {
     $trSteps = @()
     if ($trOn) {
         $imp = $tr.Impact
+        # Values are joined into a paragraph in Markdown, so each ends one.
+        $sentence = { param([string] $Text) if ($Text -match '[.!?]\z') { $Text } else { "$Text." } }
+        # A screened { Value; Note } record: the value, or why it is not shown.
+        $screened = { param($Record, [string] $Prefix, [string] $None) if ($Record.Value) { "$Prefix$(& $sentence $Record.Value)" } elseif ($Record.Note) { $Record.Note } else { $None } }
         $riskText = $tr.Risk + $(if (@($tr.Techniques).Count -gt 0) { " MITRE ATT&CK: $(@($tr.Techniques) -join ', ')." } else { '' })
-        $readLines = @($tr.ReadText)
-        $readLines += if ($tr.Found) { "Found: $($tr.Found)" } elseif ($tr.FoundNote) { $tr.FoundNote } else { 'Found: no current value was recorded.' }
-        $readLines += if ($tr.Required) { "Expected: $($tr.Required)" } elseif ($tr.RequiredNote) { $tr.RequiredNote } else { 'Expected: no required value was recorded; the full report states the control''s expected state.' }
-        $whyLines = @($tr.Why, 'The full report has the evaluator''s detail, which can name accounts, groups and policies.')
+        $readLines = @($tr.ReadLines) + @(
+            (& $screened $tr.Required 'Expected: ' 'Expected: no required value was recorded; the full report states the control''s expected state.'),
+            'What was found instead is in the full report, because it can name policies and groups.')
+        $whyLines = @($tr.Why, 'The full report has the detail behind this result, which can name accounts, groups and policies.')
         $impLines = @($imp.Line)
         if ($imp.Summary) { $impLines += $imp.Summary }
-        foreach ($c in @($imp.Counts)) { $impLines += "$($c.Label): $($c.Text)." }
+        foreach ($c in @($imp.Counts)) { $impLines += "$($c.Label): $($c.Text)" }
         if ($imp.Unseen) { $impLines += "Not visible to this review: $($imp.Unseen)" }
-        $fixLines = @($(if ($tr.Fix) { $tr.Fix } elseif ($tr.FixNote) { $tr.FixNote } else { 'No remediation is recorded for this control.' }))
-        $fixLines += "License needed: $($tr.License)."
+        if ($imp.Caveat) { $impLines += $imp.Caveat }
+        $fixLines = @((& $screened $tr.Fix '' 'No remediation is recorded for this control.'), "License needed: $($tr.License). $($tr.LicenseState)".Trim())
+        if ($tr.Track) { $fixLines += "Improvement plan: $($tr.Track)." }
         $trSteps = @(
             @('The risk', @($riskText)),
             @('What the review read', $readLines),
@@ -176,7 +183,7 @@ function Publish-TPProspectSnapshot {
             $tHtml += '</li>'
         }
         $tHtml += '</ol><p class="tp-note">' + (Esc $traceNote) + '</p>'
-        $null = $sb.Append((New-TPThemeSection -Id 'trace' -Title 'How one finding was traced' -Kicker "The most severe open finding, $($tr.ControlId)" -BodyHtml $tHtml))
+        $null = $sb.Append((New-TPThemeSection -Id 'trace' -Title 'How one finding was traced' -Kicker "$tenantText, assessed $($Model.AssessedAt)" -BodyHtml $tHtml))
     }
 
     $null = $sb.Append((New-TPThemeFooter -GeneratedAt $GeneratedAt -ToolVersion $ToolVersion -CompanyName $theme.CompanyName -Note 'What the review observed at the time shown'))

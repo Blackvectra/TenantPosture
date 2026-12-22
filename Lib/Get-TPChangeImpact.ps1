@@ -142,6 +142,34 @@ function New-TPChangeImpactBlock {
     }
 }
 
+# What an evidence type counts: a forwarding rule is not an account, and a role
+# can be held by a group or a service principal.
+function Get-TPChangeImpactUnit {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowEmptyString()] [string] $Type = '')
+    switch ($Type) {
+        'ForwardingRules' { return 'rule(s)' }
+        { $_ -in @('SmtpAuthMailboxes', 'ForwardingMailboxes', 'SharedMailboxSignIn') } { return 'mailbox(es)' }
+        { $_ -in @('PrivilegedPermanent', 'GlobalAdmins', 'PrivilegedHolders') } { return 'role holder(s) (accounts, groups or service principals)' }
+        'NonCompliantDevices' { return 'user(s)' }
+        default { return 'account(s)' }
+    }
+}
+
+# Two sentences the change-impact report and the prospect snapshot both print.
+# One definition: an emergency-access block with no approved record has the
+# status NotRead, and saying "not read" for it hid the lock-out warning.
+function Get-TPChangeImpactSentence {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [ValidateSet('NoEmergencyAccess', 'NoneFound')] [string] $Name)
+    switch ($Name) {
+        'NoEmergencyAccess' { return 'no emergency-access account is on record; confirm one exists and is excluded.' }
+        'NoneFound' { return 'None found in what the tool read; this does not mean nothing can break.' }
+    }
+}
+
 function New-TPChangeImpactAccount {
     [CmdletBinding()]
     param([AllowEmptyString()] [string] $DisplayName = '', [AllowEmptyString()] [string] $UserPrincipalName = '', [AllowEmptyString()] [string] $ObjectId = '', [AllowEmptyString()] [string] $Detail = '')
