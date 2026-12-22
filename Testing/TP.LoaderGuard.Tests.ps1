@@ -83,6 +83,23 @@ Describe 'The loader and the write tool use the guard' {
         { Import-Module (Join-Path $script:Root 'TenantPosture.psm1') -Force -WarningAction Stop -ErrorAction Stop } | Should -Not -Throw
         Get-Command -Module TenantPosture -Name Get-TPMaturityTier | Should -Not -BeNullOrEmpty
     }
+    It 'the real loader does not run a linked file that points outside the module (was: it ran)' {
+        if (-not $script:CanLink) { Set-ItResult -Skipped -Because 'this host cannot create a symbolic link'; return }
+        $copy = Join-Path $script:Tmp 'copy'
+        $null = New-Item -ItemType Directory -Path $copy
+        foreach ($part in 'TenantPosture.psm1', 'TenantPosture.psd1', 'Lib', 'Config') {
+            Copy-Item -LiteralPath (Join-Path $script:Root $part) -Destination $copy -Recurse
+        }
+        $marker = Join-Path $script:Tmp 'ran.txt'
+        $payload = Join-Path $script:Tmp 'outside' 'marker.ps1'
+        Set-Content -LiteralPath $payload -Value "Set-Content -LiteralPath '$marker' -Value 'ran'"
+        $null = New-Item -ItemType SymbolicLink -Path (Join-Path $copy 'Lib' 'Zz-linked.ps1') -Target $payload
+        $pwsh = (Get-Process -Id $PID).Path
+        $out = & $pwsh -NoProfile -Command "Import-Module '$(Join-Path $copy 'TenantPosture.psm1')'; if (Get-Command Get-TPObjectField -ErrorAction Ignore) { 'loaded' }" 3>&1 2>&1 | Out-String
+        Test-Path -LiteralPath $marker | Should -BeFalse -Because 'the linked file must not run'
+        $out | Should -Match 'Zz-linked\.ps1' -Because 'the skipped file is named'
+        $out | Should -Match '(?m)^loaded' -Because 'the rest of the module still loads'
+    }
     It 'Apply-TPBaseline refuses (throws) an Apply file outside Apply/ or reached through a link, rather than skipping it' {
         $script:Apply | Should -Match 'Test-TPPathInsideRoot -Path \$s\.FullName -Root \$applyDir'
         $script:Apply | Should -Not -Match 'GetFullPath\(\$s\.FullName\)'
