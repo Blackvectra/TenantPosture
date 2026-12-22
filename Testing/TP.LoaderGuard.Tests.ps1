@@ -33,6 +33,8 @@ BeforeAll {
     Set-Content -LiteralPath (Join-Path $script:ModRoot 'Lib' 'ok.ps1') -Value '# ok'
     Set-Content -LiteralPath (Join-Path $script:Tmp 'TP-evil' 'x.ps1') -Value '# evil'
     Set-Content -LiteralPath (Join-Path $script:Tmp 'outside' 'payload.ps1') -Value '# payload'
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $script:Tmp 'outside' 'Nested')
+    foreach ($n in 'a', 'b', 'c') { Set-Content -LiteralPath (Join-Path $script:Tmp 'outside' 'Nested' "$n.ps1") -Value "# $n" }
     $script:CanLink = $true
     try {
         $null = New-Item -ItemType SymbolicLink -Path (Join-Path $script:ModRoot 'Lib' 'linked.ps1') -Target (Join-Path $script:Tmp 'outside' 'payload.ps1') -ErrorAction Stop
@@ -72,6 +74,14 @@ Describe 'Test-TPPathInsideRoot' {
         Test-TPPathInsideRoot -Path (Join-Path $script:ModRoot 'Lib' 'ok.ps1') -Root $script:ModRoot -Checked $c | Should -BeTrue
         Test-TPPathInsideRoot -Path (Join-Path $script:ModRoot 'Lib' 'linked.ps1') -Root $script:ModRoot -Checked $c | Should -BeFalse
     }
+    It 'the cache does not accept a later file in a real folder below a linked one (was: only the first was refused)' {
+        if (-not $script:CanLink) { Set-ItResult -Skipped -Because 'this host cannot create a symbolic link'; return }
+        $c = @{}
+        foreach ($n in 'a', 'b', 'c') {
+            Test-TPPathInsideRoot -Path (Join-Path $script:ModRoot 'Collectors' 'Nested' "$n.ps1") -Root $script:ModRoot -Checked $c | Should -BeFalse -Because "$n.ps1 is reached through the linked Collectors folder"
+        }
+        $c.Count | Should -Be 0 -Because 'a refused path vouches for no folder'
+    }
 }
 
 Describe 'The loader and the write tool use the guard' {
@@ -94,9 +104,17 @@ Describe 'The loader and the write tool use the guard' {
         $payload = Join-Path $script:Tmp 'outside' 'marker.ps1'
         Set-Content -LiteralPath $payload -Value "Set-Content -LiteralPath '$marker' -Value 'ran'"
         $null = New-Item -ItemType SymbolicLink -Path (Join-Path $copy 'Lib' 'Zz-linked.ps1') -Target $payload
+        # A linked code folder holding a real folder with several scripts.
+        $far = Join-Path $script:Tmp 'far'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $far 'Nested')
+        foreach ($n in 'one', 'two', 'three') {
+            Set-Content -LiteralPath (Join-Path $far 'Nested' "$n.ps1") -Value "Set-Content -LiteralPath '$(Join-Path $script:Tmp "far-$n.txt")' -Value 'ran'"
+        }
+        $null = New-Item -ItemType SymbolicLink -Path (Join-Path $copy 'Collectors') -Target $far
         $pwsh = (Get-Process -Id $PID).Path
         $out = & $pwsh -NoProfile -Command "Import-Module '$(Join-Path $copy 'TenantPosture.psm1')'; if (Get-Command Get-TPObjectField -ErrorAction Ignore) { 'loaded' }" 3>&1 2>&1 | Out-String
         Test-Path -LiteralPath $marker | Should -BeFalse -Because 'the linked file must not run'
+        @(Get-ChildItem -LiteralPath $script:Tmp -Filter 'far-*.txt').Name | Should -BeNullOrEmpty -Because 'no script below the linked folder may run'
         $out | Should -Match 'Zz-linked\.ps1' -Because 'the skipped file is named'
         $out | Should -Match '(?m)^loaded' -Because 'the rest of the module still loads'
     }

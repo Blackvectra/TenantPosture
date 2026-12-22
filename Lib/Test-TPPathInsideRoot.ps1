@@ -21,8 +21,8 @@ function Test-TPPathInsideRoot {
     param(
         [Parameter(Mandatory)] [string] $Path,
         [Parameter(Mandatory)] [string] $Root,
-        # Directories already found plain, so a loader walking hundreds of
-        # files checks each directory once.
+        # Directories already found plain, with every folder above them, so a
+        # loader walking hundreds of files checks each directory once.
         [hashtable] $Checked
     )
     $sep = [System.IO.Path]::DirectorySeparatorChar
@@ -32,6 +32,10 @@ function Test-TPPathInsideRoot {
 
     # Every component below the root, the file first. The root itself and
     # what lies above it are the operator's choice of install location.
+    # A folder is recorded in -Checked only once the whole chain above it has
+    # passed: recorded on the way up, a real folder below a linked one would
+    # vouch for the next file in it before the link was reached.
+    $plain = [System.Collections.Generic.List[string]]::new()
     $cur = $full
     while ($cur -and ($cur.Length + 1) -gt $rootFull.Length) {
         if ($null -ne $Checked -and $Checked.ContainsKey($cur)) { break }
@@ -40,8 +44,9 @@ function Test-TPPathInsideRoot {
         # LinkType names a symbolic link or a junction; LinkTarget is set for
         # both. Other reparse points (a OneDrive placeholder) are not links.
         if ($item.LinkType -in @('SymbolicLink', 'Junction') -or -not [string]::IsNullOrEmpty([string]$item.LinkTarget)) { return $false }
-        if ($null -ne $Checked -and $item.PSIsContainer) { $Checked[$cur] = $true }
+        if ($item.PSIsContainer) { $plain.Add($cur) }
         $cur = [System.IO.Path]::GetDirectoryName($cur)
     }
+    if ($null -ne $Checked) { foreach ($dir in $plain) { $Checked[$dir] = $true } }
     return $true
 }
