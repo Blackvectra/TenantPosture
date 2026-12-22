@@ -1192,3 +1192,72 @@ Describe 'MCP server: a run whose findings were not read is not reported as zero
         $script:Uf[$script:UfIds['EMPTY-20261016-100000']]['result'].Contains('isError') | Should -BeFalse
     }
 }
+
+Describe 'MCP server: hardening from the review of 513c944' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Mcp' 'Protect-TPMcpOutput.ps1')
+        . (Join-Path $script:RepoRoot 'Mcp' 'Read-TPMcpRun.ps1')
+        . (Join-Path $script:RepoRoot 'Mcp' 'Invoke-TPMcpProtocol.ps1')
+    }
+
+    It 'learns one name once whatever its case (was: "Alice Smith" and "alice smith" were two branches)' {
+        $st = New-TPMcpPseudonymMap
+        Add-TPMcpIdentityName -State $st -Value 'Alice Smith'
+        Add-TPMcpIdentityName -State $st -Value 'alice smith'
+        $st.Names.Count | Should -Be 1
+        Protect-TPMcpText -Text 'ALICE SMITH owns it.' -State $st | Should -Match '\Auser-\d+ owns it\.\z'
+    }
+
+    It 'loads 5,000 names in linear time (was: a list scanned once per name)' {
+        $st = New-TPMcpPseudonymMap
+        $objs = @(1..5000 | ForEach-Object { [pscustomobject]@{ DisplayName = "Person Number$_ Example" } })
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        Import-TPMcpIdentities -State $st -Value $objs
+        $st.Names.Count | Should -Be 5000
+        $sw.Elapsed.TotalSeconds | Should -BeLessThan 20
+        Protect-TPMcpText -Text 'Person Number4321 Example has a rule.' -State $st | Should -Match '\Auser-\d+ has a rule\.\z'
+    }
+
+    It 'builds the identity pattern with a match timeout' {
+        $st = New-TPMcpPseudonymMap
+        Add-TPMcpIdentityName -State $st -Value 'Bo Chen'
+        $null = Protect-TPMcpText -Text 'x' -State $st
+        $st.Pattern.MatchTimeout | Should -Be (Get-TPMcpRedactionTimeout)
+    }
+
+    It 'withholds a string whose redaction timed out, never returns it as it was' {
+        $st = New-TPMcpPseudonymMap
+        $st.Pattern = [regex]::new('(a+)+$', [System.Text.RegularExpressions.RegexOptions]::None, [timespan]::FromMilliseconds(1))
+        $out = Protect-TPMcpText -Text (('a' * 40) + '!' + ' Jane Q Doe') -State $st
+        $out | Should -Match '\A\[withheld: '
+        $out | Should -Not -Match 'Jane'
+    }
+
+    It 'recognizes an incident-response file by its AssessmentMode, though it has no finding and a plain name' {
+        $dir = Join-Path $script:Tmp 'ir-by-mode'
+        $null = New-Item -ItemType Directory -Force -Path $dir
+        foreach ($mode in 'EmailIncidentResponse', 'SignInTriage') {
+            $p = Join-Path $dir "PLAIN-$mode-results.json"
+            Set-Content -LiteralPath $p -Encoding utf8 -Value ([ordered]@{ Metadata = [ordered]@{ AssessmentMode = $mode; TargetUser = $script:Upn }; Findings = @(); RawData = [ordered]@{} } | ConvertTo-Json -Depth 5)
+            $run = Read-TPMcpRunFile -Path $p
+            $run.IsIncidentResponse | Should -BeTrue -Because "$mode output is never served"
+            $run.Metadata | Should -BeNullOrEmpty
+        }
+        $p = Join-Path $dir 'PLAIN-posture-results.json'
+        Set-Content -LiteralPath $p -Encoding utf8 -Value ([ordered]@{ Metadata = [ordered]@{ TenantDomain = 'contoso.onmicrosoft.com' }; Findings = @() } | ConvertTo-Json -Depth 5)
+        (Read-TPMcpRunFile -Path $p).IsIncidentResponse | Should -BeFalse
+    }
+
+    It 'counts structuredContent against the response cap (was: the answer could reach twice the cap)' {
+        $big = 'x' * ([int]((Get-TPMcpMaxResponseChars) * 0.6))
+        function Invoke-TPMcpTool { param($Ctx, $Name, $Arguments) [ordered]@{ blob = $big } }
+        $structuredClient = Invoke-TPMcpToolCall -Ctx @{ ProtocolVersion = '2025-11-25' } -Name 'tenantposture_get_control' -Arguments @{}
+        $structuredClient['isError'] | Should -BeTrue
+        $structuredClient.Contains('structuredContent') | Should -BeFalse
+        # A client without structured output receives the text once, which fits.
+        $textClient = Invoke-TPMcpToolCall -Ctx @{ ProtocolVersion = '2025-03-26' } -Name 'tenantposture_get_control' -Arguments @{}
+        $textClient.Contains('isError') | Should -BeFalse
+        $textClient['content'][0]['text'].Length | Should -BeLessOrEqual (Get-TPMcpMaxResponseChars)
+    }
+}

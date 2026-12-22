@@ -94,7 +94,8 @@ function Invoke-TPMcpToolCall {
     $text = $null; $structured = $null; $isError = $false
     try {
         $structured = Invoke-TPMcpTool -Ctx $Ctx -Name $Name -Arguments $Arguments
-        $text = ConvertTo-TPMcpJson -Value $structured
+        $json = ConvertTo-TPMcpJson -Value $structured
+        $text = $json
         if ([string]$Arguments['response_format'] -ceq 'markdown') {
             # The same answer laid out for reading; structuredContent stays JSON.
             $legacy = Get-TPMcpLegacyToolNames
@@ -104,7 +105,11 @@ function Invoke-TPMcpToolCall {
             $markdown = ConvertTo-TPMcpMarkdown -Title $title -Value $structured
             if ($text.Length -le (Get-TPMcpMaxResponseChars)) { $text = $markdown }
         }
-        if ($text.Length -gt (Get-TPMcpMaxResponseChars)) {
+        # The cap is on the response, not on one field of it: with
+        # structuredContent the answer travels twice (as text and as structure).
+        $size = $text.Length
+        if ((Test-TPMcpStructuredOutput -Ctx $Ctx) -and $structured -is [System.Collections.IDictionary]) { $size += $json.Length }
+        if ($size -gt (Get-TPMcpMaxResponseChars)) {
             $structured = $null; $isError = $true
             $text = 'The answer is larger than this server returns in one response. Narrow the query: add a filter (state, severity, workload, controlId, status or list), lower limit, and page with offset.'
         }

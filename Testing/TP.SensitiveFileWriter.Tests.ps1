@@ -85,3 +85,53 @@ Describe 'Sensitive file writer' {
         ([int][System.IO.File]::GetUnixFileMode($p) -band 0x3F) | Should -Be 0 -Because 'no group or other bit may exist at any point'
     }
 }
+
+Describe 'Sensitive-file permissions from the review of 513c944' {
+    BeforeAll {
+        $script:Root = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+        $script:AclSrc = Get-Content -LiteralPath (Join-Path $script:Root 'Lib' 'Set-TPSensitiveFileAcl.ps1') -Raw
+    }
+    # Windows localizes the well-known account names (BUILTIN\Administrators is
+    # VORDEFINIERT\Administratoren on a German system), so a rule or a check by
+    # English name refuses every sensitive write there.
+    It 'names the three accounts by security identifier, never by an English account name' {
+        $script:AclSrc | Should -Not -Match "'NT AUTHORITY"
+        $script:AclSrc | Should -Not -Match "'BUILTIN"
+        $script:AclSrc | Should -Not -Match 'GetCurrent\(\)\.Name'
+        $script:AclSrc | Should -Match 'LocalSystemSid'
+        $script:AclSrc | Should -Match 'BuiltinAdministratorsSid'
+        $script:AclSrc | Should -Match 'GetCurrent\(\)\.User'
+    }
+    It 'the output-folder probe compares security identifiers' {
+        $script:AclSrc | Should -Match 'GetAccessRules\(\$true, \$true, \[System\.Security\.Principal\.SecurityIdentifier\]\)'
+    }
+    It 'on Windows every rule is a security identifier' -Skip:(-not $IsWindows) {
+        foreach ($r in Get-TPSensitiveFileAccessRules) { $r.IdentityReference | Should -BeOfType ([System.Security.Principal.SecurityIdentifier]) }
+    }
+    It 'does not change the permissions of what a link points to' -Skip:$IsWindows {
+        $d = Join-Path ([IO.Path]::GetTempPath()) ('tp-acl-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = New-Item -ItemType Directory -Path $d
+        try {
+            $target = Join-Path $d 'target.txt'; Set-Content -LiteralPath $target -Value 'x'
+            & chmod 644 -- $target
+            $link = Join-Path $d 'link.txt'
+            $null = New-Item -ItemType SymbolicLink -Path $link -Target $target
+            Set-TPSensitiveFileAcl -Path $link -WarningVariable w -WarningAction SilentlyContinue
+            (Get-Item -LiteralPath $target).UnixMode | Should -Be '-rw-r--r--'
+            ($w -join ' ') | Should -Match 'is a link'
+        } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'treats a name that starts with - as a name' -Skip:$IsWindows {
+        $d = Join-Path ([IO.Path]::GetTempPath()) ('tp-acl-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = New-Item -ItemType Directory -Path $d
+        Push-Location -LiteralPath $d
+        try {
+            Set-Content -LiteralPath '-R.txt' -Value 'x'
+            & chmod 644 -- '-R.txt'
+            Set-TPSensitiveFileAcl -Path '-R.txt' -WarningVariable w -WarningAction SilentlyContinue
+            (Get-Item -LiteralPath '-R.txt').UnixMode | Should -Be '-rw-------'
+            $w | Should -BeNullOrEmpty
+        } finally { Pop-Location; Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}

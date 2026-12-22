@@ -22,8 +22,9 @@ client; the client then starts it as a child process when it needs it.
   named `_flat` are refused.
 - **It never serves incident-response output.** Email-IR mailbox runs
   (`output\<user>\*-email-results.json`), sign-in triage (`IR-Triage`) and any results
-  file carrying `DeepDives` or `EMAIL-*` / `SIGNIN-*` findings are neither listed nor
-  returned: they hold sign-in addresses, geolocation and message metadata.
+  file carrying `DeepDives`, `EMAIL-*` / `SIGNIN-*` findings or a `Metadata.AssessmentMode`
+  of `EmailIncidentResponse` or `SignInTriage` (so a renamed file with no finding is
+  recognized too) are neither listed nor returned: they hold sign-in addresses, geolocation and message metadata.
 - **It never returns** the raw inventory (`RawData`), the `Exceptions` array, the tenant
   ID, the operator's account, the connection record, the baseline exceptions path or any
   file path. Those parts of a results file are not even materialized: the reader keeps
@@ -55,7 +56,11 @@ server process:
    the later one is numbered (`user-1 (2)`).
 
 The map lives in memory only, is never written, and starts empty each time the client
-starts the server. Invisible format characters (bidirectional overrides, zero-width
+starts the server. Names are matched without regard to case, so `Alice Smith` and
+`alice smith` are one identity. Matching a string against the learned names has a
+two-second limit; a string that reaches it is withheld
+(`[withheld: the identity redaction did not finish within its time limit]`), never
+returned as it was. Invisible format characters (bidirectional overrides, zero-width
 characters, tag characters) are stripped from every returned string.
 
 **What it will miss.** The rule is deliberately simple, so know its limits:
@@ -174,7 +179,9 @@ revision specifies for dual-era clients, falls back to `initialize`.
 Bounds: a results file larger than 256 MB is not read; long strings are cut with a
 `[truncated: N more characters]` marker; lists are capped with a
 `[truncated: N more items not shown]` entry; an answer over about one million characters
-is replaced with an error that says how to narrow the query.
+is replaced with an error that says how to narrow the query. The limit is on the whole
+response: when the client takes `structuredContent`, the answer travels twice (as text and
+as structure) and both count.
 
 ## Tool design
 
