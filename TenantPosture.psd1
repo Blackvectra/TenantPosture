@@ -53,6 +53,7 @@
         'Test-TPSectionCollected',
         'Test-TPSignatureStatus',
         'Get-TPMaturityTier',
+        'Get-TPThresholdScore',
         'Get-TPCoverageScore',
         'Invoke-TPCollectAADAppPermissions',
         'Invoke-TPCollectAADSignInEvidence',

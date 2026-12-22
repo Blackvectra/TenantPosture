@@ -30,15 +30,24 @@
 #
 
 # The three access rules every sensitive file gets on Windows: the current user,
-# SYSTEM and Administrators, full control, nothing else.
+# SYSTEM and Administrators, full control, nothing else. Each is named by its
+# security identifier, never by an account name: Windows localizes the names of
+# the well-known accounts (BUILTIN\Administrators is VORDEFINIERT\Administratoren
+# on a German system), so an English name does not resolve there and every
+# sensitive write would be refused.
 function Get-TPSensitiveFileAccessRules {
     [CmdletBinding()]
     param()
-    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $sid = [System.Security.Principal.SecurityIdentifier]
+    $kind = [System.Security.Principal.WellKnownSidType]
     return @(
-        [System.Security.AccessControl.FileSystemAccessRule]::new($currentUser, 'FullControl', 'Allow')
-        [System.Security.AccessControl.FileSystemAccessRule]::new('NT AUTHORITY\SYSTEM', 'FullControl', 'Allow')
-        [System.Security.AccessControl.FileSystemAccessRule]::new('BUILTIN\Administrators', 'FullControl', 'Allow')
+        foreach ($identity in @(
+            [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $sid::new($kind::LocalSystemSid, $null)
+            $sid::new($kind::BuiltinAdministratorsSid, $null)
+        )) {
+            [System.Security.AccessControl.FileSystemAccessRule]::new([System.Security.Principal.IdentityReference]$identity, [System.Security.AccessControl.FileSystemRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
+        }
     )
 }
 
@@ -127,12 +136,21 @@ function Set-TPSensitiveFileAcl {
     # group/other readable). Tenant findings (UPN, CA policies, OAuth
     # apps, DMARC posture) would then be readable by any user on shared
     # Linux/macOS hosts. Set 0600 (owner read/write only) before returning.
+    # A link is never hardened: chmod and Set-Acl follow it, so the permissions
+    # would change on whatever it points to, not on the file this was asked about.
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -ne $item -and $item.LinkType) {
+        Write-Warning "Set-TPSensitiveFileAcl: '$Path' is a link ($($item.LinkType)), so its permissions were not changed; review it manually."
+        return
+    }
+
     if (-not $IsWindows) {
         Write-Verbose "Set-TPSensitiveFileAcl: applying POSIX 0600 mode on non-Windows host (Path: $Path)"
         try {
             if (Test-Path -LiteralPath $Path -PathType Leaf) {
-                # chmod is the most portable surface across Linux + macOS.
-                & chmod 600 $Path 2>$null
+                # chmod is the most portable surface across Linux + macOS. The
+                # -- ends its options, so a name that starts with - is a name.
+                & chmod 600 -- $Path 2>$null
                 if ($LASTEXITCODE -ne 0) {
                     Write-Warning "Set-TPSensitiveFileAcl: chmod 600 returned exit code $LASTEXITCODE on $Path"
                 }
@@ -351,8 +369,11 @@ function Test-TPSensitiveOutputFolder {
         catch { throw (Format-TPOutputFolderRefusal -Path $Path -Format $format -Reason $_.Exception.Message) }
         if ($IsWindows) {
             $acl = Get-Acl -LiteralPath $probe
+            # Compared by security identifier, which no Windows display language changes.
             $expected = @(Get-TPSensitiveFileAccessRules | ForEach-Object { [string]$_.IdentityReference.Value })
-            $extra = @($acl.Access | ForEach-Object { [string]$_.IdentityReference.Value } | Where-Object { $_ -notin $expected })
+            $extra = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+                ForEach-Object { [string]$_.IdentityReference.Value } | Where-Object { $_ -notin $expected } |
+                ForEach-Object { try { ([System.Security.Principal.SecurityIdentifier]::new($_)).Translate([System.Security.Principal.NTAccount]).Value } catch { $_ } })
             if (-not $acl.AreAccessRulesProtected) { throw (Format-TPOutputFolderRefusal -Path $Path -Format $format -Reason 'the file came back inheriting the folder permissions after the protection was applied') }
             if ($extra.Count -gt 0) { throw (Format-TPOutputFolderRefusal -Path $Path -Format $format -Reason "the file came back readable by $($extra -join ', ') after the protection was applied") }
         } else {

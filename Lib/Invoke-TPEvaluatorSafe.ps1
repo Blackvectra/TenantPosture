@@ -19,11 +19,11 @@
 #     assessed" rather than vanishing. 'Error' is deliberate, not
 #     'NotApplicable': it flags a defect to fix, and the maturity scorer counts
 #     it separately (never as a pass or a gap).
-#   - Also adds an 'Error' finding to the control whose finding the evaluator
-#     added LAST before it threw, when that control already has one: a
-#     per-domain or per-policy evaluator that throws on the second instance has
-#     judged only part of the control, and its first instance's pass must not
-#     stand as the control's verdict (the worst state, Error, wins over it).
+#   - Also adds an 'Error' finding to every control this run of the evaluator
+#     wrote before it threw: a per-domain or per-policy evaluator that throws
+#     on a later instance has judged those controls only part-way, and their
+#     earlier passes must not stand as the verdict (the worst state, Error,
+#     wins over them; a real Gap still wins over Error).
 #
 # Consumes: Get-TPControlDefinitions, Get-TPFindings, Add-TPFinding,
 #           Register-TPException.
@@ -36,10 +36,10 @@ function Invoke-TPEvaluatorSafe {
 
     # Back-fill: no control this evaluator owns may silently vanish. Shared by
     # the not-loaded path and the throw path; it must never itself throw.
-    # $InProgress names the control the evaluator was last writing when it
-    # threw: it gets an Error finding even though it already has one.
+    # $InProgress names the controls this run of the evaluator wrote before it
+    # threw: each gets an Error finding even though it already has one.
     $backFill = {
-        param([string] $Detail, [string] $InProgress = '', [string] $InProgressDetail = '')
+        param([string] $Detail, [string[]] $InProgress = @(), [string] $InProgressDetail = '')
         try {
             $owned = @(Get-TPControlDefinitions | Where-Object { $_.EvaluatorFunction -eq $EvaluatorFunction })
             if ($owned.Count -gt 0) {
@@ -51,7 +51,7 @@ function Invoke-TPEvaluatorSafe {
                     if (-not $already.Contains($cid)) {
                         Add-TPFinding -ControlId $cid -State 'Error' `
                             -Category ([string]$c.Category) -Title ([string]$c.Title) -Detail $Detail
-                    } elseif ($InProgress -and $cid -eq $InProgress) {
+                    } elseif (@($InProgress) -contains $cid) {
                         Add-TPFinding -ControlId $cid -State 'Error' `
                             -Category ([string]$c.Category) -Title ([string]$c.Title) -Detail $InProgressDetail
                     }
@@ -81,10 +81,13 @@ function Invoke-TPEvaluatorSafe {
         if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
             try { Register-TPException -Source $EvaluatorFunction -Message $errMsg } catch { }
         }
-        # The control in progress when the evaluator threw: the one whose
-        # finding this run of the evaluator added last.
-        $inProgress = try { $added = @(@(Get-TPFindings) | Select-Object -Skip $before); if ($added.Count -gt 0) { [string]$added[-1].ControlId } else { '' } } catch { '' }
+        # Every control this run of the evaluator wrote before it threw: a
+        # per-domain evaluator that writes several controls per domain and
+        # throws on a later domain has judged each of them only part-way, so
+        # none of their earlier passes stands as the verdict. A control it had
+        # already finished is marked too, which claims less, never more.
+        $inProgress = try { [string[]]@(@(@(Get-TPFindings) | Select-Object -Skip $before) | ForEach-Object { [string]$_.ControlId } | Select-Object -Unique) } catch { [string[]]@() }
         & $backFill "Evaluator error — control could not be assessed on this tenant's data: $errMsg" $inProgress `
-            "Evaluator error right after this control's last result: the evaluator may have stopped before it finished this control, so its other results are not a complete verdict and the control is not assessed: $errMsg"
+            "Evaluator error after this control's results so far: the evaluator stopped before it finished, so these results are not a complete verdict and the control is not assessed: $errMsg"
     }
 }
