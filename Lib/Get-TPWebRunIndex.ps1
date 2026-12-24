@@ -10,10 +10,10 @@
 # listing asks it whether a link would be served, so a row is only ever offered
 # a link the server will answer.
 #
-# Two output layouts are listed:
-#   - tenant folder: output\<domain>\<base>-results.json  (the GUI and the batch
-#     runner write here)
-#   - flat:          output\<base>-results.json            (a command-line run)
+# Every output layout is listed (Get-TPRunResultsFile, Resolve-TPRunFolder.ps1):
+#   - run folder:    output\<domain>\<time>\internal\<base>-results.json
+#   - tenant folder: output\<domain>\<base>-results.json  (older batch and GUI runs)
+#   - flat:          output\<base>-results.json            (older command-line runs)
 #
 # Pode runs every route body in a runspace built from a default session state,
 # so module functions are not visible there; Start-TPWebServer loads these
@@ -85,6 +85,11 @@ function Get-TPWebRunImageSources {
     # for the assessment report, <dir>\<Id>-report\<page> for a site page.
     $dir = Split-Path -Parent $ReportPath
     if ((Split-Path -Leaf $dir) -eq ($Id + '-report')) { $dir = Split-Path -Parent $dir }
+    if ((Split-Path -Leaf $dir) -eq 'client') {
+        # A run in its own folder keeps the results file in internal\.
+        $inRun = Join-Path (Split-Path -Parent $dir) 'internal'
+        if (Test-Path -LiteralPath (Join-Path $inRun ($Id + '-results.json')) -PathType Leaf) { $dir = $inRun }
+    }
     $results = Join-Path $dir ($Id + '-results.json')
     $origins = [System.Collections.Generic.List[string]]::new()
     if (Test-Path -LiteralPath $results -PathType Leaf) {
@@ -295,7 +300,7 @@ function Get-TPWebRunList {
     $flat    = Get-TPWebFlatSegment
     $entries = [System.Collections.Generic.List[object]]::new()
 
-    foreach ($file in @(Get-ChildItem -LiteralPath $OutputRoot -File -Filter '*-results.json' -ErrorAction SilentlyContinue)) {
+    foreach ($file in @(Get-TPRunResultsFile -Folder $OutputRoot)) {
         if (Test-TPWebRunResultName -Name $file.Name) {
             $entries.Add([pscustomobject]@{ File = $file; Folder = $flat; Layout = 'flat'; Label = $null })
         }
@@ -303,7 +308,7 @@ function Get-TPWebRunList {
     foreach ($dir in @(Get-ChildItem -LiteralPath $OutputRoot -Directory -ErrorAction SilentlyContinue)) {
         # The reserved segment is never a tenant folder.
         if ($dir.Name -eq $flat) { continue }
-        foreach ($file in @(Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-results.json' -ErrorAction SilentlyContinue)) {
+        foreach ($file in @(Get-TPRunResultsFile -Folder $dir.FullName)) {
             if (Test-TPWebRunResultName -Name $file.Name) {
                 $entries.Add([pscustomobject]@{ File = $file; Folder = $dir.Name; Layout = 'tenant-folder'; Label = $dir.Name })
             }

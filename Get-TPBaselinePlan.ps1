@@ -29,7 +29,7 @@
 .EXAMPLE
     .\Get-TPBaselinePlan.ps1 -TenantDomain client.com -BaselineTier Standard
 .EXAMPLE
-    .\Get-TPBaselinePlan.ps1 -ResultsPath .\output\client-20260929-124455-results.json
+    .\Get-TPBaselinePlan.ps1 -ResultsPath .\output\client.com\20260929-124455\internal\client-20260929-124455-results.json
 #>
 [CmdletBinding()]
 param(

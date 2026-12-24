@@ -10,8 +10,8 @@ called the AI use review before; `New-TPAiUseReview.ps1` forwards to the new
 script for one release.
 
 ```powershell
-.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
-.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA -Profile example
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso.com\20261110-090000\internal\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\clinic.com\20261110-090000\internal\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA -Profile example
 ```
 
 | Parameter | Meaning |
@@ -20,7 +20,7 @@ script for one release.
 | `-ClientName` | The organization name printed on the page. A label only: nothing is copied from the file to name the client. |
 | `-PreparedBy` | Who prepared it; defaults to the loaded profile's company name. |
 | `-Profile` | Branding profile (`Config/profiles/<name>.psd1`). |
-| `-OutputPath` | Folder for the output; defaults to the results file's folder. The folder is proved able to hold an owner-only file first. |
+| `-OutputPath` | Folder for the output; defaults to the run's client folder, or the results file's folder for an older run. The folder is proved able to hold an owner-only file first. |
 | `-HIPAA` | Uses the ePHI wording for the sensitive-information review area. **Wording only**: it does not assess, verify or determine HIPAA compliance, and the page says so. |
 | `-AiReadinessRules` | A readiness rules file (see [Readiness rules](#readiness-rules)). Without it, `Config/ai-readiness/<client slug>.psd1` is used when it exists; with neither, the default conditions apply. A named file that does not exist is refused (exit 4). |
 | `-ValidateOnly` | Checks the rules file and writes nothing: exit 0 with the file name, its SHA-256 prefix and the blocks it declares, or exit 4 listing every error. |

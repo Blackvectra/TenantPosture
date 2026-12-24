@@ -766,7 +766,7 @@ Describe 'AI readiness review model: the standalone script' {
             $out = Join-Path $script:Tmp ('out-' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
             $null = New-Item -ItemType Directory -Path $out -Force
             $log = & pwsh -NoProfile -NonInteractive -File $script:Script -ResultsPath $Results -OutputPath $out -ClientName 'Contoso & Co' @More 2>&1 | Out-String
-            [ordered]@{ Exit = $LASTEXITCODE; Out = $out; Log = $log; Html = @(Get-ChildItem -LiteralPath $out -Filter '*.html' -File -ErrorAction SilentlyContinue) }
+            [ordered]@{ Exit = $LASTEXITCODE; Out = $out; Log = $log; Html = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*.html' -File -ErrorAction SilentlyContinue) }
         }
     }
     It 'connects to nothing and proves the output folder first' {
@@ -1641,7 +1641,7 @@ Describe 'AI readiness review: readiness rules (#459)' {
             $more = $c.More
             $log = & pwsh -NoProfile -NonInteractive -File $script -ResultsPath $script:Fx.Full -OutputPath $out -ClientName 'Contoso' -AiReadinessRules (& $script:Rf $c.V) @more 2>&1 | Out-String
             $LASTEXITCODE | Should -Be $c.X -Because $log
-            @(Get-ChildItem -LiteralPath $out -File).Count | Should -Be 0
+            @(Get-ChildItem -Recurse -LiteralPath $out -File).Count | Should -Be 0
             if ($c.V -eq 'Invalid') { $log | Should -Match 'Conditions.DeclaredBy' }
         }
     }

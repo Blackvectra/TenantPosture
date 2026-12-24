@@ -40,7 +40,7 @@
 .PARAMETER Profile
     Profile name for branding (Config/profiles/<name>.psd1).
 .PARAMETER OutputPath
-    Folder for the output; defaults to the results file's folder.
+    Folder for the output; defaults to the run's client folder, or the results file's folder for an older run.
 .PARAMETER HIPAA
     Use the ePHI wording for the sensitive-information review area. This
     selects wording only: it does not assess, verify or determine HIPAA
@@ -62,9 +62,9 @@
     still written and the PDF is reported as unavailable.
 
 .EXAMPLE
-    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
+    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso.com\20261110-090000\internal\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
 
-    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -AiReadinessRules .\Config\ai-readiness\contoso.psd1 -ValidateOnly
+    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso.com\20261110-090000\internal\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -AiReadinessRules .\Config\ai-readiness\contoso.psd1 -ValidateOnly
 
     Data consumed: one -results.json and, when present, one readiness rules file. Graph scopes / cmdlets used: none.
     Exit codes: 0 success (a PDF that could not be printed is reported, the HTML
@@ -144,7 +144,7 @@ try {
     }
 
     $resultsFull = (Resolve-Path -LiteralPath $ResultsPath).Path
-    if (-not $OutputPath) { $OutputPath = Split-Path -Parent $resultsFull }
+    if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $resultsFull }
     $null = [System.IO.Directory]::CreateDirectory($OutputPath)
     # The same proof every entry point makes before writing tenant data: the
     # folder can hold an owner-only file (an exFAT stick cannot).

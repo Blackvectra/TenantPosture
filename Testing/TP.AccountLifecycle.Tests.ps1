@@ -401,11 +401,11 @@ Describe 'Account lifecycle: collection and wiring' {
             $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
         } finally { $env:PSModulePath = $old }
         $text | Should -Not -Match 'Account lifecycle (view|publish) failed' -Because $text
-        $md = @(Get-ChildItem -LiteralPath $out -Filter '*-account-lifecycle.md' -ErrorAction SilentlyContinue)
+        $md = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-account-lifecycle.md' -ErrorAction SilentlyContinue)
         $md.Count | Should -Be 1 -Because $text
-        @(Get-ChildItem -LiteralPath $out -Filter '*-account-lifecycle.html').Count | Should -Be 1
+        @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-account-lifecycle.html').Count | Should -Be 1
         (Get-Content -LiteralPath $md[0].FullName -Raw) | Should -Match 'leaver1@contoso\.com'
-        $json = Get-ChildItem -LiteralPath $out -Filter '*-results.json' | Select-Object -First 1
+        $json = Get-ChildItem -Recurse -LiteralPath $out -Filter '*-results.json' | Select-Object -First 1
         $saved = Get-Content -LiteralPath $json.FullName -Raw | ConvertFrom-Json -AsHashtable
         $saved.AccountLifecycle.Available | Should -BeTrue
         @($saved.AccountLifecycle.Checks | Where-Object { $_.Id -eq 'D1' })[0].Status | Should -Be 'Named'

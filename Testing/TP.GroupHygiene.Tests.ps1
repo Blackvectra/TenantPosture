@@ -538,11 +538,11 @@ Describe 'Group hygiene: wiring and replay' {
         $raw = & $script:Collect (& $script:NewFixture)
         $r = & $script:Replay $raw 'current'
         $r.Text | Should -Not -Match 'Group hygiene (view|publish) failed' -Because $r.Text
-        $md = @(Get-ChildItem -LiteralPath $r.Out -Filter '*-group-hygiene.md' -ErrorAction SilentlyContinue)
+        $md = @(Get-ChildItem -Recurse -LiteralPath $r.Out -Filter '*-group-hygiene.md' -ErrorAction SilentlyContinue)
         $md.Count | Should -Be 1 -Because $r.Text
-        @(Get-ChildItem -LiteralPath $r.Out -Filter '*-group-hygiene.html').Count | Should -Be 1
+        @(Get-ChildItem -Recurse -LiteralPath $r.Out -Filter '*-group-hygiene.html').Count | Should -Be 1
         (Get-Content -LiteralPath $md[0].FullName -Raw) | Should -Match 'Sales Memebers'
-        $json = Get-ChildItem -LiteralPath $r.Out -Filter '*-results.json' | Select-Object -First 1
+        $json = Get-ChildItem -Recurse -LiteralPath $r.Out -Filter '*-results.json' | Select-Object -First 1
         $saved = Get-Content -LiteralPath $json.FullName -Raw | ConvertFrom-Json -AsHashtable
         $saved.GroupHygiene.Available | Should -BeTrue
         @($saved.GroupHygiene.Duplicates | Where-Object { $_.Id -eq 'NearName' })[0].Status | Should -Be 'Named'
@@ -551,7 +551,7 @@ Describe 'Group hygiene: wiring and replay' {
     It 'an older results file without the group read or the section still renders, saying not read' {
         $r = & $script:Replay @{ 'AAD-Users' = @{ Success = $true; Data = @{ Users = @() } } } 'older'
         $r.Text | Should -Not -Match 'Group hygiene (view|publish) failed' -Because $r.Text
-        $md = @(Get-ChildItem -LiteralPath $r.Out -Filter '*-group-hygiene.md' -ErrorAction SilentlyContinue)
+        $md = @(Get-ChildItem -Recurse -LiteralPath $r.Out -Filter '*-group-hygiene.md' -ErrorAction SilentlyContinue)
         $md.Count | Should -Be 1 -Because $r.Text
         (Get-Content -LiteralPath $md[0].FullName -Raw) | Should -Match 'Not read in this run'
     }

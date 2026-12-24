@@ -109,7 +109,10 @@ function New-TPWebResolution {
 #                   never an incident-response file: an Id that would name a
 #                   -email-results.json or -signin-triage file, and the
 #                   IR-Triage folder, are refused)
-# where <dir> is the tenant folder, or the output folder for the flat segment.
+# where <dir> is the tenant folder, or the output folder for the flat segment;
+# for a run in its own folder, <dir>\<yyyyMMdd-HHmmss>\client (Report, SitePage)
+# or \internal (Results). The address stays (folder, id): the time stamp is
+# taken from the id, never from the request.
 function Resolve-TPWebRunPath {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -127,6 +130,10 @@ function Resolve-TPWebRunPath {
     if (-not (Test-TPWebSegment -Value $Id))     { return (New-TPWebResolution -Status BadRequest) }
 
     $dir = if ($Folder -eq (Get-TPWebFlatSegment)) { $OutputRoot } else { Join-Path $OutputRoot $Folder }
+    # A run in its own folder (Resolve-TPRunFolder.ps1): the report and the site
+    # are in its client folder, the results file in its internal folder.
+    $runFolder = Find-TPRunFolder -Folder $dir -Id $Id
+    if ($runFolder) { $dir = Join-Path $runFolder $(if ($Kind -eq 'Results') { 'internal' } else { 'client' }) }
     $boundary = $dir
     switch ($Kind) {
         'Report' {
@@ -171,6 +178,9 @@ function Resolve-TPWebRunPath {
     # file are held to this.
     if (-not (Test-TPWebPathIsPlain -Path $full)) { return (New-TPWebResolution -Status NotFound) }
     if ($Kind -eq 'SitePage' -and -not (Test-TPWebPathIsPlain -Path $boundary)) { return (New-TPWebResolution -Status NotFound) }
+
+    # The run's own folders are made by the tool too, so they are never links.
+    if ($runFolder -and -not ((Test-TPWebPathIsPlain -Path $runFolder) -and (Test-TPWebPathIsPlain -Path $dir))) { return (New-TPWebResolution -Status NotFound) }
 
     return (New-TPWebResolution -Status Ok -Path $full)
 }

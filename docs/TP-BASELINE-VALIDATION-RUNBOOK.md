@@ -27,7 +27,7 @@ The console prints one line, for example:
 ## 2. Validate mechanically
 
 ```powershell
-.\tools\Invoke-TPBaselineValidation.ps1 -ResultsPath .\output\<tenant>-<stamp>-results.json
+.\tools\Invoke-TPBaselineValidation.ps1 -ResultsPath .\output\<client>\<stamp>\internal\<tenant>-<stamp>-results.json
 ```
 
 It connects to nothing. It replays the JSON the way `-FromResults` does, recomputes the baseline as at the run time and as at today, and writes `<tenant>-<stamp>-baseline-validation.md` beside the results. Every required control is joined with its finding states, scope bucket, license status, each collector's `Success` and `CollectedAt`, coverage, control links and the exceptions file, and classified:

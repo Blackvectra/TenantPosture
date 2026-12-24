@@ -28,8 +28,8 @@ and still runs, because it is almost certainly the wrong tool.
 
 ```powershell
 .\Compare-TPTenantBaseline.ps1 `
-    -ResultsA .\output\prospect-20260930-101500-results.json `
-    -ResultsB .\output\client-20260930-094500-results.json `
+    -ResultsA .\output\prospect.com\20260930-101500\internal\prospect-20260930-101500-results.json `
+    -ResultsB .\output\client.com\20260930-094500\internal\client-20260930-094500-results.json `
     -OutputPath .\output\comparison
 
 # Same comparison, tenants labeled A and B in every output and file name

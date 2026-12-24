@@ -145,6 +145,7 @@ function Start-TPWebServer {
     # unless Use-PodeScript brings it in.
     $podeScripts = @(
         (Join-Path $ScriptDir 'Lib\Get-TPObjectField.ps1'),
+        (Join-Path $ScriptDir 'Lib\Resolve-TPRunFolder.ps1'),
         (Join-Path $ScriptDir 'Lib\Resolve-TPWebRunPath.ps1'),
         (Join-Path $ScriptDir 'Lib\Get-TPWebRunIndex.ps1'),
         (Join-Path $ScriptDir 'Lib\Test-TPWebRequestAllowed.ps1'),
@@ -369,8 +370,7 @@ function Start-TPWebServer {
         }
 
         # GET /api/runs — every prior assessment run under ./output/, newest
-        # first. Both layouts: output\<domain>\*-results.json (a batch run, or
-        # one an earlier GUI started) and output\*-results.json (a command-line run). The listing and
+        # first, in a run folder or in either older layout. The listing and
         # its exclusions (incident-response mailbox runs, sign-in triage) live
         # in Get-TPWebRunIndex.ps1. Each row carries `folder`, the address
         # segment the report and site routes take; `tenant` is only a label.

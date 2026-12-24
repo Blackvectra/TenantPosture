@@ -289,13 +289,13 @@ function Get-ConnectionInformation { @() }
         $r = & $script:RunEntry "-NonInteractive -ControlId AAD-1.2 -JsonOnly -ProofAgainst '$script:StubBefore' -OutputPath '$out'"
         $r.ExitCode | Should -BeIn @(0, 3) -Because $r.Output
         $r.Output | Should -Match 'Proof of fix \(html\)'
-        $cert = @(Get-ChildItem -LiteralPath $out -Filter '*-proof-*.html')
+        $cert = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-proof-*.html')
         $cert.Count | Should -Be 1
         $html = Get-Content -LiteralPath $cert[0].FullName -Raw
         $html | Should -Match 'AAD-1\.2'
         $html | Should -Match '-ControlId AAD-1\.2'
         $html | Should -Not -Match 'admin@proof\.example' -Because 'the operator is never printed'
-        $results = @(Get-ChildItem -LiteralPath $out -Filter '*-results.json')[0]
+        $results = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-results.json')[0]
         $html | Should -Match (Get-FileHash -LiteralPath $results.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     It 'refuses another tenant''s file after the run, writing no certificate' {
@@ -303,7 +303,7 @@ function Get-ConnectionInformation { @() }
         $r = & $script:RunEntry "-NonInteractive -ControlId AAD-1.2 -JsonOnly -ProofAgainst '$script:StubOther' -OutputPath '$out'"
         $r.ExitCode | Should -BeIn @(0, 3) -Because $r.Output
         $r.Output | Should -Match 'Proof of fix not written: .*different tenants'
-        @(Get-ChildItem -LiteralPath $out -Filter '*-proof-*' -ErrorAction SilentlyContinue).Count | Should -Be 0
+        @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-proof-*' -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
     It 'stops before any sign-in when the file cannot serve as the before run (exit 4)' {
         $bad = Join-Path $script:Tmp 'not-results.json'

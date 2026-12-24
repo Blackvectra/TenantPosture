@@ -141,7 +141,7 @@ function Get-CsTenant { [CmdletBinding()] param() [pscustomobject]@{ TenantId = 
             # other call through, so nothing reaches a network.
             $noLookup = if ($SignIn) { 'function global:Invoke-RestMethod { if (($args -join '' '') -like ''*/.well-known/openid-configuration*'') { throw ''stand-in: no tenant lookup in this test'' }; Microsoft.PowerShell.Utility\Invoke-RestMethod @args }; ' } else { '' }
             $r = & $script:Child $Label "$noLookup& '$(Join-Path $script:Root 'Invoke-TPAssessment.ps1')' -NonInteractive $envArg $SignIn -ControlId $Controls -JsonOnly -OutputPath '$out'"
-            $file = Get-ChildItem -LiteralPath $out -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+            $file = Get-ChildItem -Recurse -LiteralPath $out -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
             $r | Add-Member -NotePropertyName Results -NotePropertyValue $(if ($file) { Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 40 } else { $null })
             $r
         }

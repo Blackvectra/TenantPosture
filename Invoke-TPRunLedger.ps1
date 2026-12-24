@@ -53,9 +53,8 @@
 .PARAMETER Action
     Update, List, Promote, Dismiss, Accept or Reject. Default: Update.
 .PARAMETER Path
-    The folder holding run logs (Update). Default: <script folder>\output. Not
-    recursive: for a batch client, pass its output\<domain> folder too, in
-    any order.
+    The folder holding run logs (Update). Default: <script folder>\output. The
+    run folders below it (<client>\<time>\internal) are read too.
 .PARAMETER LedgerPath
     The ledger file. Default: $env:TP_RUN_LEDGER, else
     <application data>\TenantPosture\run-ledger.json.
@@ -178,7 +177,9 @@ try {
         'Update' {
             if (-not $Path) { $Path = Join-Path $scriptDir 'output' }
             if (-not (Test-Path -LiteralPath $Path -PathType Container)) { & $finish 2 'The output folder does not exist, so there is no run log to read.' }
-            $files = @(Get-ChildItem -LiteralPath $Path -Filter 'run-*.jsonl' -File)
+            # Run logs are in each run's internal folder (<client>\<time>\internal); one of a
+            # run that stopped early, or from before that layout, is in the output folder.
+            $files = @(Get-ChildItem -LiteralPath $Path -Filter 'run-*.jsonl' -File -Recurse -Depth 3)
             if ($files.Count -eq 0) { & $finish 2 "No run log (run-*.jsonl) in $Path." }
             # Oldest first, by the run's own start time, so clean-run counts follow the order runs happened.
             # The outer @(): a single dictionary is not an array, and its .Count counts its keys.

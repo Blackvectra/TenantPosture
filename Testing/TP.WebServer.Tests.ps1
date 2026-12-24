@@ -52,6 +52,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         $script:RepoRoot   = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
         $script:ServerPath = Join-Path $script:RepoRoot 'Lib\Start-TPWebServer.ps1'
         $script:IndexLib   = Join-Path $script:RepoRoot 'Lib\Get-TPWebRunIndex.ps1'
+        $script:RunFolderLib = Join-Path $script:RepoRoot 'Lib\Resolve-TPRunFolder.ps1'
         $script:PathLib    = Join-Path $script:RepoRoot 'Lib\Resolve-TPWebRunPath.ps1'
         $script:RequestLib = Join-Path $script:RepoRoot 'Lib\Test-TPWebRequestAllowed.ps1'
         $script:DomainLib  = Join-Path $script:RepoRoot 'Lib\Test-TPDomainName.ps1'
@@ -583,7 +584,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
             # The paths are computed outside the block and carried in by the
             # closure (no $using:).
             $script:ServerBlockSrc | Should -Match 'Use-PodeScript\s+-Path\s+\$podeScript'
-            foreach ($f in 'Get-TPObjectField', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex', 'Test-TPWebRequestAllowed', 'Test-TPDomainName', 'Get-TPWebApiError') {
+            foreach ($f in 'Get-TPObjectField', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex', 'Test-TPWebRequestAllowed', 'Test-TPDomainName', 'Get-TPWebApiError') {
                 $script:Src | Should -Match ('Lib\\' + $f + '\.ps1')
             }
         }
@@ -674,6 +675,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
     Context 'Run listing and path guards (no server)' {
         BeforeAll {
             . $script:FieldLib
+            . $script:RunFolderLib
             . $script:PathLib
             . $script:IndexLib
             . $script:RequestLib
@@ -1306,7 +1308,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         Context 'what the helpers may do' {
             BeforeAll {
                 $script:Parsed = @{}
-                foreach ($entry in @(@('Index', $script:IndexLib), @('Path', $script:PathLib), @('Request', $script:RequestLib), @('Domain', $script:DomainLib), @('ApiError', $script:ApiErrorLib))) {
+                foreach ($entry in @(@('Index', $script:IndexLib), @('RunFolder', $script:RunFolderLib), @('Path', $script:PathLib), @('Request', $script:RequestLib), @('Domain', $script:DomainLib), @('ApiError', $script:ApiErrorLib))) {
                     $ast = [System.Management.Automation.Language.Parser]::ParseFile($entry[1], [ref]$null, [ref]$null)
                     $script:Parsed[$entry[0]] = @{
                         Functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)).Count
@@ -1649,7 +1651,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
             $script:FxB = & $script:NewFixture $script:Install
             Copy-Item -LiteralPath $script:WebRoot -Destination (Join-Path $script:Install 'Web') -Recurse
             $null = New-Item -ItemType Directory -Path (Join-Path $script:Install 'Lib') -Force
-            foreach ($f in $script:FieldLib, $script:PathLib, $script:IndexLib, $script:RequestLib, $script:DomainLib, $script:ApiErrorLib, $script:ProfileLib) {
+            foreach ($f in $script:FieldLib, $script:RunFolderLib, $script:PathLib, $script:IndexLib, $script:RequestLib, $script:DomainLib, $script:ApiErrorLib, $script:ProfileLib) {
                 Copy-Item -LiteralPath $f -Destination (Join-Path $script:Install 'Lib')
             }
             $script:PortB = Get-Random -Minimum 23001 -Maximum 26000
@@ -2223,7 +2225,7 @@ Describe 'per-run image policy (Lib/Get-TPWebRunIndex.ps1)' {
         $script:RepoRoot2 = Split-Path -Parent $PSScriptRoot
         # The support files as the server loads them, never the module: the
         # functions under test are not exported.
-        foreach ($lib in 'Get-TPObjectField.ps1', 'Test-TPDomainName.ps1', 'Get-TPWebRunIndex.ps1') { . (Join-Path $script:RepoRoot2 'Lib' $lib) }
+        foreach ($lib in 'Get-TPObjectField.ps1', 'Test-TPDomainName.ps1', 'Resolve-TPRunFolder.ps1', 'Get-TPWebRunIndex.ps1') { . (Join-Path $script:RepoRoot2 'Lib' $lib) }
         $script:Tmp2 = Join-Path ([System.IO.Path]::GetTempPath()) ("nrgweb-img-{0}" -f ([Guid]::NewGuid().ToString('N')))
         $null = New-Item -ItemType Directory -Path (Join-Path $script:Tmp2 'X-20261002-010000-report') -Force
         Set-Content -LiteralPath (Join-Path $script:Tmp2 'X-20261002-010000-results.json') -Value '{"Metadata":{"TenantDomain":"x.example","Brand":{"LogoUrl":"https://cdn.example/a/logo.png?v=2"}}}' -Encoding utf8

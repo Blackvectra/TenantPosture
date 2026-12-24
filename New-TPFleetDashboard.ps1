@@ -6,9 +6,9 @@
     nothing.
 
 .DESCRIPTION
-    Reads the saved results files under the output folder (both layouts:
-    output\<tenant>\ from the GUI and the batch runner, and the flat output\
-    of a command-line run; incident-response outputs are never read), groups
+    Reads the saved results files under the output folder (one
+    folder per run, and the older flat files; incident-response outputs are
+    never read), groups
     them by tenant, and writes an HTML dashboard, a Markdown summary and a CSV
     with one row per client.
 

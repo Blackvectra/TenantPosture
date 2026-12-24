@@ -101,7 +101,8 @@ function Get-TPDriftSkipSet {
 
 # The runs of one tenant in an output folder, newest first, by the name an
 # assessment writes: <tenant>-<yyyyMMdd-HHmmss>-results.json (flat output\, or
-# a batch client's output\<domain>\). Not recursive. Incident-response outputs
+# a client's output\<domain>\), or in run folders below -Path or below one of
+# its client folders (Resolve-TPRunFolder.ps1). Incident-response outputs
 # are excluded by name (Test-TPWebRunResultName). Status: Ok (two or more
 # runs), FewerThanTwo, SeveralTenants (the folder holds more than one tenant
 # label and -Tenant was not given). The order is the name's time stamp; the
@@ -115,11 +116,20 @@ function Get-TPDriftRunCandidates {
     )
     $out = [ordered]@{ Status = 'FewerThanTwo'; Message = ''; Tenant = ''; Files = @() }
     $pattern = '\A(?<tag>[A-Za-z0-9-]+?)-(?<stamp>\d{8}-\d{6})-results\.json\z'
-    $runs = @(foreach ($f in @(Get-ChildItem -LiteralPath $Path -File -Filter '*-results.json' -ErrorAction Stop)) {
+    # An unreadable folder throws here, as before; the finder below only skips.
+    $sub = @(Get-ChildItem -LiteralPath $Path -Directory -ErrorAction Stop)
+    $files = @(
+        Get-TPRunResultsFile -Folder $Path
+        foreach ($d in $sub) {
+            # Files directly in a client folder are read only when -Path names it.
+            Get-TPRunResultsFile -Folder $d.FullName | Where-Object { $_.DirectoryName -ne $d.FullName }
+        }
+    )
+    $runs = @(foreach ($f in $files) {
         if (-not (Test-TPWebRunResultName -Name $f.Name)) { continue }
         $m = [regex]::Match($f.Name, $pattern)
         if (-not $m.Success) { continue }
-        [pscustomobject]@{ Tag = $m.Groups['tag'].Value.ToLowerInvariant(); Stamp = $m.Groups['stamp'].Value; File = $f.FullName }
+        [pscustomobject]@{ Tag = $m.Groups['tag'].Value.ToLowerInvariant(); Stamp = $m.Groups['stamp'].Value; File = $f.FullName; Client = $(if ($f.Directory.Name -eq 'internal') { $f.Directory.Parent.Parent.FullName } else { '' }) }
     })
     if ($Tenant) {
         $runs = @($runs | Where-Object { $_.Tag -eq $Tenant.ToLowerInvariant() })
@@ -132,6 +142,14 @@ function Get-TPDriftRunCandidates {
             return $out
         }
         if ($tags.Count -eq 1) { $out.Tenant = $tags[0] }
+    }
+    # contoso.com and contoso.net share the name 'contoso': two client folders
+    # are two tenants, whatever the file names say.
+    $folders = @($runs | ForEach-Object { $_.Client } | Where-Object { $_ } | Sort-Object -Unique)
+    if ($folders.Count -gt 1) {
+        $out.Status = 'SeveralTenants'
+        $out.Message = "Runs of '$($out.Tenant)' are in $($folders.Count) client folders ($(@($folders | Split-Path -Leaf) -join ', ')); name one of those folders with -Path."
+        return $out
     }
     $out.Files = [string[]]@($runs | Sort-Object Stamp -Descending | ForEach-Object { $_.File })
     if ($out.Files.Count -lt 2) {

@@ -209,7 +209,8 @@ Assert-TPApplyHelper -Path $bgHelperPath
 # Get-TPNestedProperty (Lib/Add-TPFinding.ps1, function definitions only) and
 # the Apply-owned CA policy name helpers (Lib/Get-TPApplyPolicyName.ps1) are
 # called by the AAD Apply functions; without them every AAD apply fails.
-foreach ($helper in @('Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1')) {
+# The run-folder layout finds the latest results file when -ResultsPath is not given.
+foreach ($helper in @('Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1', 'Resolve-TPRunFolder.ps1')) {
     $helperPath = Join-Path $scriptDir 'Lib' $helper
     Assert-TPApplyHelper -Path $helperPath
     . $helperPath
@@ -385,18 +386,21 @@ if ($PSCmdlet.ParameterSetName -eq 'FromFile') {
     # ── Auto-detect newest results JSON when -ResultsPath was not supplied ──
     # The mandatory-prompt UX in v4.6.1 had zero hint text and operators typed
     # plausible-looking nonsense ("Downloads") which crashed the script. Scan
-    # ./output/*-results.json (the same path Invoke-TPAssessment writes to)
+    # ./output (where Invoke-TPAssessment writes)
     # and pick the newest. If the folder is empty, fall through to the clearer
     # error message below.
     if ([string]::IsNullOrWhiteSpace($ResultsPath)) {
         $defaultOutput = Join-Path $scriptDir 'output'
-        $candidate = Get-ChildItem -Path $defaultOutput -Filter '*-results.json' -File -ErrorAction SilentlyContinue |
+        # Both layouts, the output folder and its client folders: looking only at the
+        # folder's own files would offer an old run as the latest one.
+        $folders = @($defaultOutput) + @(Get-ChildItem -LiteralPath $defaultOutput -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        $candidate = $folders | ForEach-Object { Get-TPRunResultsFile -Folder $_ } | Where-Object { $_.Name -notmatch '-email-results\.json\z|-signin-triage' } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($candidate) {
             $ResultsPath = $candidate.FullName
             Write-Host "[-] Using latest results: $ResultsPath  (override with -ResultsPath)" -ForegroundColor Cyan
         } else {
-            throw "No -ResultsPath supplied and no ./output/*-results.json found. Run Invoke-TPAssessment first or pass -ResultsPath explicitly."
+            throw "No -ResultsPath supplied and no results file (*-results.json) found under ./output. Run Invoke-TPAssessment first or pass -ResultsPath explicitly."
         }
     }
     if (-not (Test-Path -LiteralPath $ResultsPath)) {

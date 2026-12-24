@@ -32,13 +32,14 @@
 .PARAMETER ControlId
     Optional wildcard patterns (the -ControlId rule) narrowing the controls.
 .PARAMETER OutputPath
-    Folder for the two files. Default: the folder of -AfterResults.
+    Folder for the two files. Default: the later run's client
+    folder, or the folder of -AfterResults for an older run.
 .PARAMETER PassThru
     Return the model and the file paths.
 
 .EXAMPLE
-    .\New-TPRemediationProof.ps1 -BeforeResults .\output\contoso-20261001-090000-results.json `
-        -AfterResults .\output\contoso-20261020-101500-results.json -ControlId EXO-1.6
+    .\New-TPRemediationProof.ps1 -BeforeResults .\output\contoso.com\20261001-090000\internal\contoso-20261001-090000-results.json `
+        -AfterResults .\output\contoso.com\20261020-101500\internal\contoso-20261020-101500-results.json -ControlId EXO-1.6
 
 .NOTES
     Data consumed: two -results.json files. Graph scopes / cmdlets used: none.
@@ -89,7 +90,7 @@ try {
 
     $beforePath = (Resolve-Path -LiteralPath $BeforeResults).Path
     $afterPath = (Resolve-Path -LiteralPath $AfterResults).Path
-    if (-not $OutputPath) { $OutputPath = Split-Path -Parent $afterPath }
+    if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $afterPath }
 
     # Errors name the parameter, never the path.
     $read = {

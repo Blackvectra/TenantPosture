@@ -344,9 +344,9 @@ Describe 'CISA BOD 25-01 required-configurations view' {
                 $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
             } finally { $env:PSModulePath = $old }
             $text | Should -Not -Match 'BOD 25-01 view publish failed' -Because $text
-            $md = @(Get-ChildItem -LiteralPath $out -Filter '*-bod-25-01.md' -ErrorAction SilentlyContinue)
+            $md = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-bod-25-01.md' -ErrorAction SilentlyContinue)
             $md.Count | Should -Be 1 -Because $text
-            @(Get-ChildItem -LiteralPath $out -Filter '*-bod-25-01.html' -ErrorAction SilentlyContinue).Count | Should -Be 1
+            @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-bod-25-01.html' -ErrorAction SilentlyContinue).Count | Should -Be 1
             $body = Get-Content -LiteralPath $md[0].FullName -Raw
             $body | Should -Match 'MS\.AAD\.1\.1v1'
             $body | Should -Match ([regex]::Escape("1 $($script:St.Met)"))

@@ -129,6 +129,7 @@ Describe 'AI readiness run: where runs are listed' {
     }
     It 'the viewer''s metadata reader passes the purpose on, and nothing for another run' {
         . (Join-Path $script:RepoRoot 'Lib' 'Test-TPDomainName.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Resolve-TPRunFolder.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Resolve-TPWebRunPath.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPWebRunIndex.ps1')
         (Read-TPWebRunMetadata -Path $script:AirPath).Purpose | Should -BeExactly 'AiReadiness'

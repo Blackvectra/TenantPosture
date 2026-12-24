@@ -114,6 +114,24 @@ Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -TrustRepository
 Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository        # tests only
 ```
 
+### The `tp` command
+
+```powershell
+# Once, in the TenantPosture folder
+.\tp.ps1 setup      # install the PowerShell modules the assessments need
+.\tp.ps1 install    # make tp available in every terminal (on Windows, also in the Start menu)
+
+# From then on, from any folder
+tp                         # a menu: assess, open a report, compare, investigate a user
+tp assess contoso          # a client in Config/clients.json, by name or domain
+tp assess admin@client.com # sign in to a tenant that is not listed
+tp report contoso          # open the client's latest report in the browser
+tp compare contoso         # what got worse since the previous run
+tp help                    # every command
+```
+
+`tp` starts the same scripts described below, each in its own process, and passes extra switches on (`tp assess admin@client.com -Quick`). A listed client runs through the batch runner, so its Skip flags, tenant ID check and declared products apply. Nothing `tp` offers changes a tenant: `Apply-TPBaseline.ps1` and `Register-TPTenant.ps1` are run by name. `tp install` writes one launcher for the signed-in user, needs no administrator rights and changes no PATH, profile or execution policy; `tp uninstall` removes it. The launcher points at this folder, so run `install` again after moving it. If your execution policy blocks local scripts, `tp` is blocked too.
+
 ### Single Tenant Run
 
 ```powershell
@@ -124,9 +142,10 @@ cd TenantPosture
 # Run assessment
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
 
-# Output lands in .\output\ as <tenant>-<yyyyMMdd-HHmmss>-assessment.html and
-# <tenant>-<yyyyMMdd-HHmmss>-results.json (<tenant> = first label of the tenant domain)
-# plus run-<yyyyMMdd-HHmmss>-<id>.jsonl, the run log: how the run went, no tenant data (DEPLOYMENT.md)
+# Each run gets its own folder, .\output\<client>\<yyyyMMdd-HHmmss>\ (DEPLOYMENT.md):
+#   client\    the report and other documents written for the client
+#   internal\  the results JSON, the run log and working files; keep these to yourself
+# Names are not redacted in either folder: read a file before you send it.
 ```
 
 ### Quick Triage, Delta, and CI Exit Codes
@@ -146,7 +165,7 @@ For automation pipelines and fast triage:
 # (score delta, finding regressions, and drift in Conditional Access policies,
 # active and eligible role assignments, tenant-wide consent grants and DMARC)
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com `
-    -BaselineResults .\output\client\20260415-results.json
+    -BaselineResults .\output\client.com\20260415-090000\internal\client-20260415-090000-results.json
 
 # CI / Task Scheduler thresholds — non-zero exit when posture drifts
 # Exit 10 = critical threshold, 11 = high threshold, 12 = score threshold
@@ -367,10 +386,10 @@ names runs from the same `Config/clients.json`:
   directory it was started from (it used to read the current directory's `output`
   and listed nothing when started from anywhere else). With
   `Start-TPViewer.ps1 -OutputPath D:\reports` it shows `D:\reports`.
-- **Recent runs lists both layouts.** The batch runner (and a scan an earlier
-  version started from the GUI) writes `output\<domain>\`; a command-line run writes flat files into
-  `output\`. Both are listed once each, newest first, and a command-line run is
-  marked "command line". A flat run is named the way its client is named in
+- **Recent runs lists new and old layouts.** A run writes
+  `output\<client>\<time>\client\` and `internal\`; runs from before that layout are files
+  directly in `output\<domain>\` or in `output\`. All are listed once each, newest first, and
+  a file directly in `output\` is marked "command line". A flat run is named the way its client is named in
   `Config/clients.json` (found by tenant id, then by routing domain), because a
   results file records the tenant's initial `.onmicrosoft.com` domain while the
   GUI files the same client under its own domain; with no match it is the domain
@@ -460,6 +479,7 @@ configuration, the limits of the redaction and the prompt-injection caution.
 ## Architecture
 
 ```
+tp.ps1                           ← The tp command: menu and command line over the scripts below (Cli/)
 Invoke-TPAssessment.ps1          ← Entry point (validated params, try/finally)
 Invoke-TPBatchAssessment.ps1     ← GDAP batch runner (one auth, all tenants)
 Invoke-TPAiReadinessAssessment.ps1 ← AI readiness run: only the review's controls, then the review (no Exchange Online)
@@ -481,7 +501,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (600 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (604 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -527,6 +547,8 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
   Test-TPControlDevice.ps1          DEV-* endpoint findings (not catalog controls)
   Test-TPDistributionLists.ps1      DL-* recommendations for the distribution-list scan (not catalog controls)
 
+Cli/     (3 files)                The tp command: what each command runs, the menu, the launcher; NOT loaded by the module
+
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
@@ -555,7 +577,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          210 Pester suites — the FULL suite gates every PR
+Testing/                          212 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -668,16 +690,16 @@ These deliverables and the prospect snapshot share one modern, self-contained lo
 
 **Fleet dashboard (internal).** `.\New-TPFleetDashboard.ps1 [-OutputRoot .\output] [-ClientsFile Config\clients.json] [-OutPath folder] [-Anonymize]` reads every saved results file (both output layouts; incident-response outputs are never read), groups them by tenant, and writes `fleet-dashboard-<time>.html`, `.md` and `.csv`. `Invoke-TPBatchAssessment.ps1 -FleetDashboard` runs it after the last client (even when a client failed) and names the outcome in the batch summary. Per client: the latest FULL run's recorded score and maturity label (a `-ControlId` re-check or `-Quick` scan is shown beside it and never replaces it), a sparkline over full runs, open Critical and High, baseline tier and evidence coverage, the collections the latest full run skipped (a `-Skip*` flag named apart from a service the tenant's Microsoft cloud does not offer; a results file with no Coverage block is noted as not recording them), regressed and resolved controls since the previous full run (from `Get-TPBaselineRegressions`, with a note when the tool version or the control catalog changed), and the age judged by the baseline's own freshness classes: Current within the Weekly window (8 days), Aging within the Monthly window (35 days), Overdue beyond it. Active clients with no run are listed as never assessed. Fleet KPIs and the ten most common open gaps sit on top. Exit 0, 2 when no run exists, 4 on error.
 
-**Proof of fix (client-facing).** After fixing, re-check with `-ControlId` and pass the earlier run: `.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\contoso-<time>-results.json`, or from two saved files, `.\New-TPRemediationProof.ps1 -BeforeResults before.json -AfterResults after.json [-ControlId patterns]`. The certificate (`<tenant>-proof-<time>.html` / `.md`, printable to PDF) lists each control's state and current value before and after with a verdict; a control the after run could not judge is Not verifiable, never resolved. Evidence: both run times (UTC), tool versions, the SHA-256 of both files and the selection patterns; never the operator or the tenant ID. Different tenants or an "after" run that is not newer are refused.
+**Proof of fix (client-facing).** After fixing, re-check with `-ControlId` and pass the earlier run: `.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\contoso.com\<time>\internal\contoso-<time>-results.json`, or from two saved files, `.\New-TPRemediationProof.ps1 -BeforeResults before.json -AfterResults after.json [-ControlId patterns]`. The certificate (`<tenant>-proof-<time>.html` / `.md`, printable to PDF) lists each control's state and current value before and after with a verdict; a control the after run could not judge is Not verifiable, never resolved. Evidence: both run times (UTC), tool versions, the SHA-256 of both files and the selection patterns; never the operator or the tenant ID. Different tenants or an "after" run that is not newer are refused.
 
 **Onboarding report (client-facing).** `-OnboardingReport` (implied by `-AllFiles`, works with `-FromResults`) writes "Where you stand": the recorded score and maturity, top risks in plain language from each control's business risk, what is working, what needs attention, and a 30/60/90-day plan. Days 1-30 holds Critical and High items on the improvement plan's own "Do now" track (a documented low-friction archetype); Days 31-60 the remaining Critical and High items and policy changes or staged rollouts; Days 61-90 the rest. Items with no documented operational impact are "Plan after review", never Days 1-30, and items the tenant is not licensed for go to "Needs a license decision" with the license that unlocks them. A window says when work starts; effort is a class, never a time estimate, and the report quotes no price. When `Config/microsoft-changes.json` exists, a "Coming Microsoft changes" section lists the entries dated today or later with the related controls' state.
 
-**Prospect snapshot (client-facing).** `-ProspectSnapshot` (implied by `-AllFiles`, works with `-FromResults`), or `.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-<time>-results.json [-OutputPath folder]` from a saved full run, writes one printable page to hand a prospective client after a first run: the tenant and run date, how many controls were scored and how many were not assessed and why (the Assessment Scope buckets), the maturity label (provisional when the evidence is incomplete), the top five open findings with one business-risk line each, one line per kind of control the run did not assess, and the contact and offer text from the profile (`Email`, `Phone`, `Website`, `ProspectOffer`; "Contact details are not configured" when none is set). A second printed page traces the first of those findings, never a chosen one, in five steps: its business risk and MITRE ATT&CK techniques; what the review read (each collection the control depends on and whether it was read whole, in part, skipped or not at all, and the expected value; what was found stays in the full report, because it can name policies and groups); why it is open, said from its state (the finding's detail stays in the full report for the same reason); who a fix affects, from the run's change-impact view (its tier and, for a change that can lock accounts out, counts with their completeness: "at least" when a list is not complete, with the reason; "not established" when an incomplete list holds none; "not determined" when the run has no change-impact view, as in an older results file; and whether an emergency-access account is on record to exclude); and the fix, the license it needs, whether the run found the tenant licensed for it, and its place in the improvement plan. It names no account, policy or group: counts only, and a finding's current value is shown only when it holds no address, none of the account names and none of the policy, group or other object names in the run's raw data (when the account names were not read, the value is not shown). It never says compliant, secure, safe or "no issues found". A view: no finding, no score. A partial or quick run and an incident-response file are refused.
+**Prospect snapshot (client-facing).** `-ProspectSnapshot` (implied by `-AllFiles`, works with `-FromResults`), or `.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso.com\<time>\internal\contoso-<time>-results.json [-OutputPath folder]` from a saved full run, writes one printable page to hand a prospective client after a first run: the tenant and run date, how many controls were scored and how many were not assessed and why (the Assessment Scope buckets), the maturity label (provisional when the evidence is incomplete), the top five open findings with one business-risk line each, one line per kind of control the run did not assess, and the contact and offer text from the profile (`Email`, `Phone`, `Website`, `ProspectOffer`; "Contact details are not configured" when none is set). A second printed page traces the first of those findings, never a chosen one, in five steps: its business risk and MITRE ATT&CK techniques; what the review read (each collection the control depends on and whether it was read whole, in part, skipped or not at all, and the expected value; what was found stays in the full report, because it can name policies and groups); why it is open, said from its state (the finding's detail stays in the full report for the same reason); who a fix affects, from the run's change-impact view (its tier and, for a change that can lock accounts out, counts with their completeness: "at least" when a list is not complete, with the reason; "not established" when an incomplete list holds none; "not determined" when the run has no change-impact view, as in an older results file; and whether an emergency-access account is on record to exclude); and the fix, the license it needs, whether the run found the tenant licensed for it, and its place in the improvement plan. It names no account, policy or group: counts only, and a finding's current value is shown only when it holds no address, none of the account names and none of the policy, group or other object names in the run's raw data (when the account names were not read, the value is not shown). It never says compliant, secure, safe or "no issues found". A view: no finding, no score. A partial or quick run and an incident-response file are refused.
 **Drift report (internal).** `.\New-TPDriftReport.ps1 [-Path .\output] [-Tenant <label>]` or `-BeforeResults earlier.json -AfterResults later.json` compares two runs of one tenant and writes `<tenant>-drift-<time>.html` / `.md` (same theme) beside the later run. See [Scheduled drift monitoring](#scheduled-drift-monitoring).
 
 ### Change timeline (internal)
 
-`.\New-TPChangeTimeline.ps1 -Results .\output\contoso-<time>-results.json [-Since 2025-11-01] [-OutputPath folder]` lists the configuration objects a saved run holds a created or last-modified date for, newest first, and writes `<tenant>-changes-<time>.html`, `.md` and `.csv`. With `-Since`, each object is flagged Created since, Changed since, Before or No date recorded: use it to show what was built or changed since an engagement began or since the last review. Dates live on the objects, so the timeline reaches further back than the audit log's retention.
+`.\New-TPChangeTimeline.ps1 -Results .\output\contoso.com\<time>\internal\contoso-<time>-results.json [-Since 2025-11-01] [-OutputPath folder]` lists the configuration objects a saved run holds a created or last-modified date for, newest first, and writes `<tenant>-changes-<time>.html`, `.md` and `.csv`. With `-Since`, each object is flagged Created since, Changed since, Before or No date recorded: use it to show what was built or changed since an engagement began or since the last review. Dates live on the objects, so the timeline reaches further back than the audit log's retention.
 
 What it reads: Conditional Access policies (`AAD-CAPolicies`), Intune endpoint security policies from the settings catalog (`Intune-EndpointSecurity`; policies from the older templates are listed without a date), Exchange Online inbound and outbound connectors (created) and transport rules (last changed) (`EXO-Inventory`), application permission grants (`AAD-AppPermissions`) and groups (`AAD-Groups`). Of each object it keeps only the name, the dates and one descriptive field; it never reads user accounts. A source whose collection failed, or whose section did not complete, is listed as not read and contributes no row: it is not "no changes". Application permission grants are read per resource: a grant is listed only when its resource (Microsoft Graph, Exchange Online, ...) was read in full, and when one was not, the source reads `Read in part` and the page names it.
 
@@ -687,7 +709,7 @@ What it cannot show, stated on the page: who made a change (only the unified aud
 
 Run the assessment on a schedule and compare each run with the one before it. The comparison reports **drift**: controls that got worse since the last run of the same tenant. TenantPosture stays read-only and never creates a scheduled task; you create it in your scheduler.
 
-**What the drift report says.** `New-TPDriftReport.ps1` is offline: it reads two results files and connects to nothing. With `-Path` (a folder; default `.\output`) it compares the newest run with the newest earlier run made with the same control selection and the same skipped collections, by the file names an assessment writes (`<tenant>-<yyyyMMdd-HHmmss>-results.json`). An earlier `-ControlId` re-check or `-Quick` scan in between is skipped, and so is an earlier run made with other `-Skip*` flags; the report names each. When the folder holds several tenants, name one with `-Tenant` (the first label of its domain, as in the file name). For a batch client, pass its `output\<tenantdomain>` folder. Each control is judged at its worst finding in each run, with the proof of fix's verdict rule. The report lists, in this order:
+**What the drift report says.** `New-TPDriftReport.ps1` is offline: it reads two results files and connects to nothing. With `-Path` (a folder; default `.\output`) it compares the newest run with the newest earlier run made with the same control selection and the same skipped collections, by the file names an assessment writes (`<tenant>-<yyyyMMdd-HHmmss>-results.json`). An earlier `-ControlId` re-check or `-Quick` scan in between is skipped, and so is an earlier run made with other `-Skip*` flags; the report names each. When the folder holds several tenants, name one with `-Tenant` (the first label of its domain, as in the file name). Client folders below the given folder are read too; when two clients share a first label (contoso.com and contoso.net), pass one client's folder, `output\<client>`. Each control is judged at its worst finding in each run, with the proof of fix's verdict rule. The report lists, in this order:
 
 1. **Regressions**: Satisfied to Partial or Gap, or Partial to Gap.
 2. **Newly not assessed**: a verdict in the earlier run and none in the later one (not applicable, an error, or no finding). These are kept apart from regressions: the tool could not read the control, which says nothing about whether the setting changed.
@@ -776,7 +798,7 @@ A report a healthcare client can keep and forward: how their Microsoft 365 envir
 
 ```powershell
 # From a saved full run (no sign-in, nothing connected):
-.\New-TPHipaaReport.ps1 -ResultsPath .\output\clinic-20261028-090000-results.json -ClientName 'Contoso Family Health' -Profile example
+.\New-TPHipaaReport.ps1 -ResultsPath .\output\clinic.com\20261028-090000\internal\clinic-20261028-090000-results.json -ClientName 'Contoso Family Health' -Profile example
 # Or during a run:
 .\Invoke-TPAssessment.ps1 -TenantDomain clinic.com -HIPAA -Pdf -ClientName 'Contoso Family Health'
 ```
@@ -790,10 +812,10 @@ The PDF is printed by the Edge or Chrome already on the workstation, headless, w
 A review a client can keep: how its Microsoft 365 configuration stood in relation to Microsoft Copilot and other AI use of its data on the assessment date. Written from a saved results file; connects to nothing and re-evaluates nothing.
 
 ```powershell
-.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso.com\20261110-090000\internal\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd' -Pdf
 # Healthcare client: the sensitive-information review area uses ePHI wording (wording only; HIPAA is not assessed)
-.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA
-.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso' -AiReadinessRules .\Config\ai-readiness\example.psd1 -ValidateOnly
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\clinic.com\20261110-090000\internal\clinic-20261110-090000-results.json -ClientName 'Contoso Family Health' -HIPAA
+.\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso.com\20261110-090000\internal\contoso-20261110-090000-results.json -ClientName 'Contoso' -AiReadinessRules .\Config\ai-readiness\example.psd1 -ValidateOnly
 ```
 
 Thirteen sections, always in this order: **1. Summary** (what the review is and is not, its scope and its dates); **2. Fix before any rollout**; **3. Who meets the client's conditions**; **4. Copilot licensing** (Copilot and Copilot Studio entitlement from the recorded SKUs, the seat state and every count the collector recorded, each shown as a complete count, a lower bound ("at least N", from a read that did not finish), not established (a partial read that found none, which is not zero) or not read, and PPL-3.3's seat share as an observation, never a safeguard); **5. Data exposure**; **6. Third-party AI apps**; **7. Agents built in the tenant** (the Copilot Studio inventory with how many environments were read in full, in part or not at all); **8. Adoption**; **9. Tenant controls that bear on AI**; **10. Organizational decisions** (five areas only the organization can decide and record: approved tools, sensitive information, human review, guidance and accountability, vendor terms, each "Not recorded" with suggested roles); **11. Next steps** (section 2 first, then by what each step needs: current capabilities, client decisions, additional collection, licensing or a separate project); **Appendix A: users by status**; and **Appendix B: what this review did not read**. A section the review cannot fill says so in one of three phrases, each with what would fill it: "Not licensed" (only when licensing was read), "Not read in this run" (with the `-Skip` flag, or what stopped that control's read: a permission, a role or `-IncludeSharePointShell`; when the results file does not say, it points to the assessment report) or "Not checked by this tool" (with what you can do instead). Every section ends with one evidence line (based on, complete, not read, declared), and Appendix B is generated from those lines. In this version sections 5, 6 and 8 are not checked by this tool. Section 3 and Appendix A judge each enabled member account against the conditions in force and give it one status: Has Copilot, Meets, Does not meet or Not assessed (`Get-TPAiReadinessUserStatus`). An eligible license is read from `Config/copilot-eligible-licenses.json` (validated by `Config/schema/copilot-eligible-licenses.schema.json`), Microsoft's list of the licenses that qualify for Microsoft 365 Copilot, matched by SKU id; a license on neither of its lists makes the account Not assessed, never Does not meet. MFA enforced is judged from the per-account MFA coverage read (`AAD-MfaCoverage`, view-only: Conditional Access, then Security Defaults, then per-user MFA); an account that read did not reach, or a results file without it, is Not assessed, never Meets. A compliant device and app activity are not judged in this version, so an account they apply to is Not assessed with the reason `NotJudgedInThisVersion`, never Meets. Declared exclusions and disabled accounts leave the count and are listed apart, guests are counted and not judged, and rollout groups declared by department are matched on each account's `department`.
@@ -828,7 +850,7 @@ Each risky change names the accounts the run's own data shows would be affected:
 
 ```powershell
 .\Invoke-TPAssessment.ps1 -TenantDomain client.com -ChangeImpact
-.\Invoke-TPAssessment.ps1 -FromResults .\output\client-20261028-090000-results.json -ChangeImpact
+.\Invoke-TPAssessment.ps1 -FromResults .\output\client.com\20261028-090000\internal\client-20261028-090000-results.json -ChangeImpact
 ```
 
 ### Distribution-list scan — `Invoke-TPDistributionListAssessment.ps1`
@@ -993,7 +1015,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **210 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **212 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1056,7 +1078,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (210 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (212 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1092,4 +1114,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 600 exported functions · full Pester suite (210 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 604 exported functions · full Pester suite (212 suites) gating CI*

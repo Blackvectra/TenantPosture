@@ -30,12 +30,13 @@
 .PARAMETER Profile
     A practice profile (Config/profiles/<name>.psd1) for branding.
 .PARAMETER OutputPath
-    Folder for the files. Default: the folder of -ResultsPath.
+    Folder for the files. Default: the run's client folder,
+    or the folder of -ResultsPath for an older run.
 .PARAMETER NoPdf
     Write the HTML only.
 
 .EXAMPLE
-    .\New-TPSecurityReview.ps1 -ResultsPath .\output\contoso-20261028-090000-results.json -ClientName 'Contoso Ltd' -Profile example
+    .\New-TPSecurityReview.ps1 -ResultsPath .\output\contoso.com\20261028-090000\internal\contoso-20261028-090000-results.json -ClientName 'Contoso Ltd' -Profile example
 
 .NOTES
     Data consumed: one -results.json. Graph scopes / cmdlets used: none.
@@ -85,7 +86,7 @@ try {
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
     $resultsFull = (Resolve-Path -LiteralPath $ResultsPath).Path
-    if (-not $OutputPath) { $OutputPath = Split-Path -Parent $resultsFull }
+    if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $resultsFull }
     $null = [System.IO.Directory]::CreateDirectory($OutputPath)
     # The same proof every entry point makes before writing tenant data: the
     # folder can hold an owner-only file (an exFAT stick cannot).

@@ -54,8 +54,8 @@
     Return the comparison model and the file paths.
 
 .EXAMPLE
-    .\Compare-TPTenantBaseline.ps1 -ResultsA .\output\prospect-20260930-101500-results.json `
-        -ResultsB .\output\client-20260930-094500-results.json -OutputPath .\output\comparison
+    .\Compare-TPTenantBaseline.ps1 -ResultsA .\output\prospect.com\20260930-101500\internal\prospect-20260930-101500-results.json `
+        -ResultsB .\output\client.com\20260930-094500\internal\client-20260930-094500-results.json -OutputPath .\output\comparison
 
 .EXAMPLE
     .\Compare-TPTenantBaseline.ps1 -ResultsA .\a.json -ResultsB .\b.json -OutputPath .\out -Anonymize

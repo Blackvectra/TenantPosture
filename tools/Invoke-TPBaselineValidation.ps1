@@ -27,7 +27,7 @@
 #   v1.0 is locked.
 #
 # Usage:
-#   .\tools\Invoke-TPBaselineValidation.ps1 -ResultsPath .\output\<tenant>-<stamp>-results.json
+#   .\tools\Invoke-TPBaselineValidation.ps1 -ResultsPath .\output\<client>\<stamp>\internal\<tenant>-<stamp>-results.json
 #   .\tools\Invoke-TPBaselineValidation.ps1 -ResultsPath ... -TargetTier Standard -OutputPath .\output\baseline-validation.md
 #
 # Data consumed: results JSON (Metadata, Findings, RawData, Coverage,

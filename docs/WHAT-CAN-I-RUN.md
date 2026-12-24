@@ -11,6 +11,7 @@ coming back to this after six months, start here.
 
 | I want to… | Run this |
 |---|---|
+| Not remember any of this | `tp` (a menu; run `.\tp.ps1 install` once) |
 | Assess one client's tenant | `Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com` |
 | Assess every client | `Invoke-TPBatchAssessment.ps1` |
 | AI readiness review only (not a posture assessment) | `Invoke-TPAiReadinessAssessment.ps1 -UserPrincipalName admin@client.com` |
@@ -44,8 +45,9 @@ One tenant, 263 controls, client-ready report. Everything else orbits this.
 ```
 
 **Needs:** a browser sign-in (or app-only cert — see `-AppId`/`-CertificateThumbprint`).
-**Gives you:** two files in `output\<tenant>\` — the interactive report
-(`<timestamp>-assessment.html`) and the machine record (`<timestamp>-results.json`).
+**Gives you:** one folder per run, `output\<client>\<time>\`. `client\` holds the interactive report
+(`...-assessment.html`), the report as separate pages and the AI readiness review. `internal\` holds
+the machine record (`...-results.json`) and the run log. Names are not redacted in either.
 
 The report defaults to **NIST only** — that is deliberate and specific to NRG.
 Pass `-Framework All` for the four-framework view. It narrows the *report*, never
@@ -124,7 +126,7 @@ no active relationship. It needs `DelegatedAdminRelationship.Read.All`, consente
 `-WhatIf` lists each client with the `Profile`, `ThirdPartyEDR` and `ThirdPartyAwareness` its record sets (`-` means the
 record sets nothing; a profile's own declaration still applies). Each assessment reads the same file the batch was given.
 
-Per-client reports plus `output\batch-summary-<timestamp>.md`.
+Per-client run folders (`output\<domain>\<time>\`) plus `output\batch-summary-<timestamp>.md`.
 
 **Always `-WhatIf` first after editing clients.json.**
 
@@ -306,8 +308,8 @@ Two tenants against the NRG Security Baseline, side by side, from two
 tenants. See [`TP-TENANT-COMPARISON.md`](TP-TENANT-COMPARISON.md).
 
 ```powershell
-.\Compare-TPTenantBaseline.ps1 -ResultsA .\output\prospect-20260930-101500-results.json `
-    -ResultsB .\output\client-20260930-094500-results.json -OutputPath .\output\comparison
+.\Compare-TPTenantBaseline.ps1 -ResultsA .\output\prospect.com\20260930-101500\internal\prospect-20260930-101500-results.json `
+    -ResultsB .\output\client.com\20260930-094500\internal\client-20260930-094500-results.json -OutputPath .\output\comparison
 ```
 
 **Needs:** two results files that carry a `BaselineCompliance` block. No sign-in.
@@ -343,7 +345,7 @@ A proof-of-fix certificate for the client, from two runs of the same tenant.
 The usual way is right after a re-check:
 
 ```powershell
-.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6,'AAD-1.*' -ProofAgainst .\output\contoso-20261001-090000-results.json
+.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6,'AAD-1.*' -ProofAgainst .\output\contoso.com\20261001-090000\internal\contoso-20261001-090000-results.json
 .\New-TPRemediationProof.ps1 -BeforeResults before-results.json -AfterResults after-results.json
 ```
 
@@ -358,7 +360,7 @@ The prospect snapshot from a saved full run (the same two pages as
 `-ProspectSnapshot`):
 
 ```powershell
-.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-20261001-090000-results.json
+.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso.com\20261001-090000\internal\contoso-20261001-090000-results.json
 ```
 
 **Gives you:** `<results base>-prospect-snapshot.html` (print it to PDF) and `.md`:

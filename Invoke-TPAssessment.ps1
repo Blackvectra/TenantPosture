@@ -230,11 +230,11 @@ param(
     [switch] $JsonOnly,
 
     # ── Output profile ───────────────────────────────────────────────────────
-    # Default (neither switch): the CONSOLIDATED profile — just two files, the
-    # self-contained interactive report (<name>-assessment.html, which embeds
-    # the remediation script + findings CSV as in-report downloads) and the
-    # machine/evidence record (<name>-results.json). This ends the old ~9-file
-    # sprawl per run.
+    # Default (neither switch): the CONSOLIDATED profile. In the run's client folder,
+    # the self-contained interactive report (<name>-assessment.html, which embeds
+    # the remediation script + findings CSV as in-report downloads), the report site
+    # and the AI readiness review; in its internal folder, the machine/evidence
+    # record (<name>-results.json) and the run log.
     # -AllFiles restores every sidecar deliverable as its own file (Markdown
     # summary, engineer playbook + executive summary, playbook HTML, standalone
     # remediation .ps1, XLSX matrix, delta, NIST matrix, SSP, HIPAA readiness,
@@ -1708,6 +1708,10 @@ function Invoke-TPPublishPhase {
         [AllowNull()] $AiReadinessRules,
         [AllowNull()] [System.Collections.IDictionary] $AiReadinessOutcome,
         [string] $OutputPath,
+        # The run's own folders (New-TPRunFolder): documents written for the client,
+        # and everything else. -OutputPath itself holds only what spans runs (monthly\).
+        [string] $ClientPath,
+        [string] $InternalPath,
         [string] $TenantDomain,
         [string] $ClientName,
         [string] $Framework,
@@ -1743,19 +1747,14 @@ function Invoke-TPPublishPhase {
     $conn = $Connection
     Write-Host ""
     Write-Host "[-] Generating reports..." -ForegroundColor Cyan
-    # One aligned line per file, named by its leaf; the folder is printed once.
-    # A table, so the nested function below updates this phase's copy.
-    $reportFolder = @{ Shown = $false }
+    # One aligned line per file, named by its folder and leaf.
     function Write-TPReportFile {
         param([string] $Label, [string] $Path)
-        if (-not $reportFolder.Shown) {
-            Write-Host "  Folder: $(Split-Path -Path $Path -Parent)" -ForegroundColor DarkGray
-            $reportFolder.Shown = $true
-        }
-        Write-Host ('  [+] {0,-34} {1}' -f $Label, (Split-Path -Path $Path -Leaf)) -ForegroundColor Green
+        $where = Split-Path -Leaf (Split-Path -Parent $Path)
+        Write-Host ('  [+] {0,-34} {1}' -f $Label, (Join-Path $where (Split-Path -Leaf $Path))) -ForegroundColor Green
     }
 
-    $jsonPath = Join-Path $OutputPath "$baseName-results.json"
+    $jsonPath = Join-Path $InternalPath "$baseName-results.json"
     # Capture the raw-data snapshot for drift detection on the NEXT run. The
     # delta publisher compares this snapshot against a future run's snapshot to
     # surface raw configuration changes (new CA policies, new admin assignments,
@@ -1810,7 +1809,7 @@ function Invoke-TPPublishPhase {
             $proofAfter = Read-TPRunRecord -Path $jsonPath -Hash
             $proof = Get-TPRemediationProof -Before $proofBefore -After $proofAfter
             if ($proof.Available) {
-                $proofFiles = Publish-TPRemediationProof -Proof $proof -OutputPath $OutputPath
+                $proofFiles = Publish-TPRemediationProof -Proof $proof -OutputPath $ClientPath
                 Write-TPReportFile 'Proof of fix (html)' $proofFiles.Html
                 Write-TPReportFile 'Proof of fix (md)' $proofFiles.Markdown
                 Write-Host "      $($proof.Headline)." -ForegroundColor Cyan
@@ -1828,7 +1827,7 @@ function Invoke-TPPublishPhase {
         try {
             $aiModel = Get-TPAiReadinessReview -ResultsPath $jsonPath -ClientName $ClientName -Hipaa:$HIPAA -Rules $AiReadinessRules
             if ($aiModel.Available) {
-                $aiFiles = Publish-TPAiReadinessReview -Model $aiModel -OutputPath (Join-Path $OutputPath "$baseName-ai-readiness-review.html") -Pdf:$Pdf
+                $aiFiles = Publish-TPAiReadinessReview -Model $aiModel -OutputPath (Join-Path $ClientPath "$baseName-ai-readiness-review.html") -Pdf:$Pdf
                 Write-TPReportFile 'AI readiness review' $aiFiles.Html
                 if ($Pdf) {
                     if ($aiFiles.Pdf) { Write-TPReportFile 'AI readiness review (pdf)' $aiFiles.Pdf }
@@ -1877,7 +1876,7 @@ function Invoke-TPPublishPhase {
         # -AllFiles) also leave it as a standalone .ps1. In the default profile the
         # sidecar file is removed after its content is captured for embedding.
         if (Get-Command Publish-TPRemediationScript -ErrorAction SilentlyContinue) {
-            $rsPath = Join-Path $OutputPath "$baseName-remediation.ps1"
+            $rsPath = Join-Path $InternalPath "$baseName-remediation.ps1"
             try {
                 Publish-TPRemediationScript -Metadata $reportMetadata -Findings $findings -OutputPath $rsPath
                 $remContent = Get-Content -Raw -LiteralPath $rsPath -ErrorAction Stop
@@ -1898,7 +1897,7 @@ function Invoke-TPPublishPhase {
 
         # HTML report (always in a non-JsonOnly run) — carries the embedded downloads.
         if (Get-Command Publish-TPAssessmentHTML -ErrorAction SilentlyContinue) {
-            $htmlPath = Join-Path $OutputPath "$baseName-assessment.html"
+            $htmlPath = Join-Path $ClientPath "$baseName-assessment.html"
             try {
                 $fwSelection = if ($Framework -eq 'All') { @('CIS','SCuBA','NIST','CMMC') } else { @($Framework) }
                 Publish-TPAssessmentHTML -Metadata $reportMetadata -Findings $findings -Connections $conn -OutputPath $htmlPath -Attachments $reportAttachments -Frameworks $fwSelection -BaselineRegressions $baselineRegressions -BaselinePlanComparison $baselinePlanComparison
@@ -1919,7 +1918,7 @@ function Invoke-TPPublishPhase {
         if ($AllFiles) {
             # Markdown summary
             if (Get-Command Publish-TPAssessmentSummary -ErrorAction SilentlyContinue) {
-                $mdPath = Join-Path $OutputPath "$baseName-assessment.md"
+                $mdPath = Join-Path $InternalPath "$baseName-assessment.md"
                 try {
                     Publish-TPAssessmentSummary -Metadata $reportMetadata -Findings $findings -Connections $conn -OutputPath $mdPath -BaselineRegressions $baselineRegressions -BaselinePlanComparison $baselinePlanComparison
                     Write-TPReportFile 'Markdown' $mdPath
@@ -1929,9 +1928,9 @@ function Invoke-TPPublishPhase {
 
             # Remediation playbook + executive summary
             if (Get-Command Publish-TPRemediationPlaybook -ErrorAction SilentlyContinue) {
-                $pbPath     = Join-Path $OutputPath "$baseName-playbook.md"
-                $execPath   = Join-Path $OutputPath "$baseName-executive.md"
-                $pbHtmlPath = Join-Path $OutputPath "$baseName-playbook.html"
+                $pbPath     = Join-Path $InternalPath "$baseName-playbook.md"
+                $execPath   = Join-Path $ClientPath "$baseName-executive.md"
+                $pbHtmlPath = Join-Path $InternalPath "$baseName-playbook.html"
                 try {
                     Publish-TPRemediationPlaybook `
                         -Metadata $reportMetadata `
@@ -1951,7 +1950,7 @@ function Invoke-TPPublishPhase {
 
             # XLSX compliance matrix
             if (Get-Command Publish-TPComplianceMatrix -ErrorAction SilentlyContinue) {
-                $xlsxPath = Join-Path $OutputPath "$baseName-compliance-matrix.xlsx"
+                $xlsxPath = Join-Path $ClientPath "$baseName-compliance-matrix.xlsx"
                 try {
                     Publish-TPComplianceMatrix -Metadata $reportMetadata -Findings $findings -OutputPath $xlsxPath
                     Write-TPReportFile 'XLSX matrix' $xlsxPath
@@ -1964,7 +1963,7 @@ function Invoke-TPPublishPhase {
         # 800-53 client can be served without generating every other sidecar, and
         # implied by -AllFiles so the consolidated profile stays a superset.
         if (($NISTMatrix -or $AllFiles) -and (Get-Command Publish-TPNISTMatrix -ErrorAction SilentlyContinue)) {
-            $nistPath = Join-Path $OutputPath "$baseName-nist-800-53-matrix.md"
+            $nistPath = Join-Path $ClientPath "$baseName-nist-800-53-matrix.md"
             try {
                 Publish-TPNISTMatrix -Metadata $reportMetadata -Findings $findings -OutputPath $nistPath
                 Write-TPReportFile 'NIST matrix (md)' $nistPath
@@ -1985,7 +1984,7 @@ function Invoke-TPPublishPhase {
         # the NIST matrix above: its own switch so a defense-contractor client can
         # be served without every other sidecar, and implied by -AllFiles.
         if (($SSP -or $AllFiles) -and (Get-Command Publish-TPSSP -ErrorAction SilentlyContinue)) {
-            $sspPath = Join-Path $OutputPath "$baseName-ssp-800-171.md"
+            $sspPath = Join-Path $ClientPath "$baseName-ssp-800-171.md"
             try {
                 # Prefer the operator-supplied -TenantDomain when given. Under GDAP
                 # batch mode, $reportMetadata.TenantDomain is derived by
@@ -2032,7 +2031,7 @@ function Invoke-TPPublishPhase {
         # HIPAA Security Rule readiness view. A view over the findings like the SSP:
         # it creates no finding and moves no score.
         if (($HIPAA -or $AllFiles) -and (Get-Command Publish-TPHipaaReadiness -ErrorAction SilentlyContinue)) {
-            $hipaaPath = Join-Path $OutputPath "$baseName-hipaa-readiness.md"
+            $hipaaPath = Join-Path $InternalPath "$baseName-hipaa-readiness.md"
             try {
                 $hipaaPosture = Get-TPHipaaReadiness -Findings $findings
                 Publish-TPHipaaReadiness -Posture $hipaaPosture -Metadata $reportMetadata -OutputPath $hipaaPath
@@ -2058,7 +2057,7 @@ function Invoke-TPPublishPhase {
                                    else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
                     $hipaaModel = Get-TPHipaaClientReport -Findings $findings -Metadata $reportMetadata -ClientName $hipaaClient
                     if ($hipaaModel.Available) {
-                        $hipaaFiles = Publish-TPHipaaClientReport -Model $hipaaModel -OutputPath (Join-Path $OutputPath "$baseName-hipaa-report.html") -Pdf:$Pdf
+                        $hipaaFiles = Publish-TPHipaaClientReport -Model $hipaaModel -OutputPath (Join-Path $ClientPath "$baseName-hipaa-report.html") -Pdf:$Pdf
                         Write-TPReportFile 'HIPAA client report (html)' $hipaaFiles.Html
                         if ($hipaaFiles.Pdf) { Write-TPReportFile 'HIPAA client report (pdf)' $hipaaFiles.Pdf }
                         elseif ($hipaaFiles.PdfNote) { Write-Host "  [!] $($hipaaFiles.PdfNote)" -ForegroundColor Yellow }
@@ -2077,7 +2076,7 @@ function Invoke-TPPublishPhase {
                                 else { [string](Get-TPObjectField -Item (Get-TPObjectField -Item $clientLookup -Key 'Record' -Default $null) -Key 'ClientName' -Default '') }
                 $reviewModel = Get-TPSecurityReviewReport -CAChecklist $caChecklistView -IntuneChecklist $intuneChecklistView -AccountLifecycle $accountLifecycleView -Metadata $reportMetadata -ClientName $reviewClient
                 if ($reviewModel.Available) {
-                    $reviewFiles = Publish-TPSecurityReviewReport -Model $reviewModel -OutputPath (Join-Path $OutputPath "$baseName-security-review.html") -Pdf:$Pdf
+                    $reviewFiles = Publish-TPSecurityReviewReport -Model $reviewModel -OutputPath (Join-Path $ClientPath "$baseName-security-review.html") -Pdf:$Pdf
                     Write-TPReportFile 'Security review (html)' $reviewFiles.Html
                     if ($reviewFiles.Pdf) { Write-TPReportFile 'Security review (pdf)' $reviewFiles.Pdf }
                     elseif ($reviewFiles.PdfNote) { Write-Host "  [!] $($reviewFiles.PdfNote)" -ForegroundColor Yellow }
@@ -2094,7 +2093,7 @@ function Invoke-TPPublishPhase {
         # BOD 25-01 required-configurations view. A view over the findings like the
         # HIPAA view: it creates no finding and moves no score.
         if (($BOD2501 -or $AllFiles) -and (Get-Command Publish-TPBod2501View -ErrorAction SilentlyContinue)) {
-            $bodPath = Join-Path $OutputPath "$baseName-bod-25-01.md"
+            $bodPath = Join-Path $InternalPath "$baseName-bod-25-01.md"
             try {
                 $bodArgs = @{ Findings = $findings }
                 if ($ScubaResultsPath) { $bodArgs.ScubaResultsPath = $ScubaResultsPath }
@@ -2122,7 +2121,7 @@ function Invoke-TPPublishPhase {
         # implied by -AllFiles: unlike the SSP itself, this is a document meant to
         # leave the building, not a routine artifact to regenerate on every run.
         if ($SSPQuestionnaire -and (Get-Command Publish-TPSSPQuestionnaire -ErrorAction SilentlyContinue)) {
-            $sspqPath = Join-Path $OutputPath "$baseName-ssp-questionnaire.md"
+            $sspqPath = Join-Path $ClientPath "$baseName-ssp-questionnaire.md"
             try {
                 # Reuses the same posture/answers/client resolution as -SSP above
                 # when that switch was also passed this run; computed fresh
@@ -2153,7 +2152,7 @@ function Invoke-TPPublishPhase {
         # as NoProgrammaticCheck or CollectionIncomplete. Same opt-in shape, same
         # reason it is not implied by -AllFiles.
         if ($ManualReviewQuestionnaire -and (Get-Command Publish-TPManualReviewQuestionnaire -ErrorAction SilentlyContinue)) {
-            $mrqPath = Join-Path $OutputPath "$baseName-manual-review.md"
+            $mrqPath = Join-Path $ClientPath "$baseName-manual-review.md"
             try {
                 $mrqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
                 $mrqAnswerSet = Get-TPManualReviewAnswers -ClientName $mrqClient
@@ -2174,7 +2173,7 @@ function Invoke-TPPublishPhase {
 
         # Physical and off-tenant review questionnaire. Opt-in like the two above.
         if ($PhysicalReviewQuestionnaire -and (Get-Command Publish-TPPhysicalReviewQuestionnaire -ErrorAction SilentlyContinue)) {
-            $prqPath = Join-Path $OutputPath "$baseName-physical-review.md"
+            $prqPath = Join-Path $ClientPath "$baseName-physical-review.md"
             try {
                 $prqClient = if ($TenantDomain) { $TenantDomain } else { [string]$reportMetadata.TenantDomain }
                 $prqAnswers = Get-TPManualReviewAnswers -ClientName $prqClient -Folder 'physical-review'
@@ -2192,7 +2191,7 @@ function Invoke-TPPublishPhase {
         # NIST 800-53 improvement plan. Same shape as the two above: its own switch
         # so it can be produced without every other sidecar, implied by -AllFiles.
         if (($ImprovementPlan -or $AllFiles) -and (Get-Command Publish-TPImprovementPlan -ErrorAction SilentlyContinue)) {
-            $planPath = Join-Path $OutputPath "$baseName-nist-improvement-plan.md"
+            $planPath = Join-Path $ClientPath "$baseName-nist-improvement-plan.md"
             try {
                 # Resolved here rather than inside the plan so a tenant whose SKU
                 # query failed is treated as "no license data" — every gated
@@ -2228,7 +2227,7 @@ function Invoke-TPPublishPhase {
                 $obLicense = try { Get-TPTenantLicenseProfile } catch { $null }
                 $obModel = Get-TPOnboardingModel -Findings $findings -Metadata $reportMetadata -LicenseProfile $obLicense
                 if ($obModel.Available) {
-                    $obFiles = Publish-TPOnboardingReport -Model $obModel -OutputPath (Join-Path $OutputPath "$baseName-onboarding.html")
+                    $obFiles = Publish-TPOnboardingReport -Model $obModel -OutputPath (Join-Path $ClientPath "$baseName-onboarding.html")
                     Write-TPReportFile 'Onboarding report (html)' $obFiles.Html
                     Write-TPReportFile 'Onboarding report (md)' $obFiles.Markdown
                 } elseif ($OnboardingReport) {
@@ -2245,7 +2244,7 @@ function Invoke-TPPublishPhase {
         if (($ChangeImpact -or $AllFiles) -and $null -ne $changeImpactView -and (Get-Command Publish-TPChangeImpact -ErrorAction SilentlyContinue)) {
             try {
                 if ($changeImpactView.Available) {
-                    $ciFiles = Publish-TPChangeImpact -Model $changeImpactView -OutputPath (Join-Path $OutputPath "$baseName-change-impact.html")
+                    $ciFiles = Publish-TPChangeImpact -Model $changeImpactView -OutputPath (Join-Path $InternalPath "$baseName-change-impact.html")
                     Write-TPReportFile 'Change impact (html)' $ciFiles.Html
                     Write-TPReportFile 'Change impact (md)' $ciFiles.Markdown
                 } else {
@@ -2259,7 +2258,7 @@ function Invoke-TPPublishPhase {
         if (($CAChecklist -or $AllFiles) -and $null -ne $caChecklistView -and (Get-Command Publish-TPCAChecklist -ErrorAction SilentlyContinue)) {
             try {
                 if ($caChecklistView.Available) {
-                    $caFiles = Publish-TPCAChecklist -Model $caChecklistView -OutputPath (Join-Path $OutputPath "$baseName-ca-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    $caFiles = Publish-TPCAChecklist -Model $caChecklistView -OutputPath (Join-Path $InternalPath "$baseName-ca-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
                     Write-TPReportFile 'CA checklist (html)' $caFiles.Html
                     Write-TPReportFile 'CA checklist (md)' $caFiles.Markdown
                     if ($caFiles.PolicyFolder) { Write-TPReportFile "CA report-only policies ($(@($caFiles.PolicyFiles).Count - 1))" $caFiles.PolicyFolder }
@@ -2273,7 +2272,7 @@ function Invoke-TPPublishPhase {
         if (($IntuneChecklist -or $AllFiles) -and $null -ne $intuneChecklistView -and (Get-Command Publish-TPIntuneChecklist -ErrorAction SilentlyContinue)) {
             try {
                 if ($intuneChecklistView.Available) {
-                    $icFiles = Publish-TPIntuneChecklist -Model $intuneChecklistView -OutputPath (Join-Path $OutputPath "$baseName-intune-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    $icFiles = Publish-TPIntuneChecklist -Model $intuneChecklistView -OutputPath (Join-Path $InternalPath "$baseName-intune-checklist.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
                     Write-TPReportFile 'Intune checklist (html)' $icFiles.Html
                     Write-TPReportFile 'Intune checklist (md)' $icFiles.Markdown
                 } else {
@@ -2286,7 +2285,7 @@ function Invoke-TPPublishPhase {
         if (($AccountLifecycle -or $AllFiles) -and $null -ne $accountLifecycleView -and (Get-Command Publish-TPAccountLifecycle -ErrorAction SilentlyContinue)) {
             try {
                 if ($accountLifecycleView.Available) {
-                    $alFiles = Publish-TPAccountLifecycle -Model $accountLifecycleView -OutputPath (Join-Path $OutputPath "$baseName-account-lifecycle.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    $alFiles = Publish-TPAccountLifecycle -Model $accountLifecycleView -OutputPath (Join-Path $InternalPath "$baseName-account-lifecycle.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
                     Write-TPReportFile 'Account lifecycle (html)' $alFiles.Html
                     Write-TPReportFile 'Account lifecycle (md)' $alFiles.Markdown
                 } else {
@@ -2312,7 +2311,7 @@ function Invoke-TPPublishPhase {
                     -AccountNames (Get-TPProspectAccountNames -RawData (Get-TPRawData)) `
                     -ChangeImpact $changeImpactView -RawData (Get-TPRawData) -Coverage (Get-TPCoverage)
                 if ($psModel.Available) {
-                    $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $OutputPath "$baseName-prospect-snapshot.html")
+                    $psFiles = Publish-TPProspectSnapshot -Model $psModel -OutputPath (Join-Path $ClientPath "$baseName-prospect-snapshot.html")
                     Write-TPReportFile 'Prospect snapshot (html)' $psFiles.Html
                     Write-TPReportFile 'Prospect snapshot (md)' $psFiles.Markdown
                 } elseif ($ProspectSnapshot) {
@@ -2327,7 +2326,7 @@ function Invoke-TPPublishPhase {
         if (($GroupHygiene -or $AllFiles) -and $null -ne $groupHygieneView -and (Get-Command Publish-TPGroupHygiene -ErrorAction SilentlyContinue)) {
             try {
                 if ($groupHygieneView.Available) {
-                    $ghFiles = Publish-TPGroupHygiene -Model $groupHygieneView -OutputPath (Join-Path $OutputPath "$baseName-group-hygiene.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
+                    $ghFiles = Publish-TPGroupHygiene -Model $groupHygieneView -OutputPath (Join-Path $InternalPath "$baseName-group-hygiene.html") -TenantDomain ([string]$reportMetadata.TenantDomain) -ToolVersion ([string]$reportMetadata.ToolVersion)
                     Write-TPReportFile 'Group hygiene (html)' $ghFiles.Html
                     Write-TPReportFile 'Group hygiene (md)' $ghFiles.Markdown
                 } else {
@@ -2339,7 +2338,7 @@ function Invoke-TPPublishPhase {
         # SCAP results view, written whenever -ScapResults was given.
         if ($null -ne $scapView -and $scapView.Available -and (Get-Command Publish-TPScapView -ErrorAction SilentlyContinue)) {
             try {
-                $scapFiles = Publish-TPScapView -Model $scapView -OutputPath (Join-Path $OutputPath "$baseName-scap.html") -ToolVersion ([string]$reportMetadata.ToolVersion)
+                $scapFiles = Publish-TPScapView -Model $scapView -OutputPath (Join-Path $InternalPath "$baseName-scap.html") -ToolVersion ([string]$reportMetadata.ToolVersion)
                 Write-TPReportFile 'SCAP results (html)' $scapFiles.Html
                 Write-TPReportFile 'SCAP results (md)' $scapFiles.Markdown
             } catch { Write-Warning "SCAP results publish failed: $($_.Exception.Message)" }
@@ -2350,7 +2349,7 @@ function Invoke-TPPublishPhase {
         # kept apart. A VIEW over the findings: it changes no verdict. Written with every
         # run that writes reports, into its own folder beside the other files.
         if (-not $SkipReportSite -and (Get-Command Publish-TPReportSite -ErrorAction SilentlyContinue)) {
-            $siteDir = Join-Path $OutputPath "$baseName-report"
+            $siteDir = Join-Path $ClientPath "$baseName-report"
             try {
                 $null = Publish-TPReportSite -Metadata $reportMetadata -Findings $findings -OutputPath $siteDir `
                     -BaselineCompliance $baselineCompliance -Coverage (Get-TPCoverage) -ScubaResultsPath $ScubaResultsPath
@@ -2364,7 +2363,7 @@ function Invoke-TPPublishPhase {
 
         # Delta report (if baseline provided)
         if ($BaselineResults -and (Test-Path -LiteralPath $BaselineResults) -and (Get-Command Publish-TPDeltaReport -ErrorAction SilentlyContinue)) {
-            $deltaPath = Join-Path $OutputPath "$baseName-delta.md"
+            $deltaPath = Join-Path $InternalPath "$baseName-delta.md"
             try {
                 Publish-TPDeltaReport -CurrentFindings $findings -CurrentRawData $rawDataSnapshot -BaselineResultsPath $BaselineResults `
                     -Metadata $reportMetadata -OutputPath $deltaPath
@@ -2407,6 +2406,9 @@ $skipCollection = $false
 # How the main block ended, for the run log: Completed, Failed, or Stopped (an
 # exit, a return or Ctrl+C before the end).
 $runOutcome = 'Stopped'
+# Read by the finally block, which files the run log in the run's folder.
+$runFolder = $null
+$runLogInfo = $null
 try {
 
 # ── Run log (ADR 0002, decision 1) ────────────────────────────────────────────
@@ -2929,12 +2931,19 @@ if ($ScapResults -and (Get-Command Get-TPScapView -ErrorAction SilentlyContinue)
 # ── Publish reports ──────────────────────────────────────────────────────────
 Write-TPRunEvent -Name 'phase.start' -Data ([ordered]@{ phase = 'publish' })
 $aiReadinessOutcome = [ordered]@{ Written = $false; Path = $null; Note = $null }
+# <output>\<client>\<time>\client and \internal (Lib/Resolve-TPRunFolder.ps1). A
+# republish is filed by the tenant its results file records, never by -TenantDomain.
+$runClientDomain = Resolve-TPRunClientDomain -DeclaredDomain $(if ($skipCollection) { '' } else { $TenantDomain }) -ClientsFile $clientsPath `
+    -TenantId ([string](Get-TPObjectField -Item $reportMetadata -Key 'TenantId' -Default '')) `
+    -RecordedDomain ([string](Get-TPObjectField -Item $reportMetadata -Key 'TenantDomain' -Default ''))
+$runFolder = New-TPRunFolder -OutputPath $OutputPath -BaseName $baseName -Domain $runClientDomain -InternalOnly:($JsonOnly -and -not $ProofAgainst)
+Write-Host "  Run folder: $($runFolder.Root)" -ForegroundColor DarkGray
 Invoke-TPPublishPhase -Connection $conn -Findings $findings -ReportMetadata $reportMetadata -BaseName $baseName -ClientLookup $clientLookup `
     -ProofBefore $proofBefore -BaselinePlan $baselinePlan -BaselineCompliance $baselineCompliance -BaselineRegressions $baselineRegressions `
     -BaselinePlanComparison $baselinePlanComparison -ChangeImpactView $changeImpactView -CAChecklistView $caChecklistView `
     -IntuneChecklistView $intuneChecklistView -AccountLifecycleView $accountLifecycleView -GroupHygieneView $groupHygieneView -ScapView $scapView `
     -AiReadinessRules $aiReadinessRulesObject -AiReadinessOutcome $aiReadinessOutcome `
-    -OutputPath $OutputPath -TenantDomain $TenantDomain -ClientName $ClientName -Framework $Framework -BaselineResults $BaselineResults `
+    -OutputPath $OutputPath -ClientPath $runFolder.Client -InternalPath $runFolder.Internal -TenantDomain $TenantDomain -ClientName $ClientName -Framework $Framework -BaselineResults $BaselineResults `
     -ScubaResultsPath $ScubaResultsPath -SSPAnswers $SSPAnswers -SSPQuestionnaireFamily $SSPQuestionnaireFamily `
     -ManualReviewWorkload $ManualReviewWorkload -MonthlyDeltaPath $MonthlyDeltaPath -MonthlyPriorPath $MonthlyPriorPath -JsonOnly:$JsonOnly -Pdf:$Pdf `
     -SkipReportSite:$SkipReportSite -AllFiles:$AllFiles -NISTMatrix:$NISTMatrix -ImprovementPlan:$ImprovementPlan -SecurityReview:$SecurityReview `
@@ -3019,7 +3028,6 @@ Write-Host "  Total          $totalControls controls"                          -
 if ($findings.Count -ne $totalControls) {
     Write-Host "                 $($findings.Count) findings (some controls report once per domain or object)" -ForegroundColor DarkGray
 }
-Write-Host "  Output         $OutputPath"                                      -ForegroundColor White
 $selNotice = Format-TPControlSelectionNotice -Selection (Get-TPObjectField -Item $reportMetadata -Key 'ControlSelection' -Default $null)
 if ($selNotice) { Write-Host "  $selNotice" -ForegroundColor Yellow }
 if ($reportMetadata.Contains('Maturity') -and $reportMetadata['Maturity']) {
@@ -3131,6 +3139,12 @@ if ($findings.Count -eq 0) {
 } else {
     $script:TPSuccessExitCode = 0
 }
+$expectedReport = if ($JsonOnly) { '' } else { Join-Path $runFolder.Client "$baseName-$(if ($AiReadinessRun) { 'ai-readiness-review' } else { 'assessment' }).html" }
+foreach ($line in @(Get-TPRunOutcome -ExitCode (Resolve-TPRunExitCode) -Coverage (Get-TPCoverage) -RunFolder $runFolder -ExpectedReport $expectedReport)) {
+    Write-Host $line.Text -ForegroundColor $line.Color
+}
+Write-Host ""
+
 $runOutcome = 'Completed'
 
 }
@@ -3158,7 +3172,12 @@ finally {
     try {
         $endFindings = if (Get-Command Get-TPFindings -ErrorAction SilentlyContinue) { @(Get-TPFindings).Count } else { 0 }
         Stop-TPRunLog -ExitCode (Resolve-TPRunExitCode) -Outcome $runOutcome -Data ([ordered]@{ findings = $endFindings; exceptions = @(Get-TPExceptions).Count })
-    } catch { Write-Warning "The run log was not closed: $($_.Exception.Message)" }
+        # The log was opened before the tenant was known. A run that ends before it has
+        # a folder leaves it in the output folder.
+        if ($runFolder -and $runLogInfo) {
+            Move-Item -LiteralPath (Join-Path $OutputPath $runLogInfo.FileName) -Destination (Join-Path $runFolder.Internal $runLogInfo.FileName) -ErrorAction Stop
+        }
+    } catch { Write-Warning "The run log was not closed or moved to the run's folder: $($_.Exception.Message)" }
 }
 
 # Resolve and emit the exit code (must be done OUTSIDE the try/catch/finally

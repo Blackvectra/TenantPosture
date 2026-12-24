@@ -164,8 +164,8 @@ function Get-ConnectionInformation {
             @(Get-Content -LiteralPath $script:WarnFile -Raw | ConvertFrom-Json)
         } else { $null }
 
-        $resultsFile = Get-ChildItem -LiteralPath $script:Out -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
-        $htmlFile    = Get-ChildItem -LiteralPath $script:Out -Filter '*-assessment.html' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $resultsFile = Get-ChildItem -Recurse -LiteralPath $script:Out -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $htmlFile    = Get-ChildItem -Recurse -LiteralPath $script:Out -Filter '*-assessment.html' -ErrorAction SilentlyContinue | Select-Object -First 1
         $script:Results = if ($resultsFile) { Get-Content -LiteralPath $resultsFile.FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 40 } else { $null }
         $script:Html    = if ($htmlFile) { Get-Content -LiteralPath $htmlFile.FullName -Raw } else { '' }
 
@@ -234,7 +234,7 @@ function Get-ConnectionInformation {
 
     Context 'The run log (Lib/Write-TPRunEvent.ps1): how the run went, and nothing of the tenant' {
         BeforeAll {
-            $script:RunLogFiles = @(Get-ChildItem -LiteralPath $script:Out -Filter 'run-*.jsonl' -ErrorAction SilentlyContinue)
+            $script:RunLogFiles = @(Get-ChildItem -Recurse -LiteralPath $script:Out -Filter 'run-*.jsonl' -ErrorAction SilentlyContinue)
             $script:RunLogText = if ($script:RunLogFiles.Count -eq 1) { Get-Content -LiteralPath $script:RunLogFiles[0].FullName -Raw } else { '' }
             $script:RunEvents = @($script:RunLogText -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable })
         }

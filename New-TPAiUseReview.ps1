@@ -24,7 +24,7 @@
 .PARAMETER Profile
     Profile name for branding (Config/profiles/<name>.psd1).
 .PARAMETER OutputPath
-    Folder for the output; defaults to the results file's folder.
+    Folder for the output; defaults to the run's client folder, or the results file's folder for an older run.
 .PARAMETER HIPAA
     Use the ePHI wording for the sensitive-information review area.
 .PARAMETER User
@@ -34,7 +34,7 @@
     Also print the HTML to PDF.
 
 .EXAMPLE
-    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd'
+    .\New-TPAiReadinessReview.ps1 -ResultsPath .\output\contoso.com\20261110-090000\internal\contoso-20261110-090000-results.json -ClientName 'Contoso Ltd'
 
     Data consumed: one -results.json (by the script it forwards to). Graph
     scopes / cmdlets used: none.

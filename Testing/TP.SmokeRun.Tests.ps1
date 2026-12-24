@@ -121,7 +121,7 @@ function Get-ConnectionInformation { @() }
             & $script:TeamsStub
             $script:LiveOut = Join-Path $script:Tmp 'live'
             $script:Live = & $script:Run 'Invoke-TPAssessment.ps1' "-NonInteractive $script:Skips -AllFiles -OutputPath '$script:LiveOut'" $script:LiveOut
-            $script:ResultsFile = Get-ChildItem -LiteralPath $script:LiveOut -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+            $script:ResultsFile = Get-ChildItem -Recurse -LiteralPath $script:LiveOut -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
             $script:Results = if ($script:ResultsFile) { Get-Content -LiteralPath $script:ResultsFile.FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 40 } else { $null }
         }
 
@@ -141,11 +141,11 @@ function Get-ConnectionInformation { @() }
         }
         It 'wrote the HTML report, the Markdown summary, the playbook, the NIST matrix, the SSP, the BOD 25-01 view and the onboarding report (-AllFiles implies it)' {
             foreach ($pattern in '*-assessment.html', '*-assessment.md', '*-playbook.md', '*-executive.md', '*-nist-800-53-matrix.md', '*-ssp-800-171.md', '*-nist-improvement-plan.md', '*-onboarding.html', '*-onboarding.md', '*-bod-25-01.md', '*-change-impact.html', '*-change-impact.md', '*-hipaa-report.html') {
-                @(Get-ChildItem -LiteralPath $script:LiveOut -Filter $pattern -ErrorAction SilentlyContinue).Count | Should -BeGreaterThan 0 -Because "$pattern was not written"
+                @(Get-ChildItem -Recurse -LiteralPath $script:LiveOut -Filter $pattern -ErrorAction SilentlyContinue).Count | Should -BeGreaterThan 0 -Because "$pattern was not written"
             }
         }
         It 'the HTML report carries the Assessment Scope and Limitations section' {
-            $html = Get-Content -LiteralPath (Get-ChildItem -LiteralPath $script:LiveOut -Filter '*-assessment.html').FullName -Raw
+            $html = Get-Content -LiteralPath (Get-ChildItem -Recurse -LiteralPath $script:LiveOut -Filter '*-assessment.html').FullName -Raw
             ($html -match "id=[`"']scope[`"']") | Should -BeTrue -Because 'the scope section is missing from the HTML report'
         }
         It 'records every -Skip flag as Skipped, not as data that failed to collect' {
@@ -171,7 +171,7 @@ function Get-ConnectionInformation { @() }
         }
 
         It 'builds the multi-page report site and the action plan automatically, with no extra command' {
-            $site = @(Get-ChildItem -LiteralPath $script:LiveOut -Directory -Filter '*-report')
+            $site = @(Get-ChildItem -Recurse -LiteralPath $script:LiveOut -Directory -Filter '*-report')
             $site.Count | Should -Be 1 -Because 'the report site folder is written by the run itself'
             Test-Path -LiteralPath (Join-Path $site[0].FullName 'index.html') | Should -BeTrue
             Test-Path -LiteralPath (Join-Path $site[0].FullName 'ActionPlan.csv') | Should -BeTrue
@@ -182,8 +182,8 @@ function Get-ConnectionInformation { @() }
             $r = & $script:Run 'Invoke-TPAssessment.ps1' "-FromResults '$($script:ResultsFile.FullName)' -NonInteractive -AllFiles -OutputPath '$out2'" $out2
             $r.ExitCode | Should -BeIn @(0, 3) -Because $r.Output
             $r.Output | Should -Not -Match 'publish failed' -Because $r.Output
-            @(Get-ChildItem -LiteralPath $out2 -Filter '*-assessment.html' -ErrorAction SilentlyContinue).Count | Should -BeGreaterThan 0
-            @(Get-ChildItem -LiteralPath $out2 -Directory -Filter '*-report' -ErrorAction SilentlyContinue).Count | Should -Be 1 -Because 'a republish rebuilds the site too'
+            @(Get-ChildItem -Recurse -LiteralPath $out2 -Filter '*-assessment.html' -ErrorAction SilentlyContinue).Count | Should -BeGreaterThan 0
+            @(Get-ChildItem -Recurse -LiteralPath $out2 -Directory -Filter '*-report' -ErrorAction SilentlyContinue).Count | Should -Be 1 -Because 'a republish rebuilds the site too'
         }
 
         It 'builds the report site and the action-plan CSV from the saved results' {

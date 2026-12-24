@@ -25,12 +25,12 @@ shows it is right about a tenant.
 Optional independent scan on the same tenant, for comparison only:
 `Invoke-SCuBA -ProductNames * -M365Environment commercial -OutPath <folder>` (ScubaGear 2.0.0).
 
-The run also writes its run log, `.\output\run-<timestamp>-<id>.jsonl` (`DEPLOYMENT.md`, "The run log"). Check that each `collector.end` duration matches the console line for that collector, that `run.end` holds the exit code the process returned, and that the file names no tenant, account or exception text.
+The run also writes its run log, `run-<timestamp>-<id>.jsonl` in the run's `internal\` folder (`DEPLOYMENT.md`, "The run log"). Check that each `collector.end` duration matches the console line for that collector, that `run.end` holds the exit code the process returned, and that the file names no tenant, account or exception text.
 
 Build the report site from the results JSON the run wrote (connects to nothing):
 
 ```powershell
-./New-TPReportSite.ps1 -ResultsPath .\output\<tenant>-<timestamp>-results.json `
+./New-TPReportSite.ps1 -ResultsPath .\output\<client>\<timestamp>\internal\<tenant>-<timestamp>-results.json `
     -OutputPath .\output\site -ScubaResultsPath <folder>\ScubaResults.csv   # or ScubaResults_<id>.json
 ```
 
