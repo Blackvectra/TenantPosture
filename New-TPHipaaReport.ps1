@@ -29,12 +29,13 @@
 .PARAMETER Profile
     A practice profile (Config/profiles/<name>.psd1) for branding.
 .PARAMETER OutputPath
-    Folder for the files. Default: the folder of -ResultsPath.
+    Folder for the files. Default: the run's client folder,
+    or the folder of -ResultsPath for an older run.
 .PARAMETER NoPdf
     Write the HTML only.
 
 .EXAMPLE
-    .\New-TPHipaaReport.ps1 -ResultsPath .\output\contoso-20261028-090000-results.json -ClientName 'Contoso Family Health' -Profile example
+    .\New-TPHipaaReport.ps1 -ResultsPath .\output\contoso.com\20261028-090000\internal\contoso-20261028-090000-results.json -ClientName 'Contoso Family Health' -Profile example
 
 .NOTES
     Data consumed: one -results.json. Graph scopes / cmdlets used: none.

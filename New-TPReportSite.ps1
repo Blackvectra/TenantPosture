@@ -13,7 +13,7 @@
     Optional ScubaResults.csv from ScubaGear. Its results are shown beside mapped controls as an
     independent comparison, never as a score.
 .EXAMPLE
-    ./New-TPReportSite.ps1 -ResultsPath .\output\contoso-20260930-104906-results.json -OutputPath .\output\site
+    ./New-TPReportSite.ps1 -ResultsPath .\output\contoso.com\20260930-104906\internal\contoso-20260930-104906-results.json -OutputPath .\output\site
 #>
 [CmdletBinding()]
 param(

@@ -10,10 +10,10 @@
 # listing asks it whether a link would be served, so a row is only ever offered
 # a link the server will answer.
 #
-# Two output layouts are listed:
-#   - tenant folder: output\<domain>\<base>-results.json  (the GUI and the batch
-#     runner write here)
-#   - flat:          output\<base>-results.json            (a command-line run)
+# Every output layout is listed (Get-TPRunResultsFile, Resolve-TPRunFolder.ps1):
+#   - run folder:    output\<domain>\<time>\internal\<base>-results.json
+#   - tenant folder: output\<domain>\<base>-results.json  (older batch and GUI runs)
+#   - flat:          output\<base>-results.json            (older command-line runs)
 #
 # Pode runs every route body in a runspace built from a default session state,
 # so module functions are not visible there; Start-TPWebServer loads these

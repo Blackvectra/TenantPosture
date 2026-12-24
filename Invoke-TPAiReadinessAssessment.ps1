@@ -4,7 +4,7 @@
 # TenantPosture
 # Purpose: The AI readiness run. Assesses only the controls the AI readiness review needs
 #          (Resolve-TPControlSelection -Purpose AiReadiness), through Invoke-TPAssessment.ps1,
-#          and writes the results file, the report and the AI readiness review beside it.
+#          and writes the results file, the report and the AI readiness review.
 #          It is not a posture assessment: every other control is not assessed and the
 #          report and the results file say so (ControlSelection.Purpose = 'AiReadiness').
 #          Exchange Online is never connected; the SharePoint Online shell connects only

@@ -308,8 +308,8 @@ Two tenants against the NRG Security Baseline, side by side, from two
 tenants. See [`TP-TENANT-COMPARISON.md`](TP-TENANT-COMPARISON.md).
 
 ```powershell
-.\Compare-TPTenantBaseline.ps1 -ResultsA .\output\prospect-20260930-101500-results.json `
-    -ResultsB .\output\client-20260930-094500-results.json -OutputPath .\output\comparison
+.\Compare-TPTenantBaseline.ps1 -ResultsA .\output\prospect.com\20260930-101500\internal\prospect-20260930-101500-results.json `
+    -ResultsB .\output\client.com\20260930-094500\internal\client-20260930-094500-results.json -OutputPath .\output\comparison
 ```
 
 **Needs:** two results files that carry a `BaselineCompliance` block. No sign-in.
@@ -345,7 +345,7 @@ A proof-of-fix certificate for the client, from two runs of the same tenant.
 The usual way is right after a re-check:
 
 ```powershell
-.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6,'AAD-1.*' -ProofAgainst .\output\contoso-20261001-090000-results.json
+.\Invoke-TPAssessment.ps1 -ControlId EXO-1.6,'AAD-1.*' -ProofAgainst .\output\contoso.com\20261001-090000\internal\contoso-20261001-090000-results.json
 .\New-TPRemediationProof.ps1 -BeforeResults before-results.json -AfterResults after-results.json
 ```
 
@@ -360,7 +360,7 @@ The prospect snapshot from a saved full run (the same two pages as
 `-ProspectSnapshot`):
 
 ```powershell
-.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-20261001-090000-results.json
+.\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso.com\20261001-090000\internal\contoso-20261001-090000-results.json
 ```
 
 **Gives you:** `<results base>-prospect-snapshot.html` (print it to PDF) and `.md`:

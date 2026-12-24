@@ -53,9 +53,8 @@
 .PARAMETER Action
     Update, List, Promote, Dismiss, Accept or Reject. Default: Update.
 .PARAMETER Path
-    The folder holding run logs (Update). Default: <script folder>\output. Not
-    recursive: for a batch client, pass its output\<domain> folder too, in
-    any order.
+    The folder holding run logs (Update). Default: <script folder>\output. The
+    run folders below it (<client>\<time>\internal) are read too.
 .PARAMETER LedgerPath
     The ledger file. Default: $env:TP_RUN_LEDGER, else
     <application data>\TenantPosture\run-ledger.json.

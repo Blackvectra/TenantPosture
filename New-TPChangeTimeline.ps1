@@ -34,7 +34,7 @@
     Return the model and the file paths.
 
 .EXAMPLE
-    .\New-TPChangeTimeline.ps1 -Results .\output\contoso-20261219-090000-results.json -Since 2025-11-01
+    .\New-TPChangeTimeline.ps1 -Results .\output\contoso.com\20261219-090000\internal\contoso-20261219-090000-results.json -Since 2025-11-01
 
 .NOTES
     Data consumed: one -results.json file (Metadata and the RawData keys

@@ -39,8 +39,9 @@
     view: it creates no finding and changes no score.
 
 .PARAMETER Path
-    The folder holding the runs. Default: <script folder>\output. Not
-    recursive: for a batch client, pass its output\<domain> folder.
+    The folder holding the runs. Default: <script folder>\output. Its
+    client folders are read too; when two clients share a first label, pass
+    one client's folder, output\<client>.
 .PARAMETER Tenant
     The tenant label in the file names (the first label of the domain).
     Needed only when -Path holds runs of more than one tenant.
@@ -57,8 +58,8 @@
 .EXAMPLE
     .\New-TPDriftReport.ps1 -Path .\output -Tenant contoso
 .EXAMPLE
-    .\New-TPDriftReport.ps1 -BeforeResults .\output\contoso-20261101-020000-results.json `
-        -AfterResults .\output\contoso-20261108-020000-results.json
+    .\New-TPDriftReport.ps1 -BeforeResults .\output\contoso.com\20261101-020000\internal\contoso-20261101-020000-results.json `
+        -AfterResults .\output\contoso.com\20261108-020000\internal\contoso-20261108-020000-results.json
 
 .NOTES
     Data consumed: -results.json files. Graph scopes / cmdlets used: none.

@@ -27,12 +27,13 @@
 .PARAMETER ResultsPath
     The results file (-results.json) of a full run.
 .PARAMETER OutputPath
-    Folder for the two files. Default: the folder of -ResultsPath.
+    Folder for the two files. Default: the run's client folder,
+    or the folder of -ResultsPath for an older run.
 .PARAMETER PassThru
     Return the model and the file paths.
 
 .EXAMPLE
-    .\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso-20261001-090000-results.json
+    .\New-TPProspectSnapshot.ps1 -ResultsPath .\output\contoso.com\20261001-090000\internal\contoso-20261001-090000-results.json
 
 .NOTES
     Data consumed: one -results.json file. Graph scopes / cmdlets used: none.
