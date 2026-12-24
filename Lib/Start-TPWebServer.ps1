@@ -145,6 +145,7 @@ function Start-TPWebServer {
     # unless Use-PodeScript brings it in.
     $podeScripts = @(
         (Join-Path $ScriptDir 'Lib\Get-TPObjectField.ps1'),
+        (Join-Path $ScriptDir 'Lib\Resolve-TPRunFolder.ps1'),
         (Join-Path $ScriptDir 'Lib\Resolve-TPWebRunPath.ps1'),
         (Join-Path $ScriptDir 'Lib\Get-TPWebRunIndex.ps1'),
         (Join-Path $ScriptDir 'Lib\Test-TPWebRequestAllowed.ps1'),

@@ -20,7 +20,7 @@
                     which $batchScopes below copies
     - Exchange Online: must hold an admin role in each client via GDAP
 
-    Output per client: output\<tenantdomain>\<timestamp>-assessment.html + -results.json
+    Output per client: output\<tenantdomain>\<timestamp>\client\ (the report) and \internal\ (the results file)
                        (consolidated 2-file profile; -AllFiles adds the sidecars).
     Batch summary:     output\batch-summary-<timestamp>.md
 
@@ -172,14 +172,9 @@ if (-not $OutputRoot)  { $OutputRoot  = Join-Path $scriptDir 'output' }
 # dot-sourced here: the output root is proven to hold a protected file before the
 # first sign-in (see "Output root" below, after the -WhatIf exit).
 . (Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1')
-# One rule for a client's folder name under the output root, used by the probe
-# below and by the per-client loop.
-$clientDirName = {
-    param([string] $Domain)
-    $d = ($Domain -replace '[^a-zA-Z0-9.\-]', '') -replace '^\.+|\.+$', ''
-    if ([string]::IsNullOrEmpty($d)) { $d = 'unknown' }
-    $d
-}
+# The run-folder layout: a client's folder name (used by the probe below and by the
+# per-client loop) and where a run's results file is found again.
+. (Join-Path $scriptDir 'Lib' 'Resolve-TPRunFolder.ps1')
 
 # ── Load clients.json ─────────────────────────────────────────────────────────
 $resolvedCfg = [System.IO.Path]::GetFullPath($ClientsFile)
@@ -293,7 +288,7 @@ if ($WhatIf) {
 $probeRoot = [System.IO.Path]::GetFullPath($OutputRoot)
 if (-not (Test-Path -LiteralPath $probeRoot)) { [void][System.IO.Directory]::CreateDirectory($probeRoot) }
 $probeDirs = @($probeRoot) + @(foreach ($c in $clients) {
-    $cp = Join-Path $probeRoot (& $clientDirName ([string]$c.TenantDomain))
+    $cp = Join-Path $probeRoot (Get-TPClientFolderName -Domain ([string]$c.TenantDomain))
     if (Test-Path -LiteralPath $cp -PathType Container) { $cp }
 })
 foreach ($pd in $probeDirs) {
@@ -370,7 +365,7 @@ foreach ($client in $clients) {
     $clientStart = Get-Date
 
     # Sanitize domain for use in output path — OWASP A01
-    $safeDir   = & $clientDirName ([string]$client.TenantDomain)
+    $safeDir   = Get-TPClientFolderName -Domain ([string]$client.TenantDomain)
     $clientOut = Join-Path $resolvedOutput $safeDir
 
     Write-Host ''
@@ -520,13 +515,13 @@ foreach ($client in $clients) {
             # file written) cannot be "verified" against the PREVIOUS run's
             # results.json still sitting in $clientOut.
             try {
-                $latestJson = Get-ChildItem -LiteralPath $clientOut -Filter '*-results.json' -ErrorAction SilentlyContinue |
+                $latestJson = Get-TPRunResultsFile -Folder $clientOut |
                     Where-Object { $_.LastWriteTime -gt $clientStart } |
                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
                 if ($latestJson) {
                     $newRunWritten = $true
                     # The review the run wrote beside its results file, linked in the summary.
-                    $aiCandidate = Join-Path $latestJson.DirectoryName ($latestJson.Name -replace '-results\.json$', '-ai-readiness-review.html')
+                    $aiCandidate = Join-Path (Get-TPRunClientFolder -ResultsPath $latestJson.FullName) ($latestJson.Name -replace '-results\.json$', '-ai-readiness-review.html')
                     if (Test-Path -LiteralPath $aiCandidate -PathType Leaf) { $aiReviewPath = $aiCandidate }
                     $collected = Get-Content -LiteralPath $latestJson.FullName -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
                     $collectedTid = ''

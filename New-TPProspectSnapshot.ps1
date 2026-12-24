@@ -72,7 +72,7 @@ try {
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
     $path = (Resolve-Path -LiteralPath $ResultsPath).Path
-    if (-not $OutputPath) { $OutputPath = Split-Path -Parent $path }
+    if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $path }
 
     # Errors name the parameter, never the path or the content.
     $run = try { Read-TPProspectSnapshotInput -Path $path } catch { throw "-ResultsPath could not be read: $($_.Exception.Message)" }

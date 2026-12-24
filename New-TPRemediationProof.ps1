@@ -89,7 +89,7 @@ try {
 
     $beforePath = (Resolve-Path -LiteralPath $BeforeResults).Path
     $afterPath = (Resolve-Path -LiteralPath $AfterResults).Path
-    if (-not $OutputPath) { $OutputPath = Split-Path -Parent $afterPath }
+    if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $afterPath }
 
     # Errors name the parameter, never the path.
     $read = {

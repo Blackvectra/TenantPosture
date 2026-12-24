@@ -144,7 +144,7 @@ try {
     }
 
     $resultsFull = (Resolve-Path -LiteralPath $ResultsPath).Path
-    if (-not $OutputPath) { $OutputPath = Split-Path -Parent $resultsFull }
+    if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $resultsFull }
     $null = [System.IO.Directory]::CreateDirectory($OutputPath)
     # The same proof every entry point makes before writing tenant data: the
     # folder can hold an owner-only file (an exFAT stick cannot).

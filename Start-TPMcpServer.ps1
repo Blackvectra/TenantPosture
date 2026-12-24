@@ -74,6 +74,7 @@ try {
     # becomes a path. They are not exported by the module, so they are loaded
     # here, as the web server loads them into its route runspaces.
     . (Join-Path $scriptDir 'Lib' 'Test-TPDomainName.ps1')
+    . (Join-Path $scriptDir 'Lib' 'Resolve-TPRunFolder.ps1')
     . (Join-Path $scriptDir 'Lib' 'Resolve-TPWebRunPath.ps1')
     . (Join-Path $scriptDir 'Lib' 'Get-TPWebRunIndex.ps1')
     . (Join-Path $scriptDir 'Mcp' 'Protect-TPMcpOutput.ps1')

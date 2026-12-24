@@ -179,7 +179,9 @@ function Publish-TPRemediationScript {
     $null = $sb.AppendLine("`$scriptDir = Split-Path -Parent `$MyInvocation.MyCommand.Path")
     $null = $sb.AppendLine("`$moduleSearch = @(")
     $null = $sb.AppendLine("    (Join-Path `$scriptDir 'TenantPosture.psd1'),")
-    $null = $sb.AppendLine("    (Join-Path (Split-Path -Parent `$scriptDir) 'TenantPosture.psd1')")
+    $null = $sb.AppendLine("    (Join-Path (Split-Path -Parent `$scriptDir) 'TenantPosture.psd1'),")
+    # From output\<client>\<time>\internal, where a run writes it (Resolve-TPRunFolder.ps1).
+    $null = $sb.AppendLine("    (Join-Path `$scriptDir '..' '..' '..' '..' 'TenantPosture.psd1')")
     $null = $sb.AppendLine(")")
     $null = $sb.AppendLine("`$nrgModule = `$moduleSearch | Where-Object { Test-Path -LiteralPath `$_ } | Select-Object -First 1")
     $null = $sb.AppendLine("if (-not `$nrgModule) {")
