@@ -13,12 +13,6 @@
 
   function setStatus(text) { $('status').textContent = text; }
 
-  function escapeHtml(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
-      return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch];
-    });
-  }
-
   async function jsonFetch(url, opts) {
     const res = await fetch(url, opts || {});
     if (!res.ok) throw new Error(url + ' → ' + res.status);
@@ -136,7 +130,7 @@
     const frame = $('report-frame');
     frame.removeAttribute('srcdoc');
     frame.onload = function () {
-      let ok = true;
+      let ok;
       try {
         const doc = frame.contentDocument;
         ok = !!doc && doc.contentType === 'text/html';
