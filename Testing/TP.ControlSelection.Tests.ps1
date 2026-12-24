@@ -453,7 +453,7 @@ function Disconnect-MicrosoftTeams { }
             $r = & $script:Run "-NonInteractive -ControlId AAD-1.2 -FromResults '$fake' -OutputPath '$out'"
             $r.ExitCode | Should -Be 4 -Because $r.Output
             $r.Output | Should -Match '-FromResults'
-            @(Get-ChildItem -LiteralPath $out -Filter '*-results.json' -ErrorAction SilentlyContinue).Count | Should -Be 0
+            @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-results.json' -ErrorAction SilentlyContinue).Count | Should -Be 0
         }
         It 'refuses a pattern that matches no control, naming it (exit 4)' {
             $out = Join-Path $script:Tmp 'nomatch'
@@ -478,7 +478,7 @@ function Disconnect-MicrosoftTeams { }
                 if (Test-Path -LiteralPath $script:ExoMark) { Remove-Item -LiteralPath $script:ExoMark -Force }
                 $script:SelOut = Join-Path $script:Tmp 'selected'
                 $script:Sel = & $script:Run "-NonInteractive -ControlId AAD-1.2 -AllFiles -OutputPath '$script:SelOut'"
-                $script:SelFile = Get-ChildItem -LiteralPath $script:SelOut -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+                $script:SelFile = Get-ChildItem -Recurse -LiteralPath $script:SelOut -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
                 $script:SelJson = if ($script:SelFile) { Get-Content -LiteralPath $script:SelFile.FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 40 } else { $null }
                 $script:Expected = & $script:Mod { Resolve-TPControlSelection -Include 'AAD-1.2' }
             }
@@ -517,11 +517,11 @@ function Disconnect-MicrosoftTeams { }
             }
             It 'the console, the HTML report and the Markdown summary say the run was partial' {
                 $script:Sel.Output | Should -Match "Partial run: 1 of $($script:Total) controls selected"
-                $html = Get-Content -LiteralPath (Get-ChildItem -LiteralPath $script:SelOut -Filter '*-assessment.html').FullName -Raw
+                $html = Get-Content -LiteralPath (Get-ChildItem -Recurse -LiteralPath $script:SelOut -Filter '*-assessment.html').FullName -Raw
                 $html | Should -Match "id='partial-run'"
                 $html | Should -Match "Partial run: 1 of $($script:Total) controls selected"
                 $html | Should -Match 'not selected for this run'
-                $md = Get-Content -LiteralPath (Get-ChildItem -LiteralPath $script:SelOut -Filter '*-assessment.md').FullName -Raw
+                $md = Get-Content -LiteralPath (Get-ChildItem -Recurse -LiteralPath $script:SelOut -Filter '*-assessment.md').FullName -Raw
                 $md | Should -Match "Partial run: 1 of $($script:Total) controls selected"
                 $md | Should -Match 'Not assessed — not selected for this run'
             }
@@ -530,13 +530,13 @@ function Disconnect-MicrosoftTeams { }
             }
             It '-AllFiles implies the onboarding report, which a partial run skips with a note, never writes' {
                 $script:Sel.Output | Should -Match 'Onboarding report not written: .*partial run'
-                @(Get-ChildItem -LiteralPath $script:SelOut -Filter '*-onboarding.*' -ErrorAction SilentlyContinue).Count | Should -Be 0
+                @(Get-ChildItem -Recurse -LiteralPath $script:SelOut -Filter '*-onboarding.*' -ErrorAction SilentlyContinue).Count | Should -Be 0
             }
             It 'a republish of the partial results stays partial' {
                 $out2 = Join-Path $script:Tmp 'republish'
                 $r = & $script:Run "-FromResults '$($script:SelFile.FullName)' -NonInteractive -OutputPath '$out2'"
                 $r.ExitCode | Should -BeIn @(0, 3) -Because $r.Output
-                $html = Get-Content -LiteralPath (Get-ChildItem -LiteralPath $out2 -Filter '*-assessment.html').FullName -Raw
+                $html = Get-Content -LiteralPath (Get-ChildItem -Recurse -LiteralPath $out2 -Filter '*-assessment.html').FullName -Raw
                 $html | Should -Match "Partial run: 1 of $($script:Total) controls selected"
                 $html | Should -Not -Match 'produced no result at all \(' -Because 'an unselected control is not a tool fault'
             }

@@ -455,7 +455,7 @@ Describe 'MCP server: the tools' {
 
     It 'get_control renders a control with no operational-impact entry as not documented, never as no impact' {
         Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop 3>$null
-        foreach ($lib in 'Test-TPDomainName', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex') { . (Join-Path $script:RepoRoot 'Lib' "$lib.ps1") }
+        foreach ($lib in 'Test-TPDomainName', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex') { . (Join-Path $script:RepoRoot 'Lib' "$lib.ps1") }
         foreach ($file in $script:McpFiles) { . $file }
         function Get-TPControlOperationalImpact { param($ControlId, $Catalog) return $null }
         $ctx = @{ OutputRoot = $script:Out; Pseudo = $null; Benchmarks = $null; StateRank = @{ Gap = 5; Error = 4; Partial = 3; NotApplicable = 2; Satisfied = 1 }; ToolVersion = 'test' }
@@ -685,6 +685,7 @@ Describe 'MCP server: paths and what is never served' {
 
     It 'Resolve-TPWebRunPath -Kind Results is the guard: segments, IR names and the boundary' {
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Resolve-TPRunFolder.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Resolve-TPWebRunPath.ps1')
         (Resolve-TPWebRunPath -OutputRoot $script:Out -Folder '_flat' -Id $script:FlatId -Kind Results).Status | Should -Be 'Ok'
         (Resolve-TPWebRunPath -OutputRoot $script:Out -Folder $script:Folder -Id $script:LaterId -Kind Results).Status | Should -Be 'Ok'

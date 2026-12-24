@@ -8,7 +8,8 @@
 #          goes into the results file or a deliverable, and it never says that a tenant
 #          is clean. The caller prints the lines; this function writes nothing.
 #
-# Inputs:  -ExitCode, -Coverage (Get-TPCoverage), -RunFolder (New-TPRunFolder), -OpenFirst.
+# Inputs:  -ExitCode, -Coverage (Get-TPCoverage), -RunFolder (New-TPRunFolder),
+#          -ExpectedReport (the main report's path; empty for a run that writes none).
 # Output:  ordered dictionaries with Text and Color, in print order.
 # Data keys: consumes and sets none. Graph scopes / cmdlets: none.
 
@@ -19,11 +20,14 @@ function Get-TPRunOutcome {
         [Parameter(Mandatory)] [int] $ExitCode,
         [AllowNull()] [System.Collections.IDictionary] $Coverage,
         [AllowNull()] [System.Collections.IDictionary] $RunFolder,
-        [AllowNull()] [AllowEmptyString()] [string] $OpenFirst,
+        [AllowNull()] [AllowEmptyString()] [string] $ExpectedReport,
         [ValidateRange(1, 100)] [int] $MaxProblems = 10
     )
     $meaning = switch ($ExitCode) {
-        0  { 'Finished. No read reported a problem.' }
+        0  {
+            # A republished file carries no read status of its own: say nothing about it.
+            if ($null -ne $Coverage -and $Coverage.Count -gt 0) { 'Finished. No read reported a problem.' } else { 'Finished.' }
+        }
         1  { 'Stopped: sign-in or the module check failed.' }
         2  { 'Finished without findings: nothing was assessed.' }
         3  { 'Finished, but some reads failed. Checks that need them are not assessed.' }
@@ -59,5 +63,8 @@ function Get-TPRunOutcome {
         }
         [ordered]@{ Text = "  Keep internal  $($RunFolder['Internal'])"; Color = 'White' }
     }
-    if ($OpenFirst) { [ordered]@{ Text = "  Open first     $OpenFirst"; Color = 'Cyan' } }
+    if ($ExpectedReport) {
+        if (Test-Path -LiteralPath $ExpectedReport -PathType Leaf) { [ordered]@{ Text = "  Open first     $ExpectedReport"; Color = 'Cyan' } }
+        else { [ordered]@{ Text = '  Report         The main report was not written; the messages above say why.'; Color = 'Red' } }
+    }
 }

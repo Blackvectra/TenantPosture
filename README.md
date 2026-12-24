@@ -114,6 +114,24 @@ Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -TrustRepository
 Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository        # tests only
 ```
 
+### The `tp` command
+
+```powershell
+# Once, in the TenantPosture folder
+.\tp.ps1 setup      # install the PowerShell modules the assessments need
+.\tp.ps1 install    # make tp available in every terminal (on Windows, also in the Start menu)
+
+# From then on, from any folder
+tp                         # a menu: assess, open a report, compare, investigate a user
+tp assess contoso          # a client in Config/clients.json, by name or domain
+tp assess admin@client.com # sign in to a tenant that is not listed
+tp report contoso          # open the client's latest report in the browser
+tp compare contoso         # what got worse since the previous run
+tp help                    # every command
+```
+
+`tp` starts the same scripts described below, each in its own process, and passes extra switches on (`tp assess admin@client.com -Quick`). A listed client runs through the batch runner, so its Skip flags, tenant ID check and declared products apply. Nothing `tp` offers changes a tenant: `Apply-TPBaseline.ps1` and `Register-TPTenant.ps1` are run by name. `tp install` writes one launcher for the signed-in user, needs no administrator rights and changes no PATH, profile or execution policy; `tp uninstall` removes it. The launcher points at this folder, so run `install` again after moving it. If your execution policy blocks local scripts, `tp` is blocked too.
+
 ### Single Tenant Run
 
 ```powershell
@@ -124,9 +142,10 @@ cd TenantPosture
 # Run assessment
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com
 
-# Output lands in .\output\ as <tenant>-<yyyyMMdd-HHmmss>-assessment.html and
-# <tenant>-<yyyyMMdd-HHmmss>-results.json (<tenant> = first label of the tenant domain)
-# plus run-<yyyyMMdd-HHmmss>-<id>.jsonl, the run log: how the run went, no tenant data (DEPLOYMENT.md)
+# Each run gets its own folder, .\output\<client>\<yyyyMMdd-HHmmss>\ (DEPLOYMENT.md):
+#   client\    the report and other documents written for the client
+#   internal\  the results JSON, the run log and working files; keep these to yourself
+# Names are not redacted in either folder: read a file before you send it.
 ```
 
 ### Quick Triage, Delta, and CI Exit Codes
@@ -146,7 +165,7 @@ For automation pipelines and fast triage:
 # (score delta, finding regressions, and drift in Conditional Access policies,
 # active and eligible role assignments, tenant-wide consent grants and DMARC)
 .\Invoke-TPAssessment.ps1 -UserPrincipalName admin@client.com `
-    -BaselineResults .\output\client\20260415-results.json
+    -BaselineResults .\output\client.com\20260415-090000\internal\client-20260415-090000-results.json
 
 # CI / Task Scheduler thresholds — non-zero exit when posture drifts
 # Exit 10 = critical threshold, 11 = high threshold, 12 = score threshold
@@ -367,10 +386,10 @@ names runs from the same `Config/clients.json`:
   directory it was started from (it used to read the current directory's `output`
   and listed nothing when started from anywhere else). With
   `Start-TPViewer.ps1 -OutputPath D:\reports` it shows `D:\reports`.
-- **Recent runs lists both layouts.** The batch runner (and a scan an earlier
-  version started from the GUI) writes `output\<domain>\`; a command-line run writes flat files into
-  `output\`. Both are listed once each, newest first, and a command-line run is
-  marked "command line". A flat run is named the way its client is named in
+- **Recent runs lists new and old layouts.** A run writes
+  `output\<client>\<time>\client\` and `internal\`; runs from before that layout are files
+  directly in `output\<domain>\` or in `output\`. All are listed once each, newest first, and
+  a file directly in `output\` is marked "command line". A flat run is named the way its client is named in
   `Config/clients.json` (found by tenant id, then by routing domain), because a
   results file records the tenant's initial `.onmicrosoft.com` domain while the
   GUI files the same client under its own domain; with no match it is the domain
@@ -460,6 +479,7 @@ configuration, the limits of the redaction and the prompt-injection caution.
 ## Architecture
 
 ```
+tp.ps1                           ← The tp command: menu and command line over the scripts below (Cli/)
 Invoke-TPAssessment.ps1          ← Entry point (validated params, try/finally)
 Invoke-TPBatchAssessment.ps1     ← GDAP batch runner (one auth, all tenants)
 Invoke-TPAiReadinessAssessment.ps1 ← AI readiness run: only the review's controls, then the review (no Exchange Online)
@@ -481,7 +501,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (600 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (604 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -527,6 +547,8 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
   Test-TPControlDevice.ps1          DEV-* endpoint findings (not catalog controls)
   Test-TPDistributionLists.ps1      DL-* recommendations for the distribution-list scan (not catalog controls)
 
+Cli/     (3 files)                The tp command: what each command runs, the menu, the launcher; NOT loaded by the module
+
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
 Cloud/   (1 file)                 Azure Automation runbook for managed-identity runs (prototype); NOT loaded by the module
@@ -555,7 +577,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          210 Pester suites — the FULL suite gates every PR
+Testing/                          212 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -993,7 +1015,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **210 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **212 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1056,7 +1078,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (210 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (212 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1092,4 +1114,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 600 exported functions · full Pester suite (210 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 604 exported functions · full Pester suite (212 suites) gating CI*

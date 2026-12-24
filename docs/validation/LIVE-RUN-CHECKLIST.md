@@ -123,8 +123,8 @@ $LASTEXITCODE
 - [ ] Add `-MonitoringAddress <address>` if you have approved one (step 3).
 - [ ] Exit code: 0 means complete; 3 means partial collection (reports were written; see step 5);
       1 means authentication failure (nothing was collected); 2 means no findings; 4 means fatal.
-- [ ] Output: `.\output\<tenant>-<yyyyMMdd-HHmmss>-results.json` and the other files beside it, all
-      flat in one folder. The `-RedactUserIdentity` and client-set zip parts of
+- [ ] Output: `.\output\<client>\<yyyyMMdd-HHmmss>\`, with the reports in `client\` and the results
+      JSON and run log in `internal\`. The `-RedactUserIdentity` and client-set zip parts of
       Blackvectra/TenantPosture#293 (items 4 and 5) are not in the tool yet. Every file carries
       real user principal names and display names, and none of them leaves the machine.
 
@@ -143,7 +143,7 @@ $LASTEXITCODE
 Run this in the repository folder. It reads the file and connects to nothing.
 
 ```powershell
-$path = '.\output\<tenant>-<yyyyMMdd-HHmmss>-results.json'
+$path = '.\output\<client>\<yyyyMMdd-HHmmss>\internal\<tenant>-<yyyyMMdd-HHmmss>-results.json'
 $r = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -Depth 40
 
 # 1. Exceptions: every error a collector registered, by source.

@@ -12,7 +12,7 @@ gaps (a role collector even reported "0 Global Admins" when several existed).
 Open the results JSON and check two things:
 
 ```powershell
-$r = Get-Content .\output\<tenant>\<timestamp>-results.json -Raw | ConvertFrom-Json
+$r = Get-Content .\output\<client>\<timestamp>\internal\<tenant>-<timestamp>-results.json -Raw | ConvertFrom-Json
 $r.Connections            # EXO/SharePoint/IPPSSession = false  →  connection failures
 $r.Exceptions.Count       # >10 exceptions  →  collection is compromised
 $r.Exceptions | Select -First 20
@@ -94,7 +94,7 @@ only check that still needs EXO.)*
 ## Step 4 — Validate the re-run BEFORE showing the client
 
 ```powershell
-$r = Get-Content .\output\<customer-tenant>\<new>-results.json -Raw | ConvertFrom-Json
+$r = Get-Content .\output\<client>\<new>\internal\<tenant>-<new>-results.json -Raw | ConvertFrom-Json
 $r.Connections               # want: Graph/EXO/SharePoint all true
 $r.Exceptions.Count          # want: 0, or only benign license/scope notes
 ($r.Findings | ? State -eq 'Gap').Count      # sanity-check against ScubaGear

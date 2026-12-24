@@ -22,7 +22,7 @@ BeforeAll {
     $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
     Import-Module (Join-Path $script:RepoRoot 'TenantPosture.psm1') -Force -ErrorAction Stop 3>$null
     . (Join-Path $script:RepoRoot 'tools' 'TPFuzz.ps1')
-    foreach ($lib in 'Test-TPDomainName', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex') { . (Join-Path $script:RepoRoot 'Lib' "$lib.ps1") }
+    foreach ($lib in 'Test-TPDomainName', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex') { . (Join-Path $script:RepoRoot 'Lib' "$lib.ps1") }
     foreach ($f in 'Protect-TPMcpOutput', 'Read-TPMcpRun', 'Invoke-TPMcpTool', 'Format-TPMcpMarkdown', 'Invoke-TPMcpProtocol') { . (Join-Path $script:RepoRoot 'Mcp' "$f.ps1") }
 
     $script:Settings = Get-TPFuzzSettings

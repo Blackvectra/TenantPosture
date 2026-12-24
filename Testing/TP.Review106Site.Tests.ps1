@@ -274,7 +274,7 @@ function Get-ConnectionInformation { @() }
         # 1. A live (stubbed) run with Teams and the other optional workloads skipped.
         $liveOut = Join-Path $script:Tmp5 'live'
         $script:Live5 = & $run "-NonInteractive -SkipPurview -SkipTeams -SkipSharePoint -SkipIntune -SkipPowerPlatform -SkipDNS -JsonOnly -OutputPath '$liveOut'"
-        $script:Res5 = Get-ChildItem -LiteralPath $liveOut -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $script:Res5 = Get-ChildItem -Recurse -LiteralPath $liveOut -Filter '*-results.json' -ErrorAction SilentlyContinue | Select-Object -First 1
         $j = Get-Content -LiteralPath $script:Res5.FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 60
         $script:TeamsCov5 = [string]$j.Coverage['Teams'].Status
         # The scope's own answer for the saved findings and coverage is the expected skip set.
@@ -285,8 +285,8 @@ function Get-ConnectionInformation { @() }
         # 2. Republish that file.
         $script:Out5 = Join-Path $script:Tmp5 'republish'
         $script:Rep5 = & $run "-FromResults '$($script:Res5.FullName)' -NonInteractive -AllFiles -OutputPath '$script:Out5'"
-        $script:Md5 = Get-ChildItem -LiteralPath $script:Out5 -Filter '*-assessment.md' -ErrorAction SilentlyContinue | Select-Object -First 1
-        $script:Site5 = Get-ChildItem -LiteralPath $script:Out5 -Directory -Filter '*-report' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $script:Md5 = Get-ChildItem -Recurse -LiteralPath $script:Out5 -Filter '*-assessment.md' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $script:Site5 = Get-ChildItem -Recurse -LiteralPath $script:Out5 -Directory -Filter '*-report' -ErrorAction SilentlyContinue | Select-Object -First 1
     }
     AfterAll { Remove-Item -LiteralPath $script:Tmp5 -Recurse -Force -ErrorAction SilentlyContinue }
 

@@ -3139,13 +3139,13 @@ if ($findings.Count -eq 0) {
 } else {
     $script:TPSuccessExitCode = 0
 }
-$runOutcome = 'Completed'
-
-$openFirst = @("$baseName-assessment.html", "$baseName-ai-readiness-review.html" | ForEach-Object { Join-Path $runFolder.Client $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
-foreach ($line in @(Get-TPRunOutcome -ExitCode (Resolve-TPRunExitCode) -Coverage (Get-TPCoverage) -RunFolder $runFolder -OpenFirst ([string]$openFirst))) {
+$expectedReport = if ($JsonOnly) { '' } else { Join-Path $runFolder.Client "$baseName-$(if ($AiReadinessRun) { 'ai-readiness-review' } else { 'assessment' }).html" }
+foreach ($line in @(Get-TPRunOutcome -ExitCode (Resolve-TPRunExitCode) -Coverage (Get-TPCoverage) -RunFolder $runFolder -ExpectedReport $expectedReport)) {
     Write-Host $line.Text -ForegroundColor $line.Color
 }
 Write-Host ""
+
+$runOutcome = 'Completed'
 
 }
 catch {

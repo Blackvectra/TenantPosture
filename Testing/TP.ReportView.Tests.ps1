@@ -147,10 +147,10 @@ Describe '-ReportView' {
             $out = Join-Path $script:Tmp 'pick'
             $r = & $script:Run "-FromResults '$($script:Results)' -ReportView NISTMatrix,ChangeImpact -SkipReportSite -OutputPath '$out'"
             $r.Text | Should -Not -Match 'sign-in attempted'
-            @(Get-ChildItem -LiteralPath $out -Filter '*-nist-800-53-matrix.md' -ErrorAction SilentlyContinue).Count | Should -Be 1 -Because $r.Text
-            @(Get-ChildItem -LiteralPath $out -Filter '*-change-impact.html' -ErrorAction SilentlyContinue).Count | Should -Be 1 -Because $r.Text
-            @(Get-ChildItem -LiteralPath $out -Filter '*-nist-improvement-plan.md' -ErrorAction SilentlyContinue).Count | Should -Be 0 -Because 'ImprovementPlan was not named'
-            @(Get-ChildItem -LiteralPath $out -Filter '*-ssp*' -ErrorAction SilentlyContinue).Count | Should -Be 0 -Because 'SSP was not named'
+            @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-nist-800-53-matrix.md' -ErrorAction SilentlyContinue).Count | Should -Be 1 -Because $r.Text
+            @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-change-impact.html' -ErrorAction SilentlyContinue).Count | Should -Be 1 -Because $r.Text
+            @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-nist-improvement-plan.md' -ErrorAction SilentlyContinue).Count | Should -Be 0 -Because 'ImprovementPlan was not named'
+            @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-ssp*' -ErrorAction SilentlyContinue).Count | Should -Be 0 -Because 'SSP was not named'
         }
         It 'writes the same files as the switches it names' {
             $a = Join-Path $script:Tmp 'byview'; $b = Join-Path $script:Tmp 'byswitch'

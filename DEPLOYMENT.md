@@ -84,13 +84,23 @@ cd TenantPosture
     -OutputPath 'C:\Reports\example'
 ```
 
-**Output files** (flat in `.\output\`, no per-tenant folder; `<tenant>` is the first label of the connected tenant domain):
+**Output files** (one folder per run; `Lib/Resolve-TPRunFolder.ps1` is the one definition):
 ```
 output\
-  <tenant>-<yyyyMMdd-HHmmss>-results.json   Findings, metadata and raw data (machine-readable)
-  <tenant>-<yyyyMMdd-HHmmss>-*.html / .md   The report and the other deliverables
-  run-<yyyyMMdd-HHmmss>-<id>.jsonl          The run log: how the run went, one event per line
+  <client>\<yyyyMMdd-HHmmss>\
+    client\                                    Documents written for the client
+      <tenant>-<yyyyMMdd-HHmmss>-assessment.html   The report
+      <tenant>-<yyyyMMdd-HHmmss>-report\          The same report as separate pages
+      ...                                       AI readiness review, onboarding, HIPAA report and the other client documents
+    internal\                                  Yours; do not send
+      <tenant>-<yyyyMMdd-HHmmss>-results.json      Findings, metadata and raw data (machine-readable)
+      run-<yyyyMMdd-HHmmss>-<id>.jsonl          The run log: how the run went, one event per line
+      ...                                       Remediation script, playbook, checklists, change impact, drift detail
 ```
+
+`<client>` is the domain the run was started for (`-TenantDomain`), else the matching client's domain in `Config/clients.json`, else the domain the tenant reported. `<tenant>` is the first label of the connected tenant domain. `client\` says who a document is written for, not that it may be sent as it is: names and addresses are not redacted, so read a file before you send it. A `-JsonOnly` run has only `internal\`. A run that stops before it knows its tenant leaves its run log directly in `output\`. Runs from before this layout (files directly in `output\` or `output\<domain>\`) stay where they are, and the viewer, the MCP server, the fleet dashboard, the drift report, the run ledger and `Apply-TPBaseline.ps1` read both. A script of your own that looks for `output\*-results.json` must now look in `output\*\*\internal\`.
+
+A run ends with a short summary: how it ended and what the exit code means, each read that failed or was partial with its reason, both folders, and the file to open first.
 
 **The run log** (`Lib/Write-TPRunEvent.ps1`) records how the run went, not the tenant. Each line is one JSON event, written and flushed to disk as it happens: `run.start` (tool and PowerShell versions, platform, the run's switches), `phase.start` and `phase.end` for connect, collect, evaluate and publish (the services that signed in and the service module versions; the findings count), `collector.start` and `collector.end` (duration, outcome, the coverage families it changed with their status, the sources of the exceptions it registered and the Graph requests it sent, with failures by HTTP status), and `run.end` (exit code, how the main block ended, totals). A run that was interrupted has no `run.end`, and its last `collector.start` names the collector it stopped in. The log carries no tenant name or ID, no account, no path and no exception text; a string that still looks like an address, a domain name or a GUID is written as `[withheld]`. Exception messages stay in the results JSON's `Exceptions` array, and the results file's `Metadata.RunId` and `Metadata.RunLog` name the log. A failure to write the log is a warning; the run goes on. A `-FromResults` republish writes no run log: it collects nothing, and a republish refused for another tenant's file must leave the output folder untouched.
 
@@ -100,7 +110,7 @@ What the Graph counts cover: every request sent through `Invoke-TPGraphRequest`,
 
 ```powershell
 .\Invoke-TPRunLedger.ps1                      # add the run logs in .\output not yet in the ledger, oldest first
-.\Invoke-TPRunLedger.ps1 -Path .\output\<tenantdomain>   # a batch client's folder (not recursive; folders in any order)
+.\Invoke-TPRunLedger.ps1 -Path .\output\<tenantdomain>   # one client's runs (folders in any order)
 .\Invoke-TPRunLedger.ps1 -Action List         # open fingerprints, most frequent first (-All adds the rest)
 .\Invoke-TPRunLedger.ps1 -Action Promote -Fingerprint FP-0123456789 -OutFile .\issue.md
 .\Invoke-TPRunLedger.ps1 -Action Dismiss -Fingerprint FP-0123456789 -Reason "license not held"
@@ -162,7 +172,7 @@ The counts follow when each run started, not the order its log was added in, so 
 **Output:**
 ```
 output\
-  <tenant-domain>\                Per-client folder: that client's results JSON and reports
+  <tenant-domain>\<time>\         One run of that client: client\ and internal\ (see above)
   batch-summary-<timestamp>.md    Cross-client status table
 ```
 

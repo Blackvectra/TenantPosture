@@ -142,6 +142,18 @@ Describe 'Get-TPRunOutcome' {
         $t[3] | Should -Match '\[!\] Teams: 2 of 3'
         $t.Count | Should -Be 4
     }
+    It 'claims nothing about the reads when none is recorded (a republished run)' {
+        (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{}) | ForEach-Object Text) -join ' ' | Should -Not -Match 'No read reported'
+        (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{ AAD = @{ Status = 'Collected'; Note = '' } }) | ForEach-Object Text) -join ' ' | Should -Match 'No read reported a problem'
+    }
+    It 'says when the main report was not written' {
+        $gone = Join-Path $TestDrive 'nope-assessment.html'
+        (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{} -ExpectedReport $gone) | ForEach-Object Text) -join ' ' | Should -Match 'main report was not written'
+        $there = Join-Path $TestDrive 'there-assessment.html'; Set-Content -LiteralPath $there -Value 'x'
+        $t = (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{} -ExpectedReport $there) | ForEach-Object Text) -join ' '
+        $t | Should -Not -Match 'not written'
+        $t | Should -Match 'Open first\s+.*there-assessment'
+    }
     It 'says how many it left out' {
         $many = @{}; 1..5 | ForEach-Object { $many["F$_"] = @{ Status = 'Failed'; Note = 'x' } }
         @(Get-TPRunOutcome -ExitCode 3 -Coverage $many -MaxProblems 2 | ForEach-Object Text)[-1] | Should -Match 'and 3 more'
@@ -149,10 +161,9 @@ Describe 'Get-TPRunOutcome' {
     It 'never says the tenant is clean (exit code <_>)' -ForEach 0, 1, 2, 3, 4, 10, 11, 12 {
         @(Get-TPRunOutcome -ExitCode $_ -Coverage @{} | ForEach-Object Text) -join ' ' | Should -Not -Match 'no issues|compliant|secure|safe|clean|passed'
     }
-    It 'warns that client files carry names, and names the file to open' {
+    It 'warns that client files carry names' {
         $f = New-TPRunFolder -OutputPath $TestDrive -BaseName 'o-20261224-093000' -Domain 'o.example'
-        $t = @(Get-TPRunOutcome -ExitCode 0 -Coverage @{} -RunFolder $f -OpenFirst 'r.html' | ForEach-Object Text) -join "`n"
+        $t = @(Get-TPRunOutcome -ExitCode 0 -Coverage @{} -RunFolder $f | ForEach-Object Text) -join "`n"
         $t | Should -Match 'not redacted'
-        $t | Should -Match 'Open first\s+r\.html'
     }
 }

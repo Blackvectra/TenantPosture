@@ -289,7 +289,7 @@ Describe 'Invoke-TPAssessment.ps1 -PhysicalReviewQuestionnaire' {
             $text = (& pwsh -NoProfile -NonInteractive -Command $cmd *>&1 | Out-String)
         } finally { $env:PSModulePath = $old }
         $text | Should -Not -Match 'Physical review questionnaire publish failed' -Because $text
-        $md = @(Get-ChildItem -LiteralPath $out -Filter '*-physical-review.md' -ErrorAction SilentlyContinue)
+        $md = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-physical-review.md' -ErrorAction SilentlyContinue)
         $md.Count | Should -Be 1 -Because $text
         $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($md[0].FullName, '.html')) -Raw
         $html | Should -Match 'Pester Owner'

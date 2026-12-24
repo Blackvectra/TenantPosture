@@ -693,7 +693,7 @@ Describe 'Prospect snapshot: New-TPProspectSnapshot.ps1 (offline)' {
         $r2 = & $script:RunScript $ir $out
         $r2.Code | Should -Be 4 -Because $r2.Text
         $r2.Text | Should -Match 'incident-response'
-        @(Get-ChildItem -LiteralPath $out -Filter '*prospect*' -ErrorAction SilentlyContinue).Count | Should -Be 0
+        @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*prospect*' -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
 }
 
@@ -740,9 +740,9 @@ Describe 'Prospect snapshot: the entry point' {
         $out = Join-Path $script:Tmp 'republish'
         $r = & $script:RunEntry "-FromResults '$f' -ProspectSnapshot -SkipReportSite -OutputPath '$out'"
         $r.Text | Should -Not -Match 'Prospect snapshot (publish failed|not written)' -Because $r.Text
-        $html = @(Get-ChildItem -LiteralPath $out -Filter '*-prospect-snapshot.html' -ErrorAction SilentlyContinue)
+        $html = @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-prospect-snapshot.html' -ErrorAction SilentlyContinue)
         $html.Count | Should -Be 1 -Because $r.Text
-        @(Get-ChildItem -LiteralPath $out -Filter '*-prospect-snapshot.md').Count | Should -Be 1
+        @(Get-ChildItem -Recurse -LiteralPath $out -Filter '*-prospect-snapshot.md').Count | Should -Be 1
         $text = Get-Content -LiteralPath $html[0].FullName -Raw
         $text | Should -Match 'Top findings'
         $text | Should -Not -Match ([regex]::Escape($script:Upn))
