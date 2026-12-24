@@ -17,15 +17,15 @@ function Get-TPCliCommand {
     [CmdletBinding()]
     param()
     @(
-        [pscustomobject]@{ Name = 'assess';      Usage = 'assess <client or sign-in address>'; Menu = 'Assess a client';             Help = 'Assess one client from clients.json, or the tenant you sign in to.' }
-        [pscustomobject]@{ Name = 'assess-all';  Usage = 'assess-all';                         Menu = 'Assess all active clients';   Help = 'Assess every active client in clients.json, one after another.' }
+        [pscustomobject]@{ Name = 'assess';      Usage = 'assess <client or address> [preset]'; Menu = 'Assess a client';             Help = 'Assess one client from clients.json, or the tenant you sign in to.' }
+        [pscustomobject]@{ Name = 'assess-all';  Usage = 'assess-all [preset]';                Menu = 'Assess all active clients';   Help = 'Assess every active client in clients.json, one after another.' }
         [pscustomobject]@{ Name = 'report';      Usage = 'report [client]';                    Menu = 'Open a report';               Help = 'Open the latest report of a client, or pick one from the list.' }
         [pscustomobject]@{ Name = 'compare';     Usage = 'compare [client]';                   Menu = 'Compare with the last run';   Help = 'Show what got worse since the client''s previous run.' }
         [pscustomobject]@{ Name = 'fleet';       Usage = 'fleet';                              Menu = 'See all clients on one page'; Help = 'Build the dashboard of every client''s latest run.' }
         [pscustomobject]@{ Name = 'investigate'; Usage = 'investigate <user@client.com>';      Menu = 'Investigate a user';          Help = 'Check one mailbox for signs of compromise.' }
         [pscustomobject]@{ Name = 'triage';      Usage = 'triage';                             Menu = 'Find risky sign-ins';         Help = 'Rank the users in a tenant most likely to be compromised.' }
         [pscustomobject]@{ Name = 'add-clients'; Usage = 'add-clients';                        Menu = 'Add clients from GDAP';       Help = 'Add missing GDAP customers to clients.json, switched off for review.' }
-        [pscustomobject]@{ Name = 'setup';       Usage = 'setup';                              Menu = 'Set up this computer';        Help = 'Install the PowerShell modules the assessments need.' }
+        [pscustomobject]@{ Name = 'setup';       Usage = 'setup';                              Menu = 'Check this computer';         Help = 'Check that this computer is ready, and offer to install what is missing.' }
         [pscustomobject]@{ Name = 'viewer';      Usage = 'viewer';                             Menu = '';                            Help = 'Start the local report viewer (needs the Pode module).' }
         [pscustomobject]@{ Name = 'install';     Usage = 'install';                            Menu = '';                            Help = 'Make `tp` available in every terminal.' }
         [pscustomobject]@{ Name = 'uninstall';   Usage = 'uninstall';                          Menu = '';                            Help = 'Remove what `tp install` added. Reports are kept.' }
@@ -103,8 +103,17 @@ function Get-TPCliRefusedArgument {
     return ''
 }
 
+# The preset a typed word means, in the table's spelling, or ''.
+function Get-TPCliPreset {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Value)
+    foreach ($p in Get-TPReportPreset) { if ($p.Name -eq $Value) { return $p.Name } }
+    return ''
+}
+
 # One command as a plan. Kind: Run (Script and Arguments for a child process),
-# Report, Install, Uninstall, Help, Menu, or Error (Message says what to type).
+# Setup (Script and Arguments of the installer it may offer), Report, Install, Uninstall, Help, Menu, or Error (Message says what to type).
 # After: 'NewReport' when the run writes a report worth opening.
 function Get-TPCliPlan {
     [CmdletBinding()]
@@ -123,6 +132,17 @@ function Get-TPCliPlan {
     if ($rest.Count -gt 0 -and $rest[0] -notmatch '\A[-\u2013\u2014\u2015]') { $target = $rest[0]; $rest = @($rest | Select-Object -Skip 1) }
     $refused = Get-TPCliRefusedArgument -Argument $rest
     if ($refused) { return (& $fail "$refused changes a tenant, so it is not available here. Run Register-TPTenant.ps1 by name instead.") }
+
+    # The word after a client is a report preset. Any other word is refused: passed on, a
+    # script would bind it to whatever parameter comes first.
+    $word = ''
+    if ($Command -eq 'assess-all') { $word = $target; $target = '' }
+    elseif ($rest.Count -gt 0 -and $rest[0] -notmatch '\A[-\u2013\u2014\u2015]' -and $Command -eq 'assess') { $word = $rest[0]; $rest = @($rest | Select-Object -Skip 1) }
+    if ($word) {
+        $preset = Get-TPCliPreset $word
+        if (-not $preset) { return (& $fail "'$(ConvertTo-TPCliText $word)' is not a set of reports. Choose $(@((Get-TPReportPreset).Name) -join ', '), and put a client name with spaces in quotes.") }
+        $rest = @('-Preset', $preset) + $rest
+    }
 
     # The one client a typed name means, or a message.
     $pick = {
@@ -147,7 +167,6 @@ function Get-TPCliPlan {
             return (& $set 'Invoke-TPBatchAssessment.ps1' (@('-OnlyClient', $c.Domain) + $rest) 'NewReport')
         }
         'assess-all' {
-            if ($target) { return (& $fail 'tp assess-all takes no client name. For one client: tp assess <client>') }
             if (@($Client | Where-Object Active).Count -eq 0) { return (& $fail 'No client is switched on in Config/clients.json.') }
             return (& $set 'Invoke-TPBatchAssessment.ps1' $rest '')
         }
@@ -180,9 +199,15 @@ function Get-TPCliPlan {
             if (-not (Test-TPCliAddress $target)) { return (& $fail 'Type the address of the mailbox: tp investigate user@client.com') }
             return (& $set 'Invoke-TPEmailAssessment.ps1' (@('-UserPrincipalName', $target) + $rest) '')
         }
-        { $_ -in 'triage', 'fleet', 'add-clients', 'setup', 'viewer' } {
+        'setup' {
+            if ($target) { return (& $fail 'tp setup takes no name.') }
+            $null = & $set 'Install-TPPrerequisites.ps1' $rest ''
+            $plan.Kind = 'Setup'
+            return $plan
+        }
+        { $_ -in 'triage', 'fleet', 'add-clients', 'viewer' } {
             if ($target) { return (& $fail "tp $Command takes no name.") }
-            $script = @{ triage = 'Invoke-TPSignInTriage.ps1'; fleet = 'New-TPFleetDashboard.ps1'; 'add-clients' = 'Sync-TPClientRegistry.ps1'; setup = 'Install-TPPrerequisites.ps1'; viewer = 'Start-TPViewer.ps1' }[$Command]
+            $script = @{ triage = 'Invoke-TPSignInTriage.ps1'; fleet = 'New-TPFleetDashboard.ps1'; 'add-clients' = 'Sync-TPClientRegistry.ps1'; viewer = 'Start-TPViewer.ps1' }[$Command]
             return (& $set $script $rest '')
         }
         'install'   { $plan.Kind = 'Install'; return $plan }

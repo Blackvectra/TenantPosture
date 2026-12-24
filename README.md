@@ -118,19 +118,22 @@ Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository     
 
 ```powershell
 # Once, in the TenantPosture folder
-.\tp.ps1 setup      # install the PowerShell modules the assessments need
+.\tp.ps1 setup      # check this computer, and offer to install what is missing
 .\tp.ps1 install    # make tp available in every terminal (on Windows, also in the Start menu)
 
 # From then on, from any folder
 tp                         # a menu: assess, open a report, compare, investigate a user
 tp assess contoso          # a client in Config/clients.json, by name or domain
 tp assess admin@client.com # sign in to a tenant that is not listed
+tp assess contoso prospect # choose the reports: standard, prospect, onboarding or compliance
 tp report contoso          # open the client's latest report in the browser
 tp compare contoso         # what got worse since the previous run
 tp help                    # every command
 ```
 
 `tp` starts the same scripts described below, each in its own process, and passes extra switches on (`tp assess admin@client.com -Quick`). A listed client runs through the batch runner, so its Skip flags, tenant ID check and declared products apply. Nothing `tp` offers changes a tenant: `Apply-TPBaseline.ps1` and `Register-TPTenant.ps1` are run by name. `tp install` writes one launcher for the signed-in user, needs no administrator rights and changes no PATH, profile or execution policy; `tp uninstall` removes it. The launcher points at this folder, so run `install` again after moving it. If your execution policy blocks local scripts, `tp` is blocked too.
+
+`tp setup` looks at the PowerShell version, the module versions, whether modules sit in OneDrive, the output drive, `Config/clients.json` and the optional Python and Pode parts. The check changes nothing and signs in to nothing; `Install-TPPrerequisites.ps1` starts only after you answer yes. It exits 0 when the computer is ready and 4 when it is not. It does not check your access to a client: `tp assess admin@client.com -WhatIfConnections` does that.
 
 ### Single Tenant Run
 
@@ -208,7 +211,8 @@ Every run now classifies the tenant into a **Tenant Security Maturity Tier** (In
 | `-ExcludeControlId` | Leave these controls out, by the same wildcard rule; alone, everything else is assessed. |
 | `-OutputPath` | Output folder. Default `.\output`. Must be on a volume that can hold file permissions (NTFS or ReFS): the results JSON is written only where the signed-in user, SYSTEM and Administrators alone can read it, so a folder on an exFAT or FAT32 drive is refused before any sign-in, with the remedy. |
 | `-AllFiles` | Every deliverable as its own file (Markdown summary, playbooks, XLSX matrix, remediation script, NIST matrix, SSP, improvement plan). The default is the HTML report plus the results JSON. |
-| `-JsonOnly` | The results JSON only. Refused with `-ReportView`. |
+| `-JsonOnly` | The results JSON only. Refused with `-ReportView` and `-Preset`. |
+| `-Preset` | A name for a usual set of reports. `Standard`: the main report only. `Prospect`: `-ProspectSnapshot`. `Onboarding`: `-OnboardingReport -SecurityReview -ChangeImpact -AccountLifecycle`. `Compliance`: `-NISTMatrix -SSP -ImprovementPlan`. It adds to `-ReportView` and the switches (`-Preset Compliance -HIPAA`), works with `-FromResults`, and never changes what is collected, judged or scored. `Invoke-TPBatchAssessment.ps1 -Preset` applies it to every client. |
 | `-ReportView` | The optional deliverables in one list, each value named after the switch that writes it: `-ReportView NISTMatrix,SSP` is `-NISTMatrix -SSP`, and `All` is `-AllFiles` (so it leaves out the questionnaires and the monthly report, as `-AllFiles` does). The values are `All`, `AccountLifecycle`, `BOD2501`, `CAChecklist`, `ChangeImpact`, `GroupHygiene`, `HIPAA`, `ImprovementPlan`, `IntuneChecklist`, `ManualReviewQuestionnaire`, `MonthlyReport`, `NISTMatrix`, `OnboardingReport`, `PhysicalReviewQuestionnaire`, `ProspectSnapshot`, `SecurityReview`, `SSP` and `SSPQuestionnaire`. An addition: every switch still works, and a value is refused wherever its switch is (for example `OnboardingReport` with `-ControlId`). |
 | `-Framework` | Framework cards the report shows: `NIST`, `CIS`, `SCuBA`, `CMMC`, `EssentialEight` or `All`; the active profile's `DefaultFramework` when not given (NRG profile: NIST; NLS and neutral: All). `EssentialEight` shows the ASD Essential Eight mapping view (controls by strategy and state, no percentage, no maturity level); `All` is the four scored cards. Presentation only; every framework is still scored. |
 | `-Profile` | The profile to run with: `Config/profiles/<name>.psd1` (company, colors, default framework, DMARC reporting address, declared EDR and awareness platforms, monitoring addresses). Without it, `Config/branding.psd1`. Same as `TP_PROFILE` in the environment, which every entry point reads. `nrg` and `nls` ship. Make your own with `New-TPProfile -Name acme -CompanyName 'Acme Managed IT' …` (validated, written as data); `Get-TPProfile` lists them. |
@@ -501,7 +505,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (604 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (606 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -547,7 +551,7 @@ Evaluators/                       SCORING ONLY — reads raw data, writes findin
   Test-TPControlDevice.ps1          DEV-* endpoint findings (not catalog controls)
   Test-TPDistributionLists.ps1      DL-* recommendations for the distribution-list scan (not catalog controls)
 
-Cli/     (3 files)                The tp command: what each command runs, the menu, the launcher; NOT loaded by the module
+Cli/     (4 files)                The tp command: what each command runs, the menu, the launcher; NOT loaded by the module
 
 Mcp/                              Local MCP server (stdio JSON-RPC, tools, reader, redaction); NOT loaded by the module
 
@@ -1114,4 +1118,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 604 exported functions · full Pester suite (212 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (212 suites) gating CI*

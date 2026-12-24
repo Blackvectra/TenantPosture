@@ -216,6 +216,8 @@
         'Get-TPRunConflict',
         'Get-TPReportViewName',
         'Resolve-TPReportView',
+        'Get-TPReportPreset',
+        'Resolve-TPReportPreset',
         'Set-TPControlSelection',
         'Get-TPControlSelection',
         'Get-TPSelectedControlIds',

@@ -114,6 +114,50 @@ Describe '-ReportView' {
         }
     }
 
+    Context '-Preset' {
+        It 'the <_> ValidateSet is Get-TPReportPreset, in the same order' -ForEach 'Invoke-TPAssessment.ps1', 'Invoke-TPBatchAssessment.ps1' {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root $_), [ref]$null, [ref]$null)
+            $p = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Preset' })
+            $p.Count | Should -Be 1
+            @(($p[0].Attributes | Where-Object { $_.TypeName.Name -eq 'ValidateSet' }).PositionalArguments.Value) | Should -Be @((Get-TPReportPreset).Name)
+        }
+        It 'every preset names only -ReportView values, and Standard adds none' {
+            foreach ($p in Get-TPReportPreset) { foreach ($v in $p.Views) { $v | Should -BeIn $script:Names -Because $p.Name } }
+            @(Resolve-TPReportPreset -Preset 'standard') | Should -BeNullOrEmpty
+            @(Resolve-TPReportPreset -Preset 'compliance') | Should -Be @('NISTMatrix', 'SSP', 'ImprovementPlan')
+            { Resolve-TPReportPreset -Preset 'Monthly' } | Should -Throw "*is not a -Preset value*"
+        }
+        It 'writes the same files as the switches it stands for, plus what -ReportView adds (-FromResults)' {
+            $a = Join-Path $script:Tmp 'bypreset'; $b = Join-Path $script:Tmp 'byswitch2'
+            $r = & $script:Run "-FromResults '$($script:Results)' -Preset Compliance -ReportView BOD2501 -SkipReportSite -OutputPath '$a'"
+            $null = & $script:Run "-FromResults '$($script:Results)' -NISTMatrix -SSP -ImprovementPlan -BOD2501 -SkipReportSite -OutputPath '$b'"
+            $shape = { param($d) @(Get-ChildItem -LiteralPath $d -File -Recurse | ForEach-Object { $_.Name -replace '^.*?-\d{8}-\d{6}', '' } | Sort-Object) }
+            (& $shape $a) -join ' ' | Should -Match 'nist-800-53-matrix' -Because $r.Text
+            & $shape $a | Should -Be (& $shape $b)
+        }
+        It 'is refused where one of its reports is, before anything signs in: <Line>' -ForEach @(
+            @{ Line = '-Preset Prospect -ControlId AAD-1.2'; Text = '-ProspectSnapshot is a first look' }
+            @{ Line = '-Preset Standard -JsonOnly'; Text = '-Preset: -JsonOnly writes only the results JSON' }
+        ) {
+            $r = & $script:Run "$Line -OutputPath '$(Join-Path $script:Tmp 'refusepreset')'"
+            $r.Code | Should -Be 4 -Because $r.Text
+            $r.Text | Should -Match $Text
+            $r.Text | Should -Not -Match 'sign-in attempted'
+        }
+        It 'the batch runner refuses the same combinations before the first sign-in, and passes the preset on' {
+            $batch = Join-Path $script:Root 'Invoke-TPBatchAssessment.ps1'
+            $old = $env:PSModulePath
+            try {
+                $env:PSModulePath = $script:Mods + [System.IO.Path]::PathSeparator + (Join-Path $PSHOME 'Modules')
+                $text = (& (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $batch -Preset Onboarding -ControlId 'AAD-1.2' *>&1 | Out-String)
+                $LASTEXITCODE | Should -Be 4 -Because $text
+            } finally { $env:PSModulePath = $old }
+            $text | Should -Match '-OnboardingReport is a first look at the whole tenant'
+            $text | Should -Not -Match 'sign-in attempted'
+            Get-Content -LiteralPath $batch -Raw | Should -Match "params\['Preset'\]\s+= \`$Preset"
+        }
+    }
+
     Context 'the entry point' {
         It 'checks the conflict table with -ReportView''s switches turned on' {
             $src = Get-Content -LiteralPath $script:EntryPath -Raw

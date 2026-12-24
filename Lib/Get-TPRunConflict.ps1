@@ -103,6 +103,7 @@ function Get-TPRunConflictRule {
         # point turns -ReportView's switches on before this table is checked, so each
         # value is also refused wherever its switch is.)
         [ordered]@{ When = @('ReportView'); Label = '-ReportView'; With = @('JsonOnly'); Text = '-JsonOnly writes only the results JSON, so none of the reports -ReportView names would be written. Drop one of them.' }
+        [ordered]@{ When = @('Preset'); Label = '-Preset'; With = @('JsonOnly'); Text = '-JsonOnly writes only the results JSON, so none of the reports of a preset would be written. Drop one of them.' }
     )
 }
 

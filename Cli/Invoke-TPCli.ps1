@@ -60,17 +60,19 @@ function Open-TPCliFile {
     try { $null = & $Io.Open $Path } catch { & $Io.Write "It could not be opened from here ($($_.Exception.Message)). Open the file above in a browser." 'Yellow' }
 }
 
-# A numbered choice. Returns the 0-based index, or -1 for nothing chosen.
+# A numbered choice. Returns the 0-based index, or -1 for nothing chosen. Enter means
+# -Default when one is given.
 function Read-TPCliChoice {
     [CmdletBinding()]
     [OutputType([int])]
-    param([Parameter(Mandatory)] [hashtable] $Io, [Parameter(Mandatory)] [int] $Count, [string] $Prompt = 'Choose')
+    param([Parameter(Mandatory)] [hashtable] $Io, [Parameter(Mandatory)] [int] $Count, [string] $Prompt = 'Choose', [int] $Default = -1)
     foreach ($try in 1..3) {
         $a = ([string](& $Io.Ask $Prompt)).Trim()
-        if (-not $a -or $a -in 'q', 'quit', 'exit') { return -1 }
+        if (-not $a) { return $Default }
+        if ($a -in 'q', 'quit', 'exit') { return -1 }
         $n = 0
         if ([int]::TryParse($a, [ref]$n) -and $n -ge 1 -and $n -le $Count) { return ($n - 1) }
-        & $Io.Write "Type a number from 1 to $Count, or press Enter to stop." 'Yellow'
+        & $Io.Write "Type a number from 1 to $Count, or q to stop." 'Yellow'
     }
     return -1
 }
@@ -132,6 +134,7 @@ function Invoke-TPCliPlan {
         'Help'   { Write-TPCliHelp -Io $Io -Version $Version; return 0 }
         'Error'  { & $Io.Write $Plan.Message 'Yellow'; return 4 }
         'Report' { return (Show-TPCliReport -Io $Io -OutputRoot $OutputRoot -ClientsFile $ClientsFile -Client $Plan.Client) }
+        'Setup'  { return (Invoke-TPCliSetup -Plan $Plan -Io $Io -ScriptDir $ScriptDir -OutputRoot $OutputRoot -ClientsFile $ClientsFile) }
         'Install' {
             try { foreach ($l in Install-TPCliLauncher -ScriptPath (Join-Path $ScriptDir 'tp.ps1')) { & $Io.Write $l 'Green' }; return 0 }
             catch { & $Io.Write $_.Exception.Message 'Red'; return 4 }
@@ -158,6 +161,18 @@ function Invoke-TPCliPlan {
         }
     }
     return $code
+}
+
+# Which reports to write: the preset's name, or '' to stop.
+function Read-TPCliPreset {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [hashtable] $Io)
+    $all = @(Get-TPReportPreset)
+    for ($i = 0; $i -lt $all.Count; $i++) { & $Io.Write ('  {0,2}  {1,-11} {2}' -f ($i + 1), $all[$i].Name, $all[$i].Help) }
+    $n = Read-TPCliChoice -Io $Io -Count $all.Count -Prompt "Reports (Enter for $($all[0].Name))" -Default 0
+    if ($n -lt 0) { return '' }
+    return $all[$n].Name
 }
 
 # The menu. Returns the exit code of the last thing run.
@@ -199,6 +214,11 @@ function Show-TPCliMenu {
                 $a = $list[$k - 1].Domain
             }
             $argument = @($a)
+            if ($name -eq 'assess') {
+                $preset = Read-TPCliPreset -Io $Io
+                if (-not $preset) { continue }
+                $argument += $preset
+            }
         } elseif ($name -eq 'investigate') {
             $a = ([string](& $Io.Ask 'Address of the mailbox to investigate')).Trim()
             if (-not $a) { continue }
@@ -207,7 +227,10 @@ function Show-TPCliMenu {
             $on = @($file.Clients | Where-Object Active)
             if ($on.Count -gt 0) {
                 & $Io.Write "This assesses $($on.Count) client(s): $(@($on.Name) -join ', ')"
+                $preset = Read-TPCliPreset -Io $Io
+                if (-not $preset) { continue }
                 if (([string](& $Io.Ask 'Start? (y/n)')).Trim() -notin 'y', 'yes') { continue }
+                $argument = @($preset)
             }
         }
         $plan = Get-TPCliPlan -Command $name -Argument $argument -Client $file.Clients -OutputRoot $OutputRoot

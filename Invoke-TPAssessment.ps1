@@ -258,6 +258,14 @@ param(
         'SecurityReview', 'SSP', 'SSPQuestionnaire')]
     [string[]] $ReportView,
 
+    # A name for a usual set of reports: Standard (the main report only), Prospect,
+    # Onboarding or Compliance. It turns on the -ReportView values listed for it in
+    # Get-TPReportPreset (Lib/Resolve-TPReportView.ps1) and adds to -ReportView and the
+    # switches; what is collected, judged and scored stays the same. Refused with
+    # -JsonOnly. A copy of the table's names, pinned by TP.ReportView.Tests.ps1.
+    [ValidateSet('Standard', 'Prospect', 'Onboarding', 'Compliance')]
+    [string] $Preset,
+
     # Folder of endpoint results written by Device\Invoke-TPDeviceCompliance.ps1
     # and collected by RMM. Supplying it adds the DEV-* endpoint controls to the
     # same report and the same NIST matrix. Omit it and every DEV control
@@ -778,13 +786,14 @@ try {
 # dispatched before that stop would run in full with the output-folder check
 # skipped (F301); a managed identity is one sign-in method; a control selection
 # cannot feed a whole-tenant deliverable. Every conflict is named, then exit 4.
-# -ReportView turns its switches on here, before the table is checked, so a value is
+# -ReportView and -Preset turn their switches on here, before the table is checked, so a value is
 # refused exactly where its switch is (-ReportView OnboardingReport with -ControlId,
 # like -OnboardingReport). The forwarded modes below still see only what was typed.
 $conflictBound = @{}
 foreach ($k in @($PSBoundParameters.Keys)) { $conflictBound[$k] = $PSBoundParameters[$k] }
-if ($ReportView) {
-    foreach ($viewSwitch in @(Resolve-TPReportView -View $ReportView)) {
+$reportViews = @(@($ReportView) + @(if ($Preset) { Resolve-TPReportPreset -Preset $Preset }) | Where-Object { $_ })
+if ($reportViews.Count -gt 0) {
+    foreach ($viewSwitch in @(Resolve-TPReportView -View $reportViews)) {
         # Script scope: the phase calls below pass each switch on as -<Name>:$<Name>.
         Set-Variable -Name $viewSwitch -Value ([switch]::Present) -Scope Script
         $conflictBound[$viewSwitch] = [switch]::Present
