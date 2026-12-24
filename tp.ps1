@@ -14,12 +14,13 @@
 # Usage:
 #   tp
 #   tp assess contoso
-#   tp assess you@client.com
+#   tp assess you@client.com prospect
+#   tp setup
 #   tp report contoso
 #   tp help
 #
 # Exit codes: those of the script it ran; 4 for a command it does not accept or a client
-# run that saved nothing; 2 when there is no report to open.
+# run that saved nothing, or a computer that is not ready (tp setup); 2 when there is no report to open.
 
 # No [CmdletBinding()] and no param block: every word after `tp`, switches included, is
 # passed on as typed ($args), and PowerShell binds none of it here.
@@ -32,8 +33,14 @@ $scriptDir = $PSScriptRoot
 . (Join-Path $scriptDir 'Lib' 'Resolve-TPRunFolder.ps1')
 . (Join-Path $scriptDir 'Lib' 'Resolve-TPWebRunPath.ps1')
 . (Join-Path $scriptDir 'Lib' 'Get-TPWebRunIndex.ps1')
+. (Join-Path $scriptDir 'Lib' 'Resolve-TPReportView.ps1')
+. (Join-Path $scriptDir 'Lib' 'Get-TPModuleInstallScope.ps1')
+. (Join-Path $scriptDir 'Lib' 'Get-TPModuleHealth.ps1')
+. (Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+. (Join-Path $scriptDir 'Lib' 'Invoke-TPPython.ps1')
 . (Join-Path $scriptDir 'Cli' 'Get-TPCliPlan.ps1')
 . (Join-Path $scriptDir 'Cli' 'Install-TPCliLauncher.ps1')
+. (Join-Path $scriptDir 'Cli' 'Test-TPCliSetup.ps1')
 . (Join-Path $scriptDir 'Cli' 'Invoke-TPCli.ps1')
 
 $words = @($args | ForEach-Object { [string]$_ })

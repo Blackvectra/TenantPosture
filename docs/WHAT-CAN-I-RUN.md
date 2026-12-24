@@ -29,7 +29,7 @@ coming back to this after six months, start here.
 | Prove a fix to a client | `Invoke-TPAssessment.ps1 -ControlId EXO-1.6 -ProofAgainst .\output\<before>-results.json` |
 | Hand a new client "where you stand" + a 30/60/90 plan | Add `-OnboardingReport` |
 | Hand a prospective client a one-page snapshot, with a second page tracing one finding | Add `-ProspectSnapshot`, or `New-TPProspectSnapshot.ps1 -ResultsPath <json>` |
-| Set up a new machine | `Install-TPPrerequisites.ps1` |
+| Set up a new machine | `.\tp.ps1 setup` (checks first, then offers `Install-TPPrerequisites.ps1`) |
 | Actually change tenant settings | `Apply-TPBaseline.ps1` — the only one that writes |
 
 ---
@@ -70,6 +70,7 @@ Parameters worth knowing:
 | `-ProofAgainst <json>` | After the run, write a proof-of-fix certificate against that earlier run of the same tenant. |
 | `-DeviceResults <folder>` | Fold in endpoint scan results (see below). |
 | `-AllFiles` | Every sidecar deliverable, not just the two-file default. Implies `-NISTMatrix`. |
+| `-Preset Standard\|Prospect\|Onboarding\|Compliance` | A usual set of the deliverables above by one name; also on `Invoke-TPBatchAssessment.ps1`. See the README for what each writes. Refused with `-JsonOnly`. |
 | `-ReportView <name[]>` | The deliverables above in one list, each named after its switch: `-ReportView NISTMatrix,ImprovementPlan` is `-NISTMatrix -ImprovementPlan`, and `All` is `-AllFiles`. The switches still work. Refused with `-JsonOnly`. |
 | `-Quick` | Critical + High controls only. Faster, noisier-free. |
 | `-ControlId <pattern[]>` | A partial run: only the matching controls (`EXO-1.6`, `'AAD-*'`, `AAD-1.2,'SPO-5.*'`), their collectors and the services they need. The report says it is partial; the rest read "not selected". |

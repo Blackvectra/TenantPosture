@@ -30,7 +30,7 @@ The directories are the source of truth for file names; list them rather than tr
 - `Email-IR/`: the incident-response mode (`Lib/`, `Collectors/`, `Evaluators/`, `Publishers/`, `Testing/`).
 - `Device/`: the endpoint compliance script (Windows PowerShell 5.1). `Mcp/`, `Web/`, `Onboard/`, `Apply/`, `Cloud/`: the MCP server, the web viewer's assets, tenant onboarding (app registration, managed-identity grants and the custom Azure role definition), the write-mode baseline scripts and the Azure Automation runbook, each outside the read-only module load.
 - `AI/`: the optional Claude API layer, dot-sourced by its two callers and not in the module's `$loadOrder`: configuration and key lookup, the HTTP call, the allowlisted payloads and report of the AI commentary (`Invoke-TPAIAnalysis.ps1`, including its run-ledger proposals pass), and the source guard, request builder and result reader of the code review (`tools/Invoke-TPCodeReview.ps1`). Neither sends anything unless a configuration outside the repository enables it (the review's offline Plan reads none). Not to be confused with `Collectors/AI/`, the assessment's Microsoft 365 Copilot collector.
-- `Cli/`: the `tp` command: its plan (which script, which arguments), its menu and its launcher; not in the module's `$loadOrder`.
+- `Cli/`: the `tp` command: its plan (which script, which arguments), its menu, its setup check (reads the computer only; the installer starts after a yes) and its launcher; not in the module's `$loadOrder`.
 - `Testing/`: Pester suites. `tools/`: CI gates and helpers, and the development-time code review (`Invoke-TPCodeReview.ps1`, `docs/TP-AI-CODE-REVIEW.md`). `docs/agent/`: the topic rules for agents.
 
 ## Data Flow

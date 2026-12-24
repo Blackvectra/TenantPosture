@@ -11,8 +11,8 @@
 
 BeforeAll {
     $script:Root = Split-Path -Parent $PSScriptRoot
-    foreach ($f in 'Get-TPObjectField', 'Test-TPDomainName', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex') { . (Join-Path $script:Root 'Lib' "$f.ps1") }
-    foreach ($f in 'Get-TPCliPlan', 'Install-TPCliLauncher', 'Invoke-TPCli') { . (Join-Path $script:Root 'Cli' "$f.ps1") }
+    foreach ($f in 'Get-TPObjectField', 'Test-TPDomainName', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex', 'Resolve-TPReportView', 'Get-TPModuleInstallScope', 'Get-TPModuleHealth', 'Set-TPSensitiveFileAcl', 'Invoke-TPPython') { . (Join-Path $script:Root 'Lib' "$f.ps1") }
+    foreach ($f in 'Get-TPCliPlan', 'Install-TPCliLauncher', 'Test-TPCliSetup', 'Invoke-TPCli') { . (Join-Path $script:Root 'Cli' "$f.ps1") }
     $script:Clients = @(
         [pscustomobject]@{ Name = 'Contoso Ltd'; Domain = 'contoso.com'; Active = $true }
         [pscustomobject]@{ Name = 'Contoso Health'; Domain = 'contoso.net'; Active = $true }
@@ -53,7 +53,9 @@ Describe 'What a command runs' {
         @{ Line = 'triage'; C = 'triage'; A = @(); Script = 'Invoke-TPSignInTriage.ps1'; Expect = '' }
         @{ Line = 'fleet'; C = 'fleet'; A = @(); Script = 'New-TPFleetDashboard.ps1'; Expect = '' }
         @{ Line = 'add-clients'; C = 'add-clients'; A = @(); Script = 'Sync-TPClientRegistry.ps1'; Expect = '' }
-        @{ Line = 'setup'; C = 'setup'; A = @(); Script = 'Install-TPPrerequisites.ps1'; Expect = '' }
+        @{ Line = 'assess fabrikam prospect -Quick'; C = 'assess'; A = @('fabrikam', 'prospect', '-Quick'); Script = 'Invoke-TPBatchAssessment.ps1'; Expect = '-OnlyClient fabrikam.org -Preset Prospect -Quick' }
+        @{ Line = 'assess admin@contoso.com Compliance'; C = 'assess'; A = @('admin@contoso.com', 'Compliance'); Script = 'Invoke-TPAssessment.ps1'; Expect = '-UserPrincipalName admin@contoso.com -Preset Compliance' }
+        @{ Line = 'assess-all onboarding'; C = 'assess-all'; A = @('onboarding'); Script = 'Invoke-TPBatchAssessment.ps1'; Expect = '-Preset Onboarding' }
         @{ Line = 'viewer'; C = 'viewer'; A = @(); Script = 'Start-TPViewer.ps1'; Expect = '' }
     ) {
         $p = & $script:Plan $C $A
@@ -62,7 +64,7 @@ Describe 'What a command runs' {
         $p.Arguments -join ' ' | Should -Be $Expect
     }
     It 'every script it can start exists and takes the parameters it is given' {
-        foreach ($c in @(@('assess', 'fabrikam'), @('assess', 'a@b.com'), @('assess-all'), @('compare', 'zzz.example'), @('investigate', 'a@b.com'), @('triage'), @('fleet'), @('add-clients'), @('setup'), @('viewer'))) {
+        foreach ($c in @(@('assess', 'fabrikam', 'prospect'), @('assess', 'a@b.com', 'prospect'), @('assess-all', 'prospect'), @('compare', 'zzz.example'), @('investigate', 'a@b.com'), @('triage'), @('fleet'), @('add-clients'), @('setup'), @('viewer'))) {
             $p = & $script:Plan $c[0] @($c | Select-Object -Skip 1)
             $cmd = Get-Command (Join-Path $script:Root $p.Script) -ErrorAction Stop
             foreach ($a in @($p.Arguments | Where-Object { $_ -match '\A-' })) { $cmd.Parameters.Keys | Should -Contain $a.Substring(1) -Because $p.Script }
@@ -74,6 +76,12 @@ Describe 'What a command runs' {
         $two.Message | Should -Match 'contoso\.com, contoso\.net'
         (& $script:Plan 'assess' @('nobody')).Message | Should -Match 'No client called'
         (& $script:Plan 'assess' @('northwind')).Message | Should -Match 'switched off'
+    }
+    It 'refuses a second word that is not a set of reports, and names the sets' {
+        foreach ($p in (& $script:Plan 'assess' @('Contoso', 'Health')), (& $script:Plan 'assess-all' @('fabrikam'))) {
+            $p.Kind | Should -Be 'Error'
+            $p.Message | Should -Match 'Standard, Prospect, Onboarding, Compliance'
+        }
     }
     It 'compares in the client''s folder with two runs there, else by name across the output folder' {
         & $script:SaveRun 'cmp.example' 'cmp-20261201-080000'
@@ -133,6 +141,79 @@ Describe 'Running a plan' {
     }
 }
 
+Describe 'tp setup' {
+    BeforeAll {
+        $script:Cf2 = Join-Path $TestDrive 'setup-clients.json'
+        Set-Content -LiteralPath $script:Cf2 -Value '{"clients":[{"ClientName":"Fabrikam","TenantDomain":"fabrikam.org","Active":true}]}'
+        $script:Mod = { param([string[]] $v, [string] $base = '/m') foreach ($x in $v) { [pscustomobject]@{ Version = [version]$x; ModuleBase = $base } } }
+        $script:Good = @{ 'Microsoft.Graph.Authentication' = @(& $script:Mod '2.30.0'); ExchangeOnlineManagement = @(& $script:Mod '3.10.0'); MicrosoftTeams = @(& $script:Mod '6.0.0') }
+        $script:Look = {
+            param([hashtable] $Change = @{})
+            $i = $script:Good.Clone(); foreach ($k in $Change.Keys) { $i[$k] = $Change[$k] }
+            Get-TPCliSetupCheck -OutputRoot $script:Out -ClientsFile $script:Cf2 -SkipPython -Health (Get-TPModuleHealth -InstalledOverride $i) -Scope (Get-TPModuleInstallScope -UserModulePathOverride '/m' -IsElevatedOverride $false) -PodeVersion @()
+        }
+        $script:SetupIo = {
+            param([string[]] $Answers, [string[]] $Arguments = @())
+            $io = & $script:NewIo -Answers $Answers
+            $code = Invoke-TPCliPlan -Plan (& $script:Plan 'setup' $Arguments) -Io $io -ScriptDir $script:Root -OutputRoot $script:Out -ClientsFile $script:Cf2
+            @{ Io = $io; Code = $code }
+        }
+        $script:AllOk = @([pscustomobject]@{ Name = 'x'; Status = 'Ready'; Text = '' }, [pscustomobject]@{ Name = 'y'; Status = 'Note'; Text = '' })
+        $script:Missing = @([pscustomobject]@{ Name = 'x'; Status = 'Fix'; Text = 'Not installed.' })
+    }
+    It 'a computer with every module in range has nothing to fix' {
+        @(& $script:Look | Where-Object { $_.Status -in 'Fix', 'Stop' }) | Should -BeNullOrEmpty
+    }
+    It '<Case> is <Status>' -ForEach @(
+        @{ Case = 'a missing Graph module'; Name = 'Microsoft.Graph.Authentication'; Have = @(); Status = 'Fix' }
+        @{ Case = 'a Graph module older than the manifest requires'; Name = 'Microsoft.Graph.Authentication'; Have = @('2.9.1'); Status = 'Fix' }
+        @{ Case = 'a Graph module only newer than the manifest allows'; Name = 'Microsoft.Graph.Authentication'; Have = @('3.1.0'); Status = 'Stop' }
+        @{ Case = 'an Exchange module older than this PowerShell needs'; Name = 'ExchangeOnlineManagement'; Have = @('3.9.2'); Status = 'Fix' }
+        @{ Case = 'two Exchange versions side by side'; Name = 'ExchangeOnlineManagement'; Have = @('3.10.0', '3.9.2'); Status = 'Note' }
+    ) {
+        $v = if ($Have.Count) { @(& $script:Mod $Have) } else { @() }
+        (& $script:Look @{ $Name = $v } | Where-Object Name -EQ $Name).Status | Should -Be $Status
+    }
+    It 'names a module folder in OneDrive and a drive that cannot protect results' {
+        $od = & $script:Look @{ MicrosoftTeams = @(& $script:Mod '6.0.0' 'C:\Users\x\OneDrive - Contoso\Documents') }
+        ($od | Where-Object Name -EQ 'Module folder').Status | Should -Be 'Note'
+        Mock Get-TPVolumeFormat { 'exFAT' }
+        (& $script:Look | Where-Object Name -EQ 'Output folder').Status | Should -Be 'Stop'
+    }
+    It 'installs nothing without a yes, and says the computer is not ready' {
+        Mock Get-TPCliSetupCheck { $script:Missing }
+        foreach ($a in 'n', '') {
+            $r = & $script:SetupIo @($a)
+            $r.Code | Should -Be 4
+            $r.Io.Log.Ran.Count | Should -Be 0
+        }
+    }
+    It 'runs the installer on a yes, then looks again and reports what it finds' {
+        $script:Calls = 0
+        Mock Get-TPCliSetupCheck { $script:Calls++; if ($script:Calls -eq 1) { $script:Missing } else { $script:AllOk } }
+        $r = & $script:SetupIo @('y') @('-SkipPython')
+        $r.Code | Should -Be 0
+        $r.Io.Log.Ran[0].Script | Should -Be 'Install-TPPrerequisites.ps1'
+        $r.Io.Log.Ran[0].Arguments | Should -Be '-SkipPython'
+    }
+    It 'does not report ready when the installer did not fix it' {
+        Mock Get-TPCliSetupCheck { $script:Missing }
+        (& $script:SetupIo @('y')).Code | Should -Be 4
+    }
+    It 'does not offer the installer when nothing is missing, unless -Force is typed' {
+        Mock Get-TPCliSetupCheck { $script:AllOk }
+        $r = & $script:SetupIo @('y')
+        $r.Code | Should -Be 0
+        $r.Io.Log.Ran.Count | Should -Be 0
+        (& $script:SetupIo @('y') @('-Force')).Io.Log.Ran.Count | Should -Be 1
+    }
+    It 'the check itself calls nothing that installs, writes or connects' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Cli' 'Test-TPCliSetup.ps1'), [ref]$null, [ref]$null)
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+        @($calls | Where-Object { $_ -match '\A(Install|Uninstall|Update|Set|New|Remove|Repair|Out|Add|Connect|Import|Start)-' }) | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'The menu' {
     BeforeAll {
         $script:Cf = Join-Path $TestDrive 'clients.json'
@@ -143,7 +224,15 @@ Describe 'The menu' {
         $io = & $script:NewIo -Answers '1', '1' -OnRun { & $script:SaveRun 'fabrikam.org' 'fabrikam-20261225-093000' }
         & $script:Menu $io | Should -Be 0
         $io.Log.Ran.Count | Should -Be 1
-        $io.Log.Ran[0].Arguments -join ' ' | Should -Be '-OnlyClient fabrikam.org'
+        $io.Log.Ran[0].Arguments -join ' ' | Should -Be '-OnlyClient fabrikam.org -Preset Standard'
+    }
+    It 'asks which reports to write, and runs nothing on q' {
+        $io = & $script:NewIo -Answers '1', '1', '2'
+        $null = & $script:Menu $io
+        $io.Log.Ran[0].Arguments -join ' ' | Should -Be '-OnlyClient fabrikam.org -Preset Prospect'
+        $io = & $script:NewIo -Answers '1', '1', 'q'
+        $null = & $script:Menu $io
+        $io.Log.Ran.Count | Should -Be 0
     }
     It 'offers only clients that are switched on, with no control characters in a name' {
         $io = & $script:NewIo -Answers '1'
@@ -154,7 +243,7 @@ Describe 'The menu' {
         $text | Should -Match 'fabrikam\.org'
     }
     It 'asks before assessing every client, and runs nothing without a yes' {
-        $io = & $script:NewIo -Answers '2', 'n'
+        $io = & $script:NewIo -Answers '2', '', 'n'
         $null = & $script:Menu $io
         $io.Log.Ran.Count | Should -Be 0
     }

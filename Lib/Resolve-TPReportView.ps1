@@ -2,8 +2,8 @@
 #
 # Resolve-TPReportView.ps1
 # TenantPosture
-# Purpose: The one table of Invoke-TPAssessment.ps1 -ReportView values, and the
-#          switches each value turns on.
+# Purpose: The one table of Invoke-TPAssessment.ps1 -ReportView values, the
+#          switches each value turns on, and the -Preset names for the usual sets.
 #
 # Sets:     nothing (pure lookup)
 # Consumes: nothing
@@ -27,6 +27,10 @@
 #   checks that every value names a [switch] parameter of the entry point.
 # * -Pdf (a format), -JsonOnly and -SkipReportSite (which turn reports off) are not
 #   values: they are not deliverables.
+# * A preset is a name for a set of -ReportView values and nothing else. It changes
+#   which documents are written, never what is collected, judged or scored, and it
+#   adds to -ReportView and the switches. The -Preset ValidateSet()s (the entry point
+#   and the batch runner) are copies of Get-TPReportPreset, pinned by the same suite.
 
 # The -ReportView values, in the order the parameter help lists them.
 function Get-TPReportViewName {
@@ -65,4 +69,27 @@ function Resolve-TPReportView {
     }
     $order = @('AllFiles') + @($names | Where-Object { $_ -ne 'All' })
     return [string[]]@($order | Where-Object { $out.Contains($_) })
+}
+
+# The presets, in menu order. Views are -ReportView values; Standard adds none.
+function Get-TPReportPreset {
+    [CmdletBinding()]
+    param()
+    @(
+        [pscustomobject]@{ Name = 'Standard';   Views = [string[]]@();                                                                       Help = 'The main report only.' }
+        [pscustomobject]@{ Name = 'Prospect';   Views = [string[]]@('ProspectSnapshot');                                                     Help = 'Adds the two-page prospect snapshot.' }
+        [pscustomobject]@{ Name = 'Onboarding'; Views = [string[]]@('OnboardingReport', 'SecurityReview', 'ChangeImpact', 'AccountLifecycle'); Help = 'Adds the 30/60/90-day plan, the security review, change impact and account lifecycle.' }
+        [pscustomobject]@{ Name = 'Compliance'; Views = [string[]]@('NISTMatrix', 'SSP', 'ImprovementPlan');                                 Help = 'Adds the NIST 800-53 matrix, the 800-171 security plan and the improvement plan.' }
+    )
+}
+
+# The -ReportView values a preset stands for. Throws on a name that is not in the table.
+function Resolve-TPReportPreset {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [string] $Preset)
+    $all = @(Get-TPReportPreset)
+    $hit = @($all | Where-Object { $_.Name -eq $Preset })
+    if ($hit.Count -eq 0) { throw "'$Preset' is not a -Preset value. Valid values: $($all.Name -join ', ')." }
+    return [string[]]@($hit[0].Views)
 }

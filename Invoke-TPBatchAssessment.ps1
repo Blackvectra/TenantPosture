@@ -40,6 +40,10 @@
 .PARAMETER JsonOnly
     Write JSON findings only — no HTML or Markdown.
 
+.PARAMETER Preset
+    The set of reports to write for every client: Standard (the main report only), Prospect,
+    Onboarding or Compliance (Invoke-TPAssessment.ps1 -Preset). Refused with -JsonOnly.
+
 .PARAMETER ControlId
     Assess only the controls matching these wildcard patterns (passed to every client's
     Invoke-TPAssessment.ps1 -ControlId). Each pattern must match a control in Config\controls.json;
@@ -112,6 +116,11 @@ param(
     # which matters even more across a full batch.
     [switch] $AllFiles,
 
+    # The set of reports for every client: see Invoke-TPAssessment.ps1 -Preset. A copy of
+    # Get-TPReportPreset's names (it binds before anything loads), pinned equal by a test.
+    [ValidateSet('Standard', 'Prospect', 'Onboarding', 'Compliance')]
+    [string] $Preset,
+
     # A partial run for every client: see Invoke-TPAssessment.ps1 -ControlId. The pattern rule is
     # Get-TPControlIdPatternRule; this is a copy (it binds before anything loads), pinned equal by a test.
     [ValidatePattern('\A[A-Za-z0-9.*?-]{1,40}\z', Options = 'None')]
@@ -151,6 +160,21 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 # sign-in: the module loads only after the GDAP sign-in.
 . (Join-Path $scriptDir 'Lib' 'Get-TPObjectField.ps1')
 . (Join-Path $scriptDir 'Lib' 'Get-TPCloudEnvironment.ps1')
+
+# A preset each client's run would refuse stops the batch here, before the first sign-in,
+# by the same table (Get-TPRunConflict).
+if ($Preset) {
+    . (Join-Path $scriptDir 'Lib' 'Resolve-TPReportView.ps1')
+    . (Join-Path $scriptDir 'Lib' 'Get-TPRunConflict.ps1')
+    $presetBound = @{ Preset = $Preset; JsonOnly = $JsonOnly; ControlId = $ControlId; ExcludeControlId = $ExcludeControlId }
+    foreach ($v in @(Resolve-TPReportView -View (Resolve-TPReportPreset -Preset $Preset))) { $presetBound[$v] = $true }
+    $presetConflicts = @(Get-TPRunConflict -Bound $presetBound)
+    if ($presetConflicts.Count -gt 0) {
+        foreach ($c in $presetConflicts) { Write-Host "  [!] $c" -ForegroundColor Red }
+        Write-Host "      Nothing was run." -ForegroundColor Red
+        exit 4
+    }
+}
 
 # A selection (-ControlId / -ExcludeControlId) is judged once, before the first sign-in, by the
 # same resolver each client's run uses: a pattern that matches no control stops the batch here.
@@ -472,6 +496,7 @@ foreach ($client in $clients) {
             if ($client.PSObject.Properties['Collectors'] -and $client.Collectors -and $client.Collectors.PSObject.Properties['SharePointShell'] -and [bool]$client.Collectors.SharePointShell) { $params['IncludeSharePointShell'] = $true }
             if ($JsonOnly)                 { $params['JsonOnly']           = $true }
             if ($AllFiles)                 { $params['AllFiles']           = $true }
+            if ($Preset)                   { $params['Preset']             = $Preset }
             if ($ControlId)                { $params['ControlId']          = @($ControlId) }
             if ($ExcludeControlId)         { $params['ExcludeControlId']   = @($ExcludeControlId) }
             if ($client.DnsDomains -and @($client.DnsDomains).Count -gt 0) {
