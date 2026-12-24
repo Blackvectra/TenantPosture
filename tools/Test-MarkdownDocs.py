@@ -5,7 +5,8 @@ import re, subprocess, sys, os
 files = subprocess.check_output(['git','ls-files','*.md'], text=True).split()
 bad = []
 for f in files:
-    text = open(f, encoding='utf-8').read()
+    with open(f, encoding='utf-8') as fh:
+        text = fh.read()
     fences = [l for l in text.splitlines() if re.match(r'\s*(```|~~~)', l)]
     if len(fences) % 2:
         bad.append(f'{f}: unclosed code fence')

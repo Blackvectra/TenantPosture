@@ -464,7 +464,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         }
 
         It 'app.js escapes HTML output (no innerHTML on raw API values)' {
-            $script:AppJsSrc | Should -Match 'escapeHtml|textContent' `
+            $script:AppJsSrc | Should -Match 'textContent' `
                 -Because 'Tenant names / domains from the API must not flow into innerHTML unescaped'
             # Stronger than the pattern above: no raw-HTML sink anywhere, so a
             # field the API adds later cannot reach one by accident.
