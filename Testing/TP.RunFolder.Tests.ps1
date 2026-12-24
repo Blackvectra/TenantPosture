@@ -146,6 +146,12 @@ Describe 'Get-TPRunOutcome' {
         (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{}) | ForEach-Object Text) -join ' ' | Should -Not -Match 'No read reported'
         (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{ AAD = @{ Status = 'Collected'; Note = '' } }) | ForEach-Object Text) -join ' ' | Should -Match 'No read reported a problem'
     }
+    It 'does not call the reads clean at exit code 0 when the coverage holds a <Status> one (a republished run)' -ForEach @{ Status = 'Failed' }, @{ Status = 'Partial' } {
+        $l = @(Get-TPRunOutcome -ExitCode 0 -Coverage @{ AAD = @{ Status = 'Collected'; Note = '' }; EXO = @{ Status = $Status; Note = 'why' } })
+        $l[0].Text  | Should -Not -Match 'No read reported'
+        $l[0].Text  | Should -Match 'not fully read.*exit code 0'
+        $l[0].Color | Should -Be 'Yellow'
+    }
     It 'says when the main report was not written' {
         $gone = Join-Path $TestDrive 'nope-assessment.html'
         (@(Get-TPRunOutcome -ExitCode 0 -Coverage @{} -ExpectedReport $gone) | ForEach-Object Text) -join ' ' | Should -Match 'main report was not written'

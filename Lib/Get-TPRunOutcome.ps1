@@ -23,10 +23,23 @@ function Get-TPRunOutcome {
         [AllowNull()] [AllowEmptyString()] [string] $ExpectedReport,
         [ValidateRange(1, 100)] [int] $MaxProblems = 10
     )
+    $problems = @(if ($null -ne $Coverage) {
+        foreach ($family in @($Coverage.Keys | Sort-Object)) {
+            $status = [string](Get-TPObjectField -Item $Coverage[$family] -Key 'Status' -Default '')
+            if ($status -notin 'Failed', 'Partial') { continue }
+            # One line, no control characters: a note can carry exception text.
+            $note = (([string](Get-TPObjectField -Item $Coverage[$family] -Key 'Note' -Default '')) -split '[\r\n]')[0] -replace '\p{C}', ''
+            if ($note.Length -gt 110) { $note = $note.Substring(0, 107) + '...' }
+            [pscustomobject]@{ Family = [string]$family; Failed = ($status -eq 'Failed'); Note = $(if ($note) { $note } else { 'no reason recorded; see Exceptions in the results file' }) }
+        }
+    })
     $meaning = switch ($ExitCode) {
         0  {
-            # A republished file carries no read status of its own: say nothing about it.
-            if ($null -ne $Coverage -and $Coverage.Count -gt 0) { 'Finished. No read reported a problem.' } else { 'Finished.' }
+            # A republished file restores its saved coverage but not its exceptions, so it
+            # exits 0 whatever its reads did: the coverage decides, not the code.
+            if ($problems.Count -gt 0) { 'Finished, but the data was not fully read. Checks that need the rest are not assessed.' }
+            elseif ($null -ne $Coverage -and $Coverage.Count -gt 0) { 'Finished. No read reported a problem.' }
+            else { 'Finished.' }
         }
         1  { 'Stopped: sign-in or the module check failed.' }
         2  { 'Finished without findings: nothing was assessed.' }
@@ -35,26 +48,16 @@ function Get-TPRunOutcome {
         { $_ -in 10, 11, 12 } { 'Finished. A limit set with -FailOn* was reached.' }
         default { 'Ended with an unlisted exit code.' }
     }
-    $color = switch ($ExitCode) { 0 { 'Green' } { $_ -in 1, 2, 4 } { 'Red' } default { 'Yellow' } }
+    $color = switch ($ExitCode) { 0 { if ($problems.Count -gt 0) { 'Yellow' } else { 'Green' } } { $_ -in 1, 2, 4 } { 'Red' } default { 'Yellow' } }
     [ordered]@{ Text = "  Result         $meaning (exit code $ExitCode)"; Color = $color }
 
-    if ($null -ne $Coverage) {
-        $problems = @(foreach ($family in @($Coverage.Keys | Sort-Object)) {
-            $status = [string](Get-TPObjectField -Item $Coverage[$family] -Key 'Status' -Default '')
-            if ($status -notin 'Failed', 'Partial') { continue }
-            # One line, no control characters: a note can carry exception text.
-            $note = (([string](Get-TPObjectField -Item $Coverage[$family] -Key 'Note' -Default '')) -split '[\r\n]')[0] -replace '\p{C}', ''
-            if ($note.Length -gt 110) { $note = $note.Substring(0, 107) + '...' }
-            [pscustomobject]@{ Family = [string]$family; Failed = ($status -eq 'Failed'); Note = $(if ($note) { $note } else { 'no reason recorded; see Exceptions in the results file' }) }
-        })
-        if ($problems.Count -gt 0) {
-            $failed = @($problems | Where-Object Failed).Count
-            [ordered]@{ Text = "  Not fully read $failed failed, $($problems.Count - $failed) partly read"; Color = 'Yellow' }
-            foreach ($p in @($problems | Sort-Object @{ Expression = 'Failed'; Descending = $true }, Family | Select-Object -First $MaxProblems)) {
-                [ordered]@{ Text = "                 $(if ($p.Failed) { '[x]' } else { '[!]' }) $($p.Family): $($p.Note)"; Color = $(if ($p.Failed) { 'Red' } else { 'Yellow' }) }
-            }
-            if ($problems.Count -gt $MaxProblems) { [ordered]@{ Text = "                 and $($problems.Count - $MaxProblems) more; see Coverage in the results file"; Color = 'Yellow' } }
+    if ($problems.Count -gt 0) {
+        $failed = @($problems | Where-Object Failed).Count
+        [ordered]@{ Text = "  Not fully read $failed failed, $($problems.Count - $failed) partly read"; Color = 'Yellow' }
+        foreach ($p in @($problems | Sort-Object @{ Expression = 'Failed'; Descending = $true }, Family | Select-Object -First $MaxProblems)) {
+            [ordered]@{ Text = "                 $(if ($p.Failed) { '[x]' } else { '[!]' }) $($p.Family): $($p.Note)"; Color = $(if ($p.Failed) { 'Red' } else { 'Yellow' }) }
         }
+        if ($problems.Count -gt $MaxProblems) { [ordered]@{ Text = "                 and $($problems.Count - $MaxProblems) more; see Coverage in the results file"; Color = 'Yellow' } }
     }
     if ($null -ne $RunFolder) {
         if (Test-Path -LiteralPath ([string]$RunFolder['Client']) -PathType Container) {
