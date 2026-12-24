@@ -18,7 +18,7 @@
 # the .NET SDK images, which carry the current PowerShell (7.6 on .NET 10). The
 # build below imports the module, whose files all say #Requires -Version 7.6,
 # so an image with an older PowerShell fails the build rather than the scan.
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:e180aaae898a345ae78ff75c972c67f5ab4ea94c20587f57f0ac11aa8a04b08a
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
 
 ENV DEBIAN_FRONTEND=noninteractive \
     POWERSHELL_TELEMETRY_OPTOUT=1 \
