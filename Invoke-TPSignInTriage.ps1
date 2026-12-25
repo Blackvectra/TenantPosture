@@ -166,8 +166,9 @@ try {
 # ── Resolve paths + load module ─────────────────────────────────────────────
 $scriptDir = $PSScriptRoot
 if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
 if (-not $OutputPath) {
-    $OutputPath = Join-Path $scriptDir (Join-Path 'output' 'IR-Triage')
+    $OutputPath = Join-Path (Get-TPDefaultOutputPath -ScriptDir $scriptDir) 'IR-Triage'
 }
 $null = [System.IO.Directory]::CreateDirectory($OutputPath)
 $resolvedOutput = [System.IO.Path]::GetFullPath($OutputPath)

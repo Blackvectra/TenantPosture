@@ -70,7 +70,7 @@ function Get-TPAiReadinessRules {
     } elseif ($ClientName) {
         $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
         if (-not $slug) { return $result }
-        $resolved = Join-Path $moduleRoot 'Config' 'ai-readiness' "$slug.psd1"
+        $resolved = Get-TPOperatorConfigPath -ScriptDir $moduleRoot -Child 'ai-readiness', "$slug.psd1"
         if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) { return $result }
     } else {
         return $result

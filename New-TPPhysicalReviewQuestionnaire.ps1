@@ -42,7 +42,7 @@ param(
         if ($_ -match '\.\.[\\\/]') { throw 'Path traversal not allowed in -OutputPath.' }
         return $true
     })]
-    [string] $OutputPath = (Join-Path (Get-Location).Path 'output')
+    [string] $OutputPath
 )
 
 Set-StrictMode -Version Latest
@@ -57,6 +57,11 @@ try {
     . (Join-Path $PSScriptRoot 'Lib' 'Initialize-TPEntryScript.ps1')
     $entryImport = Import-TPEntryModule -ScriptDir $PSScriptRoot -ProfileName '' -Loader
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
+
+    # The current folder's output folder, or the data folder's for an installed copy.
+    if (-not $OutputPath) {
+        $OutputPath = if (Test-TPInstalledCopy -ScriptDir $PSScriptRoot) { Get-TPDefaultOutputPath -ScriptDir $PSScriptRoot } else { Join-Path (Get-Location).Path 'output' }
+    }
 
     $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
     if (-not $slug) { throw "-ClientName '$ClientName' slugs to an empty string." }

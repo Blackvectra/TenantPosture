@@ -82,7 +82,7 @@ Write-Host ""
 . (Join-Path $scriptDir 'Lib' 'Resolve-TPProfilePath.ps1')
 . (Join-Path $scriptDir 'Lib' 'Initialize-TPEntryScript.ps1')
 . (Join-Path $scriptDir 'Lib' 'Get-TPClientRecord.ps1')
-$clientsPath = if ($ClientsFile) { [System.IO.Path]::GetFullPath($ClientsFile) } else { Join-Path $scriptDir 'Config' 'clients.json' }
+$clientsPath = if ($ClientsFile) { [System.IO.Path]::GetFullPath($ClientsFile) } else { Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
 if ($ClientsFile) {
     $clientLookup = Get-TPClientRecord -Path $clientsPath -TenantDomain $TenantDomain
     if ($clientLookup.Status -eq 'Unreadable') {

@@ -190,7 +190,7 @@ function Get-TPGroupNamingConvention {
     } elseif ($TenantDomain) {
         $slug = ConvertTo-TPBaselineClientSlug -TenantDomain $TenantDomain
         if (-not $slug) { return $out }
-        $resolved = Join-Path $moduleRoot 'Config' 'group-naming' "$slug.json"
+        $resolved = Get-TPOperatorConfigPath -ScriptDir $moduleRoot -Child 'group-naming', "$slug.json"
     } else {
         return $out
     }

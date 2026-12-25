@@ -69,7 +69,7 @@ try {
     $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName $Profile -Loader
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
-    if (-not $OutputPath) { $OutputPath = Join-Path $scriptDir 'output' }
+    if (-not $OutputPath) { $OutputPath = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
     $null = [System.IO.Directory]::CreateDirectory($OutputPath)
     try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
     catch { Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }

@@ -190,8 +190,9 @@ if ($ControlId -or $ExcludeControlId) {
     Write-Host "Partial run for every client: $($batchSelection.SelectedCount) of $($batchSelection.TotalControls) controls selected." -ForegroundColor Yellow
 }
 
-if (-not $ClientsFile) { $ClientsFile = Join-Path $scriptDir 'Config' 'clients.json' }
-if (-not $OutputRoot)  { $OutputRoot  = Join-Path $scriptDir 'output' }
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
+if (-not $ClientsFile) { $ClientsFile = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
+if (-not $OutputRoot)  { $OutputRoot  = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
 # The runner signs in before it loads the module, so the sensitive-file writer is
 # dot-sourced here: the output root is proven to hold a protected file before the
 # first sign-in (see "Output root" below, after the -WhatIf exit).

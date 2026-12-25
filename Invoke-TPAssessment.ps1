@@ -724,7 +724,7 @@ Write-Host "[-] Loading TenantPosture module..." -ForegroundColor Cyan
 # is missing or unreadable is fatal (exit 4); the default Config/clients.json is allowed to be absent
 # (a first run has none), but one that exists and cannot be read is said so, not skipped.
 . (Join-Path $scriptDir 'Lib' 'Get-TPClientRecord.ps1')
-$clientsPath = if ($ClientsFile) { [System.IO.Path]::GetFullPath($ClientsFile) } else { Join-Path $scriptDir 'Config' 'clients.json' }
+$clientsPath = if ($ClientsFile) { [System.IO.Path]::GetFullPath($ClientsFile) } else { Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
 $clientLookup = $null
 if ($ClientsFile -and -not $TenantDomain) {
     Write-Host "  [!] -ClientsFile is read together with -TenantDomain, which names the client; without it the file is not used." -ForegroundColor Yellow

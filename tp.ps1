@@ -28,6 +28,7 @@
 Set-StrictMode -Version Latest
 
 $scriptDir = $PSScriptRoot
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
 . (Join-Path $scriptDir 'Lib' 'Get-TPObjectField.ps1')
 . (Join-Path $scriptDir 'Lib' 'Test-TPDomainName.ps1')
 . (Join-Path $scriptDir 'Lib' 'Resolve-TPRunFolder.ps1')
@@ -47,8 +48,8 @@ $words = @($args | ForEach-Object { [string]$_ })
 $ctx = @{
     Io          = New-TPCliIo
     ScriptDir   = $scriptDir
-    OutputRoot  = Join-Path $scriptDir 'output'
-    ClientsFile = Join-Path $scriptDir 'Config' 'clients.json'
+    OutputRoot  = Get-TPDefaultOutputPath -ScriptDir $scriptDir
+    ClientsFile = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json'
     Version     = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $scriptDir 'TenantPosture.psd1')).ModuleVersion
 }
 $clients = Get-TPCliClient -ClientsFile $ctx.ClientsFile

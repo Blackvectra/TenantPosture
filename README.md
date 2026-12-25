@@ -135,6 +135,8 @@ tp help                    # every command
 
 `tp setup` looks at the PowerShell version, the module versions, whether modules sit in OneDrive, the output drive, `Config/clients.json` and the optional Python and Pode parts. The check changes nothing and signs in to nothing; `Install-TPPrerequisites.ps1` starts only after you answer yes. It exits 0 when the computer is ready and 4 when it is not. It does not check your access to a client: `tp assess admin@client.com -WhatIfConnections` does that.
 
+**Where your files are kept.** In a copy you clone or unzip, reports go to `output\` and client files (`clients.json`, answer files, exceptions, profiles) to `Config\`, both inside the folder. The scripts also know an installed layout, for an installer that is not released yet: there both folders are under `%LOCALAPPDATA%\TenantPosture` (on Linux and macOS, the same per-user application-data folder), so replacing the program folder never touches them, and `tp setup` prints the path. Where this page says `output\` or `Config\clients.json`, an installed copy reads it under that folder. `-OutputPath`, `-OutputRoot` and `-ClientsFile` override the default either way.
+
 ### Single Tenant Run
 
 ```powershell
@@ -581,7 +583,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          212 Pester suites — the FULL suite gates every PR
+Testing/                          213 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -1019,7 +1021,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **212 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **213 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1082,7 +1084,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (212 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (213 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1118,4 +1120,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (212 suites) gating CI*
+*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (213 suites) gating CI*

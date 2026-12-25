@@ -84,7 +84,7 @@ cd TenantPosture
     -OutputPath 'C:\Reports\example'
 ```
 
-**Output files** (one folder per run; `Lib/Resolve-TPRunFolder.ps1` is the one definition):
+**Output files** (one folder per run; `Lib/Resolve-TPRunFolder.ps1` is the one definition). `output\` is inside the repository folder; in the installed layout it is under `%LOCALAPPDATA%\TenantPosture` (`Lib/Get-TPDataRoot.ps1`):
 ```
 output\
   <client>\<yyyyMMdd-HHmmss>\

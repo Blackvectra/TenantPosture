@@ -130,7 +130,7 @@ try {
 
     $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
     if (-not $slug) { throw "-ClientName '$ClientName' slugs to an empty string — cannot resolve an answers file." }
-    $targetPath = Join-Path $PSScriptRoot 'Config' 'physical-review' "$slug.psd1"
+    $targetPath = Get-TPOperatorConfigPath -ScriptDir $PSScriptRoot -Child 'physical-review', "$slug.psd1"
 
     $header = @"
 # Physical and off-tenant review answers — $ClientName

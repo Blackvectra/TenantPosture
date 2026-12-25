@@ -609,17 +609,17 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         }
 
         It 'reads runs from the ScriptDir output folder, where the command line writes, never from the current directory' {
-            # The command line and the batch runner default to <script dir>\output.
+            # The command line and the batch runner default to Get-TPDefaultOutputPath.
             # The server used (Get-Location)\output, so a GUI started from any
             # other folder listed none of what the command line had produced.
             $script:OutputRootParam | Should -Not -BeNullOrEmpty
-            $script:OutputRootParam.DefaultValue.Extent.Text | Should -Match 'Join-Path \$ScriptDir ''output'''
+            $script:OutputRootParam.DefaultValue.Extent.Text | Should -Match 'Get-TPDefaultOutputPath -ScriptDir \$ScriptDir'
             $script:OutputRootParam.DefaultValue.Extent.Text | Should -Not -Match 'Get-Location|\$PWD'
             $script:Src | Should -Not -Match 'Join-Path \(Get-Location\)'
-            # One definition of the default (Resolve-TPEntryOutputPath), used by the
+            # One definition of the default (Get-TPDefaultOutputPath), used by the
             # command line and the viewer alike.
             $init = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryScript.ps1') -Raw
-            $init | Should -Match 'if \(-not \$OutputPath\) \{ \$OutputPath = Join-Path \$ScriptDir ''output'' \}' `
+            $init | Should -Match 'if \(-not \$OutputPath\) \{ \$OutputPath = Get-TPDefaultOutputPath -ScriptDir \$ScriptDir \}' `
                 -Because 'the two defaults must stay the same folder, or the history splits again'
             foreach ($f in 'Invoke-TPAssessment.ps1', 'Start-TPViewer.ps1') {
                 $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw

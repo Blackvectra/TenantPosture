@@ -11,7 +11,7 @@
 
 BeforeAll {
     $script:Root = Split-Path -Parent $PSScriptRoot
-    foreach ($f in 'Get-TPObjectField', 'Test-TPDomainName', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex', 'Resolve-TPReportView', 'Get-TPModuleInstallScope', 'Get-TPModuleHealth', 'Set-TPSensitiveFileAcl', 'Invoke-TPPython') { . (Join-Path $script:Root 'Lib' "$f.ps1") }
+    foreach ($f in 'Get-TPDataRoot', 'Get-TPObjectField', 'Test-TPDomainName', 'Resolve-TPRunFolder', 'Resolve-TPWebRunPath', 'Get-TPWebRunIndex', 'Resolve-TPReportView', 'Get-TPModuleInstallScope', 'Get-TPModuleHealth', 'Set-TPSensitiveFileAcl', 'Invoke-TPPython') { . (Join-Path $script:Root 'Lib' "$f.ps1") }
     foreach ($f in 'Get-TPCliPlan', 'Install-TPCliLauncher', 'Test-TPCliSetup', 'Invoke-TPCli') { . (Join-Path $script:Root 'Cli' "$f.ps1") }
     $script:Clients = @(
         [pscustomobject]@{ Name = 'Contoso Ltd'; Domain = 'contoso.com'; Active = $true }
@@ -179,6 +179,15 @@ Describe 'tp setup' {
         ($od | Where-Object Name -EQ 'Module folder').Status | Should -Be 'Note'
         Mock Get-TPVolumeFormat { 'exFAT' }
         (& $script:Look | Where-Object Name -EQ 'Output folder').Status | Should -Be 'Stop'
+    }
+    It 'an installed copy names its data folder; a cloned one has no such row' {
+        @(& $script:Look | Where-Object Name -EQ 'Data folder') | Should -BeNullOrEmpty
+        $copy = Join-Path $TestDrive 'Programs' '1.0.0'
+        $null = New-Item -ItemType Directory -Path $copy -Force
+        Set-Content -LiteralPath (Join-Path $TestDrive 'Programs' (Get-TPInstallMarkerName)) -Value '{}'
+        $io = & $script:NewIo
+        $null = Invoke-TPCliSetup -Plan (& $script:Plan 'setup' @('-SkipPython')) -Io $io -ScriptDir $copy -OutputRoot $script:Out -ClientsFile $script:Cf2
+        ($io.Log.Text -join "`n") | Should -Match ([regex]::Escape((Get-TPDataRoot -ScriptDir $copy)))
     }
     It 'installs nothing without a yes, and says the computer is not ready' {
         Mock Get-TPCliSetupCheck { $script:Missing }

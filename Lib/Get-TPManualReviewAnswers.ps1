@@ -64,7 +64,7 @@ function Get-TPManualReviewAnswers {
     } elseif ($ClientName) {
         $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
         if (-not $slug) { return $empty }
-        $resolved = Join-Path $moduleRoot 'Config' $Folder "$slug.psd1"
+        $resolved = Get-TPOperatorConfigPath -ScriptDir $moduleRoot -Child $Folder, "$slug.psd1"
     } else {
         return $empty
     }

@@ -15,7 +15,8 @@
 #          (.psm1), not the manifest, whose RequiredModules include the Graph module.
 #
 # Sets:     nothing (module state is untouched; the import loads the module)
-# Consumes: Lib/Resolve-TPProfilePath.ps1 (dot-sourced by the caller first)
+# Consumes: Lib/Resolve-TPProfilePath.ps1 (dot-sourced by the caller first; it brings
+#           Lib/Get-TPDataRoot.ps1, the default folders)
 # Cmdlets:  Import-Module
 #
 # The module loads this file too (it is in Lib/); the functions are not exported.
@@ -31,7 +32,7 @@ function Test-TPEntryPathTraversal {
     return ($Path -match '\.\.[\\/]')
 }
 
-# The output folder a run writes under: <script dir>\output unless given. A path with a
+# The output folder a run writes under: the default (Get-TPDefaultOutputPath) unless given. A path with a
 # '..' traversal segment is refused (Test-TPEntryPathTraversal); the folder is created.
 # Throws on a refused path; the caller decides the exit code.
 function Resolve-TPEntryOutputPath {
@@ -41,7 +42,7 @@ function Resolve-TPEntryOutputPath {
         [Parameter(Mandatory)] [string] $ScriptDir,
         [AllowEmptyString()] [string] $OutputPath
     )
-    if (-not $OutputPath) { $OutputPath = Join-Path $ScriptDir 'output' }
+    if (-not $OutputPath) { $OutputPath = Get-TPDefaultOutputPath -ScriptDir $ScriptDir }
     if (Test-TPEntryPathTraversal -Path $OutputPath) {
         throw "OutputPath rejected: contains '..[/\\]' traversal sequence."
     }
