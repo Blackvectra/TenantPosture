@@ -178,6 +178,20 @@ Describe 'Workflow security' {
         }
     }
 
+    Context 'Secret Scan' {
+
+        It 'runs the TruffleHog scanner at the action''s own release, by digest' {
+            # The action's commit pins only its wrapper script: it runs the image
+            # ghcr.io/trufflesecurity/trufflehog:<version>, and version defaults to "latest".
+            $scan = Get-Content -LiteralPath (Join-Path $script:WorkflowDir 'secret-scan.yml') -Raw
+            $action = [regex]::Match($scan, 'uses: trufflesecurity/trufflehog@[0-9a-f]{40} # v(?<release>\d+\.\d+\.\d+)')
+            $action.Success | Should -BeTrue
+            $scanner = [regex]::Match($scan, '(?m)^ {10}version: (?<release>[^@\s]+)@sha256:[0-9a-f]{64}\s*$')
+            $scanner.Success | Should -BeTrue -Because 'without a version and digest the action runs whatever image "latest" names that day'
+            $scanner.Groups['release'].Value | Should -Be $action.Groups['release'].Value -Because 'Dependabot updates the action only: update version and digest with it'
+        }
+    }
+
     Context 'release package' {
 
         BeforeAll {
