@@ -129,7 +129,7 @@ Describe 'Batch clients file' {
 
         It 'takes -ClientsFile and has no second reader of the default file' {
             $script:EntrySrc | Should -Match '\[string\] \$ClientsFile'
-            ([regex]::Matches($script:EntrySrc, [regex]::Escape("Join-Path `$scriptDir 'Config' 'clients.json'"))).Count | Should -Be 1
+            ([regex]::Matches($script:EntrySrc, [regex]::Escape("Get-TPOperatorConfigPath -ScriptDir `$scriptDir -Child 'clients.json'"))).Count | Should -Be 1
             $script:EntrySrc | Should -Match 'Get-TPClientRecord -Path \$clientsPath -TenantDomain \$TenantDomain'
             $script:EntrySrc | Should -Not -Match 'ConvertFrom-Json[^\r\n]*\r?\n[^\r\n]*\$rawClients'
         }
