@@ -21,6 +21,8 @@ function Get-TPCliSetupCheck {
     param(
         [Parameter(Mandatory)] [string] $OutputRoot,
         [Parameter(Mandatory)] [string] $ClientsFile,
+        # An installed copy's data folder; empty for a copy that keeps its files beside it.
+        [AllowEmptyString()] [string] $DataRoot = '',
         [switch] $SkipPython,
         [AllowNull()] $Health,
         [AllowNull()] $Scope,
@@ -57,6 +59,9 @@ function Get-TPCliSetupCheck {
     if ($Scope.UserPathIsSynced -or @($Health.Modules | Where-Object { $_.OneDrivePath }).Count -gt 0) {
         & $row 'Module folder' 'Note' 'Inside OneDrive, which can lock module files and make a sign-in fail. Run tp setup from a PowerShell window opened as administrator to install outside it.'
     } else { & $row 'Module folder' 'Ready' 'Not in OneDrive.' }
+
+    # An installed copy: Config/clients.json and the rest are here, not beside the program.
+    if ($DataRoot) { & $row 'Data folder' 'Ready' "$DataRoot holds your output and Config folders. An update does not touch it." }
 
     # Where results go. Only the drive's format is read; a run proves the folder itself.
     $format = Get-TPVolumeFormat -Path $OutputRoot
@@ -107,6 +112,7 @@ function Invoke-TPCliSetup {
         [Parameter(Mandatory)] [string] $ClientsFile
     )
     $look = @{ OutputRoot = $OutputRoot; ClientsFile = $ClientsFile; SkipPython = ('-SkipPython' -in $Plan.Arguments) }
+    if (Test-TPInstalledCopy -ScriptDir $ScriptDir) { $look['DataRoot'] = Get-TPDataRoot -ScriptDir $ScriptDir }
     & $Io.Write 'Checking this computer. Nothing is changed.'
     & $Io.Write ''
     $check = @(Get-TPCliSetupCheck @look)

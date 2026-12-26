@@ -200,7 +200,7 @@ try {
     # ── Resolve the target file ──────────────────────────────────────────────
     $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
     if (-not $slug) { throw "-ClientName '$ClientName' slugs to an empty string — cannot resolve an answers file." }
-    $sspDir = Join-Path $PSScriptRoot 'Config' 'ssp'
+    $sspDir = Get-TPOperatorConfigPath -ScriptDir $PSScriptRoot -Child 'ssp'
     if (-not (Test-Path -LiteralPath $sspDir)) { $null = [System.IO.Directory]::CreateDirectory($sspDir) }
     $targetPath = Join-Path $sspDir "$slug.psd1"
 

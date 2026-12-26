@@ -34,7 +34,7 @@ function Get-TPBaselineExceptionPath {
     $moduleRoot = if ((Get-Variable -Name TPModuleRoot -Scope Script -ErrorAction SilentlyContinue) -and $script:TPModuleRoot) { $script:TPModuleRoot }
                   elseif ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot }
                   else { (Get-Location).Path }
-    return (Join-Path $moduleRoot 'Config' 'baseline-exceptions' "$slug.psd1")
+    return (Get-TPOperatorConfigPath -ScriptDir $moduleRoot -Child 'baseline-exceptions', "$slug.psd1")
 }
 
 function ConvertTo-TPBaselineExceptionPsd1 {

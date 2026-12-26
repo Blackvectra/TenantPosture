@@ -67,7 +67,7 @@ function Get-TPSSPAnswers {
         # resolve the exact same file for the exact same client.
         $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
         if (-not $slug) { return $empty }
-        $resolved = Join-Path $moduleRoot 'Config' 'ssp' "$slug.psd1"
+        $resolved = Get-TPOperatorConfigPath -ScriptDir $moduleRoot -Child 'ssp', "$slug.psd1"
     } else {
         return $empty
     }

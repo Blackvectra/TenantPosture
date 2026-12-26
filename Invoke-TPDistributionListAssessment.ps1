@@ -108,7 +108,7 @@ $OutputPath = Resolve-TPEntryOutputPath -ScriptDir $scriptDir -OutputPath $Outpu
 
 # The clients file is checked before anything connects, as for an assessment: a file named
 # with -ClientsFile that is missing or unreadable is fatal; the default may be absent.
-$clientsPath = if ($ClientsFile) { [System.IO.Path]::GetFullPath($ClientsFile) } else { Join-Path $scriptDir 'Config' 'clients.json' }
+$clientsPath = if ($ClientsFile) { [System.IO.Path]::GetFullPath($ClientsFile) } else { Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
 $clientLookup = $null
 if ($ClientsFile -and -not $TenantDomain) {
     Write-Host "  [!] -ClientsFile is read together with -TenantDomain, which names the client; without it the file is not used." -ForegroundColor Yellow

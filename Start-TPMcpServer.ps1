@@ -63,7 +63,8 @@ $protocolOut.AutoFlush = $false
 $protocolIn = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
 
 $scriptDir = $PSScriptRoot
-if (-not $OutputRoot) { $OutputRoot = Join-Path $scriptDir 'output' }
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
+if (-not $OutputRoot) { $OutputRoot = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
 $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
 
 try {
@@ -90,7 +91,7 @@ try {
 $module = Get-Module TenantPosture
 $ctx = @{
     OutputRoot        = $OutputRoot
-    ClientsFile       = (Join-Path $scriptDir 'Config' 'clients.json')
+    ClientsFile       = (Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json')
     IncludeIdentities = [bool]$IncludeIdentities
     Pseudo            = $(if ($IncludeIdentities) { $null } else { New-TPMcpPseudonymMap })
     RunCache          = @{}

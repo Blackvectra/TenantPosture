@@ -88,7 +88,8 @@ $ErrorActionPreference = 'Stop'
 $env:MSAL_ALLOW_BROKER = '0'
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
-if (-not $ClientsFile) { $ClientsFile = Join-Path $scriptDir 'Config' 'clients.json' }
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
+if (-not $ClientsFile) { $ClientsFile = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
 $resolvedCfg = [System.IO.Path]::GetFullPath($ClientsFile)
 
 function Write-TPSyncLine([string] $Text, [string] $Color = 'White') { Write-Host $Text -ForegroundColor $Color }

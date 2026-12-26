@@ -115,8 +115,9 @@ $env:MSAL_ALLOW_BROKER = '0'
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 
-if (-not $ClientsFile) { $ClientsFile = Join-Path $scriptDir 'Config' 'clients.json' }
-if (-not $OutputRoot)  { $OutputRoot  = Join-Path $scriptDir 'output' }
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
+if (-not $ClientsFile) { $ClientsFile = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
+if (-not $OutputRoot)  { $OutputRoot  = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
 
 $triagePath = Join-Path $scriptDir 'Invoke-TPSignInTriage.ps1'
 if (-not (Test-Path -LiteralPath $triagePath)) {

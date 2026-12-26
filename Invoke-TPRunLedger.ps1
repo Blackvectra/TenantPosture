@@ -175,7 +175,7 @@ try {
 
     switch ($Action) {
         'Update' {
-            if (-not $Path) { $Path = Join-Path $scriptDir 'output' }
+            if (-not $Path) { $Path = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
             if (-not (Test-Path -LiteralPath $Path -PathType Container)) { & $finish 2 'The output folder does not exist, so there is no run log to read.' }
             # Run logs are in each run's internal folder (<client>\<time>\internal); one of a
             # run that stopped early, or from before that layout, is in the output folder.

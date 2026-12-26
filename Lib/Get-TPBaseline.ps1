@@ -188,7 +188,7 @@ function Get-TPBaselineExceptions {
     } elseif ($TenantDomain) {
         $slug = ConvertTo-TPBaselineClientSlug -TenantDomain $TenantDomain
         if (-not $slug) { return $empty }
-        $resolved = Join-Path $moduleRoot 'Config' 'baseline-exceptions' "$slug.psd1"
+        $resolved = Get-TPOperatorConfigPath -ScriptDir $moduleRoot -Child 'baseline-exceptions', "$slug.psd1"
     } else {
         return $empty
     }

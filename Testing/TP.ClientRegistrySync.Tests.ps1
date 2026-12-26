@@ -200,6 +200,11 @@ Describe 'Sync-TPClientRegistry.ps1: reads Graph, writes only the clients file' 
         # with CommandNotFound at run time. Commands inside a script block invoked in the
         # module's scope (& $tpModule { ... }) and functions the script defines are exempt.
         $defined = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        # A Lib file the script dot-sources itself brings its functions into the script's scope.
+        $defined += @([regex]::Matches($script:Ast.Extent.Text, "(?m)^\. \(Join-Path \`$scriptDir 'Lib' '(?<f>[\w-]+\.ps1)'\)") | ForEach-Object {
+            $lib = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $script:Path) 'Lib' $_.Groups['f'].Value), [ref]$null, [ref]$null)
+            $lib.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name
+        })
         $direct = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | Where-Object {
             $name = $_.GetCommandName()
             if (-not $name -or $name -notmatch '^\w+-TP') { return $false }

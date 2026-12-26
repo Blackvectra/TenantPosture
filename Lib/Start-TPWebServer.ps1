@@ -61,12 +61,10 @@ function Get-TPWebLogoOrigin {
     # The active profile, by the module's own rule (Resolve-TPProfilePath): the name the module
     # loaded when it is in scope, else TP_PROFILE. An unusable name gives no logo origin; the
     # entry point has already stopped on it.
-    $file = Join-Path $ScriptDir 'Config' 'branding.psd1'
     $name = if (Get-Variable -Name TPProfileName -Scope Script -ErrorAction SilentlyContinue) { [string]$script:TPProfileName } else { [string]$env:TP_PROFILE }
-    if ($name -and $name -ne 'branding') {
-        $res = Resolve-TPProfilePath -Root $ScriptDir -Name $name
-        if ($res.Status -eq 'Ok') { $file = $res.Path } else { return '' }
-    }
+    $res = Resolve-TPProfilePath -Root $ScriptDir -Name $(if ($name -eq 'branding') { '' } else { $name })
+    if ($res.Status -notin @('Default', 'Ok')) { return '' }
+    $file = $res.Path
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
     try { $data = Import-PowerShellDataFile -LiteralPath $file -ErrorAction Stop } catch { return '' }
     $logo = [string](Get-TPObjectField -Item $data -Key 'LogoUrl' -Default '')
@@ -84,14 +82,14 @@ function Start-TPWebServer {
         [Parameter()]
         [string] $ScriptDir = (Get-TPWebDefaultScriptDir),
 
-        # Where the runs are. Defaults to <ScriptDir>\output, which is where
+        # Where the runs are. Defaults to Get-TPDefaultOutputPath, which is where
         # Invoke-TPAssessment.ps1 and the batch runner write by default. It used
         # to be the CURRENT directory's output folder, so a GUI started from
         # anywhere but the repository root listed nothing of what the command
         # line had produced. A relative path is relative to the PowerShell
         # location.
         [Parameter()]
-        [string] $OutputRoot = (Join-Path $ScriptDir 'output'),
+        [string] $OutputRoot = (Get-TPDefaultOutputPath -ScriptDir $ScriptDir),
 
         # Skip the auto-open browser step. Useful for headless testing.
         [switch] $NoBrowser
@@ -132,7 +130,7 @@ function Start-TPWebServer {
     # own script location, not the caller's, so a relative -ScriptDir would have
     # passed this check here and pointed Pode at Lib\Web.
     $webRoot = (Resolve-Path -LiteralPath $webRoot).ProviderPath
-    $clientsFile = Join-Path $ScriptDir 'Config\clients.json'
+    $clientsFile = Get-TPOperatorConfigPath -ScriptDir $ScriptDir -Child 'clients.json'
     # Relative means relative to where the operator is in PowerShell, not to the
     # process start folder that .NET would use.
     $outputRoot  = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)

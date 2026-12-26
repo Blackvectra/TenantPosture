@@ -31,7 +31,7 @@ function Get-TPProfileDirectory {
     [CmdletBinding()]
     [OutputType([string])]
     param()
-    Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'profiles'
+    Get-TPOperatorConfigPath -ScriptDir (Split-Path -Parent $PSScriptRoot) -Child 'profiles'
 }
 
 function ConvertTo-TPProfilePsd1 {
@@ -209,10 +209,13 @@ function Get-TPProfile {
         [ValidatePattern('^$|\A[a-z0-9][a-z0-9-]{0,31}\z', Options = 'None')] [string] $Name = '',
         [AllowEmptyString()] [string] $Path = ''
     )
-    $dir = if ($Path) { $Path } else { Get-TPProfileDirectory }
-    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    # The same folders, in the same order, as Resolve-TPProfilePath: the first one wins.
+    $dirs = @(if ($Path) { $Path } else { Get-TPProfileSearchPath -Root (Split-Path -Parent $PSScriptRoot) }) | Where-Object { Test-Path -LiteralPath $_ }
+    if (@($dirs).Count -eq 0) { return @() }
     $active = if ((Get-Variable -Name TPProfileName -Scope Script -ErrorAction SilentlyContinue)) { [string]$script:TPProfileName } else { '' }
-    $rows = foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.psd1' -File | Sort-Object Name)) {
+    $files = [ordered]@{}
+    foreach ($d in $dirs) { foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.psd1' -File)) { if (-not $files.Contains($f.BaseName)) { $files[$f.BaseName] = $f } } }
+    $rows = foreach ($f in @($files.Values | Sort-Object Name)) {
         $n = $f.BaseName
         if ($n -cnotmatch (Get-TPProfileNamePattern)) { continue }
         if ($Name -and $n -ne $Name) { continue }

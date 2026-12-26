@@ -127,9 +127,10 @@ try {
 # ── Resolve paths + load module ─────────────────────────────────────────────
 $scriptDir = $PSScriptRoot
 if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
+. (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
 if (-not $OutputPath) {
     $sanitizedUser = $UserPrincipalName -replace '[^a-zA-Z0-9._-]', '_'
-    $OutputPath = Join-Path $scriptDir (Join-Path 'output' $sanitizedUser)
+    $OutputPath = Join-Path (Get-TPDefaultOutputPath -ScriptDir $scriptDir) $sanitizedUser
 }
 $null = [System.IO.Directory]::CreateDirectory($OutputPath)
 $resolvedOutput = [System.IO.Path]::GetFullPath($OutputPath)

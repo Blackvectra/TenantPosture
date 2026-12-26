@@ -55,6 +55,9 @@
 #   WindowsDefenderATP), New-MgApplication,
 #   New-MgServicePrincipal, New-MgServicePrincipalAppRoleAssignment, Get-MgContext.
 
+# Where clients.json is by default (this file is not in the module).
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Get-TPDataRoot.ps1')
+
 function Register-TPTenantApp {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
@@ -90,7 +93,7 @@ function Register-TPTenantApp {
             if ($_ -match '\.\.[\\/]') { throw 'Path traversal not allowed in ClientsFile.' }
             return $true
         })]
-        [string] $ClientsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'clients.json'),
+        [string] $ClientsFile = (Get-TPOperatorConfigPath -ScriptDir (Split-Path -Parent $PSScriptRoot) -Child 'clients.json'),
 
         # The tenant's Microsoft cloud (Get-TPCloudEnvironment). Its sign-in
         # host is used for the tenant lookup and the admin-consent URL

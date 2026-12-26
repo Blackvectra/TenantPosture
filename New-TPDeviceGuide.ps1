@@ -79,7 +79,7 @@ try {
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
     if (-not $OutputPath) {
-        $outDir = Join-Path $PSScriptRoot 'output'
+        $outDir = Get-TPDefaultOutputPath -ScriptDir $PSScriptRoot
         if (-not (Test-Path -LiteralPath $outDir)) {
             # [IO.Directory]::CreateDirectory, not New-Item -Path: New-Item has no
             # -LiteralPath overload at all, and its -Path DOES interpret wildcards,

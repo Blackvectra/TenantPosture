@@ -86,14 +86,14 @@ try {
     $entryImport = Import-TPEntryModule -ScriptDir $scriptDir -ProfileName '' -Loader
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
-    if (-not $OutputRoot) { $OutputRoot = Join-Path $scriptDir 'output' }
+    if (-not $OutputRoot) { $OutputRoot = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
     $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
     $clientsPath = ''
     if ($ClientsFile) {
         if (-not (Test-Path -LiteralPath $ClientsFile -PathType Leaf)) { throw '-ClientsFile was not found.' }
         $clientsPath = [System.IO.Path]::GetFullPath($ClientsFile)
     } else {
-        $default = Join-Path $scriptDir 'Config' 'clients.json'
+        $default = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json'
         if (Test-Path -LiteralPath $default -PathType Leaf) { $clientsPath = $default }
     }
     if (-not $OutPath) { $OutPath = Join-Path $OutputRoot 'fleet' }

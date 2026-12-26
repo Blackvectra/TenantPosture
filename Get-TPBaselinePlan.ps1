@@ -90,7 +90,7 @@ if ($ResultsPath) {
 # ── Client profile from clients.json (by domain), never a sign-in ────────────
 $clientRec = $null
 if ($TenantDomain) {
-    $clientsPath = Join-Path $scriptDir 'Config' 'clients.json'
+    $clientsPath = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json'
     if (Test-Path -LiteralPath $clientsPath) {
         try {
             $cfg = Get-Content -LiteralPath $clientsPath -Raw -Encoding utf8 | ConvertFrom-Json -Depth 10
