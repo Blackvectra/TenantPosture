@@ -19,9 +19,13 @@ The assessment's Exchange Online and Security & Compliance sessions are opened w
 
 ---
 
+## Installing a Release
+
+`Install-TenantPosture.ps1` unpacks a release only after `gh attestation verify` accepts its build record: the archive's exact bytes, built by this repository's `release.yml`, from that version's tag, on a GitHub-hosted runner. There is no switch to skip the check, and a missing `gh` stops the install. What it does not cover: the scripts carry no Authenticode signature unless the release notes say so; the first copy of the installer rests on GitHub's TLS (`README.md` says how to check it first); and whoever can push a `v*` tag to the repository, and pass the `release` environment, can produce a release the check accepts.
+
 ## Data the Tool Writes
 
-By default these files go to the tool's own folder. In the installed layout they go to the signed-in user's local application-data folder (`%LOCALAPPDATA%\TenantPosture`), outside the program folder. `Lib/Get-TPDataRoot.ps1` is the one definition; it reads only whether the installer's marker file exists, never a path from it.
+By default these files go to the tool's own folder. In a copy made by `Install-TenantPosture.ps1` they go to the signed-in user's local application-data folder (`%LOCALAPPDATA%\TenantPosture`), outside the program folder. `Lib/Get-TPDataRoot.ps1` is the one definition; it reads only whether the installer's marker file exists, never a path from it.
 
 An assessment's results JSON and reports carry tenant configuration, verdicts and, where a finding names an object, that object's UPN or display name — nothing more about a person, and never a token or a credential. Every results file is written through `Set-TPSensitiveFileContent`, which restricts the file's ACL to the operator. The assessment's sign-in evidence (`AAD-SignInEvidence`) is the one place it records sign-ins: for each successful sign-in through a legacy authentication client, and each successful interactive sign-in that needed only one factor, in the last 30 days, it keeps the sign-in's id and time, the account's UPN, object id and user type, the application, the resource, the client app and each authentication step's method name, requirement, success and result text, and nothing else: no IP address, location or device detail.
 
