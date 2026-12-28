@@ -11,11 +11,13 @@ or checksummed assets.
 1. **Land everything on `main`.** All release content merges via PR with CI
    green (full Pester suite, PSScriptAnalyzer, schema validation, secret scan).
 
-2. **Update the version trio in one commit:**
+2. **Update the version in one commit** (`Testing/TP.DocAccuracy.Tests.ps1` fails while they differ):
    - `TenantPosture.psd1` → `ModuleVersion`
    - `CLAUDE.md` header → `**Version:**`
+   - the last line of `README.md` and of `SECURITY.md`
    - `CHANGELOG.md` → move `## Unreleased` content under the new
-     `## vX.Y.Z (YYYY-MM-DD)` heading
+     `## vX.Y.Z (YYYY-MM-DD)` heading, dated the day you tag, with what an
+     operator must do before upgrading at the top
 
 3. **Sign, then commit, then tag.** The release workflow checks the commit the
    tag points at, never a working tree, so a signed release means the signed

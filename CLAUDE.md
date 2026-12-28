@@ -1,7 +1,7 @@
 # TenantPosture Tool — Claude Code Project Context
 
 **GitHub:** https://github.com/Blackvectra/TenantPosture
-**Version:** 4.14.3
+**Version:** 5.0.0
 **Language:** PowerShell 7.6 or later (the module floor: `PowerShellVersion` in `TenantPosture.psd1` and `#Requires -Version 7.6` in every file; on 7.6 the Exchange module must be 3.10.0 or later, see `Get-TPExoModuleFloor`). The one exception is `Device/`, which is Windows PowerShell 5.1.
 **Purpose:** Read-only Microsoft 365 security assessment framework for MSP multi-tenant environments.
 

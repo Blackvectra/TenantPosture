@@ -1,6 +1,6 @@
 @{
     # Module identity
-    ModuleVersion     = '4.14.3'
+    ModuleVersion     = '5.0.0'
     GUID              = 'f8dff693-11ac-495b-901a-290773371ef5'
     Author            = 'TenantPosture contributors'
     CompanyName       = 'TenantPosture'
