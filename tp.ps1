@@ -16,6 +16,7 @@
 #   tp assess contoso
 #   tp assess you@client.com prospect
 #   tp setup
+#   tp update
 #   tp report contoso
 #   tp help
 #

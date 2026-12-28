@@ -28,13 +28,23 @@ function Get-TPCliLauncherPath {
 function Get-TPCliLauncherText {
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)] [string] $ScriptPath, [bool] $Windows = $IsWindows)
+    param([Parameter(Mandatory)] [string] $ScriptPath, [bool] $Windows = $IsWindows, [AllowNull()] [AllowEmptyString()] [string] $LocalAppData = $env:LOCALAPPDATA)
     if ($ScriptPath -match '[\p{Cc}"]') { throw 'The folder name holds a quotation mark or a control character; move TenantPosture to another folder first.' }
     if ($Windows) {
+        # An installed copy is under the user's own folder. Named through the variable, a user
+        # name outside ASCII never has to be written into the file.
+        $lead = ''
+        if ($LocalAppData -and $ScriptPath.StartsWith($LocalAppData.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $lead = '%LOCALAPPDATA%'
+            $ScriptPath = $ScriptPath.Substring($LocalAppData.TrimEnd('\').Length)
+        }
         # cmd reads a batch file in the console's code page, so a path outside ASCII would not survive.
         if ($ScriptPath -match '[^\x20-\x7E]') { throw 'The folder name holds a character a Windows command file cannot carry; move TenantPosture to a folder with a plain name first.' }
-        $p = $ScriptPath.Replace('%', '%%')
-        return "@echo off`r`nrem $(Get-TPCliLauncherMark)`r`npwsh -NoLogo -NoProfile -File `"$p`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+        $p = $lead + $ScriptPath.Replace('%', '%%')
+        # One line runs it and ends the file. `tp update` rewrites this file while cmd is still
+        # inside it, and cmd would read a next line from the new text at the old position.
+        # `exit /b` with no number keeps the exit code of pwsh.
+        return "@echo off`r`nrem $(Get-TPCliLauncherMark)`r`npwsh -NoLogo -NoProfile -File `"$p`" %* & exit /b`r`n"
     }
     $q = $ScriptPath.Replace("'", "'\''")
     return "#!/bin/sh`n# $(Get-TPCliLauncherMark)`nexec pwsh -NoLogo -NoProfile -File '$q' `"`$@`"`n"

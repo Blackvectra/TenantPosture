@@ -146,7 +146,7 @@ jobs:
           }
           $manifest | Out-File -FilePath "./$name/FILES.sha256" -Encoding utf8NoBOM
           Compress-Archive -Path "./$name" -DestinationPath "./$name.zip"
-          $sums = foreach ($f in @("./$name.zip", './sbom/tp-assessment.cdx.json')) {
+          $sums = foreach ($f in @("./$name.zip", './sbom/tp-assessment.cdx.json', './Install-TenantPosture.ps1')) {
               if (Test-Path -LiteralPath $f) {
                   $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()
                   '{0}  {1}' -f $h, (Split-Path $f -Leaf)
@@ -160,6 +160,7 @@ jobs:
       # THIS commit produced these bytes. Verify with:
       #   gh attestation verify TenantPosture-<tag>.zip --owner Blackvectra
       - name: Attest build provenance
+        id: attest
         # Attestations for private repositories need GitHub Enterprise Cloud;
         # on a private repo the step is skipped and the release notes still
         # carry SHA256SUMS and FILES.sha256.
@@ -170,6 +171,7 @@ jobs:
             TenantPosture-${{ github.ref_name }}.zip
             SHA256SUMS
             sbom/tp-assessment.cdx.json
+            Install-TenantPosture.ps1
 
       - name: Create GitHub Release with assets
         env:
@@ -180,6 +182,7 @@ jobs:
           SIGNED_NOT: ${{ needs.authenticode.outputs.notsigned }}
           CATALOG: ${{ needs.authenticode.outputs.catalog }}
           ATTESTED: ${{ github.event.repository.private == false }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -193,6 +196,14 @@ jobs:
           }
           $assets = @("TenantPosture-$tag.zip", 'SHA256SUMS')
           if (Test-Path -LiteralPath ./sbom/tp-assessment.cdx.json) { $assets += './sbom/tp-assessment.cdx.json' }
+          # The installer, and the attestation as a file: with it anyone can verify the
+          # archive without a GitHub account. Without an attestation the installer would
+          # refuse the release, so neither is offered.
+          if ($env:ATTESTED -eq 'true') {
+              if (-not $env:BUNDLE -or -not (Test-Path -LiteralPath $env:BUNDLE -PathType Leaf)) { throw 'The attestation step produced no bundle file, so the installer could not verify this release.' }
+              Copy-Item -LiteralPath $env:BUNDLE -Destination "./TenantPosture-$tag.sigstore.json"
+              $assets += @("TenantPosture-$tag.sigstore.json", 'Install-TenantPosture.ps1')
+          }
           gh release upload $tag @assets --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed (exit $LASTEXITCODE); --clobber may have removed an earlier asset, so the release is incomplete." }
           # The release body states the signing state plainly: an unsigned

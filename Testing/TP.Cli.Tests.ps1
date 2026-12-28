@@ -262,6 +262,29 @@ Describe 'The menu' {
     }
 }
 
+Describe 'tp update' {
+    It 'runs the installer from an installed copy, with a version when one is typed' {
+        $copy = Join-Path $TestDrive 'upd' '1.0.0'
+        $null = New-Item -ItemType Directory -Path $copy -Force
+        $go = {
+            param([string[]] $a = @())
+            $io = & $script:NewIo
+            $code = Invoke-TPCliPlan -Plan (& $script:Plan 'update' $a) -Io $io -ScriptDir $copy -OutputRoot $script:Out -ClientsFile 'none'
+            @{ Code = $code; Ran = $io.Log.Ran; Text = $io.Log.Text -join "`n" }
+        }
+        $r = & $go
+        $r.Code | Should -Be 4
+        $r.Ran.Count | Should -Be 0
+        $r.Text | Should -Match 'git pull'
+        Set-Content -LiteralPath (Join-Path $TestDrive 'upd' (Get-TPInstallMarkerName)) -Value '{}'
+        $r = & $go @('-Version', '4.15.0')
+        $r.Code | Should -Be 0
+        $r.Ran[0].Script | Should -Be 'Install-TenantPosture.ps1'
+        $r.Ran[0].Arguments | Should -Be @('-Version', '4.15.0')
+        (& $script:Plan 'update' @('4.15.0')).Kind | Should -Be 'Error'
+    }
+}
+
 Describe 'The launcher' {
     It 'installs, is recognized, and is removed' {
         $p = Join-Path $TestDrive 'bin' 'tp'
@@ -283,6 +306,22 @@ Describe 'The launcher' {
         $w | Should -Not -Match 'ExecutionPolicy'
         Get-TPCliLauncherText -ScriptPath "/o'neil/tp.ps1" -Windows $false | Should -Match ([regex]::Escape("-File '/o'\''neil/tp.ps1' `"`$@`""))
         { Get-TPCliLauncherText -ScriptPath "/a`nb/tp.ps1" -Windows $false } | Should -Throw
+    }
+    It 'names an installed copy through LOCALAPPDATA, so any user name works, and only there' {
+        $la = "C:\Users\J`u{00F6}rg\AppData\Local"
+        Get-TPCliLauncherText -ScriptPath "$la\Programs\TenantPosture\1.2.3\tp.ps1" -Windows $true -LocalAppData $la |
+            Should -Match ([regex]::Escape('-File "%LOCALAPPDATA%\Programs\TenantPosture\1.2.3\tp.ps1" %*'))
+        { Get-TPCliLauncherText -ScriptPath "$la-other\tp.ps1" -Windows $true -LocalAppData $la } | Should -Throw '*plain name*'
+    }
+    It 'reads nothing after the program ends, so an update can rewrite it while it runs' {
+        $lines = (Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData '').TrimEnd() -split "`r`n"
+        $lines[-1] | Should -Be 'pwsh -NoLogo -NoProfile -File "C:\t\tp.ps1" %* & exit /b'
+    }
+    It 'tp.cmd passes on the exit code' {
+        if (-not $IsWindows) { Set-ItResult -Skipped -Because 'tp.cmd is for Windows'; return }
+        $s = Join-Path $TestDrive 'code.ps1'; Set-Content -LiteralPath $s -Value 'exit 4'
+        $c = Join-Path $TestDrive 'code.cmd'; Set-Content -LiteralPath $c -Value (Get-TPCliLauncherText -ScriptPath $s -Windows $true) -NoNewline
+        & $c; $LASTEXITCODE | Should -Be 4
     }
     It 'the installed command runs from another folder' {
         if ($IsWindows) { Set-ItResult -Skipped -Because 'the shell launcher is for Linux and macOS'; return }

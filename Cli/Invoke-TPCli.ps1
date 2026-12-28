@@ -135,6 +135,14 @@ function Invoke-TPCliPlan {
         'Error'  { & $Io.Write $Plan.Message 'Yellow'; return 4 }
         'Report' { return (Show-TPCliReport -Io $Io -OutputRoot $OutputRoot -ClientsFile $ClientsFile -Client $Plan.Client) }
         'Setup'  { return (Invoke-TPCliSetup -Plan $Plan -Io $Io -ScriptDir $ScriptDir -OutputRoot $OutputRoot -ClientsFile $ClientsFile) }
+        'Update' {
+            # A cloned copy is updated the way it was made; running the installer from it would
+            # put a second copy on the computer and move the tp command to that one.
+            if (-not (Test-TPInstalledCopy -ScriptDir $ScriptDir)) {
+                & $Io.Write 'This copy was not made by the installer, so tp cannot update it. Update it the way you got it, for example: git pull' 'Yellow'
+                return 4
+            }
+        }
         'Install' {
             try { foreach ($l in Install-TPCliLauncher -ScriptPath (Join-Path $ScriptDir 'tp.ps1')) { & $Io.Write $l 'Green' }; return 0 }
             catch { & $Io.Write $_.Exception.Message 'Red'; return 4 }

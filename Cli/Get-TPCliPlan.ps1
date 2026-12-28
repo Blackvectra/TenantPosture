@@ -27,6 +27,7 @@ function Get-TPCliCommand {
         [pscustomobject]@{ Name = 'add-clients'; Usage = 'add-clients';                        Menu = 'Add clients from GDAP';       Help = 'Add missing GDAP customers to clients.json, switched off for review.' }
         [pscustomobject]@{ Name = 'setup';       Usage = 'setup';                              Menu = 'Check this computer';         Help = 'Check that this computer is ready, and offer to install what is missing.' }
         [pscustomobject]@{ Name = 'viewer';      Usage = 'viewer';                             Menu = '';                            Help = 'Start the local report viewer (needs the Pode module).' }
+        [pscustomobject]@{ Name = 'update';      Usage = 'update';                             Menu = '';                            Help = 'Install the latest release, if this copy was installed. Reports are kept.' }
         [pscustomobject]@{ Name = 'install';     Usage = 'install';                            Menu = '';                            Help = 'Make `tp` available in every terminal.' }
         [pscustomobject]@{ Name = 'uninstall';   Usage = 'uninstall';                          Menu = '';                            Help = 'Remove what `tp install` added. Reports are kept.' }
     )
@@ -113,7 +114,8 @@ function Get-TPCliPreset {
 }
 
 # One command as a plan. Kind: Run (Script and Arguments for a child process),
-# Setup (Script and Arguments of the installer it may offer), Report, Install, Uninstall, Help, Menu, or Error (Message says what to type).
+# Setup (Script and Arguments of the installer it may offer), Update (the same, for an
+# installed copy only), Report, Install, Uninstall, Help, Menu, or Error (Message says what to type).
 # After: 'NewReport' when the run writes a report worth opening.
 function Get-TPCliPlan {
     [CmdletBinding()]
@@ -209,6 +211,12 @@ function Get-TPCliPlan {
             if ($target) { return (& $fail "tp $Command takes no name.") }
             $script = @{ triage = 'Invoke-TPSignInTriage.ps1'; fleet = 'New-TPFleetDashboard.ps1'; 'add-clients' = 'Sync-TPClientRegistry.ps1'; viewer = 'Start-TPViewer.ps1' }[$Command]
             return (& $set $script $rest '')
+        }
+        'update' {
+            if ($target) { return (& $fail 'tp update takes no name. For one version: tp update -Version 4.15.0') }
+            $null = & $set 'Install-TenantPosture.ps1' $rest ''
+            $plan.Kind = 'Update'
+            return $plan
         }
         'install'   { $plan.Kind = 'Install'; return $plan }
         'uninstall' { $plan.Kind = 'Uninstall'; return $plan }
