@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+## v5.0.0 (2026-12-28)
+
+Three months of work since v4.14.3: one command instead of a list of scripts, an installer that checks
+where a release came from, new client and MSP reports, GCC High and DoD support, and a large number of
+corrected verdicts. The major version changes because PowerShell 7.6 is now required.
+
+### Before you upgrade
+
+- **PowerShell 7.6 or later is required.** An older version stops before anything runs, the offline tools
+  included: `winget install --id Microsoft.PowerShell --source winget`. On 7.6 the Exchange module must be
+  3.10.0 or later; `tp setup` reports what is missing.
+- **Consent again in each client tenant.** The assessment asks for new read-only Graph permissions
+  (`docs/agent/collection-and-evaluation.md`, "Graph Scopes"). Until a tenant consents, the controls that
+  need them report which permission is missing. Run `.\Grant-TPGraphConsent.ps1 -TenantDomain client.com`
+  once per tenant. Four permissions no call needs are no longer requested; a consent already given stays
+  until an administrator removes it.
+- **Scores move without the tenant changing.** Many controls now judge what the setting means, who it
+  covers and whether it was read at all. Run a new assessment before comparing a client with an older
+  report, and do not present the difference as the client's own progress or decline.
+- **Each run has its own folder:** `output\<client>\<time>\client\` for the client's documents and
+  `internal\` for the rest. Older runs keep working where they are; a script of yours that reads
+  `output\` directly needs the new path.
+- **Deprecated, removed in the next release:** `-Web`, `-RegisterApp` and `-DistributionListsOnly` on
+  `Invoke-TPAssessment.ps1`, now `Start-TPViewer.ps1`, `Register-TPTenant.ps1` and
+  `Invoke-TPDistributionListAssessment.ps1`; and `New-TPAiUseReview.ps1`, now `New-TPAiReadinessReview.ps1`.
+
+### Highlights
+
+- **Easier to run:** the `tp` command and menu, `tp setup`, report presets, and a run that ends by saying
+  what went wrong and what to open.
+- **Installing and updating:** `Install-TenantPosture.ps1` and `tp update` check GitHub's signed build record
+  before unpacking, and an installed copy keeps client data outside the program folder. The scripts carry no
+  Windows code signature.
+- **Client reports:** the AI readiness review, prospect snapshot, HIPAA report and security configuration
+  review as PDFs, Conditional Access and Intune checklists, and views for CISA BOD 25-01 and the Essential Eight.
+- **For an MSP:** the fleet dashboard, drift report, proof of fix, onboarding report, change impact and
+  change timeline, and `clients.json` filled from GDAP.
+- **Government clouds:** GCC, GCC High and DoD tenants are read from their own endpoints, and a client's
+  cloud is checked before any sign-in.
+- **More evidence:** new controls for Copilot Studio agents, Intune, Teams, Exchange and Entra ID, control
+  selection, and citations moved to CIS Microsoft 365 Foundations v7.0.0 and ScubaGear v2.0.0.
+- **Optional AI:** a local, read-only MCP server over saved results, and commentary with your own key, off
+  until configured. Neither decides a verdict.
+
+### All changes
+
 - **[Feature] An installer and `tp update`.** `Install-TenantPosture.ps1`, a release asset, downloads a release, has `gh` verify GitHub's signed build record for it (this repository, `release.yml`, that version's tag, a GitHub-hosted runner; no account needed), and only then unpacks it into its own version folder under `%LOCALAPPDATA%\Programs\TenantPosture` and creates the `tp` command. No administrator rights, no execution-policy change, no switch to skip the check. `release.yml` now uploads the installer and the attestation bundle (`TenantPosture-v<version>.sigstore.json`), and lists the installer in `SHA256SUMS`. The scripts are still not signed for Windows. `tp.cmd` names an installed copy through `%LOCALAPPDATA%`, so a user name outside ASCII works, and ends on one line, so an update can rewrite it while it runs.
 - **[Feature] Client data can live outside the program folder.** When the folder above the program holds the installer's marker, reports, `clients.json`, answer files, baseline exceptions, group naming rules, AI readiness rules and your profiles and branding default to `%LOCALAPPDATA%\TenantPosture`, so replacing the program folder cannot remove or overwrite them; a shipped profile or the shipped branding is used when you have none of that name. **A cloned or unzipped copy keeps every file where it was.** `Lib/Get-TPDataRoot.ps1` is the one definition and `TP.DataFolder.Tests.ps1` fails when a script builds such a path itself. `tp setup` prints the data folder of an installed copy, and `Apply-TPBaseline.ps1` names the folder it searched when it finds no results file.
 - **[CI] The TruffleHog scanner is pinned, not only its action.** `secret-scan.yml` pinned the action to a commit, but the action runs a container image whose version defaults to `latest`, so the scanner could change with no change here. The workflow now passes the action's own release with its SHA-256 digest. Dependabot updates the action only: `TP.WorkflowSecurity.Tests.ps1` fails until the version and digest are updated with it.

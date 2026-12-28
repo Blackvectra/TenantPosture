@@ -417,6 +417,20 @@ Describe 'Documentation stays in sync with the source of truth' {
 
     Context 'Manifest and scopes' {
 
+        It 'CLAUDE.md, README, SECURITY and the newest CHANGELOG release state the manifest version' {
+            $version = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'TenantPosture.psd1')).ModuleVersion
+            $stated = [ordered]@{
+                'CLAUDE.md'    = '(?m)^\*\*Version:\*\* (\S+)'
+                'README.md'    = '(?m)^\*TenantPosture v(\S+) '
+                'SECURITY.md'  = '(?m)^\*TenantPosture v(\S+) '
+                'CHANGELOG.md' = '(?m)^## v(\S+) \(\d{4}-\d{2}-\d{2}\)'
+            }
+            $wrong = foreach ($doc in $stated.Keys) {
+                $found = [regex]::Match((Get-Content -LiteralPath (Join-Path $script:RepoRoot $doc) -Raw -Encoding utf8), $stated[$doc])
+                if ($found.Groups[1].Value -ne $version) { "$doc states '$($found.Groups[1].Value)', the manifest $version" }
+            }
+            @($wrong) -join '; ' | Should -BeNullOrEmpty
+        }
         It 'README states the correct exported-function count' {
             $script:Readme | Should -Match ("\b{0}\b\s+export" -f $script:ExportCount)
         }

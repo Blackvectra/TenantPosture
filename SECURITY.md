@@ -236,4 +236,4 @@ If you suspect a credential leak, malicious dependency, signed-release tamper, o
 
 ---
 
-*TenantPosture v4.12.1 · Hardened against OWASP Top 10:2021, ASVS v5, CVE-2025-54100 · NIST SP 800-218 (SSDF) aligned · CISA BOD 20-01 VDP compliant*
+*TenantPosture v5.0.0 · Hardened against OWASP Top 10:2021, ASVS v5, CVE-2025-54100 · NIST SP 800-218 (SSDF) aligned · CISA BOD 20-01 VDP compliant*

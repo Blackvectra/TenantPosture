@@ -1137,4 +1137,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v4.14.3 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (214 suites) gating CI*
+*TenantPosture v5.0.0 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (214 suites) gating CI*
