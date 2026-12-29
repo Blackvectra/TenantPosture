@@ -4,9 +4,10 @@
 .SYNOPSIS
     TP.Installer.Tests.ps1: Install-TenantPosture.ps1 and `tp update`.
 .DESCRIPTION
-    The archive is built here in the shape the release workflow builds it, and the download and
-    the build-record check are stand-ins: no network, and no real build record. What gh is asked
-    to prove is pinned argument by argument, and a stand-in gh proves its exit code decides.
+    Most tests build a small archive in the shape the release workflow builds it; the last one
+    runs the packaging step of release.yml itself. The download and the build-record check are
+    stand-ins: no network, and no real build record. What gh is asked to prove is pinned
+    argument by argument, and a stand-in gh proves its exit code decides.
     Data: writes only under a temporary folder.
 #>
 
@@ -135,5 +136,55 @@ Describe 'The release publishes what the installer downloads' {
         $script:Yml | Should -Match 'BUNDLE: \$\{\{ steps\.attest\.outputs\.bundle-path \}\}'
         $script:Yml | Should -Match '"TenantPosture-\$tag\.sigstore\.json"'
         $script:Yml | Should -Match "'Install-TenantPosture\.ps1'"
+    }
+}
+
+Describe 'The archive release.yml builds' {
+    It 'installs, and its tp starts' {
+        $yml = Get-Content -LiteralPath (Join-Path $script:Root '.github' 'workflows' 'release.yml') -Raw -Encoding utf8
+        $step = [regex]::Match($yml, '(?ms)^      - name: Build release zip \+ SHA256SUMS\r?\n.*?^        run: \|\r?\n(?<body>(?:^          [^\r\n]*\r?\n|^\s*\r?\n)+)')
+        $step.Success | Should -BeTrue -Because 'the packaging step is what this test runs'
+        $setting = { param($Name) [regex]::Match($yml, "(?m)^  ${Name}: '(?<v>[^']+)'").Groups['v'].Value }
+
+        # The tracked files of this working tree, as the package job's clean checkout has them.
+        $checkout = Join-Path $script:Tmp 'checkout'
+        foreach ($file in @(git -C $script:Root -c core.quotepath=off ls-files)) {
+            $from = Join-Path $script:Root $file
+            if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
+            $to = Join-Path $checkout $file
+            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $to))
+            Copy-Item -LiteralPath $from -Destination $to
+        }
+        $version = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $checkout 'TenantPosture.psd1')).ModuleVersion
+        $pack = Join-Path $script:Tmp 'pack.ps1'
+        Set-Content -LiteralPath $pack -Encoding utf8 -Value ($step.Groups['body'].Value -replace '(?m)^ {10}')
+        $start = [Diagnostics.ProcessStartInfo]@{
+            FileName = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+            WorkingDirectory = $checkout; RedirectStandardOutput = $true; RedirectStandardError = $true
+        }
+        foreach ($a in '-NoProfile', '-NonInteractive', '-File', $pack) { $start.ArgumentList.Add($a) }
+        $start.Environment['RELEASE_TAG'] = "v$version"
+        foreach ($name in 'SHIP_DIRS', 'SHIP_ROOT_EXTENSIONS') { $start.Environment[$name] = & $setting $name }
+        $job = [Diagnostics.Process]::Start($start)
+        $errors = $job.StandardError.ReadToEndAsync()
+        $said = $job.StandardOutput.ReadToEnd()
+        $job.WaitForExit()
+        $job.ExitCode | Should -Be 0 -Because ($said + $errors.Result)
+
+        # Stand-ins for the network and GitHub's record only; the archive and the installer are the real ones.
+        $prog = Join-Path $script:Tmp 'release' 'Programs' 'TenantPosture'
+        Mock Get-TPInstallRoot { $prog }
+        Mock Get-TPInstallGh { 'gh' }
+        Mock Save-TPInstallAsset {
+            if ($Name -like '*.sigstore.json') { Set-Content -LiteralPath (Join-Path $Folder $Name) -Value '{}' }
+            else { Copy-Item -LiteralPath (Join-Path $checkout $Name) -Destination $Folder }
+        }
+        Mock Assert-TPInstallBuildRecord { }
+        Mock Write-Host { }
+        Invoke-TPInstall -Version $version -NoLauncher | Should -Be 0
+
+        $help = & $start.FileName -NoProfile -NonInteractive -File (Join-Path $prog $version 'tp.ps1') help *>&1 | Out-String
+        $LASTEXITCODE | Should -Be 0 -Because $help
+        $help | Should -Match 'tp assess <client'
     }
 }
