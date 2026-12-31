@@ -73,6 +73,14 @@ if ($scripts.Count -eq 0) { throw "No PowerShell file under $root." }
 $already = @($scripts | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch '# SIG # Begin signature block' -CaseSensitive | Where-Object { $_.Line -ceq '# SIG # Begin signature block' } })
 if ($already.Count -gt 0) { throw "$($already.Count) file(s) already carry a signature block, the first $($already[0].Name). The commit is signed locally or is not the source: sign one way, not both." }
 
+# Without a byte-order mark Windows can read a UTF-8 script in the computer's own code page, and the
+# signature then fails on a computer with another one (Microsoft KB5135999). The stage job adds it.
+$unmarked = @($scripts | Where-Object {
+    $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+    -not [System.Text.Ascii]::IsValid($bytes) -and [Convert]::ToHexString($bytes, 0, 3) -ne 'EFBBBF'
+})
+if ($unmarked.Count -gt 0) { throw "$($unmarked.Count) file(s) hold non-ASCII text without a UTF-8 byte-order mark, the first $($unmarked[0].Name). Their signatures would fail on some computers." }
+
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-sign-' + [guid]::NewGuid().ToString('N'))
 $null = [System.IO.Directory]::CreateDirectory($work)
 try {

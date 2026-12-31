@@ -126,6 +126,19 @@ jobs:
           # missing. FILES.sha256 below is the archive's own record, and the shipped
           # tools/Verify-Integrity.ps1 verifies against it when this file is absent.
           Remove-Item -LiteralPath "./release-tree/tools/integrity-manifest.txt" -Force -ErrorAction SilentlyContinue
+          if ($env:SIGNING -ceq 'azure') {
+              # Windows hashes a script as text. Without a byte-order mark it can read UTF-8 in the
+              # computer's own code page, so a signature valid here could fail on a client's
+              # computer (Microsoft KB5135999, "How Windows determines encoding"). Done here, not
+              # while signing, so the check that only signatures were added covers it.
+              $strict = [System.Text.UTF8Encoding]::new($false, $true)
+              foreach ($f in Get-ChildItem -LiteralPath ./release-tree -Recurse -File -Force | Where-Object { $_.Extension -in '.ps1', '.psm1', '.psd1', '.ps1xml' }) {
+                  $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+                  if ([System.Text.Ascii]::IsValid($bytes) -or [Convert]::ToHexString($bytes, 0, 3) -eq 'EFBBBF') { continue }
+                  try { $null = $strict.GetCharCount($bytes) } catch { throw "$($f.Name) is not valid UTF-8 and cannot be signed." }
+                  [System.IO.File]::WriteAllBytes($f.FullName, [byte[]](0xEF, 0xBB, 0xBF) + $bytes)
+              }
+          }
 
       - name: Upload the tree
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

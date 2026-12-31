@@ -55,7 +55,7 @@ BeforeAll {
         param([string] $Name)
         $tree = Join-Path $TestDrive $Name
         $null = [System.IO.Directory]::CreateDirectory((Join-Path $tree 'Web'))
-        Set-Content -LiteralPath (Join-Path $tree 'run.ps1') -Value "Write-Output 'é'" -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $tree 'run.ps1') -Value "Write-Output 'é'" -Encoding utf8BOM
         Set-Content -LiteralPath (Join-Path $tree 'mod.psd1') -Value '@{ }' -NoNewline
         Set-Content -LiteralPath (Join-Path $tree 'Web' 'app.js') -Value 'let a = 1'
         return $tree
@@ -127,6 +127,12 @@ Describe 'Signing a release tree' {
         { & (Join-Path $script:Root 'Build' 'Invoke-TPReleaseSigning.ps1') -Tree $signed @script:Where } | Should -Throw '*already carry a signature*'
     }
 
+    It 'refuses a script whose signature would depend on the computer''s code page' {
+        $signed = New-TPTestTree 'signed5'
+        Set-Content -LiteralPath (Join-Path $signed 'run.ps1') -Value "Write-Output 'é'" -Encoding utf8NoBOM
+        { & (Join-Path $script:Root 'Build' 'Invoke-TPReleaseSigning.ps1') -Tree $signed @script:Where } | Should -Throw '*byte-order mark*run.ps1*'
+    }
+
     It 'sends nothing to an endpoint that is not Artifact Signing' {
         $cmd = Get-Command (Join-Path $script:Root 'Build' 'Invoke-TPReleaseSigning.ps1')
         { & $cmd -Tree $TestDrive -Endpoint 'https://codesigning.azure.net.example.com' -AccountName 'contoso' -ProfileName 'contoso' } | Should -Throw '*Endpoint*'
@@ -155,12 +161,12 @@ Describe 'Checking a signed release tree' {
     It 'passes the tree the signing script made' { $script:Check | Should -Not -Throw }
     It 'refuses a script whose code changed' {
         $f = Join-Path $script:Signed 'run.ps1'
-        [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f).Replace('Write-Output', 'Write-Error '))
+        [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f, [Text.Encoding]::Latin1).Replace('Write-Output', 'Write-Error '), [Text.Encoding]::Latin1)  # Latin1: every other byte stays as it was
         & $script:Refuses '*run.ps1 does not start with its unsigned bytes*'
     }
     It 'refuses code added before the signature block' {
         $f = Join-Path $script:Signed 'run.ps1'
-        [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f).Replace('# SIG # Begin', "Remove-Item x`r`n# SIG # Begin"))
+        [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f, [Text.Encoding]::Latin1).Replace('# SIG # Begin', "Remove-Item x`r`n# SIG # Begin"), [Text.Encoding]::Latin1)
         & $script:Refuses '*run.ps1 gained something other than a signature block*'
     }
     It 'refuses a changed file no script signature covers' {
