@@ -161,12 +161,12 @@ Describe 'Checking a signed release tree' {
     It 'passes the tree the signing script made' { $script:Check | Should -Not -Throw }
     It 'refuses a script whose code changed' {
         $f = Join-Path $script:Signed 'run.ps1'
-        [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f, [Text.Encoding]::Latin1).Replace('Write-Output', 'Write-Error '), [Text.Encoding]::Latin1)  # Latin1: every other byte stays as it was
+        [IO.File]::WriteAllText($f, [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($f)).Replace('Write-Output', 'Write-Error '), [Text.Encoding]::Latin1)  # Latin1: every other byte stays as it was
         & $script:Refuses '*run.ps1 does not start with its unsigned bytes*'
     }
     It 'refuses code added before the signature block' {
         $f = Join-Path $script:Signed 'run.ps1'
-        [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f, [Text.Encoding]::Latin1).Replace('# SIG # Begin', "Remove-Item x`r`n# SIG # Begin"), [Text.Encoding]::Latin1)
+        [IO.File]::WriteAllText($f, [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($f)).Replace('# SIG # Begin', "Remove-Item x`r`n# SIG # Begin"), [Text.Encoding]::Latin1)
         & $script:Refuses '*run.ps1 gained something other than a signature block*'
     }
     It 'refuses a changed file no script signature covers' {
