@@ -232,6 +232,41 @@ Describe 'Conditional Access scope narrowing (batch 1: guest exclusions and auth
         }
     }
 
+    # Graph v1.0 conditionalAccessApplications: applicationFilter "defines the
+    # dynamic-application-syntax rule to include/exclude cloud applications", so an
+    # "All" policy that carries one does not cover every application.
+    Context 'Application filters' {
+        BeforeAll { function script:Filtered { param([hashtable] $P) $P.Conditions.Applications.ApplicationFilterPresent = $true; $P } }
+
+        It 'an all-applications policy with an application filter is not all-application coverage: <Cid>' -ForEach @(
+            @{ Cid = 'AAD-1.2'; Fn = 'Test-TPControlAADMFA'; Make = { Pol -Name 'filtered' } }
+            @{ Cid = 'INT-1.2'; Fn = 'Test-TPControlIntune'; Make = { Pol -Name 'filtered' -Grant @('compliantDevice') } }
+        ) {
+            Ca @(& $Make)
+            (V $Fn $Cid).State | Should -Be 'Satisfied' -Because 'the same policy without the filter covers everyone'
+            Ca @(Filtered (& $Make))
+            $f = V $Fn $Cid
+            $f.State | Should -Not -Be 'Satisfied'
+            $f.Detail | Should -Match 'application filter'
+        }
+        It 'a policy that selects its applications only by filter is not said to apply to no application' {
+            $why = & $script:Mod { param($p) @(Get-TPCANarrowing -Policy $p) } (Filtered (Pol -Apps @()))
+            $why | Should -Contain 'limited by an application filter'
+            $why | Should -Not -Contain 'applies to no application'
+        }
+        It 'the Conditional Access view never calls a filtered policy the enforced template' {
+            Ca @(Pol -Name 'plain')
+            (& $script:Mod { @((Get-TPConditionalAccessView).Baseline | Where-Object Id -eq 'mfa-all-users')[0] }).Status | Should -Be 'Enforced'
+            Ca @(Filtered (Pol -Name 'filtered'))
+            (& $script:Mod { @((Get-TPConditionalAccessView).Baseline | Where-Object Id -eq 'mfa-all-users')[0] }).Status | Should -Not -Be 'Enforced'
+        }
+        It 'the per-account MFA reading leaves a filtered policy undetermined' {
+            $r = @(& $script:Mod { param($p) @(Get-TPCAMfaCountingPolicy -Policies @($p)) } (Filtered (Pol)))
+            $r[0].Kind | Should -Be 'Undetermined'
+            $r[0].Reason | Should -Match 'application filter'
+        }
+    }
+
     Context 'Collector-to-evaluator contract' {
 
         It 'the real collector stores the guest exclusion (with listed organizations) and the flow condition in the shape the helpers read' {

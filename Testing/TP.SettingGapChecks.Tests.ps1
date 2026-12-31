@@ -36,12 +36,12 @@ Describe 'Setting gap checks' {
         # An enabled Conditional Access policy in the collector's stored shape.
         function script:Pol {
             param([string] $Name = 'p', [string] $State = 'enabled', [string[]] $Users = @('All'), [string[]] $ExUsers = @(), [string[]] $Apps = @('Office365'),
-                  [string[]] $ExApps = @(), [string[]] $ClientApps = @('all'), [string[]] $Grant = @(), [string] $Op = 'OR', $Restrict = $null, [string] $FilterMode = '', [string] $FilterRule = '')
+                  [string[]] $ExApps = @(), [string[]] $ClientApps = @('all'), [string[]] $Grant = @(), [string] $Op = 'OR', $Restrict = $null, [string] $FilterMode = '', [string] $FilterRule = '', [bool] $AppFilter = $false)
             @{ Id = $Name; DisplayName = $Name; State = $State
                Conditions = @{ ClientAppTypes = $ClientApps; SignInRiskLevels = @(); UserRiskLevels = @(); AuthFlows = @(); Platforms = @(); ExcludePlatforms = @()
                                Users = @{ IncludeUsers = $Users; IncludeGroups = @(); IncludeRoles = @(); ExcludeUsers = $ExUsers; ExcludeGroups = @(); ExcludeRoles = @()
                                           IncludeGuestsOrExternalUsers = $null; ExcludeGuestsOrExternalUsers = $null }
-                               Applications = @{ Include = $Apps; Exclude = $ExApps; UserActions = @() }
+                               Applications = @{ Include = $Apps; Exclude = $ExApps; UserActions = @(); ApplicationFilterPresent = $AppFilter }
                                Locations = @{ Include = @(); Exclude = @() }; Devices = @{ FilterMode = $FilterMode; FilterRule = $FilterRule } }
                GrantControls = @{ Operator = $Op; BuiltInControls = $Grant; CustomControls = @(); AuthStrengthId = ''; TermsOfUse = @() }
                SessionControls = @{ ApplicationEnforcedRestrictions = $Restrict } }
@@ -142,6 +142,35 @@ Describe 'Setting gap checks' {
         It 'a device filter that only sets managed devices aside does not narrow it' {
             (Owa @(Mbx) @(Pol -Restrict $true -FilterMode 'exclude' -FilterRule 'device.isCompliant -eq True -or device.trustType -eq "ServerAD"')).State | Should -Be 'Satisfied'
             (Owa @(Mbx) @(Pol -Restrict $true -FilterMode 'include' -FilterRule 'device.model -eq "Kiosk"')).State | Should -Be 'Gap'
+        }
+        # Graph v1.0 conditionalAccessApplications: applicationFilter "defines the
+        # dynamic-application-syntax rule to include/exclude cloud applications" by
+        # custom security attributes, which are not read, so whether Exchange Online
+        # is inside such a policy is unknown: never a pass, never a Gap.
+        It 'a policy with an application filter is not assessed: whether it reaches Exchange Online is unknown' {
+            foreach ($p in @((Pol -Name 'filtered' -Restrict $true -Apps 'All' -AppFilter $true), (Pol -Name 'filtered' -Grant 'compliantDevice' -Apps 'All' -AppFilter $true),
+                             (Pol -Name 'filtered' -Restrict $true -Apps @() -AppFilter $true))) {
+                $f = Owa @(Mbx) @($p)
+                $f.State | Should -Be 'NotApplicable'
+                $f.Detail | Should -Match "'filtered'.*application filter"
+            }
+            (Owa @(Mbx 'Off') @(Pol -Grant 'compliantDevice' -Apps 'All' -AppFilter $true)).State | Should -Be 'NotApplicable' -Because 'it may keep unmanaged devices out whatever the mailbox policy says'
+        }
+        It 'a filtered policy hides no shortfall that holds even if it reaches Exchange Online' {
+            (Owa @(Mbx 'Off') @(Pol -Restrict $true -Apps 'All' -AppFilter $true)).State | Should -Be 'Gap'
+            (Owa @(Mbx) @(Pol -Restrict $true -Apps 'All' -AppFilter $true -Users 'u1')).State | Should -Be 'Gap'
+            $f = Owa @(Mbx) @(Pol -Restrict $true -Apps 'All' -AppFilter $true -ExUsers 'u1')
+            $f.State | Should -Be 'Partial'
+            $f.Detail | Should -Match 'user:u1'
+        }
+        It 'a filtered policy that may cover the account another policy excludes leaves it not assessed, with what was verified' {
+            $f = Owa @(Mbx) @((Pol -Name 'plain' -Restrict $true -ExUsers 'u1'), (Pol -Name 'filtered' -Restrict $true -Apps 'All' -AppFilter $true))
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'by: plain'
+            $f.Detail | Should -Match "'filtered'.*application filter"
+        }
+        It 'a filtered policy beside one that covers everyone changes nothing' {
+            (Owa @(Mbx) @((Pol -Restrict $true), (Pol -Name 'filtered' -Restrict $true -Apps 'All' -AppFilter $true))).State | Should -Be 'Satisfied'
         }
         It 'the setting not returned (or a results file from before it) is not assessed' {
             $f = Owa @(@{ Name = 'OwaMailboxPolicy-Default'; IsDefault = $true }) @(Pol -Restrict $true)
