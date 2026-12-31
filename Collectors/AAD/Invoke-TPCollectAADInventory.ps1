@@ -63,6 +63,7 @@ function Invoke-TPCollectAADInventory {
             SecureScoreStates   = $null
             LastSignInSummary   = @{}
             SubscribedSkus      = @()
+            InactiveSkuIds      = @()
             # $false once Graph refused signInActivity for lack of Entra ID P1/P2 and the
             # guest and member lists were re-read without it (absent on older results = $true).
             SignInActivityLicensed = $true
@@ -76,12 +77,24 @@ function Invoke-TPCollectAADInventory {
                 -Uri 'https://graph.microsoft.com/v1.0/subscribedSkus?$select=skuPartNumber,skuId,servicePlans,capabilityStatus' `
                 -ErrorAction Stop
             $result.Data.SubscribedSkus = @($skuResp.value | Where-Object { $_.capabilityStatus -in @('Enabled','Warning') } | ForEach-Object {
+                # Plan name -> plan id, so a license's disabledPlans (ids) can be
+                # matched to the plans that are on (AAD-18.3).
+                $planIds = [ordered]@{}
+                foreach ($sp in @($_.servicePlans | Where-Object { $null -ne $_ })) {
+                    $spName = [string](Get-TPObjectField -Item $sp -Key 'servicePlanName' -Default '')
+                    $spId   = [string](Get-TPObjectField -Item $sp -Key 'servicePlanId' -Default '')
+                    if ($spName -and $spId) { $planIds[$spName] = $spId }
+                }
                 @{
-                    SkuPartNumber = [string]$_.skuPartNumber
-                    SkuId         = [string]$_.skuId
-                    ServicePlans  = @($_.servicePlans | Where-Object { $_.provisioningStatus -eq 'Success' } | Select-Object -ExpandProperty servicePlanName)
+                    SkuPartNumber  = [string]$_.skuPartNumber
+                    SkuId          = [string]$_.skuId
+                    ServicePlans   = @($_.servicePlans | Where-Object { $_.provisioningStatus -eq 'Success' } | Select-Object -ExpandProperty servicePlanName)
+                    ServicePlanIds = $planIds
                 }
             })
+            # Subscriptions Graph lists as neither Enabled nor Warning (Suspended,
+            # Deleted, LockedOut): an account can still carry one after it lapses.
+            $result.Data.InactiveSkuIds = @($skuResp.value | Where-Object { $_.capabilityStatus -and $_.capabilityStatus -notin @('Enabled','Warning') } | ForEach-Object { [string]$_.skuId })
             $result.Data.SectionStatus.SubscribedSkus = 'Collected'
         } catch {
             $result.Data.SectionStatus.SubscribedSkus = 'Failed'

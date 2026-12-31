@@ -48,6 +48,17 @@ function ConvertTo-TPLicenseAssignmentSources {
     return @{ Direct = $direct.ToArray(); Group = $group.ToArray() }
 }
 
+# One assignedLicenses entry as its SKU id and the ids of the service plans
+# switched off in it; DisabledPlansReturned False when Graph omitted the property.
+function ConvertTo-TPAssignedLicensePlan {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [object] $License)
+    $off = Get-TPObjectField -Item $License -Key 'disabledPlans' -Default $null
+    $returned = Test-TPFieldPresent -Item $License -Key 'disabledPlans'
+    $ids = [string[]]@(@($off) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    return [ordered]@{ SkuId = [string](Get-TPObjectField -Item $License -Key 'skuId' -Default ''); DisabledPlansReturned = $returned; DisabledPlanIds = $ids }
+}
+
 function Invoke-TPCollectAADUsers {
     [CmdletBinding()] param()
 
@@ -109,6 +120,11 @@ function Invoke-TPCollectAADUsers {
                     # capability (Audit (Premium), PVW-4.1) can be judged per
                     # user; SKU ids are not personal data.
                     AssignedSkuIds           = @(@($u.assignedLicenses ?? @()) | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'skuId' -Default '') } | Where-Object { $_ })
+                    # Per license, the service plans switched off (ids only), so
+                    # AAD-18.3 can tell a plan that is on from one that is off.
+                    # DisabledPlansReturned False is not known, never "none off".
+                    # Absent from older results files.
+                    AssignedLicensePlans     = @(@($u.assignedLicenses ?? @()) | Where-Object { $null -ne $_ } | ForEach-Object { ConvertTo-TPAssignedLicensePlan -License $_ })
                     # How each license was assigned (account lifecycle view, D1):
                     # only the SKU ids by source. assignedByGroup null or absent
                     # is a direct assignment; the group id itself is not kept.

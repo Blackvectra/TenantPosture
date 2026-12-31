@@ -395,12 +395,14 @@ function Get-TPCACoverageVerdict {
         statements for Add-TPExpectedStateFinding.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] $Coverage, [Parameter(Mandatory)] [string] $What)
+    # -Scope is what the policies were judged to cover: every application unless
+    # the caller judged one service (EXO-12.2, Exchange Online).
+    param([Parameter(Mandatory)] $Coverage, [Parameter(Mandatory)] [string] $What, [string] $Scope = 'on all applications')
     $v = @(); $s = @(); $u = @(); $ao = @()
     $names = $Coverage.Names -join ', '
     switch ($Coverage.Kind) {
         'Full' {
-            $v += "$What for all users on all applications by: $($Coverage.FullNames -join ', ')."
+            $v += "$What for all users $Scope by: $($Coverage.FullNames -join ', ')."
         }
         'Exceptions' {
             $v += "$What by: $names."

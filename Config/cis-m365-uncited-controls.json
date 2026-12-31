@@ -145,6 +145,10 @@
     "PPL-4.8": "Judges Copilot Studio agents read from Dataverse; CIS Microsoft 365 Foundations v7.0.0 has no Copilot Studio or Power Platform recommendation.",
     "PPL-4.9": "Judges Copilot Studio agents read from Dataverse; CIS Microsoft 365 Foundations v7.0.0 has no Copilot Studio or Power Platform recommendation.",
     "PPL-4.10": "Judges Copilot Studio agents read from Dataverse; CIS Microsoft 365 Foundations v7.0.0 has no Copilot Studio or Power Platform recommendation.",
-    "PPL-3.6": "Advisory: reports the Copilot web search setting for review and scores nothing; no v7 recommendation covers it."
+    "PPL-3.6": "Advisory: reports the Copilot web search setting for review and scores nothing; no v7 recommendation covers it.",
+    "EXO-12.2": "No v7.0.0 recommendation covers attachments in Outlook on the web on unmanaged devices.",
+    "TMS-5.7": "No v7.0.0 recommendation covers guest invitations sent from a Teams chat; who can invite guests in Microsoft Entra ID is AAD-4.1.",
+    "SPO-5.8": "No v7.0.0 recommendation covers who can create SharePoint sites.",
+    "AAD-18.1": "No v7.0.0 recommendation covers the administrators' self-service password reset switch; 5.2.4.1 and 5.2.4.2 are the policy for users."
   }
 }
