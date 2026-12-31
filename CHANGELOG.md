@@ -13,6 +13,8 @@
 
   No permission is added. **Score effect:** seven controls join the denominator where they were read. Several are Gaps on Microsoft's defaults, so expect a lower score on the next run with nothing changed in the tenant. A results file from before this change shows most of them as not assessed. In the NRG Security Baseline, `CIS-6.5.5` and `CIS-5.1.2.1` become automated rows and AAD-18.3 is added beside `CIS-1.1.4`. The run makes one more Graph request per account. Not run against a live tenant; `docs/TP-LIVE-VALIDATION.md` lists what to confirm.
 - **[Docs] The control and severity counts at the top of `baselines/aad.md`, `exo.md`, `teams.md` and `sharepoint.md`** had fallen behind the controls listed below them, and now match the catalog.
+- **[Dependency] pypdf 7.4.2 (was 7.4.0), the PDF reader of the questionnaire importers.** 7.4.1 limits the memory a PDF's ASCII85 data can use, and 7.4.2 corrects that limit. The operator installs it: `pip install --require-hashes -r tools/runtime-pdf-requirements.txt`.
+- **[Dependency] TruffleHog 3.101.0 (was 3.100.2) in the secret scan**, the action and the scanner image together, and the current .NET SDK base image for the OSS Scanner. Neither ships in a release.
 
 ## v5.0.0 (2026-12-28)
 
