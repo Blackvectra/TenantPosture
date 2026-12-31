@@ -73,12 +73,12 @@ plus a `BaselineCompliance` summary (counts by observed state, constraint and di
 
 | Tier | Rows | Checked by the tool | Manual (CIS-<number>) |
 |---|---|---|---|
-| Minimum | 116 | 75 | 41 |
+| Minimum | 117 | 77 | 40 |
 | Standard | 16 | 7 | 9 |
-| Hardened | 59 | 39 | 20 |
-| Assessment-only controls | 141 | | |
+| Hardened | 59 | 40 | 19 |
+| Assessment-only controls | 146 | | |
 
-All 160 v7.0.0 recommendations are represented; 121 rows are tool-checked controls and 70 are manual. Effectiveness is read for five rows, from the sign-in log (`AAD-SignInEvidence`, the last 30 days): AAD-1.2 and CIS-5.2.2.1 (no successful interactive sign-in that needed only one factor, for all users and for privileged-role holders), CIS-5.2.2.3, EXO-1.6 and SPO-1.3 (no successful sign-in through a legacy authentication client, tenant-wide, to Exchange Online and to SharePoint Online). Every other row's `EffectivenessCapability` is `NotCollected`.
+All 160 v7.0.0 recommendations are represented; 124 rows are tool-checked controls and 68 are manual. Effectiveness is read for five rows, from the sign-in log (`AAD-SignInEvidence`, the last 30 days): AAD-1.2 and CIS-5.2.2.1 (no successful interactive sign-in that needed only one factor, for all users and for privileged-role holders), CIS-5.2.2.3, EXO-1.6 and SPO-1.3 (no successful sign-in through a legacy authentication client, tenant-wide, to Exchange Online and to SharePoint Online). Every other row's `EffectivenessCapability` is `NotCollected`.
 
 ## Every assessment control
 
@@ -269,6 +269,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | TMS-5.4 | External Meeting Chat Disabled | Medium | Included (M365 Business Standard+) | 8.5.8 | **Hardened** |
 | TMS-5.5 | Meeting Recording Off by Default | Low | Included (M365 Business Standard+) | 8.5.9 | **Hardened** |
 | TMS-5.6 | Users Can Report Security Concerns in Teams | Medium | Included (M365 Business Standard+) | 8.6.1 | **Standard** |
+| TMS-5.7 | Teams Chats Do Not Create Guest Accounts | Low | Included (M365 Business Standard+) | — | **Assessment-only** |
 | INT-4.1 | Windows LAPS Deployed via Intune | High | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
 | INT-4.2 | Windows Hello for Business Deployed | Medium | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
 | INT-4.3 | Device OS Version Compliance Enforced | High | M365 Business Premium or Intune Plan 1 | — | **Assessment-only** |
@@ -309,6 +310,8 @@ One row per control in `controls.json`; the tier column is what the test compare
 | EXO-7.4 | No Per-User SMTP AUTH Overrides | High | Included (all plans) | — | **Assessment-only** |
 | EXO-11.1 | Mailbox Audit Actions Configured | Medium | Included (all plans) | — | **Assessment-only** |
 | EXO-11.2 | Journal Rules Reviewed | Medium | Included (all plans) | — | **Assessment-only** |
+| EXO-12.1 | Direct Send Rejected | Medium | Included (all plans) | 6.5.5 | **Hardened** |
+| EXO-12.2 | Outlook on the Web Attachments Limited on Unmanaged Devices | Medium | M365 Business Premium or Entra ID P1 | — | **Assessment-only** |
 | EXO-8.1 | Mail Flow Connectors Reviewed and Hardened | High | Included (EOP) | — | **Assessment-only** |
 | EXO-8.2 | No Transport Rule Redirects Mail Externally | Critical | Included (EOP) | 6.2.1 | **Minimum** |
 | AAD-14.1 | Application Credentials Current and Short-Lived | High | Included (Entra ID Free) | 5.1.5.4 | **Minimum** |
@@ -331,6 +334,9 @@ One row per control in `controls.json`; the tier column is what the test compare
 | AAD-17.7 | Federated Domains Reviewed | Medium | Included (all plans) | — | **Assessment-only** |
 | AAD-17.8 | User-Owned Apps and Services Restricted | Medium | Included (all plans) | 1.3.4 | **Minimum** |
 | AAD-17.9 | Internal Phishing Protection for Forms Enabled | Medium | Included (all plans) | 1.3.5 | **Minimum** |
+| AAD-18.1 | Self-Service Password Reset Off for Administrators | Low | Included (all plans) | — | **Assessment-only** |
+| AAD-18.2 | Per-User MFA Disabled | Medium | Included (all plans) | 5.1.2.1 | **Minimum** |
+| AAD-18.3 | Administrator Accounts Hold No Application Licenses | Medium | Included (all plans) | 1.1.4 | **Minimum** |
 | DEF-5.1 | Tenant Allow/Block List Entries Time-Boxed | High | Included (EOP) | — | **Assessment-only** |
 | DEF-6.1 | Administrators Notified When Internal Users Send Malware | Low | Included (EOP) | 2.1.3 | **Minimum** |
 | DEF-6.2 | Outbound Spam Policies Notify Administrators | Low | Included (EOP) | 2.1.6 | **Minimum** |
@@ -349,6 +355,7 @@ One row per control in `controls.json`; the tier column is what the test compare
 | SPO-5.5 | SharePoint External Sharing Limited to Allowed Domains | Medium | Included (M365 Business Standard+) | 7.2.6 | **Hardened** |
 | SPO-5.6 | SharePoint External Sharing Restricted by Security Group | Medium | Included (M365 Business Standard+) | 7.2.8 | **Hardened** |
 | SPO-5.7 | SharePoint Default Sharing Link Permission Is View | Low | Included (M365 Business Standard+) | 7.2.11 | **Minimum** |
+| SPO-5.8 | SharePoint Site Creation Restricted to Administrators | Low | Included (M365 Business Standard+) | — | **Assessment-only** |
 
 ## Manual CIS rows
 
@@ -357,11 +364,10 @@ Required at their tier, always NotVerified until a control checks them.
 | Row | Recommendation | Profile | Tier |
 |---|---|---|---|
 | `CIS-1.1.2` | Ensure two emergency access accounts have been defined: the settings AAD-7.2 do not check | E3 Level 1 / E5 Level 1 | Minimum |
-| `CIS-1.1.4` | Ensure administrative accounts use licenses with a reduced application footprint | E3 Level 1 / E5 Level 1 | Minimum |
+| `CIS-1.1.4` | Ensure administrative accounts use licenses with a reduced application footprint: the settings AAD-18.3 do not check | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-1.3.9` | Ensure shared bookings pages are restricted to select users | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-2.1.10` | Ensure DMARC records for all Exchange Online domains are published | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-4.1` | Ensure devices without a compliance policy are marked 'not compliant' | E3 Level 1 / E5 Level 1 | Minimum |
-| `CIS-5.1.2.1` | Ensure 'Per-user MFA' is disabled | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-5.1.2.4` | Ensure access to the Entra admin center is restricted | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-5.1.3.3` | Ensure that 'Owners can manage group membership requests in My Groups' is set to 'No' | E3 Level 1 / E5 Level 1 | Minimum |
 | `CIS-5.1.5.6` | Ensure maximum certificate lifetime for applications does not exceed 180 days | E3 Level 1 / E5 Level 1 | Minimum |
@@ -424,5 +430,4 @@ Required at their tier, always NotVerified until a control checks them.
 | `CIS-5.2.2.15` | Ensure exclusionary geographic access controls are utilized | E3 Level 2 / E5 Level 2 | Hardened |
 | `CIS-5.3.1` | Ensure privileged role assignments are activated and not assigned | E5 Level 2 | Hardened |
 | `CIS-6.3.1` | Ensure users installing Outlook add-ins is not allowed | E3 Level 2 / E5 Level 2 | Hardened |
-| `CIS-6.5.5` | Ensure Direct Send submissions are rejected | E3 Level 2 / E5 Level 2 | Hardened |
 | `CIS-9.1.5` | Ensure 'Interact with and share R and Python' visuals is 'Disabled' | E3 Level 2 / E5 Level 2 | Hardened |

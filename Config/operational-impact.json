@@ -484,7 +484,14 @@
     "PPL-4.7": "inventory-only",
     "PPL-4.8": "copilot-restriction",
     "PPL-4.9": "account-hygiene",
-    "PPL-4.10": "inventory-only"
+    "PPL-4.10": "inventory-only",
+    "EXO-12.1": "mail-flow-quarantine",
+    "EXO-12.2": "device-gate",
+    "TMS-5.7": "external-collab-friction",
+    "SPO-5.8": "sharing-restriction",
+    "AAD-18.1": "account-hygiene",
+    "AAD-18.2": "account-hygiene",
+    "AAD-18.3": "account-hygiene"
   },
   "deviceControls": {
     "DEV-1.1": "device-encryption",
@@ -774,6 +781,62 @@
     "INT-4.5": {
       "Summary": "A protected Intune action (a wipe, retire or delete, or a script deployment) waits for a second administrator to approve it.",
       "Watchouts": "Urgent wipes of lost devices need an approver available; name approvers across time zones before switching it on.",
+      "Reversible": "Yes."
+    },
+    "EXO-12.1": {
+      "Effort": "Discovery first",
+      "Summary": "Printers, scanners and applications that send unauthenticated mail straight to Microsoft 365 stop delivering unless they use a connector.",
+      "Users": "Nothing for people sending from Outlook. Scan-to-email and automated notices stop if their device was missed.",
+      "Admins": "Find every device and application that sends this way, and move each to a connector or an authenticated method before the change.",
+      "Watchouts": "Third-party services that send as the organization's domain without a connector are refused too.",
+      "Reversible": "Yes, but mail refused in the meantime is gone, not queued."
+    },
+    "EXO-12.2": {
+      "Effort": "Staged rollout",
+      "Summary": "On a personal or public computer, Outlook on the web shows attachments but no longer lets users download them.",
+      "Users": "People who work from a home computer open attachments in the browser and cannot save or print them from there. Company computers are unchanged.",
+      "Admins": "Confirm that company computers report as compliant or hybrid joined first; one that does not is treated as unmanaged. A policy change takes up to 60 minutes to apply.",
+      "Watchouts": "The new Outlook for Windows follows the same setting.",
+      "Reversible": "Yes."
+    },
+    "TMS-5.7": {
+      "Effort": "Single setting",
+      "Summary": "Users can no longer start a Teams chat with an email address that has no Teams account behind it.",
+      "Users": "They email that person instead, or ask for a guest invitation. Chats with other Teams organizations are unchanged.",
+      "Admins": "One messaging policy setting, repeated on any custom messaging policy.",
+      "Watchouts": "Guests who were already created this way stay; review them separately.",
+      "Reversible": "Yes."
+    },
+    "SPO-5.8": {
+      "Effort": "Single setting",
+      "Summary": "Users ask an administrator for a new SharePoint site instead of creating one.",
+      "Users": "The Create site button disappears. Existing sites are unchanged.",
+      "Admins": "Site requests arrive as tickets, so agree who approves them and how fast.",
+      "Watchouts": "A user who can create a team or a Microsoft 365 group still gets a site with it.",
+      "Reversible": "Yes."
+    },
+    "AAD-18.1": {
+      "Effort": "Single setting",
+      "Summary": "An administrator who forgets a password needs another administrator to reset it.",
+      "Users": "Nothing for anyone without an administrator role.",
+      "Admins": "Keep at least two people who can reset an administrator's password, and a tested emergency access account.",
+      "Watchouts": "With one administrator and no emergency access account, a forgotten password means a support case with Microsoft.",
+      "Reversible": "Yes."
+    },
+    "AAD-18.2": {
+      "Effort": "Staged rollout",
+      "Summary": "MFA prompts follow the Conditional Access policies or Security Defaults instead of a per-account switch.",
+      "Users": "Usually fewer prompts. The sign-in methods they registered stay.",
+      "Admins": "Confirm that a policy requires MFA of each account before turning the old switch off.",
+      "Watchouts": "An account that no policy covers is left with a password only.",
+      "Reversible": "Yes."
+    },
+    "AAD-18.3": {
+      "Effort": "Staged rollout",
+      "Summary": "People who administer the tenant get a second account for that work.",
+      "Users": "Nothing for anyone without an administrator role.",
+      "Admins": "They sign in with the administration account for admin tasks and keep the everyday account for mail and Teams.",
+      "Watchouts": "Scheduled jobs or integrations that run as the everyday account may depend on its role. Move the role only after checking them.",
       "Reversible": "Yes."
     }
   }

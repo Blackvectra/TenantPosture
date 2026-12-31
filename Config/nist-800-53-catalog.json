@@ -34,6 +34,7 @@
     "AC-4": "Information Flow Enforcement",
     "AC-5": "Separation of Duties",
     "AC-6": "Least Privilege",
+    "AC-6(2)": "Least Privilege | Non-privileged Access for Nonsecurity Functions",
     "AC-6(5)": "Least Privilege | Privileged Accounts",
     "AC-6(7)": "Least Privilege | Review of User Privileges",
     "AC-6(9)": "Least Privilege | Log Use of Privileged Functions",

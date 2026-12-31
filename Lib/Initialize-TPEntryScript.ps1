@@ -22,7 +22,7 @@
 # The module loads this file too (it is in Lib/); the functions are not exported.
 
 # True when a path given on the command line has a '..' traversal segment, which every
-# entry script refuses (OWASP A01 / ASVS V12.3.1). The one definition of that rule:
+# entry script refuses (OWASP A01 / ASVS V5.3.2). The one definition of that rule:
 # Resolve-TPEntryOutputPath and the code review's run folder (tools/Invoke-TPCodeReview.ps1)
 # both call it.
 function Test-TPEntryPathTraversal {

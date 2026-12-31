@@ -19,7 +19,7 @@
 #
 # READ-ONLY. External DNS / HTTPS queries only — no tenant writes.
 #
-# IMPORTANT: Domain names are validated before any DNS call (OWASP A03 / ASVS V5.1.3).
+# IMPORTANT: Domain names are validated before any DNS call (OWASP A05 / ASVS V2.2.1).
 # DNS responses are treated as hostile data and sanitized before storing.
 #
 # NIST SP 800-53: SI-8 (spam), SC-8 (transmission), SC-12 (key management),

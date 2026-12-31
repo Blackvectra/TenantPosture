@@ -7,11 +7,11 @@
 
 ## Introduction
 
-This baseline lists the 30 Microsoft Teams controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
+This baseline lists the 31 Microsoft Teams controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
 
 This file is generated from `Config/controls.json`, which is the single source of truth for control IDs, titles, severities, remediation and framework citations. Do not edit it by hand — change the control definition and regenerate, or the two will disagree. `Testing/*.BaselineDocs.Tests.ps1` fails the build if they do.
 
-**Severity breakdown:** 5 High · 15 Medium · 10 Low
+**Severity breakdown:** 5 High · 15 Medium · 11 Low
 
 ---
 
@@ -942,6 +942,36 @@ Set-CsTeamsMessagingPolicy -Identity Global -AllowSecurityEndUserReporting $true
 | HIPAA | §164.308(a)(6)(ii) |
 | PCI DSS | Req 12.10.1 |
 | MITRE ATT&CK | T1566, T1534 |
+
+---
+
+### TMS-5.7 — Teams Chats Do Not Create Guest Accounts
+
+**Severity:** Low  |  **Category:** Collaboration  |  **Automated:** Yes
+
+**License required:** Included (M365 Business Standard+)
+
+**Description:**
+Starting a Teams chat with an outside email address does not invite that person as a guest (UseB2BInvitesToAddExternalUsers = False in every messaging policy in force: Global and each assigned to a user or group), or Microsoft Entra ID lets nobody invite guests.
+
+**Business risk:**
+With the setting on, any user can create a guest account in the directory by typing an email address into a new chat. Guests appear without a request, an owner or an end date.
+
+**Remediation:**
+Set-CsTeamsMessagingPolicy -Identity Global -UseB2BInvitesToAddExternalUsers $false. This stops only invitations sent from a chat; guests who already have access, and guest access to teams, files and meetings, are unchanged.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-2, AC-20 |
+| CIS Controls v8.1 | 6.1 |
+| CMMC 2.0 | AC.L1-3.1.20 |
+| ISO/IEC 27001:2022 | A.5.14, A.5.16 |
+| SOC 2 | CC6.2 |
+| HIPAA | §164.308(a)(4)(ii)(B) |
+| PCI DSS v4.0 | Req 8.2 |
+| MITRE ATT&CK | T1078.004, T1566 |
 
 ---
 

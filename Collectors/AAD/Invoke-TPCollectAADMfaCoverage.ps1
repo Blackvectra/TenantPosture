@@ -3,7 +3,8 @@
 # Invoke-TPCollectAADMfaCoverage.ps1
 # Dependencies: Get-TPRawData, Get-TPGraphPagesBounded, Invoke-TPGraphRequest,
 #               Get-TPGraphErrorInfo, Get-TPGraphReadFailureNote, Format-TPGraphError,
-#               Get-TPObjectField, Get-TPUserMfaGroupIds, Resolve-TPUserMfaCoverage
+#               Get-TPObjectField, Get-TPPerUserMfaState, Get-TPUserMfaGroupIds,
+#               Resolve-TPUserMfaCoverage
 #               (Lib/Get-TPUserMfaCoverage.ps1), Set-TPRawData,
 #               Register-TPException, Register-TPCoverage
 #
@@ -147,36 +148,16 @@ function Invoke-TPCollectAADMfaCoverage {
                 if ($denied) { $state[$r.UserId] = 'RoleMissing'; continue }
                 if ($read -ge $MaxPerUserReads) { $state[$r.UserId] = 'Truncated'; continue }
                 $read++
-                try {
-                    $resp = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/beta/users/$([uri]::EscapeDataString($r.UserId))/authentication/requirements" -ErrorAction Stop
-                    $v = [string](Get-TPObjectField -Item $resp -Key 'perUserMfaState' -Default '')
-                    if ($v -in 'enabled', 'enforced', 'disabled') {
-                        $state[$r.UserId] = $v
-                    } else {
-                        # unknownFutureValue, a new value or none: not an answer,
-                        # so the section fails rather than reading as Collected.
-                        # The value itself is not echoed (fixed sentence).
-                        $failed = $true; $state[$r.UserId] = 'Failed'
-                        if ($exceptions -lt 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
-                            Register-TPException -Source 'AAD-MfaCoverage' -Message "An account's per-user MFA state was not read: Graph returned a value other than disabled, enabled or enforced."
-                        }
-                        $exceptions++
-                    }
-                } catch {
-                    $code = (Get-TPGraphErrorInfo -ErrorRecord $_).StatusCode
-                    if ($code -eq 401 -or $code -eq 403) {
-                        # The whole read is refused for every account; stop asking.
-                        $denied = $true; $state[$r.UserId] = 'RoleMissing'
-                        if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
-                            Register-TPException -Source 'AAD-MfaCoverage' -Message (Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'Policy.Read.All' -DelegatedRoles 'Global Reader or Authentication Policy Administrator')
-                        }
-                    } else {
-                        $failed = $true; $state[$r.UserId] = 'Failed'
-                        if ($exceptions -lt 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) {
-                            Register-TPException -Source 'AAD-MfaCoverage' -Message "An account's per-user MFA state was not read: $(Format-TPGraphError $_)."
-                        }
-                        $exceptions++
-                    }
+                $one = Get-TPPerUserMfaState -UserId $r.UserId
+                $state[$r.UserId] = $one.State
+                if ($one.State -eq 'RoleMissing') {
+                    # The whole read is refused for every account; stop asking.
+                    $denied = $true
+                    if (Get-Command Register-TPException -ErrorAction SilentlyContinue) { Register-TPException -Source 'AAD-MfaCoverage' -Message $one.Note }
+                } elseif ($one.State -eq 'Failed') {
+                    $failed = $true
+                    if ($exceptions -lt 5 -and (Get-Command Register-TPException -ErrorAction SilentlyContinue)) { Register-TPException -Source 'AAD-MfaCoverage' -Message $one.Note }
+                    $exceptions++
                 }
             }
             $result.Data.Counts.PerUserReads = $read

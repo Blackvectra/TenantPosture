@@ -789,7 +789,7 @@ function Connect-TPServices {
     # binds to the already-loaded copy when that copy is the same or newer
     # and fails with 0x80131040 ("The located assembly's manifest
     # definition does not match the assembly reference") when it is older.
-    # MicrosoftTeams 8.0.0 carries MSAL 4.82.0; ExchangeOnlineManagement
+    # MicrosoftTeams 8.1.0 carries MSAL 4.82.0; ExchangeOnlineManagement
     # 3.10.1 carries 4.83.1. Teams first therefore left Exchange and Purview
     # unable to connect on every live run (2026-09-29); Exchange first lets
     # Teams bind to the newer copy. Graph is unaffected either way: it

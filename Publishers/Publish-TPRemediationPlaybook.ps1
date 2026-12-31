@@ -12,7 +12,7 @@
 #   Phase 2 (Week 2-4):   Medium gaps — address in next sprint
 #   Phase 3 (Month 2-3):  Low gaps + hardening improvements
 #
-# SECURITY: All tenant data escaped before output (OWASP A10 / ASVS V5.1.3)
+# SECURITY: All tenant data escaped before output (OWASP A05 / ASVS V1.1.2)
 #
 
 function Publish-TPRemediationPlaybook {
@@ -34,7 +34,7 @@ function Publish-TPRemediationPlaybook {
     # All tenant-sourced strings (control titles, details, branding, etc.) pass
     # through this before interpolation into Markdown. Without it, a value like
     # "| evil | injected" would break out of a table row, and backticks could
-    # break out of inline code spans. OWASP A03 / ASVS V5.1.3.
+    # break out of inline code spans. OWASP A05 / ASVS V1.1.2.
     function EscMd([object]$v) {
         if ($null -eq $v -or [string]::IsNullOrEmpty([string]$v)) { return '' }
         # Markdown-safe only: escape characters that break table or code-span

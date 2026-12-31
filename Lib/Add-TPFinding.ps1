@@ -10,8 +10,8 @@
 #   - ValidateSet on Severity prevents arbitrary strings reaching the HTML publisher
 #   - LiteralPath not relevant here (no file ops)
 #
-# OWASP ASVS V5.1.3  — input validation on all parameters
-# OWASP ASVS V16.4.1 — Set-StrictMode enforced by module loader
+# OWASP ASVS V2.2.1  — input validation on all parameters
+# OWASP ASVS V16.5.3 — Set-StrictMode enforced by module loader
 #
 
 

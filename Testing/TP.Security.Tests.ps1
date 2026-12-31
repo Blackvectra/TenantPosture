@@ -15,19 +15,20 @@
 
     FRAMEWORK COVERAGE:
       OWASP A01  Path traversal, LiteralPath, tenantTag sanitization
-      OWASP A02  StrictMode, ErrorActionPreference, WAM broker
-      OWASP A03  UPN/domain/controlId/key input validation
+      OWASP A02  WAM broker
+      OWASP A10  StrictMode, ErrorActionPreference
+      OWASP A05  UPN/domain/controlId/key input validation
       OWASP A04  TLS enforcement
       OWASP A07  try/finally session cleanup guarantee
-      OWASP A08  No auto-install, no iwr|iex pipelines
-      OWASP A09  -Encoding on all Out-File, no plaintext HTTP
-      OWASP A10  HTML publisher XSS via ConvertTo-TPHtmlSafe
-      ASVS V5.1.3  All string parameters have validation attributes
-      ASVS V7.3.2  Session termination guaranteed
-      ASVS V11.2.2 TLS 1.2/1.3 enforced at entry point
-      ASVS V12.3.1 Path traversal prevention, LiteralPath
-      ASVS V16.2.3 Explicit encoding on file writes
-      ASVS V16.4.1 StrictMode on all files
+      OWASP A03  No auto-install, no iwr|iex pipelines (supply chain)
+      OWASP A04  No plaintext HTTP
+      OWASP A05  HTML publisher XSS via ConvertTo-TPHtmlSafe
+      ASVS V2.2.1  All string parameters have validation attributes
+      ASVS V7.4.1  Session termination guaranteed
+      ASVS V12.1.1 TLS 1.2/1.3 enforced at entry point
+      ASVS V5.3.2 Path traversal prevention, LiteralPath
+      ASVS V1.2.1  HTML output encoded for its context
+      ASVS V16.5.3 StrictMode on all files (an error never fails open)
       CVE-2025-54100 PS 7.6 (the manifest floor) required on all files
 #>
 
@@ -62,7 +63,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         } catch { }
     }
 
-    # ── OWASP A01 / ASVS V12.3.1 — Path Traversal ────────────────────────
+    # ── OWASP A01 / ASVS V5.3.2 — Path Traversal ────────────────────────
 
     Context 'A00 — Every script parses [Static]' {
         # A parse error in an entry point or the installer is a hard failure on
@@ -139,7 +140,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
                     }
                 }
             }
-            $offenders | Should -BeNullOrEmpty -Because 'All file ops must use -LiteralPath to prevent wildcard expansion (ASVS V12.3.1)'
+            $offenders | Should -BeNullOrEmpty -Because 'All file ops must use -LiteralPath to prevent wildcard expansion (ASVS V5.3.2)'
         }
 
         It 'Orchestrator validates OutputPath against traversal sequences' {
@@ -202,7 +203,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
 
         It 'OutputPath with ../ sequence is rejected' -Skip:(-not $script:ModuleLoaded) {
             { . (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -OutputPath '../../tmp/evil' -WhatIfConnections } |
-                Should -Throw -Because 'Path traversal in OutputPath must throw (ASVS V12.3.1)'
+                Should -Throw -Because 'Path traversal in OutputPath must throw (ASVS V5.3.2)'
         }
 
         It 'Set-TPRawData rejects key with path characters' -Skip:(-not $script:ModuleLoaded) {
@@ -216,7 +217,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
     }
 
-    # ── OWASP A02 / ASVS V16.4.1 — Security Misconfiguration ─────────────
+    # ── OWASP A02, A10 / ASVS V16.5.3 — Misconfiguration, Errors ────────────
 
     Context 'A02 — Security Misconfiguration [Static]' {
 
@@ -224,7 +225,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
             $hits = $script:PsFiles | ForEach-Object {
                 Select-String -Path $_.FullName -Pattern '\$local:ErrorActionPreference\s*=\s*[''"]Continue[''"]' -ErrorAction SilentlyContinue
             }
-            $hits | Should -BeNullOrEmpty -Because 'Local EAP=Continue silently swallows errors — use try/catch instead (ASVS V16.4.1)'
+            $hits | Should -BeNullOrEmpty -Because 'Local EAP=Continue silently swallows errors — use try/catch instead (ASVS V16.5.3)'
         }
 
         It 'No module-level $ErrorActionPreference = Continue' {
@@ -267,7 +268,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
                     $offenders += "$name (missing)"
                 }
             }
-            $offenders | Should -BeNullOrEmpty -Because 'StrictMode at entry catches uninitialized variables module-wide (ASVS V16.4.1)'
+            $offenders | Should -BeNullOrEmpty -Because 'StrictMode at entry catches uninitialized variables module-wide (ASVS V16.5.3)'
         }
 
         It 'TenantPosture.psm1 does not disable StrictMode' {
@@ -283,14 +284,14 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
     }
 
-    # ── OWASP A03 / ASVS V5.1.3 — Input Validation ───────────────────────
+    # ── OWASP A05 / ASVS V2.2.1 — Input Validation ───────────────────────
 
     Context 'A03 — Input Validation [Static]' {
 
         It 'Orchestrator validates UPN format via ValidatePattern' {
             $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
             $content  = Get-Content -LiteralPath $orchPath -Raw
-            $content | Should -Match 'ValidatePattern' -Because 'UPN must be validated (ASVS V5.1.3)'
+            $content | Should -Match 'ValidatePattern' -Because 'UPN must be validated (ASVS V2.2.1)'
             $content | Should -Match '@\[a-zA-Z0-9\]' -Because 'UPN pattern must require @ symbol and domain'
         }
 
@@ -303,14 +304,14 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         It 'DNS collector validates domain names before Resolve-DnsName' {
             $dnsPath = Join-Path $script:RepoRoot 'Collectors\DNS\Invoke-TPCollectDNSEmailRecords.ps1'
             $content = Get-Content -LiteralPath $dnsPath -Raw
-            $content | Should -Match 'ValidateScript|DomainPattern' -Because 'Domains must be validated before DNS queries (ASVS V5.1.3)'
+            $content | Should -Match 'ValidateScript|DomainPattern' -Because 'Domains must be validated before DNS queries (ASVS V2.2.1)'
             $content | Should -Match 'DomainPattern|notmatch.*domain' -Because 'Secondary validation must catch any domains that slip through'
         }
 
         It 'Add-TPFinding validates ControlId format' {
             $libPath = Join-Path $script:RepoRoot 'Lib\Add-TPFinding.ps1'
             $content = Get-Content -LiteralPath $libPath -Raw
-            $content | Should -Match '(?s)(ValidatePattern.*ControlId|ControlId.*ValidatePattern)' -Because 'ControlId must match known format (ASVS V5.1.3)'
+            $content | Should -Match '(?s)(ValidatePattern.*ControlId|ControlId.*ValidatePattern)' -Because 'ControlId must match known format (ASVS V2.2.1)'
         }
 
         It 'Add-TPFinding validates State via ValidateSet' {
@@ -328,13 +329,13 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         It 'Set-TPRawData validates Key format via ValidatePattern' {
             $libPath = Join-Path $script:RepoRoot 'Lib\Add-TPFinding.ps1'
             $content = Get-Content -LiteralPath $libPath -Raw
-            $content | Should -Match '(?s)(ValidatePattern.*Key|Key.*ValidatePattern)' -Because 'Raw data keys must not allow path chars (ASVS V5.1.3)'
+            $content | Should -Match '(?s)(ValidatePattern.*Key|Key.*ValidatePattern)' -Because 'Raw data keys must not allow path chars (ASVS V2.2.1)'
         }
 
         It 'Register-TPException has length cap on Message' {
             $libPath = Join-Path $script:RepoRoot 'Lib\Add-TPFinding.ps1'
             $content = Get-Content -LiteralPath $libPath -Raw
-            $content | Should -Match '(?s)(ValidateLength.*Message|Message.*ValidateLength)' -Because 'Unbounded message strings can cause memory exhaustion (ASVS V5.1.3)'
+            $content | Should -Match '(?s)(ValidateLength.*Message|Message.*ValidateLength)' -Because 'Unbounded message strings can cause memory exhaustion (ASVS V2.2.1)'
         }
 
         It 'Get-TPControlById validates ControlId format' {
@@ -372,14 +373,14 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
     }
 
-    # ── OWASP A04 / ASVS V11.2.2 — TLS Enforcement ───────────────────────
+    # ── OWASP A04 / ASVS V12.1.1 — TLS Enforcement ───────────────────────
 
     Context 'A04 — TLS Enforcement [Static]' {
 
         It 'Orchestrator enforces TLS 1.2 and 1.3' {
             $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
             $content  = Get-Content -LiteralPath $orchPath -Raw
-            $content | Should -Match 'Tls12' -Because 'TLS 1.2 minimum required (ASVS V11.2.2)'
+            $content | Should -Match 'Tls12' -Because 'TLS 1.2 minimum required (ASVS V12.1.1)'
             $content | Should -Match 'Tls13' -Because 'TLS 1.3 should be preferred where available'
         }
 
@@ -397,14 +398,14 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
     }
 
-    # ── OWASP A07 / ASVS V7.3.2 — Session Cleanup ────────────────────────
+    # ── OWASP A07 / ASVS V7.4.1 — Session Cleanup ────────────────────────
 
     Context 'A07 — Session Termination [Static]' {
 
         It 'Orchestrator wraps entire run in try/finally' {
             $orchPath = Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1'
             $content  = Get-Content -LiteralPath $orchPath -Raw
-            $content | Should -Match 'finally\s*\{' -Because 'Sessions must disconnect even on thrown errors (ASVS V7.3.2)'
+            $content | Should -Match 'finally\s*\{' -Because 'Sessions must disconnect even on thrown errors (ASVS V7.4.1)'
         }
 
         It 'Disconnect-TPServices called inside finally block' {
@@ -443,7 +444,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
     }
 
-    # ── OWASP A08 — Supply Chain ─────────────────────────────────────────
+    # ── OWASP A03 — Supply Chain ─────────────────────────────────────────
 
     Context 'A08 — Supply Chain [Static]' {
 
@@ -476,7 +477,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
         }
     }
 
-    # ── OWASP A09 / ASVS V16.2.3 — Logging & Encoding ───────────────────
+    # ── OWASP A04 / ASVS V12.2.1 — HTTPS and Encoding ──────────────────
 
     Context 'A09 — Encoding Hygiene [Static]' {
 
@@ -492,7 +493,7 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
                     }
                 }
             }
-            $offenders | Should -BeNullOrEmpty -Because '-Encoding utf8 prevents BOM/locale corruption (ASVS V16.2.3)'
+            $offenders | Should -BeNullOrEmpty -Because '-Encoding utf8 prevents BOM/locale corruption'
         }
 
         It 'No plaintext HTTP URLs (except for legitimate exemptions)' {
@@ -525,11 +526,11 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
                 }
                 $offenders += $hits
             }
-            $offenders | Should -BeNullOrEmpty -Because 'All connections must use HTTPS (OWASP A09)'
+            $offenders | Should -BeNullOrEmpty -Because 'All connections must use HTTPS (OWASP A04)'
         }
     }
 
-    # ── OWASP A10 — XSS (HTML Publisher) ─────────────────────────────────
+    # ── OWASP A05 / ASVS V1.2.1 — XSS (HTML Publisher) ─────────────────────────────────
 
     Context 'A10 — XSS Mitigation in HTML Publisher [Static]' {
 

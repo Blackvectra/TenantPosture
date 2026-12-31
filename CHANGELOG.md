@@ -3,6 +3,21 @@
 ## Unreleased
 
 - **[Security] The release workflow can sign releases with Azure Artifact Signing.** Off until the repository variable `TP_RELEASE_SIGNING` is `azure`; until then nothing changes and release notes still say "Unsigned release". When on, one job signs every PowerShell file that ships and a catalog over the rest (`Build/Invoke-TPReleaseSigning.ps1`), signed in to Azure with OpenID Connect, so no key or secret is stored; a second job that cannot sign checks the result (`Build/Test-TPReleaseSignature.ps1`), and nothing is packaged without it. The signing tools are pinned by SHA-256 (`Build/signing-tools.psd1`). The archive's files are now copied in a job of their own (`stage`), and the workflow can be run by hand as a rehearsal that publishes nothing. Setup: `docs/RELEASING.md`. Not yet run on GitHub or against a real signing account.
+- **[Maintenance] Three pinned modules moved to their current release.** Pester 6.2.0 to 6.3.0, Microsoft.Graph.Authentication 2.41.2 to 2.42.0 and MicrosoftTeams 8.0.0 to 8.1.0 (`tools/pinned-modules.psd1`, version and SHA-256 together). Pester runs the suites; the other two are the versions the tool is pinned to, which CI does not install and no live run has used yet.
+- **[Docs] The security references name the current editions.** `SECURITY.md` listed the OWASP Top 10:2021 while the test suite claimed 2025, and every "ASVS v5" section number in the repository was wrong for version 5 (V12.3.1, cited for path traversal, is encrypted transport there). `SECURITY.md`, `README.md`, the script comments and `TP.Security.Tests.ps1` now use OWASP Top 10:2025 and ASVS 5.0.0 numbering. Two citations that no version 5 requirement supports (file encoding and file permissions) are removed. No check changed.
+- **[New] Seven settings no control judged.** Each was either read and never scored or not read at all.
+  - **EXO-12.1, Direct Send Rejected** (Medium, CIS 6.5.5). Direct Send lets anyone deliver unauthenticated mail that claims to come from the organization's own domain.
+  - **EXO-12.2, Outlook on the Web Attachments Limited on Unmanaged Devices** (Medium). Needs the mailbox policy value and a Conditional Access policy with app-enforced restrictions together; a policy that keeps unmanaged devices out of Exchange Online also meets it.
+  - **TMS-5.7, Teams Chats Do Not Create Guest Accounts** (Low), in every messaging policy in force.
+  - **SPO-5.8, SharePoint Site Creation Restricted to Administrators** (Low).
+  - **AAD-18.1, Self-Service Password Reset Off for Administrators** (Low). Microsoft's default is on.
+  - **AAD-18.2, Per-User MFA Disabled** (Medium, CIS 5.1.2.1). A new read-only collector asks Graph beta for each account, guests included, up to 2,000 accounts and 10 minutes (`Invoke-TPCollectAADPerUserMfa -MaxReads`, `-MaxMinutes`). A read that stops early can report an account that is left on, never that none is.
+  - **AAD-18.3, Administrator Accounts Hold No Application Licenses** (Medium, part of CIS 1.1.4; the manual row stays for the rest).
+
+  No permission is added. **Score effect:** seven controls join the denominator where they were read. Several are Gaps on Microsoft's defaults, so expect a lower score on the next run with nothing changed in the tenant. A results file from before this change shows most of them as not assessed. In the NRG Security Baseline, `CIS-6.5.5` and `CIS-5.1.2.1` become automated rows and AAD-18.3 is added beside `CIS-1.1.4`. The run makes one more Graph request per account. Not run against a live tenant; `docs/TP-LIVE-VALIDATION.md` lists what to confirm.
+- **[Docs] The control and severity counts at the top of `baselines/aad.md`, `exo.md`, `teams.md` and `sharepoint.md`** had fallen behind the controls listed below them, and now match the catalog.
+- **[Dependency] pypdf 7.4.2 (was 7.4.0), the PDF reader of the questionnaire importers.** 7.4.1 limits the memory a PDF's ASCII85 data can use, and 7.4.2 corrects that limit. The operator installs it: `pip install --require-hashes -r tools/runtime-pdf-requirements.txt`.
+- **[Dependency] TruffleHog 3.101.0 (was 3.100.2) in the secret scan**, the action and the scanner image together, and the current .NET SDK base image for the OSS Scanner. Neither ships in a release.
 
 ## v5.0.0 (2026-12-28)
 

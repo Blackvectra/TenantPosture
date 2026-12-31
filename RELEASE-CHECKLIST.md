@@ -6,7 +6,7 @@ Every patch release follows this checklist. It exists so that "security + bugs +
 
 Run on the branch before merging the release PR.
 
-- [ ] **OWASP Top 10:2021 delta walk.** Re-read `docs/CORRECTNESS-SWEEP-v4.6.5.md` § OWASP. For each of A01–A10, note in the CHANGELOG entry whether the new release changed the posture (better / same / new gap opened). Don't ship a release that *worsens* any category without an explicit note.
+- [ ] **OWASP Top 10:2025 delta walk.** Re-read `SECURITY.md` § OWASP Top 10:2025 (`docs/CORRECTNESS-SWEEP-v4.6.5.md` is the last recorded full walk, against the 2021 list). For each of A01–A10, note in the CHANGELOG entry whether the new release changed the posture (better / same / new gap opened). Don't ship a release that *worsens* any category without an explicit note.
 - [ ] **`simplify` skill code-review pass** on the PR diff. Apply confirmed findings; document refuted findings + intentional skips in the PR body.
 - [ ] **Publisher output safety.** `Invoke-Pester ./Testing/TP.HtmlReport.Tests.ps1 ./Testing/TP.GoldenFixtures.Tests.ps1` passes. Confirms no new HTML / MD / PS injection vectors in the diff. (A dedicated adversarial-fixture suite, `TP.PublisherSafety.Tests.ps1`, is not yet written.)
 - [ ] **All standing CI green:** PSScriptAnalyzer, Pester Tests, Module Manifest + controls.json. Optional Copilot reviewer comments triaged.

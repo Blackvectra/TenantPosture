@@ -18,13 +18,13 @@
 
 [CmdletBinding()]
 param(
-    # OWASP ASVS V5.1.3 — UPN must match standard email format before reaching auth
+    # OWASP ASVS V2.2.1 — UPN must match standard email format before reaching auth
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}$|^$')]
     [string] $UserPrincipalName,
     [string] $OutputPath,
 
     # App-only / certificate authentication for unattended runs. ValidatePattern
-    # at the entry point per OWASP ASVS V5.1.3 — defense-in-depth even though
+    # at the entry point per OWASP ASVS V2.2.1 — defense-in-depth even though
     # Connect-TPServices re-validates. Catches malformed input (newlines, null
     # bytes, command-injection metachars) before any logging or downstream use.
     [ValidatePattern('^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')]
@@ -217,7 +217,7 @@ param(
         return $true
     })]
     [string] $MonthlyPriorPath,
-    # OWASP ASVS V5.1.3 — every DnsDomains entry must be an FQDN before DNS resolver sees it
+    # OWASP ASVS V2.2.1 — every DnsDomains entry must be an FQDN before DNS resolver sees it
     [ValidateScript({
         foreach ($d in $_) {
             if ($d -notmatch '^(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$') {
@@ -634,7 +634,7 @@ param(
     [int] $FailOnScoreBelow = 0
 )
 
-# OWASP ASVS V16.4.1 — strict mode at the entry point so the orchestrator
+# OWASP ASVS V16.5.3 — strict mode at the entry point so the orchestrator
 # uses the same semantics as the module body (uninitialized variable access,
 # property access on $null, indexing past array end all throw).
 Set-StrictMode -Version Latest
@@ -662,7 +662,7 @@ function Resolve-TPRunExitCode {
     return 0
 }
 
-# OWASP ASVS V11.2.2 / OSSTMM DN5 — enforce TLS 1.2 minimum (Microsoft endpoints
+# OWASP ASVS V12.1.1 / OSSTMM DN5 — enforce TLS 1.2 minimum (Microsoft endpoints
 # already require this, but defense-in-depth catches dev/test environments where
 # .NET defaults might drift back to older protocols)
 [System.Net.ServicePointManager]::SecurityProtocol =
@@ -695,7 +695,7 @@ Write-Host "================================================================" -F
 Write-Host ""
 
 # ── Output path ───────────────────────────────────────────────────────────────
-# OWASP A01 / ASVS V12.3.1 — reject ..[/\\] path-traversal sequences before any
+# OWASP A01 / ASVS V5.3.2 — reject ..[/\\] path-traversal sequences before any
 # file operation. Also ensure the resolved path stays under the script directory
 # unless an absolute path was explicitly provided by the operator.
 # The default, the traversal refusal and the folder creation are one definition
@@ -1431,7 +1431,7 @@ function Invoke-TPCollectPhase {
     }
 
     if ($conn.Graph) {
-        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADReportSettings', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
+        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADPerUserMfa', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADReportSettings', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
         Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
         Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
         Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
@@ -1440,6 +1440,8 @@ function Invoke-TPCollectPhase {
         Invoke-TPCollectorStep 'Guests, stale accounts, OAuth, licenses' 'Invoke-TPCollectAADInventory'
         Invoke-TPCollectorStep 'Application (app-only) permissions'     'Invoke-TPCollectAADAppPermissions'
         Invoke-TPCollectorStep 'Group creation and device settings'     'Invoke-TPCollectAADDirectorySettings'
+        # One request per account, up to the collector's read and time limits.
+        Invoke-TPCollectorStep 'Per-user MFA state per account'         'Invoke-TPCollectAADPerUserMfa'
         # The group list for the group hygiene view; members (a request or more
         # per group) only when its files are asked for.
         Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }
@@ -2407,7 +2409,7 @@ function Invoke-TPPublishPhase {
     }
 }
 
-# OWASP ASVS V7.3.2 — wrap the entire run in try/finally so service sessions
+# OWASP ASVS V7.4.1 — wrap the entire run in try/finally so service sessions
 # always disconnect, even if a collector / evaluator / publisher throws.
 # $skipCollection is read by the finally block, so it must exist before any early
 # exit (a failed prerequisite check) would otherwise run the finally with it unset.

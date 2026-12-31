@@ -30,7 +30,7 @@ function Publish-TPRemediationScript {
     # Escape a value for safe inclusion inside a single-quoted PowerShell
     # literal in the GENERATED script. Without this, a tenant display name like
     # "John's Mailbox" breaks out of '...' and becomes injectable code that the
-    # engineer would execute. OWASP A03 / ASVS V5.1.3.
+    # engineer would execute. OWASP A05 / ASVS V1.2.5.
     # The caller wraps the result in '...'. A value PowerShell could read as a quote
     # delimiter (U+2018..U+201B), a line break or a control character is replaced by
     # a fixed marker rather than quoted, because the engineer RUNS this file.
