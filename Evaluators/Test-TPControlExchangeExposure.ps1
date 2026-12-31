@@ -50,7 +50,9 @@ function Test-TPControlEXODirectSend {
     }
 }
 
-# Whether a policy's application condition reaches Exchange Online.
+# Whether a policy's application condition reaches Exchange Online, or may: one
+# with an application filter is let through and judged apart, because which
+# applications match the filter is not read (Test-TPCAApplicationFilter).
 function Test-TPCAReachesExchange {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -58,6 +60,7 @@ function Test-TPCAReachesExchange {
     $names = @('Office365', '00000002-0000-0ff1-ce00-000000000000')
     $out = @(Get-TPCAPolicyList -Policy $Policy -Path 'Conditions.Applications.Exclude')
     if (@($out | Where-Object { $_ -in $names }).Count -gt 0) { return $false }
+    if (Test-TPCAApplicationFilter -Policy $Policy) { return $true }
     return @(Get-TPCAIncludedApps -Policy $Policy | Where-Object { $_ -eq 'All' -or $_ -in $names }).Count -gt 0
 }
 
@@ -112,16 +115,25 @@ function Test-TPControlEXOOwaUnmanagedAttachments {
     $judge = {
         param($Policies)
         $c = Get-TPCAEffectiveCoverage -Policies @($Policies | Where-Object { Test-TPCAFilterKeepsUnmanaged -Policy $_ }) -RequiredClientAppTypes @('browser') `
-            -Ignore @('applies to only some applications', 'excludes some applications', 'limited by a device filter')
+            -Ignore @('applies to only some applications', 'excludes some applications', 'limited by a device filter', 'limited by an application filter')
         foreach ($p in @($Policies | Where-Object { -not (Test-TPCAFilterKeepsUnmanaged -Policy $_) })) {
             $c.Narrowed = @($c.Narrowed) + [pscustomobject]@{ Name = [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default ''); Why = 'limited by a device filter that does more than set managed devices aside' }
         }
         $c
     }
-    $outCov = & $judge $keepOut
+    # A policy with an application filter may or may not reach Exchange Online. It
+    # never earns credit; a shortfall stands only when it holds even if it does.
+    $sure = { param($Policies) @($Policies | Where-Object { -not (Test-TPCAApplicationFilter -Policy $_) }) }
+    $filtered = @($enabled | Where-Object { (Test-TPCAApplicationFilter -Policy $_) -and ($_ -in $restrict -or $_ -in $keepOut) })
+    $filterNote = "whether '$(@($filtered | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') }) -join "', '")' reaches Exchange Online: it selects applications with an application filter, and which applications match was not read."
+    $outCov = & $judge @(& $sure $keepOut)
     if ($outCov.Kind -eq 'Full') {
         $cv = Get-TPCACoverageVerdict -Coverage $outCov -What 'A compliant or hybrid-joined device is required, so an unmanaged device cannot open Outlook on the web,' -Scope 'on Exchange Online'
         Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $cv.Verified -CurrentValue "Unmanaged devices kept out of Exchange Online by: $($outCov.FullNames -join ', ')" -RequiredValue $req
+        return
+    }
+    if ($filtered.Count -and (& $judge $keepOut).Kind -eq 'Full') {
+        Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -NotEstablished @($filterNote) -RequiredValue $req
         return
     }
 
@@ -150,8 +162,14 @@ function Test-TPControlEXOOwaUnmanagedAttachments {
     if ($limited.Count) { $verified += "Attachments are limited on unmanaged devices by the mailbox policies: $($limited -join ', ')." } elseif ($open.Count) { $state = 'Gap' }
 
     # Both kinds of policy together: an account outside one may be inside the other.
-    $cov = & $judge (@($restrict) + @($keepOut | Where-Object { $_ -notin $restrict }))
-    if ($cov.Kind -eq 'None' -and @($cov.Narrowed).Count -eq 0) {
+    $both = @($restrict) + @($keepOut | Where-Object { $_ -notin $restrict })
+    $cov = & $judge @(& $sure $both)
+    $mayCov = if ($filtered.Count) { & $judge $both } else { $null }
+    if ($mayCov -and $cov.Kind -ne 'Full' -and $mayCov.Kind -ne 'None') {
+        $mayCv = Get-TPCACoverageVerdict -Coverage $mayCov -What 'App-enforced restrictions (or a managed-device requirement) apply' -Scope 'on Exchange Online'
+        if ($cov.Kind -ne 'None') { $verified += @((Get-TPCACoverageVerdict -Coverage $cov -What 'App-enforced restrictions (or a managed-device requirement) apply' -Scope 'on Exchange Online').Verified) }
+        $short += @($mayCv.Shortfalls); $unknown += @($mayCv.NotEstablished) + @($filterNote); $affected += @($mayCv.AffectedObjects)
+    } elseif ($cov.Kind -eq 'None' -and @($cov.Narrowed).Count -eq 0) {
         $short += 'No enabled Conditional Access policy uses app-enforced restrictions for Exchange Online, so nothing enforces the mailbox policy setting.'
         $state = 'Gap'
     } else {
