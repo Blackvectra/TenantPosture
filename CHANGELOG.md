@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **[Dependency] pypdf 7.4.2 (was 7.4.0), the PDF reader of the questionnaire importers.** 7.4.1 limits the memory a PDF's ASCII85 data can use, and 7.4.2 corrects that limit. The operator installs it: `pip install --require-hashes -r tools/runtime-pdf-requirements.txt`.
+- **[Dependency] TruffleHog 3.101.0 (was 3.100.2) in the secret scan**, the action and the scanner image together, and the current .NET SDK base image for the OSS Scanner. Neither ships in a release.
+
 ## v5.0.0 (2026-12-28)
 
 Three months of work since v4.14.3: one command instead of a list of scripts, an installer that checks
