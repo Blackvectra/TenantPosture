@@ -12,7 +12,7 @@
   - **SPO-5.8, SharePoint Site Creation Restricted to Administrators** (Low).
   - **AAD-18.1, Self-Service Password Reset Off for Administrators** (Low). Microsoft's default is on.
   - **AAD-18.2, Per-User MFA Disabled** (Medium, CIS 5.1.2.1). A new read-only collector asks Graph beta for each account, guests included, up to 2,000 accounts and 10 minutes (`Invoke-TPCollectAADPerUserMfa -MaxReads`, `-MaxMinutes`). A read that stops early can report an account that is left on, never that none is.
-  - **AAD-18.3, Administrator Accounts Hold No Application Licenses** (Medium, part of CIS 1.1.4; the manual row stays for the rest).
+  - **AAD-18.3, Administrator Accounts Hold No Application Licenses** (Medium, part of CIS 1.1.4; the manual row stays for the rest). Where a group holds Global Administrator it is not assessed rather than passed, because who is eligible for the group through PIM is not read, unless the tenant has no PIM license.
 
   No permission is added. **Score effect:** seven controls join the denominator where they were read. Several are Gaps on Microsoft's defaults, so expect a lower score on the next run with nothing changed in the tenant. A results file from before this change shows most of them as not assessed. In the NRG Security Baseline, `CIS-6.5.5` and `CIS-5.1.2.1` become automated rows and AAD-18.3 is added beside `CIS-1.1.4`. The run makes one more Graph request per account. Not run against a live tenant; `docs/TP-LIVE-VALIDATION.md` lists what to confirm.
 - **[Docs] The control and severity counts at the top of `baselines/aad.md`, `exo.md`, `teams.md` and `sharepoint.md`** had fallen behind the controls listed below them, and now match the catalog.

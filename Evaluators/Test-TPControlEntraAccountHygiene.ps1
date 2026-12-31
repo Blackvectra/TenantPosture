@@ -128,12 +128,16 @@ function Test-TPControlAADAdminLicenses {
     if ($catalog.Count -eq 0) { & $na 'The tenant role catalog (role definitions) was not read, so which assignments belong to an administrator role could not be established; not assessed.'; return }
 
     # Who holds an administrator role: id -> UPN, roles.
-    $holders = [ordered]@{}; $groups = [System.Collections.Generic.HashSet[string]]::new(); $unknownRoles = [System.Collections.Generic.HashSet[string]]::new()
+    $holders = [ordered]@{}; $groups = [System.Collections.Generic.HashSet[string]]::new(); $readGroups = [System.Collections.Generic.HashSet[string]]::new(); $unknownRoles = [System.Collections.Generic.HashSet[string]]::new()
     $add = { param($id, $upn, $role)
         if (-not $holders.Contains($id)) { $holders[$id] = [ordered]@{ Upn = $upn; Roles = [System.Collections.Generic.HashSet[string]]::new() } }
         [void]$holders[$id].Roles.Add($role) }
     $groupMembers = Get-TPNestedProperty -Object $roles -Path 'Data.RoleGroupMembers' -Default $null
     $eligRead = Test-TPRoleSectionCollected -Roles $roles -Section 'RoleEligibilitySchedules'
+    # Without a PIM license nobody can be eligible, for a role or for a group, so
+    # neither unread list hides anyone (the rule AAD-3.1 uses). An unknown license
+    # is not absence.
+    $pimAbsent = Test-TPPIMLicenseAbsent -Raw (Get-TPRawData -Key 'AAD-PIMSchedules')
     $rows = @(Get-TPNestedProperty -Object $roles -Path 'Data.RoleAssignments' -Default @())
     if ($eligRead) { $rows += @(Get-TPNestedProperty -Object $roles -Path 'Data.RoleEligibilitySchedules' -Default @()) }
     foreach ($x in @($rows | Where-Object { $null -ne $_ })) {
@@ -147,6 +151,7 @@ function Test-TPControlAADAdminLicenses {
             # The collector reads members only for groups holding Global Administrator.
             $entry = Get-TPObjectField -Item $groupMembers -Key $prin -Default $null
             if ([string](Get-TPObjectField -Item $entry -Key 'Status' -Default '') -ne 'Collected') { [void]$groups.Add($prin); continue }
+            [void]$readGroups.Add($prin)
             foreach ($m in @(@(Get-TPObjectField -Item $entry -Key 'Members' -Default @()) | Where-Object { $null -ne $_ -and [string](Get-TPObjectField -Item $_ -Key 'Type' -Default '') -notmatch 'group|servicePrincipal' })) {
                 $mid = [string](Get-TPObjectField -Item $m -Key 'Id' -Default '')
                 if ($mid) { & $add $mid ([string](Get-TPObjectField -Item $m -Key 'UserPrincipalName' -Default '')) $catalog[$rid] }
@@ -207,7 +212,8 @@ function Test-TPControlAADAdminLicenses {
     if ($unread.Count) { $n += "which applications the licenses of $($unread.Count) administrator account(s) carry (the results file predates the read, or the subscription or its disabled plans were not returned): $(& $list $unread)." }
     if ($noUser.Count) { $n += "the licenses of $($noUser.Count) administrator account(s) that are not in the member list, such as guests: $(& $list $noUser)." }
     if ($groups.Count) { $n += "the members of $($groups.Count) group(s) holding an administrator role (members are read only for groups holding Global Administrator)." }
-    if (-not $eligRead) { $n += 'accounts that are only eligible for an administrator role through PIM (the eligibility list was not read).' }
+    if ($readGroups.Count -and -not $pimAbsent) { $n += "accounts that are only eligible, through PIM for Groups, for membership of the $($readGroups.Count) group(s) holding Global Administrator (this assessment does not read them; check Entra admin center > Privileged Identity Management > Groups)." }
+    if (-not $eligRead -and -not $pimAbsent) { $n += 'accounts that are only eligible for an administrator role through PIM (the eligibility list was not read).' }
     if ($unknownRoles.Count) { $n += "which role $($unknownRoles.Count) role definition id(s) are, because the tenant role catalog does not list them." }
     Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $v -Shortfalls $s -NotEstablished $n -ShortfallState 'Gap' -AffectedObjects $licensed `
         -CurrentValue "Administrator accounts with application licenses: $($licensed.Count) of $($holders.Count)" `

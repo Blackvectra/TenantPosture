@@ -376,6 +376,22 @@ Describe 'Setting gap checks' {
             (Admins @{ m = @(Lic 'e3') } @($g) @() $read).State | Should -Be 'Gap'
             (Admins @{ m = @() } @($g) @() @{ grp = @{ Status = 'Failed'; Members = @() } }).State | Should -Be 'NotApplicable'
         }
+        # The collector lists who is in the group now; who is only eligible for the
+        # group through PIM for Groups needs a permission the tool does not hold.
+        It 'a group whose eligible members are not read is not a pass, unless the tenant has no PIM license' {
+            $g = Holds 'grp' $script:GA '#microsoft.graph.group'
+            $read = @{ grp = @{ Status = 'Collected'; Members = @(@{ Id = 'm'; Type = '#microsoft.graph.user'; UserPrincipalName = 'm@contoso.example' }) } }
+            $f = Admins @{ m = @() } @($g) @() $read
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'PIM for Groups'
+            Set-TPRawData -Key 'AAD-PIMSchedules' -Data (Raw @{ PimLicense = 'Absent' })
+            (Admins @{ m = @() } @($g) @() $read).State | Should -Be 'Satisfied'
+        }
+        It 'an eligibility list Graph refuses because the tenant has no PIM license hides nobody' {
+            Set-TPRawData -Key 'AAD-PIMSchedules' -Data (Raw @{ PimLicense = 'Absent' })
+            (Admins @{ a = @() } @(Holds 'a') @() @{} 'Failed').State | Should -Be 'Satisfied'
+            (Admins @{ a = @(Lic 'e3') } @(Holds 'a') @() @{} 'Failed').State | Should -Be 'Gap'
+        }
         It 'a service principal is skipped' {
             (Admins @{ a = @() } @((Holds 'a'), (Holds 'sp' $script:GA '#microsoft.graph.servicePrincipal'))).State | Should -Be 'Satisfied'
         }
