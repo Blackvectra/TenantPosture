@@ -93,7 +93,7 @@ param(
     [switch] $RequireSignedCode
 )
 
-# OWASP ASVS V16.4.1 — strict mode at the entry point. Write-mode tool runs
+# OWASP ASVS V16.5.3 — strict mode at the entry point. Write-mode tool runs
 # the same hardening as the assessor — property access on $null, uninitialized
 # variables, and indexing past array end all throw rather than silently coerce
 # to $null and produce a wrong remediation.
@@ -103,7 +103,7 @@ Set-StrictMode -Version Latest
 # where a non-terminating error used to let the run go on with partial input.
 $ErrorActionPreference = 'Stop'
 
-# OWASP ASVS V11.2.2 — TLS 1.2 minimum
+# OWASP ASVS V12.1.1 — TLS 1.2 minimum
 [System.Net.ServicePointManager]::SecurityProtocol =
     [System.Net.SecurityProtocolType]::Tls12 -bor
     [System.Net.SecurityProtocolType]::Tls13

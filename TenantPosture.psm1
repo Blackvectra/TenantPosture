@@ -13,7 +13,7 @@
 #     collectors that touch potentially-null properties use null-coalescing
 #     operators or explicit null checks — never a global strict-mode disable.
 #
-# OWASP ASVS V16.4.1 — strict mode for early error detection
+# OWASP ASVS V16.5.3 — strict mode for early error detection
 # OWASP A01          — path traversal prevention on dot-sourced files
 #
 
@@ -23,7 +23,7 @@ $env:MSAL_DISABLE_TOKENBROKER = '1'
 
 $ErrorActionPreference = 'Stop'
 
-# OWASP ASVS V16.4.1 — strict mode catches uninitialized variables, property
+# OWASP ASVS V16.5.3 — strict mode catches uninitialized variables, property
 # access on $null, and indexing past array end. Activated module-wide so every
 # dot-sourced collector/evaluator/publisher runs under the same semantics. The
 # Pester invariant in Testing/TP.Security.Tests.ps1 enforces presence of this
@@ -53,7 +53,7 @@ $script:TPRawData    = [System.Collections.Hashtable]::Synchronized(@{})
 
 # ── Branding ──────────────────────────────────────────────────────────────────
 # LiteralPath prevents wildcard expansion on the path.
-# OWASP A01 / ASVS V12.3.1
+# OWASP A01 / ASVS V5.3.2
 # The active profile. TP_PROFILE names Config/profiles/<name>.psd1 (a short
 # lower-case token, never a path); otherwise Config/branding.psd1; otherwise
 # neutral defaults. A profile is data only (Import-PowerShellDataFile), never
@@ -101,7 +101,7 @@ if ($script:TPBrand -is [System.Collections.IDictionary] -and -not $script:TPBra
 # ── Module file loader ────────────────────────────────────────────────────────
 # Each dot-sourced file is verified to resolve inside $PSScriptRoot before loading.
 # This prevents a malformed filename from causing a path traversal load.
-# OWASP A01 / ASVS V12.3.1
+# OWASP A01 / ASVS V5.3.2
                # v4.12.0: Email-IR (incident response mode for compromised
                # single-user mailboxes) lives in its own top-level subtree
                # for visible separation from the posture assessment.
@@ -132,7 +132,7 @@ foreach ($folder in $loadOrder) {
     $files = Get-ChildItem -LiteralPath $folderPath -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue
 
     foreach ($file in $files) {
-        # OWASP ASVS V12.3.1 / CWE-22: dot-source only a file under the module
+        # OWASP ASVS V5.3.2 / CWE-22: dot-source only a file under the module
         # root (separator-bounded) with no symbolic link or junction anywhere
         # below the root. Resolve-Path does NOT follow links (an earlier comment
         # here said it did), so the old prefix check passed a link that pointed

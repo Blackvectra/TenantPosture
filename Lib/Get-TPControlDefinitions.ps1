@@ -5,17 +5,17 @@
 # Provides lookup helpers for evaluators and publishers.
 #
 # SECURITY HARDENING:
-#   OWASP A01 / ASVS V12.3.1  — LiteralPath on all file reads
+#   OWASP A01 / ASVS V5.3.2  — LiteralPath on all file reads
 #                              — Config files verified to resolve inside $PSScriptRoot
 #                              — Path traversal blocked at load time
-#   OWASP A03 / ASVS V5.1.3   — All ControlId lookups validated via ValidatePattern
+#   OWASP A05 / ASVS V2.2.1   — All ControlId lookups validated via ValidatePattern
 #                              — Severity, Workload, Category values validated against
 #                                known-good allowlists (supply chain / tamper detection)
 #                              — ControlId format validated against regex before use
 #   OWASP A08                  — controls.json content integrity enforced:
 #                                tampered or injected values throw before any evaluator
 #                                sees the data — fail-closed on bad input
-#   ASVS V16.4.1               — Set-StrictMode enforced
+#   ASVS V16.5.3               — Set-StrictMode enforced
 #
 
 # ── Allowlists — the single source of truth for valid control field values ────
@@ -53,7 +53,7 @@ function Get-TPControlDefinitions {
     }
 
     # Path traversal check — file must resolve inside module root
-    # OWASP A01 / ASVS V12.3.1
+    # OWASP A01 / ASVS V5.3.2
     $resolved     = [System.IO.Path]::GetFullPath($controlsPath)
     $resolvedRoot = [System.IO.Path]::GetFullPath($moduleRoot)
     if (-not $resolved.StartsWith($resolvedRoot, [StringComparison]::OrdinalIgnoreCase)) {
@@ -91,7 +91,7 @@ function Get-TPControlDefinitions {
     }
 
     # ── Content validation — allowlist enforcement ────────────────────────
-    # OWASP A03 / ASVS V5.1.3 / OWASP A08
+    # OWASP A05 / ASVS V2.2.1 / OWASP A08
     # Tampered values (wrong Severity, invalid Workload, malformed ControlId)
     # are caught HERE before any evaluator or publisher sees them.
     # Fail-closed: any violation throws; the tool does not run with bad data.

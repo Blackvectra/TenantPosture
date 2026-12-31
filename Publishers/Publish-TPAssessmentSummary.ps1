@@ -9,10 +9,10 @@
 #     Even in Markdown, escaping prevents injection into downstream processors
 #     (Pandoc → HTML, MkDocs, GitHub rendering).
 #   - OutputPath validated by orchestrator — LiteralPath used here.
-#   - Out-File uses explicit -Encoding utf8 (ASVS V16.2.3)
+#   - Out-File uses explicit -Encoding utf8
 #
-# OWASP A03  — tenant data sanitized before output
-# ASVS V16.2.3 — explicit output encoding
+# OWASP A05  — tenant data sanitized before output
+# Explicit output encoding
 #
 
 function Publish-TPAssessmentSummary {

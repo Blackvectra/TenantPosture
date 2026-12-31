@@ -290,7 +290,7 @@ SEV_COLORS = {'Critical':'DC2626','High':'EA580C','Medium':'CA8A04','Low':'65A30
 STATE_COLORS = {'Gap':ROSE,'Partial':AMBER_L,'Satisfied':GREEN_L,'NotApplicable':NA_L}
 STATE_FONT   = {'Gap':'991B1B','Partial':'92400E','Satisfied':'166534','NotApplicable':'6B7280'}
 
-# CWE-345 / OWASP A03 — XLSX formula-injection guard. Finding fields
+# CWE-345 / OWASP A05 — XLSX formula-injection guard. Finding fields
 # (Detail, CurrentValue, Remediation, Title) can carry attacker-influenced
 # strings — a value like "=cmd|'/c calc'!A1" written verbatim to a cell
 # becomes a live formula when the operator opens the workbook. Prefix

@@ -1029,10 +1029,10 @@ This tool is hardened against the threats it assesses. Every production file has
 - `Set-StrictMode -Version Latest` — catches uninitialized variables at runtime
 - `$ErrorActionPreference = 'Stop'` — no silent error swallowing
 - `-LiteralPath` on all file operations — no wildcard expansion (OWASP A01)
-- `-Encoding utf8` on all file writes — explicit encoding (ASVS V16.2.3)
-- Input validation on every parameter — UPN, domain, path, controlId (ASVS V5.1.3)
-- `try/finally` session cleanup — guaranteed disconnect on any error (ASVS V7.3.2)
-- TLS 1.2/1.3 enforced at entry — no downgrade (ASVS V11.2.2)
+- `-Encoding utf8` on all file writes — explicit encoding, no locale-dependent output
+- Input validation on every parameter — UPN, domain, path, controlId (ASVS V2.2.1)
+- `try/finally` session cleanup — guaranteed disconnect on any error (ASVS V7.4.1)
+- TLS 1.2/1.3 enforced at entry — no downgrade (ASVS V12.1.1)
 - Process-scoped MSAL token cache — no cross-session token leakage
 - XSS prevention — all tenant data passes through `ConvertTo-TPHtmlSafe` before HTML output
 

@@ -40,7 +40,7 @@ Read each step's line:
       `RequiredModules`: 2.20.0 to 2.99.99). The installer reads the range from the manifest, so an
       older 2.x is upgraded instead of passing.
 - [ ] `ExchangeOnlineManagement` meets the floor for this PowerShell (3.10.0 or later on 7.6).
-- [ ] `MicrosoftTeams` 5.0.0 or later (8.0.0 is the version the tool is validated against,
+- [ ] `MicrosoftTeams` 5.0.0 or later (8.1.0 is the version the tool is pinned to,
       `tools/pinned-modules.psd1`).
 - [ ] The duplicate-MSAL step prints "No duplicate versions of the MSAL carriers" or a list of
       versions to remove. It no longer prints "Duplicate check skipped". If it lists versions,

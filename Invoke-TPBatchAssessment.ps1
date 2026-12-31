@@ -77,9 +77,9 @@
     - TenantId validated as GUID format before use
     - DelegatedOrg validated as FQDN before use
     - Output paths sanitized — tenant domain stripped to safe chars
-    - Sessions disconnected after each client (ASVS V7.3.2)
+    - Sessions disconnected after each client (ASVS V7.4.1)
     - OWASP A01: path traversal prevention on all file paths
-    - OWASP A03: TenantId and DelegatedOrg validated before any API call
+    - OWASP A05: TenantId and DelegatedOrg validated before any API call
     - OWASP A04: TLS 1.2/1.3 enforced at entry
 #>
 
@@ -138,7 +138,7 @@ param(
     [switch] $WhatIf
 )
 
-# OWASP ASVS V16.4.1 — strict mode at entry, same as single-tenant orchestrator.
+# OWASP ASVS V16.5.3 — strict mode at entry, same as single-tenant orchestrator.
 Set-StrictMode -Version Latest
 
 # ── Security baseline ─────────────────────────────────────────────────────────
@@ -599,7 +599,7 @@ foreach ($client in $clients) {
         Write-Host "  [!] $errMsg" -ForegroundColor Red
     } finally {
         # Always disconnect the per-client sessions before the next client —
-        # ASVS V7.3.2. Disconnect-ExchangeOnline with no -ConnectionId closes
+        # ASVS V7.4.1. Disconnect-ExchangeOnline with no -ConnectionId closes
         # every Exchange AND Security & Compliance session; Teams is separate.
         try { Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue } catch {}
         try { if (Get-Command Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue) { Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue | Out-Null } } catch {}

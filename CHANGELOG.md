@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **[Maintenance] Three pinned modules moved to their current release.** Pester 6.2.0 to 6.3.0, Microsoft.Graph.Authentication 2.41.2 to 2.42.0 and MicrosoftTeams 8.0.0 to 8.1.0 (`tools/pinned-modules.psd1`, version and SHA-256 together). Pester runs the suites; the other two are the versions the tool is pinned to, which CI does not install and no live run has used yet.
+- **[Docs] The security references name the current editions.** `SECURITY.md` listed the OWASP Top 10:2021 while the test suite claimed 2025, and every "ASVS v5" section number in the repository was wrong for version 5 (V12.3.1, cited for path traversal, is encrypted transport there). `SECURITY.md`, `README.md`, the script comments and `TP.Security.Tests.ps1` now use OWASP Top 10:2025 and ASVS 5.0.0 numbering. Two citations that no version 5 requirement supports (file encoding and file permissions) are removed. No check changed.
+
 ## v5.0.0 (2026-12-28)
 
 Three months of work since v4.14.3: one command instead of a list of scripts, an installer that checks

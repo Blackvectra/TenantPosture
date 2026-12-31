@@ -28,7 +28,7 @@
 
 [CmdletBinding()]
 param(
-    # OWASP ASVS V5.1.3: a UPN must be an address before it reaches authentication.
+    # OWASP ASVS V2.2.1: a UPN must be an address before it reaches authentication.
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}$|^$')]
     [string] $UserPrincipalName,
 
@@ -89,7 +89,7 @@ param(
 
 Set-StrictMode -Version Latest
 
-# OWASP ASVS V11.2.2: TLS 1.2 minimum. The WAM broker is off before any module loads.
+# OWASP ASVS V12.1.1: TLS 1.2 minimum. The WAM broker is off before any module loads.
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls13
 $env:MSAL_ALLOW_BROKER        = '0'
 $env:MSAL_DISABLE_TOKENBROKER = '1'
