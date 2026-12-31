@@ -189,7 +189,7 @@ function Test-TPControlAADAdminLicenses {
             $on = @(); $unknownPlan = $false
             foreach ($p in $plans) {
                 $planId = [string](Get-TPObjectField -Item $ids -Key ([string]$p) -Default '')
-                if (-not $planId -or (Get-TPObjectField -Item $l -Key 'DisabledPlansReturned' -Default $false) -ne $true) { $unknownPlan = $true }
+                if (-not $planId -or (Get-TPObjectField -Item $l -Key 'DisabledPlansReturned' -Default $null) -ne $true) { $unknownPlan = $true }
                 elseif ($planId -notin $off) { $on += [string]$p }
             }
             if ($on.Count) { $apps += "$part ($($on -join ', '))" } elseif ($unknownPlan) { $unsure = $true } else { [void]$other.Add($part) }

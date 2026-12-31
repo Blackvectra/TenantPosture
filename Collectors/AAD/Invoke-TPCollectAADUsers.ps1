@@ -54,9 +54,9 @@ function ConvertTo-TPAssignedLicensePlan {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [object] $License)
     $off = Get-TPObjectField -Item $License -Key 'disabledPlans' -Default $null
-    $returned = if ($License -is [System.Collections.IDictionary]) { $License.Contains('disabledPlans') } else { $null -ne $License.PSObject.Properties['disabledPlans'] }
+    $returned = Test-TPFieldPresent -Item $License -Key 'disabledPlans'
     $ids = [string[]]@(@($off) | Where-Object { $_ } | ForEach-Object { [string]$_ })
-    return [ordered]@{ SkuId = [string](Get-TPObjectField -Item $License -Key 'skuId' -Default ''); DisabledPlansReturned = [bool]$returned; DisabledPlanIds = $ids }
+    return [ordered]@{ SkuId = [string](Get-TPObjectField -Item $License -Key 'skuId' -Default ''); DisabledPlansReturned = $returned; DisabledPlanIds = $ids }
 }
 
 function Invoke-TPCollectAADUsers {

@@ -309,7 +309,7 @@ Describe 'Setting gap checks' {
             function script:Admins { param([hashtable] $Licenses, [object[]] $Assign, [object[]] $Eligible = @(), $Groups = @{}, [string] $EligStatus = 'Collected', [object[]] $SkuList = @(Skus), [scriptblock] $Edit)
                 $users = @($Licenses.Keys | ForEach-Object { $l = @($Licenses[$_]); @{ Id = $_; UserPrincipalName = "$_@contoso.example"; UserType = 'Member'; AccountEnabled = $true; LicenseCount = $l.Count
                     AssignedLicensePlans = @($l | ForEach-Object { & $script:Mod { param($x) ConvertTo-TPAssignedLicensePlan -License $x } $_ }) } })
-                if ($Edit) { $users | ForEach-Object $Edit }
+                if ($Edit) { foreach ($u in $users) { & $Edit $u } }
                 Set-TPRawData -Key 'AAD-Users' -Data (Raw @{ Users = $users; SectionStatus = @{ Users = 'Collected' } })
                 Set-TPRawData -Key 'AAD-Inventory' -Data (Raw @{ SubscribedSkus = $SkuList; InactiveSkuIds = @('old'); SectionStatus = @{ SubscribedSkus = 'Collected' } })
                 Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Raw @{
@@ -356,7 +356,7 @@ Describe 'Setting gap checks' {
         }
         It 'disabled plans not returned, and a results file from before the read, are not assessed' {
             (Admins @{ a = @(Lic 'e3' -NoPlans) } @(Holds 'a')).State | Should -Be 'NotApplicable'
-            (Admins @{ a = @(Lic 'e3') } @(Holds 'a') -Edit { $_.Remove('AssignedLicensePlans') }).State | Should -Be 'NotApplicable'
+            (Admins @{ a = @(Lic 'e3') } @(Holds 'a') -Edit { param($u) $u.Remove('AssignedLicensePlans') }).State | Should -Be 'NotApplicable'
         }
         It 'an administrator missing from the member list (a guest) is not assessed' {
             (Admins @{ a = @() } @((Holds 'a'), (Holds 'guest'))).State | Should -Be 'NotApplicable'

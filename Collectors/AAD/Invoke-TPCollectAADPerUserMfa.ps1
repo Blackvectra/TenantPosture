@@ -59,11 +59,11 @@ function Invoke-TPCollectAADPerUserMfa {
         $counts.Accounts = $accounts.Count
 
         $left = [System.Collections.Generic.List[object]]::new()
-        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $deadline = [datetime]::UtcNow.AddMinutes($MaxMinutes)
         $denied = $false; $asked = 0
         foreach ($a in $accounts) {
             if ($asked -ge $MaxReads) { $result.Data.StoppedBy = 'ReadLimit'; break }
-            if ($clock.Elapsed.TotalMinutes -ge $MaxMinutes) { $result.Data.StoppedBy = 'TimeLimit'; break }
+            if ([datetime]::UtcNow -ge $deadline) { $result.Data.StoppedBy = 'TimeLimit'; break }
             $asked++
             $one = Get-TPPerUserMfaState -UserId $a.Id
             if ($one.State -eq 'RoleMissing') {

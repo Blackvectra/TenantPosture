@@ -3,7 +3,8 @@
 # Test-TPControlCollabCis.ps1
 # Evaluates the Teams and SharePoint / OneDrive settings of the CIS Microsoft 365
 # Foundations Benchmark v7.0.0 that no earlier control read (TMS-5.x, SPO-5.x),
-# and two Microsoft settings the benchmark has no item for (TMS-5.7, SPO-5.8).
+# and two Microsoft settings the benchmark has no item for: guest invitations
+# from a Teams chat and SharePoint site creation.
 #
 # Reads:  Get-TPRawData -Key 'Teams'             (FederationConfig, ExternalAccessPolicy,
 #                                                  MeetingPolicy, MessagingPolicy)
@@ -16,7 +17,7 @@
 #   Get-CsExternalAccessPolicy, Get-CsTeamsMeetingPolicy, Get-CsTeamsMessagingPolicy,
 #   Get-ReportSubmissionPolicy, Get-SPOTenant and Graph SharePointTenantSettings.Read.All.
 #
-# Controls: TMS-5.1 .. TMS-5.7, SPO-5.1 .. SPO-5.8. Config/controls.json is
+# Controls: TMS-5.x and SPO-5.x. Config/controls.json is
 #   authoritative; each control's EvaluatorFunction names its function here.
 #
 # Every setting is judged as Microsoft documents it and as the CIS audit reads it:

@@ -7,11 +7,11 @@
 
 ## Introduction
 
-This baseline lists the 25 SharePoint Online and OneDrive controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
+This baseline lists the 26 SharePoint Online and OneDrive controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
 
 This file is generated from `Config/controls.json`, which is the single source of truth for control IDs, titles, severities, remediation and framework citations. Do not edit it by hand — change the control definition and regenerate, or the two will disagree. `Testing/*.BaselineDocs.Tests.ps1` fails the build if they do.
 
-**Severity breakdown:** 6 High · 15 Medium · 4 Low
+**Severity breakdown:** 6 High · 15 Medium · 5 Low
 
 ---
 
@@ -783,6 +783,36 @@ Set-SPOTenant -DefaultLinkPermission View. SharePoint admin center > Policies > 
 | HIPAA | §164.312(c)(1) |
 | PCI DSS | Req 7.2 |
 | MITRE ATT&CK | T1565.001 |
+
+---
+
+### SPO-5.8 — SharePoint Site Creation Restricted to Administrators
+
+**Severity:** Low  |  **Category:** Collaboration  |  **Automated:** Yes
+
+**License required:** Included (M365 Business Standard+)
+
+**Description:**
+Users cannot create SharePoint sites from SharePoint, OneDrive, PnP PowerShell or the REST API (Graph isSiteCreationEnabled = False). Creating a Microsoft 365 group or team still creates its connected site; AAD-16.2 judges that.
+
+**Business risk:**
+When any user can create a site, sites appear with no agreed owner, sharing setting or retention, and content the organization does not know about is hard to protect or hand over.
+
+**Remediation:**
+SharePoint admin center > Settings > Site creation: clear "Users can create SharePoint sites", Save. Agree first how a user asks for a site. Restrict Microsoft 365 group creation as well (AAD-16.2), because a group brings its own site.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | CM-7, AC-6 |
+| CIS Controls v8.1 | 3.3 |
+| CMMC 2.0 | CM.L2-3.4.6 |
+| ISO/IEC 27001:2022 | A.5.9, A.8.3 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.308(a)(4)(ii)(B) |
+| PCI DSS v4.0 | Req 7.2 |
+| MITRE ATT&CK | T1213.002 |
 
 ---
 
