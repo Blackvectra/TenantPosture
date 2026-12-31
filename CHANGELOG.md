@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **[Security] The release workflow can sign releases with Azure Artifact Signing.** Off until the repository variable `TP_RELEASE_SIGNING` is `azure`; until then nothing changes and release notes still say "Unsigned release". When on, one job signs every PowerShell file that ships and a catalog over the rest (`Build/Invoke-TPReleaseSigning.ps1`), signed in to Azure with OpenID Connect, so no key or secret is stored; a second job that cannot sign checks the result (`Build/Test-TPReleaseSignature.ps1`), and nothing is packaged without it. The signing tools are pinned by SHA-256 (`Build/signing-tools.psd1`). The archive's files are now copied in a job of their own (`stage`), and the workflow can be run by hand as a rehearsal that publishes nothing. Setup: `docs/RELEASING.md`. Not yet run on GitHub or against a real signing account.
+
 ## v5.0.0 (2026-12-28)
 
 Three months of work since v4.14.3: one command instead of a list of scripts, an installer that checks

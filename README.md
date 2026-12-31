@@ -600,7 +600,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          214 Pester suites — the FULL suite gates every PR
+Testing/                          215 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -1038,7 +1038,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **214 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **215 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1101,7 +1101,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (214 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (215 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1110,7 +1110,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 | **OSS Scanner image** | Builds `.oss-scanner/Dockerfile` (pinned base image plus Ubuntu security updates, pinned packages, module import, full suite through the test gate inside the image), fails on any test failure recorded in the image, starts it with no network, then scans the built image with Trivy (HIGH/CRITICAL vulnerabilities, SARIF to Code Scanning) and checks the Dockerfile against Trivy's rules at every severity; any finding fails unless reviewed into `.trivyignore.yaml` with a statement; on changes to its inputs and weekly, when it also checks every pinned PowerShell module against the gallery |
 | **OSV-Scanner** | Checks every pinned Python package in the repository's requirement files against the OSV vulnerability database; any finding fails unless accepted in an `osv-scanner.toml` with an `ignoreUntil` date and a reason; scanner image pinned by tag and digest; SARIF to Code Scanning; on changes to its inputs and weekly |
 | **DAST** | OWASP ZAP baseline scan against the real `-Web` GUI running on loopback over a data-only fixture, with the AJAX spider driving the page; every alert not reviewed in `.zap/rules.tsv` (with its reason) fails; scanner image pinned by digest and tracked by Dependabot; on changes to the GUI and weekly |
-| **Release** | On `v*` tags: CycloneDX SBOM generation + Authenticode signature/integrity verification |
+| **Release** | On `v*` tags: CycloneDX SBOM, Authenticode and integrity checks, optional signing with Azure Artifact Signing (off until it is set up, `docs/RELEASING.md`), archive, checksums and build provenance. Run by hand: a rehearsal that publishes nothing |
 
 The framework-accuracy suite validates every SCuBA citation against the bundled ScubaGear v2.0.0 policy list, every CIS Controls citation against the v8.1 safeguard list, CMMC domain/level correctness, and ISO 27001:2022 Annex-A ranges — a wrong citation fails the PR, not the client report.
 
@@ -1137,4 +1137,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v5.0.0 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (214 suites) gating CI*
+*TenantPosture v5.0.0 · 263 posture controls + EMAIL/SIGNIN IR heuristics · 606 exported functions · full Pester suite (215 suites) gating CI*

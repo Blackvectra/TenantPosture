@@ -518,6 +518,11 @@ Describe 'TenantPosture Security Invariants — OWASP / ASVS v5' {
                 if ($file.Name -eq 'Get-TPResourceToken.ps1') {
                     $hits = @($hits | Where-Object { $_.Line -notmatch "WithRedirectUri\('http://localhost'\)" })
                 }
+                # Azure Artifact Signing's timestamp authority: HTTP by protocol design, as
+                # above. That one address is exempt, not the file.
+                if ($file.Name -eq 'Invoke-TPReleaseSigning.ps1') {
+                    $hits = @($hits | Where-Object { $_.Line -notmatch "/tr 'http://timestamp\.acs\.microsoft\.com' /td SHA256" })
+                }
                 $offenders += $hits
             }
             $offenders | Should -BeNullOrEmpty -Because 'All connections must use HTTPS (OWASP A09)'

@@ -195,7 +195,7 @@ Describe 'Workflow security' {
     Context 'release package' {
 
         BeforeAll {
-            # The package job in release.yml copies the SHIP_DIRS folders and the root
+            # The stage job in release.yml copies the SHIP_DIRS folders and the root
             # files whose extension SHIP_ROOT_EXTENSIONS names, and nothing else.
             # Start-TPMcpServer.ps1 shipped at the root while Mcp/, which it dot-sources,
             # did not, so the MCP server in a release archive exited with "could not

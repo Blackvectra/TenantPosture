@@ -142,8 +142,13 @@ Describe 'The release publishes what the installer downloads' {
 Describe 'The archive release.yml builds' {
     It 'installs, and its tp starts' {
         $yml = Get-Content -LiteralPath (Join-Path $script:Root '.github' 'workflows' 'release.yml') -Raw -Encoding utf8
-        $step = [regex]::Match($yml, '(?ms)^      - name: Build release zip \+ SHA256SUMS\r?\n.*?^        run: \|\r?\n(?<body>(?:^          [^\r\n]*\r?\n|^\s*\r?\n)+)')
-        $step.Success | Should -BeTrue -Because 'the packaging step is what this test runs'
+        # The staging and the packaging step, in the order their jobs run. Between them the
+        # workflow only passes the tree on (an unsigned release: nothing changes it).
+        $steps = foreach ($name in 'Copy the files that ship', 'Build release zip \+ SHA256SUMS') {
+            $step = [regex]::Match($yml, "(?ms)^      - name: $name\r?\n.*?^        run: \|\r?\n(?<body>(?:^          [^\r\n]*\r?\n|^\s*\r?\n)+)")
+            $step.Success | Should -BeTrue -Because "the step '$name' is what this test runs"
+            $step.Groups['body'].Value
+        }
         $setting = { param($Name) [regex]::Match($yml, "(?m)^  ${Name}: '(?<v>[^']+)'").Groups['v'].Value }
 
         # The tracked files of this working tree, as the package job's clean checkout has them.
@@ -157,7 +162,7 @@ Describe 'The archive release.yml builds' {
         }
         $version = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $checkout 'TenantPosture.psd1')).ModuleVersion
         $pack = Join-Path $script:Tmp 'pack.ps1'
-        Set-Content -LiteralPath $pack -Encoding utf8 -Value ($step.Groups['body'].Value -replace '(?m)^ {10}')
+        Set-Content -LiteralPath $pack -Encoding utf8 -Value (($steps -join "`n") -replace '(?m)^ {10}')
         $start = [Diagnostics.ProcessStartInfo]@{
             FileName = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
             WorkingDirectory = $checkout; RedirectStandardOutput = $true; RedirectStandardError = $true

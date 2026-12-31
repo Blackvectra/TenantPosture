@@ -19,7 +19,12 @@ or checksummed assets.
      `## vX.Y.Z (YYYY-MM-DD)` heading, dated the day you tag, with what an
      operator must do before upgrading at the top
 
-3. **Sign, then commit, then tag.** The release workflow checks the commit the
+3. **Tag, or sign, commit and tag.** With Azure Artifact Signing set up (below), the
+   workflow signs the release itself: tag the unsigned commit as for an unsigned release
+   and skip the block that follows. Never do both: the signing job refuses files that
+   already carry a signature.
+
+   To sign with a certificate you hold instead, the release workflow checks the commit the
    tag points at, never a working tree, so a signed release means the signed
    files are committed before the tag exists.
 
@@ -57,6 +62,8 @@ or checksummed assets.
    |---|---|
    | `sbom` | Generates the CycloneDX SBOM from the manifest's required modules |
    | `authenticode` | Verifies a committed integrity manifest, the Authenticode status of the shipped scripts (fails on tamper signals; unsigned is reported, or fails under `TP_REQUIRE_SIGNED`) and, when the commit carries `TenantPosture.cat`, the signed catalog over every tracked file, so the JavaScript, HTML and configuration that ship are covered too; under `TP_REQUIRE_SIGNED` the catalog is required |
+   | `stage` | Copies the files that ship into one tree |
+   | `sign`, `verify-signature` | Only with `TP_RELEASE_SIGNING` = `azure`: sign that tree, then check it in a job that cannot sign |
    | `package` | Builds `TenantPosture-vX.Y.Z.zip` from the shipped-folder allowlist (`SHIP_DIRS` in `release.yml`, plus the root files `SHIP_ROOT_EXTENSIONS` names; a new folder a root script loads from must be added there, and `Testing/TP.WorkflowSecurity.Tests.ps1` fails until it is; a dot-folder such as `.github/` never ships, because `Compress-Archive` leaves hidden folders out of the zip on Linux, so a file a shipped script reads lives in a listed folder, as the installer's `tools/runtime-xlsx-requirements.txt` and `tools/runtime-pdf-requirements.txt` do) with `FILES.sha256` inside, writes `SHA256SUMS`, attests the archive, checksums, SBOM and installer on a **public** repository only (on a private repository the attestation step is skipped and the release notes say so; `gh attestation verify` has nothing to check), uploads the attestation as a file beside them (so it can be checked without a GitHub account), and creates a **draft** GitHub Release (through the `release` environment) whose notes state the signing result |
 
 5. **Review the draft release** on GitHub — check the generated notes
@@ -67,6 +74,52 @@ or checksummed assets.
 
 6. **Install it once** from the published release on a Windows computer, with the command in
    `README.md`: the build record can only be checked for real after the release exists.
+
+## Signing with Azure Artifact Signing
+
+Off until the repository variable `TP_RELEASE_SIGNING` is `azure`. Microsoft holds the
+private key; this repository stores no key, certificate or secret. Not yet run against a
+real account: rehearse it (step 6) before a release depends on it.
+
+1. **Azure.** Create an Artifact Signing account, complete the identity validation, and
+   create a **Public Trust** certificate profile
+   ([quickstart](https://learn.microsoft.com/azure/artifact-signing/quickstart)). The
+   validated name is the publisher Windows shows.
+2. **Identity.** Create an app registration with no client secret. Give it one role,
+   *Artifact Signing Certificate Profile Signer*, on the certificate profile alone:
+
+   ```powershell
+   az role assignment create --assignee <client-id> --role "Artifact Signing Certificate Profile Signer" --scope "/subscriptions/<subscription>/resourceGroups/<group>/providers/Microsoft.CodeSigning/codeSigningAccounts/<account>/certificateProfiles/<profile>"
+   ```
+
+3. **Trust.** Add one federated credential to it: issuer
+   `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`,
+   subject `repo:Blackvectra/TenantPosture:environment:release-signing`. GitHub adds
+   owner and repository IDs to the subject for some repositories
+   ([GitHub's reference](https://docs.github.com/en/actions/reference/security/oidc));
+   if the sign-in fails, the error names the subject to use.
+4. **GitHub environment** `release-signing` (Settings, Environments): add yourself as
+   required reviewer, allow only `main` and tags `v*`, and set these environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` | the app registration's IDs |
+   | `TP_SIGNING_ENDPOINT` | the account's regional endpoint, e.g. `https://eus.codesigning.azure.net` |
+   | `TP_SIGNING_ACCOUNT`, `TP_SIGNING_PROFILE` | the account and certificate profile names |
+
+5. **Repository variables:** `TP_RELEASE_SIGNING` = `azure`, and `TP_SIGNER_EKU` = the
+   certificate profile's own Extended Key Usage value (`1.3.6.1.4.1.311.97.` and more
+   numbers). If you do not know it, set `1.3.6.1.4.1.311.97.0.0.0`: the first rehearsal then
+   fails in `verify-signature` and names the EKUs it found. Use the long one, not
+   `1.3.6.1.4.1.311.97.1.0`, which every customer's certificate carries. Artifact Signing replaces its certificates every
+   day, so this value, not a thumbprint, says who signed. It changes only if the profile is
+   deleted and created again.
+6. **Rehearse.** Actions, Release, Run workflow, on `main`. It signs and checks everything
+   and publishes nothing. Then download the `release-tree-signed` artifact and check one
+   file on a Windows computer with `Get-AuthenticodeSignature`.
+
+After the first signed release, update the sentences in `README.md` and
+`Install-TenantPosture.ps1` that say the scripts are not signed.
 
 ## Client verification
 
