@@ -229,6 +229,8 @@ function Invoke-TPCollectEXOMailboxConfig {
                 OAuth2ClientProfileEnabled= ConvertTo-TPTriStateBool (Get-TPObjectField -Item $org -Key 'OAuth2ClientProfileEnabled' -Default $null)
                 DefaultMinimumNumberOfDaysForDumpster = Get-TPObjectField -Item $org -Key 'DefaultMinimumNumberOfDaysForDumpster' -Default $null
                 CustomerLockBoxEnabled    = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $org -Key 'CustomerLockBoxEnabled' -Default $null)
+                # Direct Send blocked for the organization (EXO-12.1).
+                RejectDirectSend          = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $org -Key 'RejectDirectSend' -Default $null)
                 Name                      = [string](Get-TPObjectField -Item $org -Key 'Name' -Default '')
             }
             $result.Data.MailboxAuditSummary.AuditDisabledOrg = $result.Data.OrganizationConfig.AuditDisabled
@@ -504,6 +506,8 @@ function Invoke-TPCollectEXOMailboxConfig {
                     Name      = [string](Get-TPObjectField -Item $_ -Key 'Name' -Default '')
                     IsDefault = (Get-TPObjectField -Item $_ -Key 'IsDefault' -Default $null)
                     AdditionalStorageProvidersAvailable = (Get-TPObjectField -Item $_ -Key 'AdditionalStorageProvidersAvailable' -Default $null)
+                    # Off / ReadOnly / ReadOnlyPlusAttachmentsBlocked (EXO-12.2); $null when not returned.
+                    ConditionalAccessPolicy = $(if ([string](Get-TPObjectField -Item $_ -Key 'ConditionalAccessPolicy' -Default '')) { [string](Get-TPObjectField -Item $_ -Key 'ConditionalAccessPolicy' -Default '') } else { $null })
                 }
             })
             $result.Data.SectionStatus.OwaMailboxPolicies = 'Collected'

@@ -7363,6 +7363,99 @@
       }
     },
     {
+      "ControlId": "AAD-18.1",
+      "Title": "Self-Service Password Reset Off for Administrators",
+      "Description": "Accounts holding an administrator role cannot reset their own password (authorization policy allowedToUseSSPR = False). The setting is separate from self-service password reset for users (AAD-5.1).",
+      "BusinessRisk": "Self-service reset lets whoever controls an administrator's registered phone and email address set a new password and lock the owner out, with no second person involved.",
+      "Severity": "Low",
+      "Workload": "AAD",
+      "Category": "Identity",
+      "Automated": true,
+      "CollectorDependency": "AAD-AuthPolicies",
+      "EvaluatorFunction": "Test-TPControlAADAdminSSPR",
+      "Remediation": "Make sure a second administrator who can reset passwords, and a tested emergency access account, exist first. Then run Update-MgPolicyAuthorizationPolicy -AllowedToUseSspr:$false. It can take up to 60 minutes. If administrators are in scope of password reset for users, exclude them there, or they are still asked to register.",
+      "References": {
+        "CISControls": [
+          "5.4",
+          "6.5"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "IA-5(1), AC-6(5)",
+        "CMMC": "IA.L2-3.5.7",
+        "MITRE": [
+          "T1098",
+          "T1556"
+        ],
+        "ISO27001": "A.5.17, A.8.2",
+        "SOC2": "CC6.1",
+        "HIPAA": "§164.308(a)(5)(ii)(D)",
+        "PCIDSS": "Req 8.3"
+      },
+      "LicenseRequirement": "Included (all plans)"
+    },
+    {
+      "ControlId": "AAD-18.2",
+      "Title": "Per-User MFA Disabled",
+      "Description": "No member or guest account has legacy per-user MFA enabled or enforced, so MFA is decided in one place (Conditional Access or Security Defaults). Read account by account from Microsoft Graph, up to a request and time limit; a read that stops early can report an account that is left on, never that none is.",
+      "BusinessRisk": "Microsoft says not to use per-user MFA together with Conditional Access. An account with it on is prompted whatever the policies decide, and the setting is easy to forget because it is managed account by account.",
+      "Severity": "Medium",
+      "Workload": "AAD",
+      "Category": "Identity",
+      "Automated": true,
+      "CollectorDependency": "AAD-PerUserMfa",
+      "EvaluatorFunction": "Test-TPControlAADPerUserMfa",
+      "Remediation": "First make sure MFA is required of these accounts another way: a Conditional Access policy requiring MFA for all users, or Security Defaults where there is no Entra ID P1. Then turn per-user MFA off: Microsoft Entra admin center > Entra ID > Users > Per-user MFA, select the accounts, Disable MFA. Turning it off first leaves them with a password only.",
+      "References": {
+        "CISControls": [
+          "6.3"
+        ],
+        "CIS": "5.1.2.1",
+        "SCuBA": "",
+        "NIST": "IA-2(1), IA-2(2)",
+        "CMMC": "IA.L2-3.5.3",
+        "MITRE": [
+          "T1078.004"
+        ],
+        "ISO27001": "A.8.5",
+        "SOC2": "CC6.1",
+        "HIPAA": "§164.312(d)",
+        "PCIDSS": "Req 8.4"
+      },
+      "LicenseRequirement": "Included (all plans)"
+    },
+    {
+      "ControlId": "AAD-18.3",
+      "Title": "Administrator Accounts Hold No Application Licenses",
+      "Description": "No account holding an administrator role (every role whose name contains \"Administrator\", plus Global Reader; active or PIM-eligible) has a license with a mailbox, Teams, SharePoint, OneDrive or the Office apps switched on. Licenses without them, such as Entra ID P1 or P2, are fine and are named.",
+      "BusinessRisk": "An administrator account with a mailbox and Teams can be reached by phishing and malicious files directly, so one mistake in daily work hands over the tenant.",
+      "Severity": "Medium",
+      "Workload": "AAD",
+      "Category": "Identity",
+      "Automated": true,
+      "CollectorDependency": "AAD-DirectoryRoles,AAD-Users,AAD-Inventory",
+      "EvaluatorFunction": "Test-TPControlAADAdminLicenses",
+      "Remediation": "Give each administrator a separate cloud-only account used only for administration. License it with Entra ID P1 or P2 alone, or none, and move the administrator roles to it. The everyday account keeps its Microsoft 365 license and holds no role. Removing a license from an account that has a mailbox deletes the mailbox after 30 days, so move the roles, not the license, when a person uses the account every day.",
+      "References": {
+        "CISControls": [
+          "5.4"
+        ],
+        "CIS": "1.1.4",
+        "SCuBA": "",
+        "NIST": "AC-6(2), AC-6(5)",
+        "CMMC": "AC.L2-3.1.6",
+        "MITRE": [
+          "T1078.004",
+          "T1566"
+        ],
+        "ISO27001": "A.8.2",
+        "SOC2": "CC6.3",
+        "HIPAA": "§164.308(a)(3)(ii)(A)",
+        "PCIDSS": "Req 7.2"
+      },
+      "LicenseRequirement": "Included (all plans)"
+    },
+    {
       "ControlId": "EXO-10.1",
       "Title": "External Calendar Sharing Not Available",
       "Description": "The Default Sharing Policy is disabled (Enabled = False), so users cannot share their calendars with people outside the organization, and no other enabled sharing policy shares calendars with every domain (*) or through anonymous published links (Anonymous).",
@@ -7514,6 +7607,69 @@
         ],
         "PCIDSS": "Req 7.2"
       }
+    },
+    {
+      "ControlId": "EXO-12.1",
+      "Title": "Direct Send Rejected",
+      "Description": "Exchange Online rejects Direct Send: unauthenticated mail sent straight to the tenant's own mail host that claims to come from one of the organization's domains (Get-OrganizationConfig RejectDirectSend = True).",
+      "BusinessRisk": "Anyone on the internet can use Direct Send to deliver mail that looks like it came from a colleague, without an account or a password. Phishing sent this way looks internal to the person who receives it.",
+      "Severity": "Medium",
+      "Workload": "EXO",
+      "Category": "Email",
+      "Automated": true,
+      "CollectorDependency": "EXO-MailboxConfig",
+      "EvaluatorFunction": "Test-TPControlEXODirectSend",
+      "Remediation": "First find what uses Direct Send: printers, scanners and applications that send unauthenticated mail to the tenant's MX host. Move each one to a connector that identifies it by IP address or certificate, or to an authenticated method; anything left stops delivering. Then run Set-OrganizationConfig -RejectDirectSend $true.",
+      "References": {
+        "CISControls": [
+          "9.5"
+        ],
+        "CIS": "6.5.5",
+        "SCuBA": "",
+        "NIST": "SI-8, SC-7",
+        "CMMC": "SC.L1-3.13.1",
+        "MITRE": [
+          "T1566",
+          "T1656"
+        ],
+        "ISO27001": "A.8.20, A.8.21",
+        "SOC2": "CC6.6",
+        "HIPAA": "§164.312(e)(1)",
+        "PCIDSS": "Req 5.4"
+      },
+      "LicenseRequirement": "Included (all plans)"
+    },
+    {
+      "ControlId": "EXO-12.2",
+      "Title": "Outlook on the Web Attachments Limited on Unmanaged Devices",
+      "Description": "On a device the organization does not manage, Outlook on the web and the new Outlook for Windows let users view attachments but not download them, or block attachments: every Outlook on the web mailbox policy sets ConditionalAccessPolicy to ReadOnly or ReadOnlyPlusAttachmentsBlocked, and an enabled Conditional Access policy applies app-enforced restrictions to all users on Exchange Online. A Conditional Access policy that keeps unmanaged devices out of Exchange Online also meets it.",
+      "BusinessRisk": "A personal or public computer keeps every attachment downloaded to it. The organization cannot encrypt, wipe or audit those copies, and they stay after the person signs out or leaves.",
+      "Severity": "Medium",
+      "Workload": "EXO",
+      "Category": "Email",
+      "Automated": true,
+      "CollectorDependency": "EXO-MailboxConfig,AAD-CAPolicies",
+      "EvaluatorFunction": "Test-TPControlEXOOwaUnmanagedAttachments",
+      "Remediation": "Set-OwaMailboxPolicy -Identity OwaMailboxPolicy-Default -ConditionalAccessPolicy ReadOnly, and the same on every other Outlook on the web mailbox policy (Get-OwaMailboxPolicy). Then create a Conditional Access policy: Users = All users (exclude emergency access accounts only), Target resources = Office 365 Exchange Online, Session = Use app enforced restrictions, Enable policy = On. Neither step does anything without the other. Computers the organization manages must be compliant in Intune or hybrid joined, or they are limited too.",
+      "References": {
+        "CISControls": [
+          "3.3",
+          "4.12"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "AC-19, AC-20",
+        "CMMC": "AC.L1-3.1.20",
+        "MITRE": [
+          "T1114.002",
+          "T1005"
+        ],
+        "ISO27001": "A.8.1, A.8.12",
+        "SOC2": "CC6.7",
+        "HIPAA": "§164.310(d)(1), §164.312(a)(1)",
+        "PCIDSS": "Req 3.4"
+      },
+      "LicenseRequirement": "M365 Business Premium or Entra ID P1"
     },
     {
       "ControlId": "DEF-6.1",
@@ -7822,6 +7978,37 @@
       "LicenseRequirement": "Included (M365 Business Standard+)"
     },
     {
+      "ControlId": "TMS-5.7",
+      "Title": "Teams Chats Do Not Create Guest Accounts",
+      "Description": "Starting a Teams chat with an outside email address does not invite that person as a guest (UseB2BInvitesToAddExternalUsers = False in every messaging policy in force: Global and each assigned to a user or group), or Microsoft Entra ID lets nobody invite guests.",
+      "BusinessRisk": "With the setting on, any user can create a guest account in the directory by typing an email address into a new chat. Guests appear without a request, an owner or an end date.",
+      "Severity": "Low",
+      "Workload": "TMS",
+      "Category": "Collaboration",
+      "Automated": true,
+      "CollectorDependency": "Teams",
+      "EvaluatorFunction": "Test-TPControlTeamsChatGuestInvites",
+      "Remediation": "Set-CsTeamsMessagingPolicy -Identity Global -UseB2BInvitesToAddExternalUsers $false. This stops only invitations sent from a chat; guests who already have access, and guest access to teams, files and meetings, are unchanged.",
+      "References": {
+        "CISControls": [
+          "6.1"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "AC-2, AC-20",
+        "CMMC": "AC.L1-3.1.20",
+        "MITRE": [
+          "T1078.004",
+          "T1566"
+        ],
+        "ISO27001": "A.5.14, A.5.16",
+        "SOC2": "CC6.2",
+        "HIPAA": "§164.308(a)(4)(ii)(B)",
+        "PCIDSS": "Req 8.2"
+      },
+      "LicenseRequirement": "Included (M365 Business Standard+)"
+    },
+    {
       "ControlId": "SPO-5.1",
       "Title": "SharePoint Infected Files Cannot Be Downloaded",
       "Description": "A file SharePoint, OneDrive or Teams has detected as infected cannot be downloaded from the Virus Found page (Set-SPOTenant DisallowInfectedFileDownload = True).",
@@ -8032,6 +8219,36 @@
         "ISO27001": "A.5.15, A.8.2",
         "SOC2": "CC6.3",
         "HIPAA": "§164.312(c)(1)",
+        "PCIDSS": "Req 7.2"
+      },
+      "LicenseRequirement": "Included (M365 Business Standard+)"
+    },
+    {
+      "ControlId": "SPO-5.8",
+      "Title": "SharePoint Site Creation Restricted to Administrators",
+      "Description": "Users cannot create SharePoint sites from SharePoint, OneDrive, PnP PowerShell or the REST API (Graph isSiteCreationEnabled = False). Creating a Microsoft 365 group or team still creates its connected site; AAD-16.2 judges that.",
+      "BusinessRisk": "When any user can create a site, sites appear with no agreed owner, sharing setting or retention, and content the organization does not know about is hard to protect or hand over.",
+      "Severity": "Low",
+      "Workload": "SPO",
+      "Category": "Collaboration",
+      "Automated": true,
+      "CollectorDependency": "SharePoint",
+      "EvaluatorFunction": "Test-TPControlSPOSiteCreation",
+      "Remediation": "SharePoint admin center > Settings > Site creation: clear \"Users can create SharePoint sites\", Save. Agree first how a user asks for a site. Restrict Microsoft 365 group creation as well (AAD-16.2), because a group brings its own site.",
+      "References": {
+        "CISControls": [
+          "3.3"
+        ],
+        "CIS": "",
+        "SCuBA": "",
+        "NIST": "CM-7, AC-6",
+        "CMMC": "CM.L2-3.4.6",
+        "MITRE": [
+          "T1213.002"
+        ],
+        "ISO27001": "A.5.9, A.8.3",
+        "SOC2": "CC6.1",
+        "HIPAA": "§164.308(a)(4)(ii)(B)",
         "PCIDSS": "Req 7.2"
       },
       "LicenseRequirement": "Included (M365 Business Standard+)"

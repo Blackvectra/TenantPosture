@@ -2,11 +2,13 @@
 #
 # Test-TPControlCollabCis.ps1
 # Evaluates the Teams and SharePoint / OneDrive settings of the CIS Microsoft 365
-# Foundations Benchmark v7.0.0 that no earlier control read (TMS-5.x, SPO-5.x).
+# Foundations Benchmark v7.0.0 that no earlier control read (TMS-5.x, SPO-5.x),
+# and two Microsoft settings the benchmark has no item for (TMS-5.7, SPO-5.8).
 #
 # Reads:  Get-TPRawData -Key 'Teams'             (FederationConfig, ExternalAccessPolicy,
 #                                                  MeetingPolicy, MessagingPolicy)
 #         Get-TPRawData -Key 'Defender-Policies' (ReportSubmissionPolicy, TMS-5.6)
+#         Get-TPRawData -Key 'AAD-AuthPolicies'  (AuthorizationPolicy.AllowInvitesFrom, TMS-5.7)
 #         Get-TPRawData -Key 'SharePoint'        (TenantSettings from Graph
 #                                                  /admin/sharepoint/settings;
 #                                                  TenantSettingsSPO from Get-SPOTenant)
@@ -14,7 +16,7 @@
 #   Get-CsExternalAccessPolicy, Get-CsTeamsMeetingPolicy, Get-CsTeamsMessagingPolicy,
 #   Get-ReportSubmissionPolicy, Get-SPOTenant and Graph SharePointTenantSettings.Read.All.
 #
-# Controls: TMS-5.1 .. TMS-5.6, SPO-5.1 .. SPO-5.7. Config/controls.json is
+# Controls: TMS-5.1 .. TMS-5.7, SPO-5.1 .. SPO-5.8. Config/controls.json is
 #   authoritative; each control's EvaluatorFunction names its function here.
 #
 # Every setting is judged as Microsoft documents it and as the CIS audit reads it:
@@ -494,5 +496,56 @@ function Test-TPControlSPODefaultLinkPermission {
     } else {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
             -Detail "DefaultLinkPermission returned '$v', which is not a value Microsoft documents (View, Edit); not assessed."
+    }
+}
+
+# ── TMS-5.7 Teams chats do not invite external people as guests ──────────────
+# Learn, "Chat with people not using Teams"
+# (https://learn.microsoft.com/microsoftteams/chat-with-people-not-using-teams):
+# "Non-Microsoft 365 users are invited and created as B2B guests in your tenant."
+# On by default. "If your tenant blocks guest invitations, this feature won't
+# allow external chat invitations", so allowInvitesFrom = none also closes it.
+function Test-TPControlTeamsChatGuestInvites {
+    [CmdletBinding()] param()
+    $cid = 'TMS-5.7'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $auth = Get-TPRawData -Key 'AAD-AuthPolicies'
+    $noInvites = $auth -and $auth.Success -and [string](Get-TPNestedProperty -Object $auth -Path 'Data.AuthorizationPolicy.AllowInvitesFrom' -Default '') -eq 'none'
+    $v = Resolve-TPTeamsPolicyVerdict -Teams (Get-TPRawData -Key 'Teams') -PolicyType 'MessagingPolicy' -Context $noInvites -Judge {
+        param($m, $blocked)
+        $x = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $m -Key 'UseB2BInvitesToAddExternalUsers' -Default $null)
+        if ($null -eq $x) { return @{ State = 'Unread'; Value = 'UseB2BInvitesToAddExternalUsers not returned' } }
+        if ($x -eq $false) { return @{ State = 'Satisfied'; Value = 'UseB2BInvitesToAddExternalUsers = False'; Detail = 'Starting a chat with someone outside Teams does not create a guest account.' } }
+        if ($blocked) { return @{ State = 'Satisfied'; Value = 'UseB2BInvitesToAddExternalUsers = True'; Detail = 'The Teams setting is on, but Microsoft Entra ID lets nobody invite guests (allowInvitesFrom = none), so a chat cannot create a guest account.' } }
+        return @{ State = 'Gap'; Value = 'UseB2BInvitesToAddExternalUsers = True'; Detail = 'A user can start a chat with any email address, and Teams creates a guest account in this tenant for that person (Microsoft''s default).' }
+    }
+    Add-TPTeamsPolicyFinding -ControlId $cid -Control $ctrl -Citations $cit -Verdict $v -RequiredValue 'UseB2BInvitesToAddExternalUsers = False'
+}
+
+# ── SPO-5.8 Users cannot create SharePoint sites ─────────────────────────────
+# Learn, sharepointSettings (https://learn.microsoft.com/graph/api/resources/sharepointsettings):
+# isSiteCreationEnabled "Indicates whether users are allowed to create sites."
+# Learn, "Manage site creation" (https://learn.microsoft.com/sharepoint/manage-site-creation):
+# "This setting doesn't affect whether users can create teams or Microsoft 365
+# groups and their connected sites", which AAD-16.2 judges.
+function Test-TPControlSPOSiteCreation {
+    [CmdletBinding()] param()
+    $cid = 'SPO-5.8'; $ctrl = Get-TPControlById -ControlId $cid; if (-not $ctrl) { return }
+    $cit = Get-TPFrameworkCitations -ControlId $cid
+    $ctx = Get-TPCollabSpoContext
+    $v  = if ($ctx) { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $ctx.Graph -Key 'IsSiteCreationEnabled' -Default $null) } else { $null }
+    $ui = if ($ctx) { ConvertTo-TPTriStateBool (Get-TPObjectField -Item $ctx.Graph -Key 'IsSiteCreationUIEnabled' -Default $null) } else { $null }
+    $groupNote = 'A user who may create a Microsoft 365 group or team still gets its connected site (AAD-16.2).'
+    if ($null -eq $v) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail 'isSiteCreationEnabled (Graph SharePoint tenant settings) was not collected; not assessed.'
+    } elseif ($v -eq $false) {
+        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
+            -Detail "Users cannot create SharePoint sites; only administrators can. $groupNote" -CurrentValue 'isSiteCreationEnabled = False'
+    } else {
+        $hidden = if ($ui -eq $false) { ' The Create site button is hidden, but a user can still create a site through PowerShell or the REST API.' } else { '' }
+        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
+            -Detail "Any user can create SharePoint sites, so sites appear without an agreed owner, sharing setting or retention (Microsoft's default).$hidden $groupNote" `
+            -CurrentValue 'isSiteCreationEnabled = True' -RequiredValue 'isSiteCreationEnabled = False' -Remediation $ctrl.Remediation
     }
 }

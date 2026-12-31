@@ -255,10 +255,16 @@ function Invoke-TPCollectTeams {
         }
 
         # Messaging policies (TMS-5.6, CIS 8.6.1): "Report a security
-        # concern" is AllowSecurityEndUserReporting.
+        # concern" is AllowSecurityEndUserReporting. TMS-5.7: inviting a person
+        # without Teams to a chat creates a guest account while
+        # UseB2BInvitesToAddExternalUsers is on ($null from a module too old
+        # to return it).
         & $policySection 'MessagingPolicy' 'Get-CsTeamsMessagingPolicy' {
             param($msg)
-            @{ AllowSecurityEndUserReporting = & $b $msg 'AllowSecurityEndUserReporting' }
+            @{
+                AllowSecurityEndUserReporting   = & $b $msg 'AllowSecurityEndUserReporting'
+                UseB2BInvitesToAddExternalUsers = & $b $msg 'UseB2BInvitesToAddExternalUsers'
+            }
         }
 
         & $section 'ClientConfiguration' 'Get-CsTeamsClientConfiguration' @{} {
