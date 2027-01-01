@@ -314,8 +314,17 @@ Describe 'The launcher' {
         { Get-TPCliLauncherText -ScriptPath "$la-other\tp.ps1" -Windows $true -LocalAppData $la } | Should -Throw '*plain name*'
     }
     It 'reads nothing after the program ends, so an update can rewrite it while it runs' {
-        $lines = (Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData '').TrimEnd() -split "`r`n"
-        $lines[-1] | Should -Be 'pwsh -NoLogo -NoProfile -File "C:\t\tp.ps1" %* & exit /b'
+        $lines = (Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData '' -PwshPath 'C:\Program Files\PowerShell\7\pwsh.exe').TrimEnd() -split "`r`n"
+        $lines[-1] | Should -Be '"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -File "C:\t\tp.ps1" %* & exit /b'
+    }
+    It 'names PowerShell by its full path: cmd looks for a bare pwsh in the current folder first (was: ran a planted pwsh.exe)' {
+        $la = "C:\Users\J`u{00F6}rg\AppData\Local"
+        Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData $la -PwshPath "$la\Microsoft\WindowsApps\pwsh.exe" |
+            Should -Match ([regex]::Escape("`n" + '"%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe" -NoLogo'))
+        $default = Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData ''
+        $default | Should -Match ('"' + [regex]::Escape((Get-Command pwsh -CommandType Application | Select-Object -First 1).Source) + '" -NoLogo')
+        $default | Should -Not -Match '(?m)^pwsh'
+        { Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -PwshPath 'pwsh.exe' } | Should -Throw '*full path*'
     }
     It 'tp.cmd passes on the exit code' {
         if (-not $IsWindows) { Set-ItResult -Skipped -Because 'tp.cmd is for Windows'; return }

@@ -161,7 +161,9 @@ Describe 'Endpoint device compliance' {
             @([regex]::Matches($script:AgentCode, 'Set-Acl')).Count | Should -Be 1
             $script:AgentCode | Should -Match 'Set-Acl -LiteralPath \$Path -AclObject \( New-ProtectedDirectorySecurity \)'
             $script:AgentCode | Should -Not -Match 'SetAccessControl'
-            @([regex]::Matches($script:AgentCode, 'CreateDirectory')).Count | Should -Be 1 -Because 'the folder is created in Initialize-OutputDirectory and nowhere else'
+            # Created in Initialize-OutputDirectory (unprotected) or New-ProtectedDirectory
+            # (its two lines are the same call on Windows PowerShell 5.1 and on PowerShell 7).
+            @([regex]::Matches($script:AgentCode, 'CreateDirectory')).Count | Should -Be 3
         }
 
         It 'judges the output location, protects the default folder, and only then writes' {
@@ -177,7 +179,7 @@ Describe 'Endpoint device compliance' {
             $write   | Should -BeGreaterThan $protect
             $code | Should -Match 'throw "refusing to write the result'
             # The token stream puts a space inside the parentheses.
-            $code | Should -Match 'Initialize-OutputDirectory -Path \$dir -Protect \(\s*\$managedFolder -and \$script:IsElevated\s*\)' -Because 'only the default folder, and only while elevated, gets the DACL'
+            $code | Should -Match 'Initialize-OutputDirectory -Path \$dir -Protect \(\s*\$managedFolder -and \$script:IsElevated\s*\) -TrustedSids \$trustedSids' -Because 'only the default folder, and only while elevated, gets the DACL'
         }
 
         It 'gates every elevation-dependent check behind the elevation switch' {
@@ -248,7 +250,7 @@ Describe 'Endpoint device compliance' {
             # parsed file so the test runs the code that ships, against temp folders.
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:AgentPath, [ref]$null, [ref]$null)
             foreach ($name in 'Get-TrustedOwnerSids', 'Test-TrustedOwner', 'Get-OwnerSid', 'Get-ReparsePointInPath',
-                              'Get-LinkType', 'Test-OutputLocation', 'New-ProtectedDirectorySecurity', 'Initialize-OutputDirectory') {
+                              'Get-LinkType', 'Test-OutputLocation', 'New-ProtectedDirectorySecurity', 'New-ProtectedDirectory', 'Initialize-OutputDirectory') {
                 $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
                 $fn | Should -Not -BeNullOrEmpty -Because "the endpoint script defines $name"
                 Set-Item -Path "function:script:$name" -Value $fn.Body.GetScriptBlock()
@@ -369,8 +371,58 @@ Describe 'Endpoint device compliance' {
                 }
             }
             $dir = Join-Path $script:Guard 'protected'
-            Initialize-OutputDirectory -Path $dir -Protect $true
-            (Get-Acl -LiteralPath $dir).AreAccessRulesProtected | Should -BeTrue
+            $me = [string][System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $trusted = Get-TrustedOwnerSids -CurrentSid $me
+            Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids $trusted
+            (Get-Acl -LiteralPath $dir).AreAccessRulesProtected | Should -BeTrue -Because 'it is created with the protection, not protected afterwards'
+            # A folder made before this script protected it is protected now.
+            $old = Join-Path $script:Guard 'made-earlier'; New-Item -ItemType Directory -Path $old | Out-Null
+            Initialize-OutputDirectory -Path $old -Protect $true -TrustedSids $trusted
+            (Get-Acl -LiteralPath $old).AreAccessRulesProtected | Should -BeTrue
+        }
+
+        # ProgramData lets a standard user create the folder first. The script found
+        # no folder, created it, and set the access list in a second step: a user who
+        # put a junction there in between had that list written to the junction's
+        # target by SYSTEM. The cmdlets that exist only on Windows are stood in for.
+        Context 'a folder that appears after the location was judged' {
+            BeforeAll {
+                $script:AclWrites = [System.Collections.Generic.List[string]]::new()
+                $script:Made      = [System.Collections.Generic.List[string]]::new()
+                function script:Set-Acl { param($LiteralPath, $AclObject) $script:AclWrites.Add($LiteralPath) }
+                function script:Get-Acl { param($LiteralPath) [pscustomobject]@{ AreAccessRulesProtected = $script:Protected } }
+                function script:New-ProtectedDirectorySecurity { 'the access list' }
+                function script:New-ProtectedDirectory { param($Path) $script:Made.Add($Path) }
+                function script:Get-OwnerSid { param($Path) $script:Owner }
+            }
+            BeforeEach { $script:AclWrites.Clear(); $script:Made.Clear(); $script:Owner = 'S-1-5-18'; $script:Protected = $false }
+
+            It 'a link is refused and its target''s access list is not touched (was: overwritten)' {
+                $target = Join-Path $script:Guard 'race-target'; New-Item -ItemType Directory -Path $target | Out-Null
+                $dir = Join-Path $script:Guard 'race-link'; New-Item -ItemType SymbolicLink -Path $dir -Target $target | Out-Null
+                { Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18') } | Should -Throw '*refusing to write the result*link*'
+                $script:AclWrites.Count | Should -Be 0
+            }
+            It 'another account''s folder is refused and left as it is' {
+                $dir = Join-Path $script:Guard 'race-owned'; New-Item -ItemType Directory -Path $dir | Out-Null
+                $script:Owner = 'S-1-5-21-1-2-3-1001'
+                { Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18') } | Should -Throw '*owned by*'
+                $script:AclWrites.Count | Should -Be 0
+            }
+            It 'a missing folder is created with its protection in one step, never protected afterwards' {
+                $dir = Join-Path $script:Guard 'race-new'
+                Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18')
+                @($script:Made) | Should -Be @($dir)
+                $script:AclWrites.Count | Should -Be 0
+            }
+            It 'a trusted folder from an earlier version is protected once, then left alone' {
+                $dir = Join-Path $script:Guard 'race-old'; New-Item -ItemType Directory -Path $dir | Out-Null
+                Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18')
+                @($script:AclWrites) | Should -Be @($dir)
+                $script:Protected = $true
+                Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18')
+                $script:AclWrites.Count | Should -Be 1
+            }
         }
 
         It 'creates an unprotected folder when not asked to protect it, and leaves an existing one alone' {

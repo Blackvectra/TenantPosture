@@ -24,27 +24,44 @@ function Get-TPCliLauncherPath {
     return (Join-Path $HOME '.local' 'bin' 'tp')
 }
 
+# The PowerShell the launcher and the shortcut start, by full path. The command found on
+# PATH, not $PSHOME: a Store copy's own folder changes with every update, its alias does not.
+function Get-TPCliPwshPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    $found = Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return [string]$found.Source }
+    return (Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
+}
+
 # The launcher's text for the tp.ps1 at -ScriptPath.
 function Get-TPCliLauncherText {
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)] [string] $ScriptPath, [bool] $Windows = $IsWindows, [AllowNull()] [AllowEmptyString()] [string] $LocalAppData = $env:LOCALAPPDATA)
+    param([Parameter(Mandatory)] [string] $ScriptPath, [bool] $Windows = $IsWindows, [AllowNull()] [AllowEmptyString()] [string] $LocalAppData = $env:LOCALAPPDATA,
+        [string] $PwshPath = (Get-TPCliPwshPath))
     if ($ScriptPath -match '[\p{Cc}"]') { throw 'The folder name holds a quotation mark or a control character; move TenantPosture to another folder first.' }
     if ($Windows) {
-        # An installed copy is under the user's own folder. Named through the variable, a user
-        # name outside ASCII never has to be written into the file.
-        $lead = ''
-        if ($LocalAppData -and $ScriptPath.StartsWith($LocalAppData.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $lead = '%LOCALAPPDATA%'
-            $ScriptPath = $ScriptPath.Substring($LocalAppData.TrimEnd('\').Length)
+        # cmd looks for a command without a folder in the current folder before PATH, so a bare
+        # pwsh would run a pwsh.exe lying in whatever folder `tp` is typed in.
+        if ($PwshPath -notmatch '[\\/]' -or $PwshPath -match '[\p{Cc}"]') { throw 'The launcher needs the full path of PowerShell.' }
+        $quoted = foreach ($path in $PwshPath, $ScriptPath) {
+            # An installed copy is under the user's own folder. Named through the variable, a user
+            # name outside ASCII never has to be written into the file.
+            $lead = ''
+            if ($LocalAppData -and $path.StartsWith($LocalAppData.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+                $lead = '%LOCALAPPDATA%'
+                $path = $path.Substring($LocalAppData.TrimEnd('\').Length)
+            }
+            # cmd reads a batch file in the console's code page, so a path outside ASCII would not survive.
+            if ($path -match '[^\x20-\x7E]') { throw 'The folder name holds a character a Windows command file cannot carry; move TenantPosture to a folder with a plain name first.' }
+            '"' + $lead + $path.Replace('%', '%%') + '"'
         }
-        # cmd reads a batch file in the console's code page, so a path outside ASCII would not survive.
-        if ($ScriptPath -match '[^\x20-\x7E]') { throw 'The folder name holds a character a Windows command file cannot carry; move TenantPosture to a folder with a plain name first.' }
-        $p = $lead + $ScriptPath.Replace('%', '%%')
         # One line runs it and ends the file. `tp update` rewrites this file while cmd is still
         # inside it, and cmd would read a next line from the new text at the old position.
         # `exit /b` with no number keeps the exit code of pwsh.
-        return "@echo off`r`nrem $(Get-TPCliLauncherMark)`r`npwsh -NoLogo -NoProfile -File `"$p`" %* & exit /b`r`n"
+        return "@echo off`r`nrem $(Get-TPCliLauncherMark)`r`n$($quoted[0]) -NoLogo -NoProfile -File $($quoted[1]) %* & exit /b`r`n"
     }
     $q = $ScriptPath.Replace("'", "'\''")
     return "#!/bin/sh`n# $(Get-TPCliLauncherMark)`nexec pwsh -NoLogo -NoProfile -File '$q' `"`$@`"`n"
@@ -80,7 +97,7 @@ function Install-TPCliLauncher {
             $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'TenantPosture.lnk'
             $shell = New-Object -ComObject WScript.Shell
             $s = $shell.CreateShortcut($lnk)
-            $s.TargetPath = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+            $s.TargetPath = Get-TPCliPwshPath
             $s.Arguments = "-NoLogo -NoProfile -File `"$ScriptPath`""
             $s.WorkingDirectory = Split-Path -Parent $ScriptPath
             $s.Description = 'TenantPosture: read-only Microsoft 365 security assessment'
