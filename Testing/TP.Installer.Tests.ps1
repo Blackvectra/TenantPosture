@@ -140,14 +140,22 @@ Describe 'The release publishes what the installer downloads' {
 }
 
 Describe 'The archive release.yml builds' {
-    It 'installs, and its tp starts' {
+    It 'installs, and its tp starts (<Name>)' -TestCases @(
+        @{ Name = 'unsigned'; Signing = '' }
+        @{ Name = 'staged for signing: every script marked as UTF-8'; Signing = 'azure' }
+    ) {
         $yml = Get-Content -LiteralPath (Join-Path $script:Root '.github' 'workflows' 'release.yml') -Raw -Encoding utf8
-        $step = [regex]::Match($yml, '(?ms)^      - name: Build release zip \+ SHA256SUMS\r?\n.*?^        run: \|\r?\n(?<body>(?:^          [^\r\n]*\r?\n|^\s*\r?\n)+)')
-        $step.Success | Should -BeTrue -Because 'the packaging step is what this test runs'
+        # The staging and the packaging step, in the order their jobs run. Between them the
+        # workflow only passes the tree on (signing adds signatures; that is not run here).
+        $steps = foreach ($name in 'Copy the files that ship', 'Build release zip \+ SHA256SUMS') {
+            $step = [regex]::Match($yml, "(?ms)^      - name: $name\r?\n.*?^        run: \|\r?\n(?<body>(?:^          [^\r\n]*\r?\n|^\s*\r?\n)+)")
+            $step.Success | Should -BeTrue -Because "the step '$name' is what this test runs"
+            $step.Groups['body'].Value
+        }
         $setting = { param($Name) [regex]::Match($yml, "(?m)^  ${Name}: '(?<v>[^']+)'").Groups['v'].Value }
 
         # The tracked files of this working tree, as the package job's clean checkout has them.
-        $checkout = Join-Path $script:Tmp 'checkout'
+        $checkout = Join-Path $script:Tmp "checkout-$Signing"
         foreach ($file in @(git -C $script:Root -c core.quotepath=off ls-files)) {
             $from = Join-Path $script:Root $file
             if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
@@ -157,13 +165,13 @@ Describe 'The archive release.yml builds' {
         }
         $version = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $checkout 'TenantPosture.psd1')).ModuleVersion
         $pack = Join-Path $script:Tmp 'pack.ps1'
-        Set-Content -LiteralPath $pack -Encoding utf8 -Value ($step.Groups['body'].Value -replace '(?m)^ {10}')
+        Set-Content -LiteralPath $pack -Encoding utf8 -Value (($steps -join "`n") -replace '(?m)^ {10}')
         $start = [Diagnostics.ProcessStartInfo]@{
             FileName = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
             WorkingDirectory = $checkout; RedirectStandardOutput = $true; RedirectStandardError = $true
         }
         foreach ($a in '-NoProfile', '-NonInteractive', '-File', $pack) { $start.ArgumentList.Add($a) }
-        $start.Environment['RELEASE_TAG'] = "v$version"
+        $start.Environment['RELEASE_TAG'] = "v$version"; $start.Environment['SIGNING'] = $Signing
         foreach ($name in 'SHIP_DIRS', 'SHIP_ROOT_EXTENSIONS') { $start.Environment[$name] = & $setting $name }
         $job = [Diagnostics.Process]::Start($start)
         $errors = $job.StandardError.ReadToEndAsync()
@@ -172,7 +180,7 @@ Describe 'The archive release.yml builds' {
         $job.ExitCode | Should -Be 0 -Because ($said + $errors.Result)
 
         # Stand-ins for the network and GitHub's record only; the archive and the installer are the real ones.
-        $prog = Join-Path $script:Tmp 'release' 'Programs' 'TenantPosture'
+        $prog = Join-Path $script:Tmp "release-$Signing" 'Programs' 'TenantPosture'
         Mock Get-TPInstallRoot { $prog }
         Mock Get-TPInstallGh { 'gh' }
         Mock Save-TPInstallAsset {
@@ -186,5 +194,12 @@ Describe 'The archive release.yml builds' {
         $help = & $start.FileName -NoProfile -NonInteractive -File (Join-Path $prog $version 'tp.ps1') help *>&1 | Out-String
         $LASTEXITCODE | Should -Be 0 -Because $help
         $help | Should -Match 'tp assess <client'
+
+        # A signature over text Windows may read in another code page fails on some computers.
+        $unmarked = @(Get-ChildItem -LiteralPath (Join-Path $prog $version) -Recurse -File | Where-Object Extension -In '.ps1', '.psm1', '.psd1', '.ps1xml' | Where-Object {
+            $bytes = [IO.File]::ReadAllBytes($_.FullName)
+            -not [Text.Ascii]::IsValid($bytes) -and [Convert]::ToHexString($bytes, 0, 3) -ne 'EFBBBF'
+        })
+        if ($Signing) { @($unmarked | ForEach-Object Name) | Should -BeNullOrEmpty } else { $unmarked.Count | Should -BeGreaterThan 0 -Because 'an unsigned release ships the committed bytes' }
     }
 }

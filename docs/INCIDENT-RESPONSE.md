@@ -108,6 +108,8 @@ Remove-Item -LiteralPath "$env:USERPROFILE\.tp-assessment\signing-thumbprint.txt
 - Consider moving to Microsoft Trusted Signing (paid) — fewer "which self-signed cert is real?" questions.
 - Document who has the private key and where it's stored.
 
+**If releases are signed with Azure Artifact Signing** there is no key to lose; what can be misused is the right to sign. Contain it by deleting the app registration's federated credential and its *Artifact Signing Certificate Profile Signer* role, and delete the repository variable `TP_RELEASE_SIGNING`. Then review the profile's certificates and signing history in the Azure portal and revoke each day's certificate that signed something you did not release. A revoked day also invalidates a real release signed that day, so sign and publish that one again under a new version.
+
 ---
 
 ## Scenario 5 — Active compromise discovered during an assessment

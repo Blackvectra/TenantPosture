@@ -31,7 +31,7 @@ Run on the branch before merging the release PR.
 
 ## Release — sign + tag
 
-For the in-house workflow (free, self-signed). For an external release with a paid cert (Microsoft Trusted Signing / Sectigo / DigiCert), substitute the cert thumbprint in step 2.
+With Azure Artifact Signing set up (`docs/RELEASING.md`), the release workflow signs: skip to the tag. Otherwise, for the in-house workflow (free, self-signed). For an external release with a paid cert (Microsoft Trusted Signing / Sectigo / DigiCert), substitute the cert thumbprint in step 2.
 
 **One-time per workstation** (skip if you've done it before):
 ```powershell

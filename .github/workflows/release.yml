@@ -1,19 +1,22 @@
-# Release pipeline — runs only on version tags (v*).
+# Release pipeline. A version tag (v*) is the only thing that publishes.
 #
-# Two jobs:
-#   sbom        — generates a CycloneDX SBOM from tools/Generate-SBOM.ps1 and
-#                 attaches it to the workflow run (and the GitHub Release if
-#                 one exists for the tag).
-#   authenticode — on windows-latest, verifies Authenticode signatures + the
-#                 integrity manifest. It cannot SIGN (no cert in CI — signing
-#                 is a local operator step via Build/Sign-Release.ps1); it
-#                 VERIFIES. A HashMismatch (file changed after signing) fails
-#                 the job; NotSigned fails when the repository variable
-#                 TP_REQUIRE_SIGNED is 'true' and is otherwise stated in the
-#                 release notes, never described as verified.
-#   package     — allowlisted archive + FILES.sha256 inside it + SHA256SUMS,
-#                 attested with actions/attest-build-provenance, published
-#                 through the 'release' environment.
+# Jobs:
+#   sbom         - generates a CycloneDX SBOM from tools/Generate-SBOM.ps1.
+#   authenticode - on Windows, checks the signatures and manifests COMMITTED at the
+#                  tag (Build/Sign-Release.ps1). A HashMismatch fails the job.
+#   stage        - copies the allowlisted files into the tree that ships.
+#   sign         - only when the repository variable TP_RELEASE_SIGNING is 'azure':
+#                  signs that tree with Azure Artifact Signing. The one job that can
+#                  sign; it signs in with OpenID Connect and holds no secret.
+#   verify-signature - checks the signed tree against the staged one, in a job that
+#                  cannot sign.
+#   package      - archive + FILES.sha256 inside it + SHA256SUMS, attested with
+#                  actions/attest-build-provenance, published through the 'release'
+#                  environment.
+# A release that is not signed says so in its notes and is never described as verified.
+#
+# Run by hand (workflow_dispatch) it is a rehearsal: everything but package, so the
+# signing setup is proved before a tag depends on it. Setup: docs/RELEASING.md.
 
 name: Release
 
@@ -21,12 +24,13 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  # The one allowlist of what ships. The package job copies these folders and
+  # The one allowlist of what ships. The stage job copies these folders and
   # the authenticode job judges only them, so a test or maintenance script
   # outside the archive can never mark a release unsigned. Every folder a shipped
   # root script loads from must be named here; Testing/TP.WorkflowSecurity.Tests.ps1
@@ -73,13 +77,169 @@ jobs:
           # Read again by this run's later jobs; 30 days leaves time to inspect it.
           retention-days: 30
 
+  stage:
+    name: Stage the release tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Copy the files that ship
+        shell: pwsh
+        env:
+          # Empty in a rehearsal, which has no tag to compare.
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          SIGNING: ${{ vars.TP_RELEASE_SIGNING }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A misspelled value would otherwise read as "off" and ship an unsigned release.
+          if ($env:SIGNING -and $env:SIGNING -cne 'azure') { throw "TP_RELEASE_SIGNING is '$env:SIGNING'. Set it to 'azure', or delete it for an unsigned release." }
+          if ($env:RELEASE_TAG) {
+              $moduleVersion = [string](Import-PowerShellDataFile -LiteralPath ./TenantPosture.psd1).ModuleVersion
+              if ($env:RELEASE_TAG -cne "v$moduleVersion") { throw "Tag '$env:RELEASE_TAG' does not match TenantPosture.psd1 ModuleVersion '$moduleVersion'. Bump the manifest (see docs/RELEASING.md) and re-tag." }
+          }
+          # Allowlist what ships. Anything not named here (tests, CI, scanner
+          # config, the repo's own tooling, output) stays out of the archive.
+          $shipDirs  = @($env:SHIP_DIRS -split ' ')
+          $shipExt   = @($env:SHIP_ROOT_EXTENSIONS -split ' ')
+          # A committed TenantPosture.cat (Build/Sign-Release.ps1) describes the signed
+          # repository tree, not this archive, so it is not shipped; the archive's own record is
+          # FILES.sha256 plus the provenance attestation.
+          $shipFiles = @(Get-ChildItem -File | Where-Object { $_.Extension -in $shipExt -or $_.Name -in 'LICENSE', 'NOTICE', 'CITATION.cff' })
+          $dropInside = '[\\/](Testing|__pycache__)([\\/]|$)'
+          New-Item -ItemType Directory -Path ./release-tree | Out-Null
+          foreach ($d in $shipDirs) {
+              if (-not (Test-Path -LiteralPath "./$d" -PathType Container)) { continue }
+              Get-ChildItem -LiteralPath "./$d" -Recurse -File | Where-Object { $_.FullName -notmatch $dropInside } | ForEach-Object {
+                  $rel = [System.IO.Path]::GetRelativePath((Get-Location).Path, $_.FullName)
+                  $dest = Join-Path ./release-tree $rel
+                  New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+                  Copy-Item -LiteralPath $_.FullName -Destination $dest
+              }
+          }
+          foreach ($f in $shipFiles) { Copy-Item -LiteralPath $f.FullName -Destination ./release-tree/ }
+          # The committed integrity manifest hashes the whole repository tree (tests
+          # included); inside the archive it would report every omitted file as
+          # missing. FILES.sha256 below is the archive's own record, and the shipped
+          # tools/Verify-Integrity.ps1 verifies against it when this file is absent.
+          Remove-Item -LiteralPath "./release-tree/tools/integrity-manifest.txt" -Force -ErrorAction SilentlyContinue
+          if ($env:SIGNING -ceq 'azure') {
+              # Windows hashes a script as text. Without a byte-order mark it can read UTF-8 in the
+              # computer's own code page, so a signature valid here could fail on a client's
+              # computer (Microsoft KB5135999, "How Windows determines encoding"). Done here, not
+              # while signing, so the check that only signatures were added covers it.
+              $strict = [System.Text.UTF8Encoding]::new($false, $true)
+              foreach ($f in Get-ChildItem -LiteralPath ./release-tree -Recurse -File -Force | Where-Object { $_.Extension -in '.ps1', '.psm1', '.psd1', '.ps1xml' }) {
+                  $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+                  if ([System.Text.Ascii]::IsValid($bytes) -or [Convert]::ToHexString($bytes, 0, 3) -eq 'EFBBBF') { continue }
+                  try { $null = $strict.GetCharCount($bytes) } catch { throw "$($f.Name) is not valid UTF-8 and cannot be signed." }
+                  [System.IO.File]::WriteAllBytes($f.FullName, [byte[]](0xEF, 0xBB, 0xBF) + $bytes)
+              }
+          }
+
+      - name: Upload the tree
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tree
+          path: release-tree/
+          if-no-files-found: error
+          # Read again by this run's later jobs; 30 days leaves time to inspect it.
+          retention-days: 30
+
+  sign:
+    name: Sign with Azure Artifact Signing
+    if: vars.TP_RELEASE_SIGNING == 'azure'
+    needs: [stage, authenticode]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    # Its own environment: the Azure identity trusts only this one, so no other job,
+    # branch or workflow can sign. Give it required reviewers in the repository settings.
+    environment: release-signing
+    permissions:
+      contents: read  # check out the signing script
+      id-token: write  # sign in to Azure (OIDC); there is no stored secret
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the staged tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tree
+          path: release-tree/
+
+      - name: Sign in to Azure
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # The identity holds one role on one certificate profile and reads no subscription.
+          allow-no-subscriptions: true
+
+      - name: Sign
+        shell: pwsh
+        env:
+          ENDPOINT: ${{ vars.TP_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.TP_SIGNING_ACCOUNT }}
+          CERTIFICATE_PROFILE: ${{ vars.TP_SIGNING_PROFILE }}
+        run: ./Build/Invoke-TPReleaseSigning.ps1 -Tree ./release-tree -Endpoint $env:ENDPOINT -AccountName $env:ACCOUNT -ProfileName $env:CERTIFICATE_PROFILE
+
+      - name: Upload the signed tree
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tree-signed
+          path: release-tree/
+          if-no-files-found: error
+          # Read again by this run's later jobs; 30 days leaves time to inspect it.
+          retention-days: 30
+
+  verify-signature:
+    name: Verify the signed tree
+    needs: [stage, sign]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the staged tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tree
+          path: release-tree/
+
+      - name: Download the signed tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tree-signed
+          path: release-tree-signed/
+
+      - name: Check every signature and that only signatures were added
+        shell: pwsh
+        env:
+          SIGNER_EKU: ${{ vars.TP_SIGNER_EKU }}
+        run: ./Build/Test-TPReleaseSignature.ps1 -SignedTree ./release-tree-signed -UnsignedTree ./release-tree -SignerEku $env:SIGNER_EKU
+
   package:
     name: Package + checksums
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Runs only after the verification jobs pass — a release asset is never
     # published from a tree that failed SBOM generation or integrity checks.
-    needs: [sbom, authenticode]
+    # A skipped signing job is accepted only when signing is off; a failed one never is.
+    needs: [sbom, authenticode, stage, sign, verify-signature]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      needs.sbom.result == 'success' && needs.authenticode.result == 'success' && needs.stage.result == 'success' &&
+      ((vars.TP_RELEASE_SIGNING == 'azure' && needs.verify-signature.result == 'success') ||
+      (vars.TP_RELEASE_SIGNING != 'azure' && needs.sign.result == 'skipped'))
     # A protected environment: configure required reviewers on it in the
     # repository settings and no release asset is published without a person.
     environment: release
@@ -99,6 +259,12 @@ jobs:
           name: sbom-cyclonedx
           path: sbom/
 
+      - name: Download the release tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ vars.TP_RELEASE_SIGNING == 'azure' && 'release-tree-signed' || 'release-tree' }}
+          path: release-tree/
+
       - name: Build release zip + SHA256SUMS
         shell: pwsh
         env:
@@ -110,34 +276,12 @@ jobs:
           $tag = $env:RELEASE_TAG
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Refusing to package tag '$tag': release tags are v<major>.<minor>.<patch>." }
           # The archive, the module and the SBOM must agree on one version.
-          $moduleVersion = [string](Import-PowerShellDataFile -LiteralPath ./TenantPosture.psd1).ModuleVersion
+          $moduleVersion = [string](Import-PowerShellDataFile -LiteralPath ./release-tree/TenantPosture.psd1).ModuleVersion
           if ($tag -ne "v$moduleVersion") { throw "Tag '$tag' does not match TenantPosture.psd1 ModuleVersion '$moduleVersion'. Bump the manifest (see docs/RELEASING.md) and re-tag." }
           $name = "TenantPosture-$tag"
-          # Allowlist what ships. Anything not named here (tests, CI, scanner
-          # config, the repo's own tooling, output) stays out of the archive.
-          $shipDirs  = @($env:SHIP_DIRS -split ' ')
-          $shipExt   = @($env:SHIP_ROOT_EXTENSIONS -split ' ')
-          # TenantPosture.cat (Build/Sign-Release.ps1) describes the signed repository
-          # tree, not this archive, so it is not shipped; the archive's own record is
-          # FILES.sha256 plus the provenance attestation.
-          $shipFiles = @(Get-ChildItem -File | Where-Object { $_.Extension -in $shipExt -or $_.Name -in 'LICENSE', 'NOTICE', 'CITATION.cff' })
-          $dropInside = '[\\/](Testing|__pycache__)([\\/]|$)'
-          New-Item -ItemType Directory -Path "./$name" | Out-Null
-          foreach ($d in $shipDirs) {
-              if (-not (Test-Path -LiteralPath "./$d" -PathType Container)) { continue }
-              Get-ChildItem -LiteralPath "./$d" -Recurse -File | Where-Object { $_.FullName -notmatch $dropInside } | ForEach-Object {
-                  $rel = [System.IO.Path]::GetRelativePath((Get-Location).Path, $_.FullName)
-                  $dest = Join-Path "./$name" $rel
-                  New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
-                  Copy-Item -LiteralPath $_.FullName -Destination $dest
-              }
-          }
-          foreach ($f in $shipFiles) { Copy-Item -LiteralPath $f.FullName -Destination "./$name/" }
-          # The committed integrity manifest hashes the whole repository tree (tests
-          # included); inside the archive it would report every omitted file as
-          # missing. FILES.sha256 below is the archive's own record, and the shipped
-          # tools/Verify-Integrity.ps1 verifies against it when this file is absent.
-          Remove-Item -LiteralPath "./$name/tools/integrity-manifest.txt" -Force -ErrorAction SilentlyContinue
+          # The tree the stage job made, or the same tree signed and verified.
+          Move-Item -LiteralPath ./release-tree -Destination "./$name"
+          Copy-Item -LiteralPath "./$name/Install-TenantPosture.ps1" -Destination ./Install-TenantPosture.ps1 -Force
           # A per-file manifest travels inside the archive: the release's own
           # integrity record, generated from the tree that was packaged.
           # -Force: the verifier walks hidden entries too, so the record must name them.
@@ -181,6 +325,7 @@ jobs:
           SIGNED_VALID: ${{ needs.authenticode.outputs.valid }}
           SIGNED_NOT: ${{ needs.authenticode.outputs.notsigned }}
           CATALOG: ${{ needs.authenticode.outputs.catalog }}
+          RELEASE_SIGNED: ${{ needs.verify-signature.result == 'success' }}
           ATTESTED: ${{ github.event.repository.private == false }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         shell: pwsh
@@ -214,7 +359,8 @@ jobs:
                         else { 'integrity rests on SHA256SUMS and FILES.sha256 inside the archive (no provenance attestation: the repository is private).' }
           # "Signed" is stated at the width it was verified: scripts by their own
           # signatures; everything else only when the signed catalog was verified.
-          $note = if ($env:SIGNED -eq 'true' -and $env:CATALOG -eq 'true') { 'Authenticode: every PowerShell script in this release carries a valid signature, and the signed catalog (TenantPosture.cat) was verified over every tracked file, JavaScript, HTML and configuration included.' }
+          $note = if ($env:RELEASE_SIGNED -eq 'true') { 'Authenticode: every PowerShell script in this release carries a valid, timestamped signature, and the signed catalog inside the archive (TenantPosture.cat) covers every other file, JavaScript, HTML and configuration included. FILES.sha256 is written after signing and is covered by the build provenance only.' }
+                  elseif ($env:SIGNED -eq 'true' -and $env:CATALOG -eq 'true') { 'Authenticode: every PowerShell script in this release carries a valid signature, and the signed catalog (TenantPosture.cat) was verified over every tracked file, JavaScript, HTML and configuration included.' }
                   elseif ($env:SIGNED -eq 'true') { 'Authenticode: every PowerShell script in this release carries a valid signature. The commit carries no signed catalog, so JavaScript, HTML and configuration files are covered by FILES.sha256 and the attestation only, not by a signature.' }
                   elseif ([int]$env:SIGNED_VALID -gt 0) { '**Partially signed release.** ' + $env:SIGNED_VALID + ' script(s) carry a valid Authenticode signature and ' + $env:SIGNED_NOT + ' do not; ' + $verifyHint }
                   else { '**Unsigned release.** The scripts carry no Authenticode signature; ' + $verifyHint }
@@ -290,8 +436,10 @@ jobs:
           # before tagging (Build/Sign-Release.ps1, then commit, then tag). Set
           # the repository variable TP_REQUIRE_SIGNED to 'true' once that is the
           # practice; the job then fails on any unsigned script instead of
-          # publishing an unsigned release.
-          REQUIRE_SIGNED: ${{ vars.TP_REQUIRE_SIGNED }}
+          # publishing an unsigned release. With TP_RELEASE_SIGNING 'azure' the release is
+          # signed after this job, from an unsigned commit, so the rule is not applied here:
+          # the package job then refuses anything the verify-signature job did not pass.
+          REQUIRE_SIGNED: ${{ vars.TP_RELEASE_SIGNING != 'azure' && vars.TP_REQUIRE_SIGNED || '' }}
           # The SHA-1 thumbprint of the in-house signing certificate, when the
           # release is signed with a self-signed cert no runner trusts.
           EXPECTED_THUMBPRINT: ${{ vars.TP_SIGNING_THUMBPRINT }}
@@ -365,7 +513,7 @@ jobs:
         id: cat
         shell: pwsh
         env:
-          REQUIRE_SIGNED: ${{ vars.TP_REQUIRE_SIGNED }}
+          REQUIRE_SIGNED: ${{ vars.TP_RELEASE_SIGNING != 'azure' && vars.TP_REQUIRE_SIGNED || '' }}
           EXPECTED_THUMBPRINT: ${{ vars.TP_SIGNING_THUMBPRINT }}
         run: |
           $ErrorActionPreference = 'Stop'

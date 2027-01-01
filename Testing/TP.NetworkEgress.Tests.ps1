@@ -62,6 +62,9 @@ Describe 'Network egress surface' {
             'aka.ms'                        # Microsoft doc redirects
             'timestamp.digicert.com'       # Authenticode timestamp (release signing)
             'timestamp.sectigo.com'        # Authenticode timestamp (release signing)
+            'timestamp.acs.microsoft.com'  # Authenticode timestamp, Azure Artifact Signing (Build/Invoke-TPReleaseSigning.ps1, release workflow only)
+            'api.nuget.org'                # the two signing packages pinned by hash in Build/signing-tools.psd1 (release workflow only)
+            'eus.codesigning.azure.net'    # Azure Artifact Signing, an example region in that script's help; the real endpoint is a parameter (release workflow only)
             'api.anthropic.com'            # Optional AI commentary (Invoke-TPAIAnalysis.ps1, ADR 0002): only with -Send, a config outside the repo that enables it and the operator's own key; never during an assessment (SECURITY.md). Also the development-time code review (tools/Invoke-TPCodeReview.ps1, Message Batches): repository source only, only with -Action Submit or Collect
         )
     }
