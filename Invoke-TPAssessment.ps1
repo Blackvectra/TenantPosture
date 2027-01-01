@@ -1431,7 +1431,7 @@ function Invoke-TPCollectPhase {
     }
 
     if ($conn.Graph) {
-        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADReportSettings', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
+        Write-TPCollectorGroup 'Identity (Entra ID)' -Function 'Invoke-TPCollectAADAuthPolicies', 'Invoke-TPCollectAADCAPolicies', 'Invoke-TPCollectAADUsers', 'Invoke-TPCollectAADRoles', 'Invoke-TPCollectAADPIM', 'Invoke-TPCollectAADIdentityGovernance', 'Invoke-TPCollectAADInventory', 'Invoke-TPCollectAADAppPermissions', 'Invoke-TPCollectAADDirectorySettings', 'Invoke-TPCollectAADPerUserMfa', 'Invoke-TPCollectAADGroups', 'Invoke-TPCollectAADMfaCoverage', 'Invoke-TPCollectAADReportSettings', 'Invoke-TPCollectAADSignInEvidence', 'Invoke-TPCollectAADCAWhatIf'
         Invoke-TPCollectorStep 'Auth and authorization policies'        'Invoke-TPCollectAADAuthPolicies'
         Invoke-TPCollectorStep 'Conditional Access policies'            'Invoke-TPCollectAADCAPolicies'
         Invoke-TPCollectorStep 'Users and MFA registration'             'Invoke-TPCollectAADUsers'
@@ -1440,6 +1440,8 @@ function Invoke-TPCollectPhase {
         Invoke-TPCollectorStep 'Guests, stale accounts, OAuth, licenses' 'Invoke-TPCollectAADInventory'
         Invoke-TPCollectorStep 'Application (app-only) permissions'     'Invoke-TPCollectAADAppPermissions'
         Invoke-TPCollectorStep 'Group creation and device settings'     'Invoke-TPCollectAADDirectorySettings'
+        # One request per account, up to the collector's read and time limits.
+        Invoke-TPCollectorStep 'Per-user MFA state per account'         'Invoke-TPCollectAADPerUserMfa'
         # The group list for the group hygiene view; members (a request or more
         # per group) only when its files are asked for.
         Invoke-TPCollectorStep 'Groups (names, types, members)'          'Invoke-TPCollectAADGroups' -Params @{ ReadMembers = [bool]($GroupHygiene -or $AllFiles) }

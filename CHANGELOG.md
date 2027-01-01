@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **[Fix] A Conditional Access policy with an application filter was judged as if it covered every application.** A filter includes or excludes applications by custom security attributes (Graph v1.0, `conditionalAccessApplications`), which the tool does not read. The collector recorded that a filter was present, but `Get-TPCANarrowing` ignored it, so an "All resources" policy whose filter leaves applications out could satisfy AAD-1.2, INT-1.2 and the other controls judged by the shared coverage rule. Such a policy is now narrowed by "limited by an application filter", like one that excludes applications; the Conditional Access view reads it as Similar, never Enforced, and the per-account MFA reading as undetermined. EXO-12.2 reports it as not assessed when the verdict depends on whether the policy reaches Exchange Online. **Score effect:** a tenant that relies on a filtered policy can lose a pass it had not earned; one with no application filter is unchanged. Pinned by `TP.CANarrowing.Tests.ps1` and `TP.SettingGapChecks.Tests.ps1`.
+- **[New] Seven settings no control judged.** Each was either read and never scored or not read at all.
+  - **EXO-12.1, Direct Send Rejected** (Medium, CIS 6.5.5). Direct Send lets anyone deliver unauthenticated mail that claims to come from the organization's own domain.
+  - **EXO-12.2, Outlook on the Web Attachments Limited on Unmanaged Devices** (Medium). Needs the mailbox policy value and a Conditional Access policy with app-enforced restrictions together; a policy that keeps unmanaged devices out of Exchange Online also meets it.
+  - **TMS-5.7, Teams Chats Do Not Create Guest Accounts** (Low), in every messaging policy in force.
+  - **SPO-5.8, SharePoint Site Creation Restricted to Administrators** (Low).
+  - **AAD-18.1, Self-Service Password Reset Off for Administrators** (Low). Microsoft's default is on.
+  - **AAD-18.2, Per-User MFA Disabled** (Medium, CIS 5.1.2.1). A new read-only collector asks Graph beta for each account, guests included, up to 2,000 accounts and 10 minutes (`Invoke-TPCollectAADPerUserMfa -MaxReads`, `-MaxMinutes`). A read that stops early can report an account that is left on, never that none is.
+  - **AAD-18.3, Administrator Accounts Hold No Application Licenses** (Medium, part of CIS 1.1.4; the manual row stays for the rest). Where a group holds Global Administrator it is not assessed rather than passed, because who is eligible for the group through PIM is not read, unless the tenant has no PIM license.
+
+  No permission is added. **Score effect:** seven controls join the denominator where they were read. Several are Gaps on Microsoft's defaults, so expect a lower score on the next run with nothing changed in the tenant. A results file from before this change shows most of them as not assessed. In the NRG Security Baseline, `CIS-6.5.5` and `CIS-5.1.2.1` become automated rows and AAD-18.3 is added beside `CIS-1.1.4`. The run makes one more Graph request per account. Not run against a live tenant; `docs/TP-LIVE-VALIDATION.md` lists what to confirm.
+- **[Docs] The control and severity counts at the top of `baselines/aad.md`, `exo.md`, `teams.md` and `sharepoint.md`** had fallen behind the controls listed below them, and now match the catalog.
 - **[Dependency] pypdf 7.4.2 (was 7.4.0), the PDF reader of the questionnaire importers.** 7.4.1 limits the memory a PDF's ASCII85 data can use, and 7.4.2 corrects that limit. The operator installs it: `pip install --require-hashes -r tools/runtime-pdf-requirements.txt`.
 - **[Dependency] TruffleHog 3.101.0 (was 3.100.2) in the secret scan**, the action and the scanner image together, and the current .NET SDK base image for the OSS Scanner. Neither ships in a release.
 

@@ -7,11 +7,11 @@
 
 ## Introduction
 
-This baseline lists the 46 Microsoft Entra ID controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
+This baseline lists the 74 Microsoft Entra ID controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
 
 This file is generated from `Config/controls.json`, which is the single source of truth for control IDs, titles, severities, remediation and framework citations. Do not edit it by hand — change the control definition and regenerate, or the two will disagree. `Testing/*.BaselineDocs.Tests.ps1` fails the build if they do.
 
-**Severity breakdown:** 6 Critical · 23 High · 12 Medium · 5 Low
+**Severity breakdown:** 7 Critical · 29 High · 25 Medium · 13 Low
 
 ---
 
@@ -2204,6 +2204,98 @@ Microsoft 365 admin center > Settings > Org settings > Services > Microsoft Form
 | HIPAA | §164.308(a)(5)(ii)(B) |
 | PCI DSS v4.0 | Req 5.4.1 |
 | MITRE ATT&CK | T1566.002 |
+
+---
+
+### AAD-18.1 — Self-Service Password Reset Off for Administrators
+
+**Severity:** Low  |  **Category:** Identity  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+Accounts holding an administrator role cannot reset their own password (authorization policy allowedToUseSSPR = False). The setting is separate from self-service password reset for users (AAD-5.1).
+
+**Business risk:**
+Self-service reset lets whoever controls an administrator's registered phone and email address set a new password and lock the owner out, with no second person involved.
+
+**Remediation:**
+Make sure a second administrator who can reset passwords, and a tested emergency access account, exist first. Then run Update-MgPolicyAuthorizationPolicy -AllowedToUseSspr:$false. It can take up to 60 minutes. If administrators are in scope of password reset for users, exclude them there, or they are still asked to register.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | IA-5(1), AC-6(5) |
+| CIS Controls v8.1 | 5.4, 6.5 |
+| CMMC 2.0 | IA.L2-3.5.7 |
+| ISO/IEC 27001:2022 | A.5.17, A.8.2 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.308(a)(5)(ii)(D) |
+| PCI DSS v4.0 | Req 8.3 |
+| MITRE ATT&CK | T1098, T1556 |
+
+---
+
+### AAD-18.2 — Per-User MFA Disabled
+
+**Severity:** Medium  |  **Category:** Identity  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+No member or guest account has legacy per-user MFA enabled or enforced, so MFA is decided in one place (Conditional Access or Security Defaults). Read account by account from Microsoft Graph, up to a request and time limit; a read that stops early can report an account that is left on, never that none is.
+
+**Business risk:**
+Microsoft says not to use per-user MFA together with Conditional Access. An account with it on is prompted whatever the policies decide, and the setting is easy to forget because it is managed account by account.
+
+**Remediation:**
+First make sure MFA is required of these accounts another way: a Conditional Access policy requiring MFA for all users, or Security Defaults where there is no Entra ID P1. Then turn per-user MFA off: Microsoft Entra admin center > Entra ID > Users > Per-user MFA, select the accounts, Disable MFA. Turning it off first leaves them with a password only.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | IA-2(1), IA-2(2) |
+| CIS Microsoft 365 Foundations Benchmark v7.0.0 | 5.1.2.1 |
+| CIS Controls v8.1 | 6.3 |
+| CMMC 2.0 | IA.L2-3.5.3 |
+| ISO/IEC 27001:2022 | A.8.5 |
+| SOC 2 | CC6.1 |
+| HIPAA | §164.312(d) |
+| PCI DSS v4.0 | Req 8.4 |
+| MITRE ATT&CK | T1078.004 |
+
+---
+
+### AAD-18.3 — Administrator Accounts Hold No Application Licenses
+
+**Severity:** Medium  |  **Category:** Identity  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+No account holding an administrator role (every role whose name contains "Administrator", plus Global Reader; active or PIM-eligible) has a license with a mailbox, Teams, SharePoint, OneDrive or the Office apps switched on. Licenses without them, such as Entra ID P1 or P2, are fine and are named.
+
+**Business risk:**
+An administrator account with a mailbox and Teams can be reached by phishing and malicious files directly, so one mistake in daily work hands over the tenant.
+
+**Remediation:**
+Give each administrator a separate cloud-only account used only for administration. License it with Entra ID P1 or P2 alone, or none, and move the administrator roles to it. The everyday account keeps its Microsoft 365 license and holds no role. Removing a license from an account that has a mailbox deletes the mailbox after 30 days, so move the roles, not the license, when a person uses the account every day.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-6(2), AC-6(5) |
+| CIS Microsoft 365 Foundations Benchmark v7.0.0 | 1.1.4 |
+| CIS Controls v8.1 | 5.4 |
+| CMMC 2.0 | AC.L2-3.1.6 |
+| ISO/IEC 27001:2022 | A.8.2 |
+| SOC 2 | CC6.3 |
+| HIPAA | §164.308(a)(3)(ii)(A) |
+| PCI DSS v4.0 | Req 7.2 |
+| MITRE ATT&CK | T1078.004, T1566 |
 
 ---
 

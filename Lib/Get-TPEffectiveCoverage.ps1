@@ -136,7 +136,12 @@ function Get-TPCANarrowing {
     $inc = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.IncludeUsers' -Default @())
     if ($inc -notcontains 'All') { $why.Add('applies to only some users, groups or roles') }
     $apps = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Include' -Default @())
-    if ($apps -notcontains 'All') { $why.Add($(if ($apps -contains 'None' -or $apps.Count -eq 0) { 'applies to no application' } else { 'applies to only some applications' })) }
+    $appFilter = Test-TPCAApplicationFilter -Policy $Policy
+    if ($apps -notcontains 'All') {
+        if ($apps.Count -gt 0 -and $apps -notcontains 'None') { $why.Add('applies to only some applications') }
+        elseif (-not $appFilter) { $why.Add('applies to no application') }
+    }
+    if ($appFilter) { $why.Add('limited by an application filter') }
     if (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ }).Count -gt 0) { $why.Add('excludes some applications') }
     $clientShort = Get-TPCAClientAppTypeShortfall -Policy $Policy -Required $RequiredClientAppTypes
     if ($clientShort) { $why.Add($clientShort) }
@@ -395,12 +400,14 @@ function Get-TPCACoverageVerdict {
         statements for Add-TPExpectedStateFinding.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] $Coverage, [Parameter(Mandatory)] [string] $What)
+    # -Scope is what the policies were judged to cover: every application unless
+    # the caller judged one service (EXO-12.2, Exchange Online).
+    param([Parameter(Mandatory)] $Coverage, [Parameter(Mandatory)] [string] $What, [string] $Scope = 'on all applications')
     $v = @(); $s = @(); $u = @(); $ao = @()
     $names = $Coverage.Names -join ', '
     switch ($Coverage.Kind) {
         'Full' {
-            $v += "$What for all users on all applications by: $($Coverage.FullNames -join ', ')."
+            $v += "$What for all users $Scope by: $($Coverage.FullNames -join ', ')."
         }
         'Exceptions' {
             $v += "$What by: $names."
@@ -570,7 +577,8 @@ function Get-TPCAMfaCountingPolicy {
         Get-TPUserCAPolicyScope. It is Undetermined, never counting, when the
         grant's authentication strength was not read, or when it excludes
         applications other than Office365 (whether they carry Microsoft 365
-        sign-ins is not judged). Excluding Office365 never counts.
+        sign-ins is not judged), or when it has an application filter (which
+        applications match is not read). Excluding Office365 never counts.
     #>
     [CmdletBinding()]
     param([AllowNull()] [object[]] $Policies)
@@ -581,12 +589,13 @@ function Get-TPCAMfaCountingPolicy {
         if ($apps -notcontains 'All' -and $apps -notcontains 'Office365') { continue }
         $appEx = @(Get-TPNestedProperty -Object $p -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
         if ($appEx -contains 'Office365') { continue }
-        $narrow = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -Ignore @('applies to only some users, groups or roles', 'applies to only some applications', 'excludes some applications'))
+        $narrow = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -Ignore @('applies to only some users, groups or roles', 'applies to only some applications', 'excludes some applications', 'limited by an application filter'))
         if ($narrow.Count -gt 0) { continue }
         $mfa = Get-TPCAGrantMfaRequirement -Policy $p
         if ($mfa -eq 'NotRequired') { continue }
         $kind = 'Counting'; $why = ''
         if ($mfa -eq 'NotRead') { $kind = 'Undetermined'; $why = 'its authentication strength was not read, so whether it requires MFA is unknown' }
+        elseif (Test-TPCAApplicationFilter -Policy $p) { $kind = 'Undetermined'; $why = 'it selects applications with an application filter, and which applications match it was not read' }
         elseif ($appEx.Count -gt 0) { $kind = 'Undetermined'; $why = 'it excludes some applications, and whether they carry Microsoft 365 sign-ins was not judged' }
         $out.Add([ordered]@{
             Policy = $p

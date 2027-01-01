@@ -279,3 +279,34 @@ function Resolve-TPUserMfaCoverage {
     }
     return @($out)
 }
+
+function Get-TPPerUserMfaState {
+    <#
+    .SYNOPSIS
+        One account's per-user MFA state from Graph (GET beta
+        /users/{id}/authentication/requirements, perUserMfaState). State is
+        enabled, enforced, disabled, RoleMissing (401 or 403: the read is refused,
+        for every account, so the caller stops asking) or Failed. Any other value
+        Graph returns is not an answer and is Failed. Note is the sentence to
+        record, never the value, a response body or exception text. The one
+        definition: the MFA coverage and per-user MFA collectors both call it.
+        Permission Policy.Read.All; a delegated caller also needs Global Reader or
+        Authentication Policy Administrator (Microsoft Learn, "Get authentication
+        method states").
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)] [string] $UserId)
+    try {
+        $resp = Invoke-TPGraphRequest -Method GET -Uri "https://graph.microsoft.com/beta/users/$([uri]::EscapeDataString($UserId))/authentication/requirements" -ErrorAction Stop
+        $v = [string](Get-TPObjectField -Item $resp -Key 'perUserMfaState' -Default '')
+        if ($v -in 'enabled', 'enforced', 'disabled') { return [ordered]@{ State = $v.ToLowerInvariant(); Note = '' } }
+        return [ordered]@{ State = 'Failed'; Note = "An account's per-user MFA state was not read: Graph returned a value other than disabled, enabled or enforced." }
+    } catch {
+        $code = (Get-TPGraphErrorInfo -ErrorRecord $_).StatusCode
+        if ($code -eq 401 -or $code -eq 403) {
+            return [ordered]@{ State = 'RoleMissing'; Note = (Get-TPGraphReadFailureNote -ErrorRecord $_ -Permission 'Policy.Read.All' -DelegatedRoles 'Global Reader or Authentication Policy Administrator') }
+        }
+        return [ordered]@{ State = 'Failed'; Note = "An account's per-user MFA state was not read: $(Format-TPGraphError $_)." }
+    }
+}

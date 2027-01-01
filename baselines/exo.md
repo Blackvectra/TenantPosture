@@ -7,11 +7,11 @@
 
 ## Introduction
 
-This baseline lists the 31 Exchange Online controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
+This baseline lists the 42 Exchange Online controls evaluated by TenantPosture. Each control produces a finding of **Satisfied**, **Partial**, **Gap**, **Not Applicable** or **Error**.
 
 This file is generated from `Config/controls.json`, which is the single source of truth for control IDs, titles, severities, remediation and framework citations. Do not edit it by hand — change the control definition and regenerate, or the two will disagree. `Testing/*.BaselineDocs.Tests.ps1` fails the build if they do.
 
-**Severity breakdown:** 2 Critical · 18 High · 11 Medium
+**Severity breakdown:** 3 Critical · 20 High · 18 Medium · 1 Low
 
 ---
 
@@ -1245,6 +1245,67 @@ Review each journal rule the finding lists (Get-JournalRule | Format-List Name,E
 | HIPAA | §164.312(e)(1) |
 | PCI DSS v4.0 | Req 7.2 |
 | MITRE ATT&CK | T1114.003, T1020 |
+
+---
+
+### EXO-12.1 — Direct Send Rejected
+
+**Severity:** Medium  |  **Category:** Email  |  **Automated:** Yes
+
+**License required:** Included (all plans)
+
+**Description:**
+Exchange Online rejects Direct Send: unauthenticated mail sent straight to the tenant's own mail host that claims to come from one of the organization's domains (Get-OrganizationConfig RejectDirectSend = True).
+
+**Business risk:**
+Anyone on the internet can use Direct Send to deliver mail that looks like it came from a colleague, without an account or a password. Phishing sent this way looks internal to the person who receives it.
+
+**Remediation:**
+First find what uses Direct Send: printers, scanners and applications that send unauthenticated mail to the tenant's MX host. Move each one to a connector that identifies it by IP address or certificate, or to an authenticated method; anything left stops delivering. Then run Set-OrganizationConfig -RejectDirectSend $true.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | SI-8, SC-7 |
+| CIS Microsoft 365 Foundations Benchmark v7.0.0 | 6.5.5 |
+| CIS Controls v8.1 | 9.5 |
+| CMMC 2.0 | SC.L1-3.13.1 |
+| ISO/IEC 27001:2022 | A.8.20, A.8.21 |
+| SOC 2 | CC6.6 |
+| HIPAA | §164.312(e)(1) |
+| PCI DSS v4.0 | Req 5.4 |
+| MITRE ATT&CK | T1566, T1656 |
+
+---
+
+### EXO-12.2 — Outlook on the Web Attachments Limited on Unmanaged Devices
+
+**Severity:** Medium  |  **Category:** Email  |  **Automated:** Yes
+
+**License required:** M365 Business Premium or Entra ID P1
+
+**Description:**
+On a device the organization does not manage, Outlook on the web and the new Outlook for Windows let users view attachments but not download them, or block attachments: every Outlook on the web mailbox policy sets ConditionalAccessPolicy to ReadOnly or ReadOnlyPlusAttachmentsBlocked, and an enabled Conditional Access policy applies app-enforced restrictions to all users on Exchange Online. A Conditional Access policy that keeps unmanaged devices out of Exchange Online also meets it.
+
+**Business risk:**
+A personal or public computer keeps every attachment downloaded to it. The organization cannot encrypt, wipe or audit those copies, and they stay after the person signs out or leaves.
+
+**Remediation:**
+Set-OwaMailboxPolicy -Identity OwaMailboxPolicy-Default -ConditionalAccessPolicy ReadOnly, and the same on every other Outlook on the web mailbox policy (Get-OwaMailboxPolicy). Then create a Conditional Access policy: Users = All users (exclude emergency access accounts only), Target resources = Office 365 Exchange Online, Session = Use app enforced restrictions, Enable policy = On. Neither step does anything without the other. Computers the organization manages must be compliant in Intune or hybrid joined, or they are limited too.
+
+**Framework mappings:**
+
+| Framework | Reference |
+|---|---|
+| NIST SP 800-53 Rev 5 | AC-19, AC-20 |
+| CIS Controls v8.1 | 3.3, 4.12 |
+| CMMC 2.0 | AC.L1-3.1.20 |
+| ISO/IEC 27001:2022 | A.8.1, A.8.12 |
+| SOC 2 | CC6.7 |
+| HIPAA | §164.310(d)(1), §164.312(a)(1) |
+| PCI DSS v4.0 | Req 3.4 |
+| MITRE ATT&CK | T1114.002, T1005 |
 
 ---
 

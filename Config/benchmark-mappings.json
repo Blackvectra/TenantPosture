@@ -1227,6 +1227,16 @@
         "Relation": "Stricter",
         "Why": "Satisfied requires every agent to authenticate (Authenticate with Microsoft, or manual authentication), so no Satisfied tenant has an agent without the authentication Microsoft recommends; the control also fails manual authentication with Require users to sign in off, which the recommendation does not address."
       }
+    ],
+    "AAD-18.1": [
+      {
+        "Benchmark": "MS-ZERO-TRUST",
+        "ItemId": "Block administrators from using SSPR",
+        "ItemTitle": "Block administrators from using SSPR",
+        "Url": "https://learn.microsoft.com/entra/fundamentals/zero-trust-protect-identities#block-administrators-from-using-sspr",
+        "Relation": "Equivalent",
+        "Why": "Microsoft's remediation is 'Disable SSPR for administrators by updating the authorization policy', which sets allowedToUseSSPR to false; the evaluator is Satisfied exactly when that property reads false."
+      }
     ]
   },
   "unmapped": {
@@ -1436,6 +1446,15 @@
     },
     "PPL-3.6": {
       "Reason": "Advisory: the control reports the tenant-level Copilot web search setting for review and scores nothing. No CIS Microsoft 365 Foundations v7.0.0 recommendation covers Copilot web search."
+    },
+    "EXO-12.2": {
+      "Reason": "Near-miss: Microsoft's 'Recommended policies for Microsoft 365 workloads' page (Zero Trust) gives the same two settings for Exchange Online, but the control also passes a Conditional Access policy that keeps unmanaged devices out of Exchange Online, where those two settings may be off. No CIS Microsoft 365 v7.0.0 or ScubaGear 2.0.0 item covers it."
+    },
+    "TMS-5.7": {
+      "Reason": "No CIS Microsoft 365 v7.0.0 or ScubaGear 2.0.0 Teams item covers guest invitations sent from a chat, and Microsoft documents the setting without recommending a value."
+    },
+    "SPO-5.8": {
+      "Reason": "No CIS Microsoft 365 v7.0.0 or ScubaGear 2.0.0 SharePoint item covers who can create sites, and Microsoft documents the setting without recommending a value."
     }
   }
 }

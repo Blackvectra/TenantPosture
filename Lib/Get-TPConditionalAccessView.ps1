@@ -121,9 +121,11 @@ function Get-TPCAPolicyDescription {
     $apps = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Include' -Default @())
     $what = if ($apps -contains 'All') { 'all cloud apps' }
             elseif ($apps.Count -gt 0) { "$($apps.Count) specific app(s)/resource(s)" }
+            elseif (Test-TPCAApplicationFilter -Policy $Policy) { 'only the resources' }
             else { 'no resources are targeted (not evaluated by any sign-in)' }
     $excApps = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ }).Count
     $appExcNote = if ($excApps -gt 0) { ", excluding $excApps resource(s)" } else { '' }
+    if (Test-TPCAApplicationFilter -Policy $Policy) { $appExcNote = " selected by an application filter$appExcNote" }
 
     $grant = Get-TPCAGrantAlternatives -Policy $Policy
     $controlsText = if ($grant.Controls.Count -eq 0) {
@@ -171,7 +173,7 @@ function Test-TPCAAllResourcesNoExclusion {
     [CmdletBinding()]
     [OutputType([bool])]
     param([Parameter(Mandatory)] $Policy)
-    if (-not (Test-TPCAAllApps -Policy $Policy)) { return $false }
+    if (-not (Test-TPCAAllApps -Policy $Policy) -or (Test-TPCAApplicationFilter -Policy $Policy)) { return $false }
     return (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ }).Count -eq 0)
 }
 
@@ -289,7 +291,7 @@ function Test-TPCATemplateMatch {
             if (-not $targetsAzureMgmt) { return 'NoMatch' }
             $mfaRule = Get-TPCAGrantMfaRequirement -Policy $Policy
             if ($mfaRule -eq 'NotRequired') { return 'NoMatch' }
-            if ($isOn -and (Test-TPCAAllUsers -Policy $Policy) -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return $(if ($mfaRule -eq 'Required') { 'Enforced' } else { 'NotRead' }) }
+            if ($isOn -and (Test-TPCAAllUsers -Policy $Policy) -and (Test-TPCAInteractiveClientApps -Policy $Policy) -and -not (Test-TPCAApplicationFilter -Policy $Policy)) { return $(if ($mfaRule -eq 'Required') { 'Enforced' } else { 'NotRead' }) }
             return 'Similar'
         }
         'block-device-code' {

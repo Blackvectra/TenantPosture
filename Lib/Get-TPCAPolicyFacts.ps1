@@ -158,6 +158,18 @@ function Test-TPCAAllApps {
     return (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Include' -Default @()) -contains 'All')
 }
 
+# Whether the policy also selects its applications by a filter. Graph v1.0
+# (conditionalAccessApplications): applicationFilter "defines the
+# dynamic-application-syntax rule to include/exclude cloud applications" by custom
+# security attributes. The tool does not read those attributes, so which
+# applications such a policy reaches is not known.
+function Test-TPCAApplicationFilter {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] $Policy)
+    return ((Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.ApplicationFilterPresent' -Default $false) -eq $true)
+}
+
 # ── Raw lists ────────────────────────────────────────────────────────────────
 # Each returns the stored strings of one policy field: $null and empty entries
 # dropped, every entry a [string], an absent field an empty array (absent is
