@@ -111,7 +111,7 @@ Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.38.0,2.99.9
 Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -Repository PSGallery -AuthenticodeCheck
 Install-PSResource -Name MicrosoftTeams                 -Version '[8.0.0,8.99.99]'  -Repository PSGallery -AuthenticodeCheck   # optional — Teams collector
 Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Repository PSGallery -AuthenticodeCheck   # optional — SPO-2.x/3.x tenant controls
-Install-PSResource -Name Pester -Version '[6.3.0,6.99.99]' -Repository PSGallery        # tests only
+./tools/Install-TPPinnedModule.ps1 -Name Pester   # tests only: the pinned version, SHA-256 checked
 ```
 
 ### Install
