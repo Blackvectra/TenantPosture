@@ -199,9 +199,9 @@ $aclHelperPath = Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1'
 Assert-TPApplyHelper -Path $aclHelperPath
 . $aclHelperPath
 
-# Break-glass exclusion helper (H7) — looked up by AAD CA-creating Apply
-# functions before writing a policy body, to prevent tenant-wide lockout if
-# a future operator promotes the report-only policy to enabled via portal.
+# Emergency access (H7): the AAD Apply functions that create a Conditional
+# Access policy exclude the accounts on the client's approved record, so that
+# nobody is locked out if an operator later turns the report-only policy on.
 $bgHelperPath = Join-Path $scriptDir 'Lib' 'Get-TPBreakGlassExclusions.ps1'
 Assert-TPApplyHelper -Path $bgHelperPath
 . $bgHelperPath
@@ -210,8 +210,9 @@ Assert-TPApplyHelper -Path $bgHelperPath
 # the Apply-owned CA policy name helpers (Lib/Get-TPApplyPolicyName.ps1) are
 # called by the AAD Apply functions; without them every AAD apply fails.
 # The data-folder rule and the run-folder layout find the latest results file when
-# -ResultsPath is not given.
-foreach ($helper in @('Get-TPDataRoot.ps1', 'Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1', 'Resolve-TPRunFolder.ps1')) {
+# -ResultsPath is not given. Get-TPBaseline.ps1 reads the client's approved
+# emergency access accounts (Get-TPBaselineExceptions).
+foreach ($helper in @('Get-TPDataRoot.ps1', 'Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1', 'Resolve-TPRunFolder.ps1', 'Get-TPBaseline.ps1')) {
     $helperPath = Join-Path $scriptDir 'Lib' $helper
     Assert-TPApplyHelper -Path $helperPath
     . $helperPath
@@ -470,6 +471,19 @@ if ($PSCmdlet.ParameterSetName -eq 'FromFile') {
     }
 }
 
+# ── Approved emergency access accounts ──────────────────────────────────────
+# The record is keyed by the tenant's domain, which only a results file carries.
+# Every approval on it is checked against the connected tenant before use.
+$emergencyAccess = @{}
+$recordDomain = if ($PSCmdlet.ParameterSetName -eq 'FromFile') { $resultsTenantDomain } else { $null }
+if ($recordDomain) {
+    $record = Get-TPBaselineExceptions -TenantDomain $recordDomain
+    $emergencyAccess = $record.EmergencyAccess
+    foreach ($e in @($record.EmergencyAccessRejected)) {
+        Write-Warning "Emergency access record, $($e.ObjectId) $($e.UserPrincipalName): $($e.Verdict)"
+    }
+}
+
 # ── Filter: Gap/Partial only ────────────────────────────────────────────────
 $actionable = @($loadedFindings | Where-Object { $_.State -eq 'Gap' -or $_.State -eq 'Partial' })
 Write-Host "  [+] $($actionable.Count) findings in Gap/Partial state" -ForegroundColor Green
@@ -696,6 +710,7 @@ try {
         $invokeParams = @{ Finding = $finding }
         if ($WhatIfPreference) { $invokeParams['WhatIf'] = $true }
         if ($Force)            { $invokeParams['Confirm'] = $false }
+        if ((Get-Command $fnName).Parameters.ContainsKey('EmergencyAccess')) { $invokeParams['EmergencyAccess'] = $emergencyAccess }
 
         $r = $null
         try {

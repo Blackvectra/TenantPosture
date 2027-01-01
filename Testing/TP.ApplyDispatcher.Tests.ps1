@@ -132,3 +132,98 @@ Describe 'Apply-TPBaseline -RequireSignedCode covers the Lib helpers' {
         } finally { Remove-Item -LiteralPath $wd -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+# The Conditional Access policies exclude the accounts on the client's approved
+# emergency-access record, and nobody else. They once excluded any group whose
+# name started with "Break Glass" or "Emergency Access", and any Global
+# Administrator with such a name: whoever can name a group could put themselves
+# outside the MFA policy, and the prompt gave only a count.
+Describe 'Apply-TPBaseline excludes only approved emergency access accounts' {
+    BeforeAll {
+        $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
+        $script:Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tp-applyea-" + [guid]::NewGuid().ToString('N'))
+        # A copy of the program folder, so that the client record is written to the copy.
+        $script:App = Join-Path $script:Tmp 'app'
+        $recordDir  = Join-Path $script:App 'Config' 'baseline-exceptions'
+        New-Item -ItemType Directory -Path $recordDir -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:RepoRoot 'Apply-TPBaseline.ps1') -Destination $script:App
+        foreach ($d in 'Apply', 'Lib') { Copy-Item -LiteralPath (Join-Path $script:RepoRoot $d) -Destination $script:App -Recurse }
+        $script:Record = Join-Path $recordDir 'corp.example.psd1'
+        $modDir = Join-Path $script:Tmp 'mods' 'Microsoft.Graph.Identity.SignIns' '2.40.0'
+        New-Item -ItemType Directory -Path $modDir -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $modDir 'Microsoft.Graph.Identity.SignIns.psd1') -Encoding utf8 -Value "@{ RootModule = 'Microsoft.Graph.Identity.SignIns.psm1'; ModuleVersion = '2.40.0'; GUID = '$([guid]::NewGuid())'; FunctionsToExport = '*' }"
+        Set-Content -LiteralPath (Join-Path $modDir 'Microsoft.Graph.Identity.SignIns.psm1') -Encoding utf8 -Value @'
+function Get-MgContext { [CmdletBinding()] param() [pscustomobject]@{ Account = 'admin@corp.example'; TenantId = '00000000-0000-0000-0000-00000000abcd'; Scopes = @() } }
+function Get-MgIdentityConditionalAccessPolicy { [CmdletBinding()] param([switch] $All) @() }
+function New-MgIdentityConditionalAccessPolicy {
+    [CmdletBinding()] param($BodyParameter)
+    Add-Content -LiteralPath $env:TP_TEST_CREATED -Value ($BodyParameter | ConvertTo-Json -Depth 10 -Compress)
+    [pscustomobject]@{ Id = 'new-1'; DisplayName = $BodyParameter.displayName; State = $BodyParameter.state }
+}
+# The tenant: a group anyone could have named, a Global Administrator named like one, and two real accounts.
+function Get-MgGroup { [CmdletBinding()] param($Filter, $Top) [pscustomobject]@{ Id = '99999999-9999-9999-9999-999999999999'; DisplayName = 'Break Glass - Lunch Club' } }
+function Get-MgDirectoryRole { [CmdletBinding()] param([switch] $All) [pscustomobject]@{ Id = 'ga'; DisplayName = 'Global Administrator' } }
+function Get-MgDirectoryRoleMember { [CmdletBinding()] param($DirectoryRoleId, [switch] $All) [pscustomobject]@{ Id = '88888888-8888-8888-8888-888888888888'; AdditionalProperties = @{ '@odata.type' = '#microsoft.graph.user'; displayName = 'Emergency Contact'; userPrincipalName = 'contact@corp.example' } } }
+function Invoke-MgGraphRequest {
+    [CmdletBinding()] param($Method, $Uri, $OutputType)
+    if ($Method -ne 'GET') { throw "unexpected $Method" }
+    switch -Regex ([string]$Uri) {
+        '/v1\.0/users/11111111-1111-1111-1111-111111111111\?'  { return @{ id = '11111111-1111-1111-1111-111111111111'; displayName = 'BG One'; userPrincipalName = 'bg1@corp.example' } }
+        '/v1\.0/groups/22222222-2222-2222-2222-222222222222\?' { return @{ id = '22222222-2222-2222-2222-222222222222'; displayName = 'Emergency Accounts' } }
+    }
+    throw 'Response status code does not indicate success: NotFound (Not Found).'
+}
+'@
+        $script:Entry = { param($Id, $Kind, $Review = '2099-01-01') "        @{ ObjectId = '$Id'; Kind = '$Kind'; UserPrincipalName = 'from-the-record'; Reason = 'r'; Approver = 'a@msp.example'; ApprovedDate = '2026-01-01'; ReviewDate = '$Review' }" }
+        $script:RunEa = {
+            param([string[]] $Entries, [string] $Switch = '-Force')
+            if ($Entries) { Set-Content -LiteralPath $script:Record -Encoding utf8 -Value "@{`n    EmergencyAccess = @(`n$($Entries -join "`n")`n    )`n}" }
+            elseif (Test-Path -LiteralPath $script:Record) { Remove-Item -LiteralPath $script:Record }
+            $case = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $case | Out-Null
+            $results = Join-Path $case 'in-results.json'
+            @{ Metadata = @{ TenantId = '00000000-0000-0000-0000-00000000abcd'; TenantDomain = 'corp.example' }
+               Findings = @(@{ ControlId = 'AAD-1.1'; State = 'Gap'; Title = 'Block legacy auth'; Severity = 'High' }, @{ ControlId = 'AAD-2.1'; State = 'Gap'; Title = 'MFA all users'; Severity = 'Critical' })
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $results -Encoding utf8
+            $created = Join-Path $case 'created.jsonl'
+            $old = @{ P = $env:PSModulePath; C = $env:TP_TEST_CREATED }
+            try {
+                $env:PSModulePath = (Join-Path $script:Tmp 'mods') + [System.IO.Path]::PathSeparator + $env:PSModulePath
+                $env:TP_TEST_CREATED = $created
+                $cmd = "Import-Module Microsoft.Graph.Identity.SignIns; & '$(Join-Path $script:App 'Apply-TPBaseline.ps1')' -ResultsPath '$results' -ReportsPath '$(Join-Path $case 'reports')' $Switch"
+                $text = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $cmd 2>&1 | Out-String -Width 4000
+            } finally { $env:PSModulePath = $old.P; $env:TP_TEST_CREATED = $old.C }
+            [pscustomobject]@{ Console = $text; Users = @(if (Test-Path -LiteralPath $created) { Get-Content -LiteralPath $created | ForEach-Object { ($_ | ConvertFrom-Json).conditions.users } }) }
+        }
+    }
+    AfterAll { if ($script:Tmp -and (Test-Path -LiteralPath $script:Tmp)) { Remove-Item -LiteralPath $script:Tmp -Recurse -Force } }
+
+    It 'with no record, excludes nobody whatever a group or an administrator is called, and says so (was: the lunch club left MFA)' {
+        $r = & $script:RunEa @()
+        $r.Users.Count | Should -Be 2 -Because $r.Console
+        foreach ($u in $r.Users) { @($u.excludeUsers).Count + @($u.excludeGroups).Count | Should -Be 0 }
+        $r.Console | Should -Match 'No approved emergency access account'
+        $r.Console | Should -Match 'baseline-exceptions'
+    }
+    It 'excludes the approved user and group, in both policies' {
+        $r = & $script:RunEa @((& $script:Entry '11111111-1111-1111-1111-111111111111' 'User'), (& $script:Entry '22222222-2222-2222-2222-222222222222' 'Group'))
+        $r.Users.Count | Should -Be 2 -Because $r.Console
+        foreach ($u in $r.Users) {
+            @($u.excludeUsers)  | Should -Be @('11111111-1111-1111-1111-111111111111')
+            @($u.excludeGroups) | Should -Be @('22222222-2222-2222-2222-222222222222')
+        }
+        $r.Console | Should -Not -Match 'No approved emergency access account'
+    }
+    It 'names who is excluded, by the tenant''s own names, where the change is approved' {
+        $r = & $script:RunEa @((& $script:Entry '11111111-1111-1111-1111-111111111111' 'User'), (& $script:Entry '22222222-2222-2222-2222-222222222222' 'Group')) '-WhatIf'
+        $r.Users.Count | Should -Be 0
+        $r.Console | Should -Match "TP-Require-MFA-All-Users.*excluding emergency access: bg1@corp\.example, group 'Emergency Accounts'"
+        $r.Console | Should -Match "TP-Block-Legacy-Authentication.*excluding emergency access: bg1@corp\.example, group 'Emergency Accounts'"
+    }
+    It 'excludes no lapsed approval and no account the tenant does not have, and names each' {
+        $r = & $script:RunEa @((& $script:Entry '11111111-1111-1111-1111-111111111111' 'User' '2026-02-01'), (& $script:Entry '33333333-3333-3333-3333-333333333333' 'User'))
+        foreach ($u in $r.Users) { @($u.excludeUsers).Count + @($u.excludeGroups).Count | Should -Be 0 }
+        $r.Console | Should -Match '33333333-3333-3333-3333-333333333333'
+        $r.Console | Should -Match 'review date 2026-02-01 has passed'
+    }
+}
