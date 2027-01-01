@@ -248,8 +248,9 @@ foreach ($client in $clients) {
         }
     } catch {
         $status = 'ERROR'
-        $errMsg = $_.Exception.Message
-        Write-Host "  [!] $errMsg" -ForegroundColor Red
+        # The summary is a saved file, and an error text can name a proxy with its password.
+        $errMsg = 'The triage stopped with an error; see the console output above.'
+        Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red
     }
 
     $elapsed = [int](New-TimeSpan -Start $clientStart -End (Get-Date)).TotalMinutes

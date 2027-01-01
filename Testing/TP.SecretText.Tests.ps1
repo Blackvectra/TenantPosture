@@ -81,6 +81,19 @@ Describe 'A credential in an error text is not saved' {
             $f.Detail       | Should -Not -Match 'Made-Up_Pass1'
             $f.CurrentValue | Should -Not -Match 'Made-Up_Pass1'
         }
+        It 'a reason a collector records, which the checklists and views print' {
+            Set-TPRawData -Key 'AAD-CAPolicies' -Data ([ordered]@{ Success = $true; Data = [ordered]@{ Policies = @(); SectionErrors = [ordered]@{ Policies = $script:ProxyText; Other = $null; Count = 3 } } })
+            $e = (Get-TPRawData -Key 'AAD-CAPolicies').Data.SectionErrors
+            $e.Policies | Should -Not -Match 'Made-Up_Pass1'
+            $e.Policies | Should -Match 'proxy\.contoso\.example:8080'
+            $e.Other    | Should -BeNullOrEmpty
+            $e.Count    | Should -Be 3
+        }
+        It 'raw data of any other shape is stored as it is' {
+            foreach ($d in @{ Success = $true }, [pscustomobject]@{ Data = $null }, [pscustomobject]@{ Data = 'text' }, @(1, 2)) {
+                { Set-TPRawData -Key 'AAD-Users' -Data $d } | Should -Not -Throw
+            }
+        }
         It 'the raw data of a results file: <_> passes the file text through it' -ForEach @('Invoke-TPAssessment.ps1', 'Invoke-TPSignInTriage.ps1', 'Invoke-TPEmailAssessment.ps1') {
             $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot $_) -Raw
             $src | Should -Match 'Set-TPSensitiveFileContent -Path \$jsonPath -Content \(Protect-TPSecretText -Text \$jsonPayload\)'

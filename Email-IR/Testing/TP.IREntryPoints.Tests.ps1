@@ -417,6 +417,7 @@ function Invoke-MgGraphRequest {
 param($TenantId, $OutputPath, $WindowDays, $DeepDive, $DeepDiveMinScore, $EnableThreatIntel, [switch] $NonInteractive, [switch] $SkipMailDive)
 $null = [System.IO.Directory]::CreateDirectory($OutputPath)   # as the real triage does first
 $codes = $env:TP_TEST_EXITS | ConvertFrom-Json -AsHashtable
+if ([int]$codes[$TenantId] -lt 0) { throw "The proxy tunnel request to proxy 'http://svc-proxy:Made-Up_Pass1@proxy.contoso.example:8080/' failed." }
 exit ([int]$codes[$TenantId])
 '@
             $script:Batch = {
@@ -461,6 +462,13 @@ exit ([int]$codes[$TenantId])
             $r = & $script:Batch @(0, 4, 1, 3)
             $r.Summary | Should -Match 'ERROR'
             $r.ExitCode | Should -Be 4 -Because 'the most severe failure wins'
+        }
+
+        It 'a triage that throws is an error in the summary, without the error text, which can hold a proxy password' {
+            $r = & $script:Batch @(0, -1)
+            $r.Summary  | Should -Match 'Client1.*ERROR.*see the console output above'
+            $r.Summary  | Should -Not -Match 'Made-Up_Pass1'
+            $r.ExitCode | Should -Be 4 -Because $r.Console
         }
 
         It 'a Critical client still sets exit 10 and sorts first; every client completing with no Critical exits 0' {

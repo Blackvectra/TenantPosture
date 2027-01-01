@@ -44,7 +44,7 @@ function Get-TPBreakGlassExclusions {
             $found = Invoke-MgGraphRequest -Method GET -Uri $path -OutputType HashTable -ErrorAction Stop
             if ([string]$found['id'] -ne $id) { throw 'Microsoft Graph returned another object.' }
         } catch {
-            $notFound.Add("$kind $id (not read from this tenant: $($_.Exception.Message))")
+            $notFound.Add("$kind $id (not read from this tenant: $(Protect-TPSecretText -Text $_.Exception.Message))")
             continue
         }
         if ($kind -eq 'user') { $users.Add($id); $upns.Add([string]$found['userPrincipalName']) }

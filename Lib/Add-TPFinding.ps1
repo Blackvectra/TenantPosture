@@ -351,6 +351,13 @@ function Set-TPRawData {
         $Data
     )
     Initialize-TPState
+    # Why a section was not read is an error text, and the checklists and views print it.
+    $errors = Get-TPNestedProperty -Object $Data -Path 'Data.SectionErrors' -Default $null
+    if ($errors -is [System.Collections.IDictionary]) {
+        foreach ($section in @($errors.Keys)) {
+            if ($errors[$section] -is [string]) { $errors[$section] = Protect-TPSecretText -Text $errors[$section] }
+        }
+    }
     $script:TPRawData[$Key] = $Data
 }
 

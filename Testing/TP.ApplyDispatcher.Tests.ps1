@@ -157,6 +157,7 @@ function Get-MgContext { [CmdletBinding()] param() [pscustomobject]@{ Account = 
 function Get-MgIdentityConditionalAccessPolicy { [CmdletBinding()] param([switch] $All) @() }
 function New-MgIdentityConditionalAccessPolicy {
     [CmdletBinding()] param($BodyParameter)
+    if ($env:TP_TEST_PROXY_REFUSES -eq 'create') { throw "The proxy tunnel request to proxy 'http://svc-proxy:Made-Up_Pass1@proxy.corp.example:8080/' failed with status code '403'." }
     Add-Content -LiteralPath $env:TP_TEST_CREATED -Value ($BodyParameter | ConvertTo-Json -Depth 10 -Compress)
     [pscustomobject]@{ Id = 'new-1'; DisplayName = $BodyParameter.displayName; State = $BodyParameter.state }
 }
@@ -167,6 +168,7 @@ function Get-MgDirectoryRoleMember { [CmdletBinding()] param($DirectoryRoleId, [
 function Invoke-MgGraphRequest {
     [CmdletBinding()] param($Method, $Uri, $OutputType)
     if ($Method -ne 'GET') { throw "unexpected $Method" }
+    if ($env:TP_TEST_PROXY_REFUSES -eq 'lookup') { throw "The proxy tunnel request to proxy 'http://svc-proxy:Made-Up_Pass1@proxy.corp.example:8080/' failed with status code '403'." }
     switch -Regex ([string]$Uri) {
         '/v1\.0/users/11111111-1111-1111-1111-111111111111\?'  { return @{ id = '11111111-1111-1111-1111-111111111111'; displayName = 'BG One'; userPrincipalName = 'bg1@corp.example' } }
         '/v1\.0/groups/22222222-2222-2222-2222-222222222222\?' { return @{ id = '22222222-2222-2222-2222-222222222222'; displayName = 'Emergency Accounts' } }
@@ -193,7 +195,7 @@ function Invoke-MgGraphRequest {
                 $cmd = "Import-Module Microsoft.Graph.Identity.SignIns; & '$(Join-Path $script:App 'Apply-TPBaseline.ps1')' -ResultsPath '$results' -ReportsPath '$(Join-Path $case 'reports')' $Switch"
                 $text = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $cmd 2>&1 | Out-String -Width 4000
             } finally { $env:PSModulePath = $old.P; $env:TP_TEST_CREATED = $old.C }
-            [pscustomobject]@{ Console = $text; Users = @(if (Test-Path -LiteralPath $created) { Get-Content -LiteralPath $created | ForEach-Object { ($_ | ConvertFrom-Json).conditions.users } }) }
+            [pscustomobject]@{ Console = $text; Reports = (Join-Path $case 'reports'); Users = @(if (Test-Path -LiteralPath $created) { Get-Content -LiteralPath $created | ForEach-Object { ($_ | ConvertFrom-Json).conditions.users } }) }
         }
     }
     AfterAll { if ($script:Tmp -and (Test-Path -LiteralPath $script:Tmp)) { Remove-Item -LiteralPath $script:Tmp -Recurse -Force } }
@@ -225,5 +227,20 @@ function Invoke-MgGraphRequest {
         foreach ($u in $r.Users) { @($u.excludeUsers).Count + @($u.excludeGroups).Count | Should -Be 0 }
         $r.Console | Should -Match '33333333-3333-3333-3333-333333333333'
         $r.Console | Should -Match 'review date 2026-02-01 has passed'
+    }
+    It 'a proxy that refuses the <Name> puts no password in a saved file or on the screen' -ForEach @(
+        @{ Name = 'policy request'; Refuses = 'create' }
+        @{ Name = 'account lookup'; Refuses = 'lookup' }
+    ) {
+        try {
+            $env:TP_TEST_PROXY_REFUSES = $Refuses
+            $r = & $script:RunEa @((& $script:Entry '11111111-1111-1111-1111-111111111111' 'User'))
+        } finally { $env:TP_TEST_PROXY_REFUSES = $null }
+        $files = @(Get-ChildItem -LiteralPath $r.Reports -File)
+        $files.Count | Should -BeGreaterThan 1 -Because $r.Console
+        $saved = ($files | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+        $saved     | Should -Match 'proxy\.corp\.example:8080' -Because 'the operator still sees which proxy refused'
+        $saved     | Should -Not -Match 'Made-Up_Pass1'
+        $r.Console | Should -Not -Match 'Made-Up_Pass1'
     }
 }
