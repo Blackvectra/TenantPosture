@@ -101,6 +101,16 @@ function Read-TPScapResultFile {
         $settings.MaxCharactersInDocument = $MaxFileBytes
         $settings.IgnoreComments = $true
         $settings.IgnoreProcessingInstructions = $true
+        # XmlDocument walks its tree by recursion, so a file nested deeply enough overflows the
+        # stack and ends PowerShell: that is not an exception and no catch sees it. The reader
+        # does not recurse, so it goes through the file first and a deep one is never loaded.
+        $maxDepth = 200   # far above the nesting of the XCCDF and ARF formats
+        $reader = [System.Xml.XmlReader]::Create($item.FullName, $settings)
+        try {
+            while ($reader.Read()) {
+                if ($reader.Depth -gt $maxDepth) { $out.Reason = "Elements nested more than $maxDepth deep, which no scan result is."; return $out }
+            }
+        } finally { $reader.Dispose() }
         $doc = [System.Xml.XmlDocument]::new()
         $doc.XmlResolver = $null
         $reader = [System.Xml.XmlReader]::Create($item.FullName, $settings)

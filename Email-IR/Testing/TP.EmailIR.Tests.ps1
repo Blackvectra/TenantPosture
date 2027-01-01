@@ -547,17 +547,19 @@ Describe 'NRG Email IR — EMAIL-4.1 OAuth consent grants' {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent (Split-Path -Parent $PSScriptRoot) } else { (Get-Location).Path }
         . (Join-Path $script:RepoRoot 'Lib' 'Add-TPFinding.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        $script:TPModuleRoot = $script:RepoRoot   # the psm1 sets it; the risk catalog is read under it
+        . (Join-Path $script:RepoRoot 'Evaluators' 'Test-TPControlAppPermissions.ps1')
         . (Join-Path $script:RepoRoot 'Email-IR' 'Evaluators' 'Test-TPEmailControls.ps1')
         function script:NewBag($cid, $data) { [ordered]@{ CollectorId=$cid; CollectedAt=(Get-Date -Format 'o'); Success=$true; Data=$data } }
     }
     BeforeEach { Clear-TPState }
 
-    It 'Flags a Mail.Send grant to an unverified app as Critical Gap' {
+    It 'Flags a Mail.Send grant to another organization''s app with no verified publisher as Critical Gap' {
         Set-TPRawData -Key 'IR-UserConsents' -Data (NewBag 'c' @{
-            Count = 2
+            Count = 2; TenantId = '00000000-0000-0000-0000-000000000001'
             Grants = @(
-                [ordered]@{ GrantId='g1'; ClientSpId='sp-evil'; App=[ordered]@{ DisplayName='Mail Helper Pro'; AppId='a1'; PublisherName=$null }; ConsentType='Principal'; Scope='Mail.ReadWrite Mail.Send offline_access' }
-                [ordered]@{ GrantId='g2'; ClientSpId='sp-ok';   App=[ordered]@{ DisplayName='Teams';           AppId='a2'; PublisherName='Microsoft' }; ConsentType='Principal'; Scope='User.Read' }
+                [ordered]@{ GrantId='g1'; ClientSpId='sp-evil'; App=[ordered]@{ DisplayName='Mail Helper Pro'; AppId='a1'; OwnerOrgId='99999999-0000-0000-0000-000000000009'; PublisherRead=$true; VerifiedPublisher=$null }; ConsentType='Principal'; Scope='Mail.ReadWrite Mail.Send offline_access' }
+                [ordered]@{ GrantId='g2'; ClientSpId='sp-ok';   App=[ordered]@{ DisplayName='Teams';           AppId='a2'; OwnerOrgId='f8cdef31-a31e-4b4a-93e4-5f571e91255a'; PublisherRead=$true; VerifiedPublisher=$null }; ConsentType='Principal'; Scope='User.Read' }
             )
         })
         Test-TPEmailControlOAuthConsents
@@ -566,7 +568,7 @@ Describe 'NRG Email IR — EMAIL-4.1 OAuth consent grants' {
         $f[0].State    | Should -Be 'Gap'
         $f[0].Severity | Should -Be 'Critical'
         $f[0].Detail   | Should -Match 'Mail Helper Pro'
-        $f[0].Detail   | Should -Match 'UNVERIFIED publisher'
+        $f[0].Detail   | Should -Match 'another organization.*no verified publisher'
         $f[0].Detail   | Should -Match 'Mail\.Send'
         $f[0].Detail   | Should -Not -Match 'Teams'
     }
@@ -582,14 +584,14 @@ Describe 'NRG Email IR — EMAIL-4.1 OAuth consent grants' {
         $f[0].Severity | Should -Be 'High' -Because 'an unidentified app may be an ordinary Microsoft one; Critical needs an identified app'
         $f[0].Detail   | Should -Match 'app not identified'
         $f[0].Detail   | Should -Match 'publisher not checked'
-        $f[0].Detail   | Should -Not -Match 'UNVERIFIED'
+        $f[0].Detail   | Should -Not -Match 'no verified publisher'
         $f[0].Detail   | Should -Match 'Identify each app first'
     }
 
     It 'Read-only mail scope lands as Partial (verify with user), not Gap' {
         Set-TPRawData -Key 'IR-UserConsents' -Data (NewBag 'c' @{
             Count = 1
-            Grants = @([ordered]@{ GrantId='g1'; ClientSpId='sp1'; App=[ordered]@{ DisplayName='CRM Sync'; AppId='a1'; PublisherName='Vendor Inc' }; ConsentType='Principal'; Scope='Mail.Read offline_access' })
+            Grants = @([ordered]@{ GrantId='g1'; ClientSpId='sp1'; App=[ordered]@{ DisplayName='CRM Sync'; AppId='a1'; OwnerOrgId='99999999-0000-0000-0000-000000000008'; PublisherRead=$true; VerifiedPublisher='Vendor Inc' }; ConsentType='Principal'; Scope='Mail.Read offline_access' })
         })
         Test-TPEmailControlOAuthConsents
         $f = @(Get-TPFindings | Where-Object ControlId -eq 'EMAIL-4.1')
@@ -600,7 +602,7 @@ Describe 'NRG Email IR — EMAIL-4.1 OAuth consent grants' {
     It 'Benign grants are Satisfied; missing data is NotApplicable' {
         Set-TPRawData -Key 'IR-UserConsents' -Data (NewBag 'c' @{
             Count = 1
-            Grants = @([ordered]@{ GrantId='g1'; ClientSpId='sp1'; App=[ordered]@{ DisplayName='Teams'; AppId='a1'; PublisherName='Microsoft' }; ConsentType='Principal'; Scope='User.Read openid profile' })
+            Grants = @([ordered]@{ GrantId='g1'; ClientSpId='sp1'; App=[ordered]@{ DisplayName='Teams'; AppId='a1'; OwnerOrgId='f8cdef31-a31e-4b4a-93e4-5f571e91255a'; PublisherRead=$true; VerifiedPublisher=$null }; ConsentType='Principal'; Scope='User.Read openid profile' })
         })
         Test-TPEmailControlOAuthConsents
         @(Get-TPFindings | Where-Object ControlId -eq 'EMAIL-4.1')[0].State | Should -Be 'Satisfied'

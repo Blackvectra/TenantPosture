@@ -127,7 +127,7 @@ function Test-TPPsd1EntriesRoundTrip {
     )
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tp-psd1-check-" + [guid]::NewGuid().ToString('N') + '.psd1')
     try {
-        [System.IO.File]::WriteAllText($tmp, "@{`n    $Block = @{`n$EntriesText`n    }`n}`n", [System.Text.UTF8Encoding]::new($false))
+        Set-TPSensitiveFileContent -Path $tmp -Content "@{`n    $Block = @{`n$EntriesText`n    }`n}`n"
         try { $d = Import-PowerShellDataFile -LiteralPath $tmp -ErrorAction Stop }
         catch { throw "The generated $Block entries do not parse as a PowerShell data file; nothing was written. $($_.Exception.Message)" }
         $got = @((Get-TPObjectField -Item $d -Key $Block -Default @{}).Keys | ForEach-Object { [string]$_ } | Sort-Object)

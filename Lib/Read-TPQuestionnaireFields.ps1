@@ -93,6 +93,8 @@ function Read-TPQuestionnaireFields {
 
     $tmpOut = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "tp-questionnaire-$([guid]::NewGuid().ToString('N')).json")
     try {
+        # Created owner-only here; the Python reader then writes into it and keeps its permissions.
+        Set-TPSensitiveFileContent -Path $tmpOut -Content ''
         $out = Invoke-TPPython -Python $Python -Script $script:TPQuestionnairePythonReader `
             -Arguments @($PdfPath, $tmpOut, [string]$TimeoutSeconds, $script:TPQuestionnairePypdfFloor)
         $code = $LASTEXITCODE

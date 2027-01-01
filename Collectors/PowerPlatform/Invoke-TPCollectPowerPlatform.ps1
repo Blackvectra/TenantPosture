@@ -375,7 +375,8 @@ function Get-TPPowerPlatformToken {
 # One Power Platform admin API call. Without -Paged it returns the response
 # body. With -Paged it follows nextLink for at most 50 pages and returns
 # @{ Rows; Truncated; Pages }, the shape Invoke-TPDataverseApi returns:
-# Truncated is $true when a next page was left unread at the cap, so every
+# Truncated is $true when a next page was left unread (the cap, or a link to another
+# host), so every
 # caller gets the truncation with the rows and records its section Truncated,
 # never Collected (principle 9).
 function Invoke-TPPowerPlatformApi {
@@ -391,20 +392,26 @@ function Invoke-TPPowerPlatformApi {
     }
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }
     if (-not $Paged) {
-        return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop -Debug:$false
+        return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -MaximumRedirection 0 -ErrorAction Stop -Debug:$false
     }
     $rows = [System.Collections.Generic.List[object]]::new()
     $next = $Uri; $pages = 0
     while ($next -and $pages -lt 50) {
-        $resp = Invoke-RestMethod -Method $Method -Uri $next -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop -Debug:$false
+        $resp = Invoke-RestMethod -Method $Method -Uri $next -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -MaximumRedirection 0 -ErrorAction Stop -Debug:$false
         foreach ($r in @(Get-TPObjectField -Item $resp -Key 'value' -Default @())) { if ($null -ne $r) { $rows.Add($r) } }
         # Get-TPObjectField, not Get-TPNestedProperty: a dotted reader
         # would split '@odata.nextLink' and silently stop after page one.
         $link = [string](Get-TPObjectField -Item $resp -Key 'nextLink' -Default '')
         if (-not $link) { $link = [string](Get-TPObjectField -Item $resp -Key '@odata.nextLink' -Default '') }
-        $next = if (Test-TPPowerPlatformApiUri -Uri $link) { $link } else { $null }
         $pages++
+        $next = $link
+        # Another host is never sent the token. The page it names stays unread, so $next keeps it.
+        if ($link -and -not (Test-TPPowerPlatformApiUri -Uri $link)) {
+            Write-Verbose 'A next page on another host was not requested.'
+            break
+        }
     }
-    # A next page still to read means the cap cut the list short.
+    # A next page still to read means the list was cut short: at the cap, or because the
+    # page is on a host that is not asked.
     return [pscustomobject]@{ Rows = $rows.ToArray(); Truncated = [bool]$next; Pages = $pages }
 }

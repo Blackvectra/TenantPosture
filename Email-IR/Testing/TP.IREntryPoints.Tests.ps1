@@ -213,7 +213,7 @@ function Invoke-MgGraphRequest {
         It 'the consent-grant read stopped at one page: EMAIL-4.1 is not cleared, never Satisfied, and the run is NOT CLEARED with exit 3' {
             $routes = @(@{ match = 'oauth2PermissionGrants'; body = @{ value = @(@{ id = 'g1'; clientId = 'sp1'; consentType = 'Principal'; scope = 'User.Read openid profile' })
                 '@odata.nextLink' = 'https://graph.microsoft.com/v1.0/me/oauth2PermissionGrants?$skiptoken=x' } }
-                @{ match = 'servicePrincipals/sp1'; body = @{ displayName = 'Teams'; appId = 'a1'; publisherName = 'Microsoft' } }) + @(& $script:Benign)
+                @{ match = 'servicePrincipals/sp1'; body = @{ displayName = 'Teams'; appId = 'a1'; appOwnerOrganizationId = 'f8cdef31-a31e-4b4a-93e4-5f571e91255a'; verifiedPublisher = @{ displayName = $null; verifiedPublisherId = $null; addedDateTime = $null } } }) + @(& $script:Benign)
             $r = & $script:Email $routes
             $r.Json | Should -Not -BeNullOrEmpty -Because $r.Console
             $f = @($r.Json.Findings | Where-Object { $_.ControlId -eq 'EMAIL-4.1' })[0]
@@ -224,6 +224,23 @@ function Invoke-MgGraphRequest {
             $r.Html | Should -Match 'NOT CLEARED'
             $r.Html | Should -Not -Match 'NO STRONG INDICATORS'
             $r.ExitCode | Should -Be 3
+        }
+
+        It 'the collector reads the app owner and the verified publisher, so another organization''s unverified app with mail scopes is Critical' {
+            $none = @{ displayName = $null; verifiedPublisherId = $null; addedDateTime = $null }
+            $routes = @(
+                @{ match = 'oauth2PermissionGrants'; body = @{ value = @(
+                    @{ id = 'g1'; clientId = 'sp1'; consentType = 'Principal'; scope = 'Mail.ReadWrite Mail.Send' }
+                    @{ id = 'g2'; clientId = 'sp2'; consentType = 'Principal'; scope = 'Mail.ReadWrite' }) } }
+                @{ match = 'servicePrincipals/sp1'; body = @{ displayName = 'Outlook Sync'; appId = 'a1'; appOwnerOrganizationId = '99999999-0000-0000-0000-000000000009'; verifiedPublisher = $none } }
+                @{ match = 'servicePrincipals/sp2'; body = @{ displayName = 'Vendor Mail'; appId = 'a2'; appOwnerOrganizationId = '99999999-0000-0000-0000-000000000008'
+                    verifiedPublisher = @{ displayName = 'Vendor Inc'; verifiedPublisherId = '12345'; addedDateTime = '2026-01-01T00:00:00Z' } } }) + @(& $script:Benign)
+            $r = & $script:Email $routes
+            $f = @($r.Json.Findings | Where-Object { $_.ControlId -eq 'EMAIL-4.1' })[0]
+            $f.State    | Should -Be 'Gap' -Because $r.Console
+            $f.Severity | Should -Be 'Critical'
+            $f.Detail   | Should -Match "Outlook Sync.*another organization.*no verified publisher"
+            $f.Detail   | Should -Match "Vendor Mail.*verified publisher 'Vendor Inc'"
         }
 
         It 'a hidden-name rule that forwards out is "critical indicators", never "likely compromised", with complete evidence' {

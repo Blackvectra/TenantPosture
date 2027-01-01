@@ -57,6 +57,7 @@
 
 # Where clients.json is by default (this file is not in the module).
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Get-TPDataRoot.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Set-TPSensitiveFileAcl.ps1')
 
 function Register-TPTenantApp {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
@@ -622,11 +623,8 @@ function Update-TPClientRecord {
         # Always write back the { "clients": [...] } wrapper shape — the shape
         # every other reader in this codebase expects — even if the file that
         # was read was the legacy bare-array form.
-        [ordered]@{ clients = $clients } | ConvertTo-Json -Depth 8 | Out-File -LiteralPath $ClientsFile -Encoding utf8
+        # It holds tenant ClientIds and certificate thumbprints, so it is protected from the start.
+        Set-TPSensitiveFileContent -Path $ClientsFile -Content ([ordered]@{ clients = $clients } | ConvertTo-Json -Depth 8)
         Write-Host "  [+] Recorded onboarding in $ClientsFile" -ForegroundColor Green
-        # clients.json now holds tenant ClientIds + cert thumbprints — restrict ACL.
-        if (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue) {
-            try { Set-TPSensitiveFileAcl -Path $ClientsFile } catch { }
-        }
     }
 }

@@ -64,11 +64,18 @@ function Invoke-TPEmailCollectUserSecurity {
                 } else {
                     try {
                         $sp = Invoke-TPGraphRequest -Method GET `
-                            -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/${spId}?`$select=displayName,appId,publisherName" -ErrorAction Stop
+                            -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/${spId}?`$select=displayName,appId,appOwnerOrganizationId,verifiedPublisher" -ErrorAction Stop
+                        # Both are v1.0 properties of a service principal; publisherName, read here
+                        # before, is not. An app without a verified publisher comes back with the
+                        # object present and its members null, so "not returned" is kept apart.
+                        $vpName = [string](Get-TPNestedProperty -Object $sp -Path 'verifiedPublisher.displayName' -Default '')
+                        if (-not $vpName) { $vpName = [string](Get-TPNestedProperty -Object $sp -Path 'verifiedPublisher.verifiedPublisherId' -Default '') }
                         $appName = [ordered]@{
-                            DisplayName   = [string]$sp.displayName
-                            AppId         = [string]$sp.appId
-                            PublisherName = if ($sp.publisherName) { [string]$sp.publisherName } else { $null }
+                            DisplayName       = [string](Get-TPNestedProperty -Object $sp -Path 'displayName' -Default '')
+                            AppId             = [string](Get-TPNestedProperty -Object $sp -Path 'appId' -Default '')
+                            OwnerOrgId        = [string](Get-TPNestedProperty -Object $sp -Path 'appOwnerOrganizationId' -Default '')
+                            PublisherRead     = Test-TPFieldPresent -Item $sp -Key 'verifiedPublisher'
+                            VerifiedPublisher = if ($vpName) { $vpName } else { $null }
                         }
                     } catch {
                         $appName = $null
@@ -87,6 +94,8 @@ function Invoke-TPEmailCollectUserSecurity {
         $consentBag.Data = [ordered]@{
             Count     = @($normalized).Count
             Truncated = $grantsTruncated
+            # This tenant's ID, to tell its own apps from another organization's.
+            TenantId  = $(if (Get-Command Get-MgContext -ErrorAction SilentlyContinue) { [string](Get-TPNestedProperty -Object (Get-MgContext) -Path 'TenantId' -Default '') } else { '' })
             Grants    = @($normalized)
         }
         $consentBag.Success = $true

@@ -135,3 +135,81 @@ Describe 'Sensitive-file permissions from the review of 513c944' {
         } finally { Pop-Location; Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+Describe 'Every file that can hold tenant data is owner-only from the start' {
+    BeforeAll {
+        $script:Root = Split-Path -Parent $PSScriptRoot
+        Import-Module (Join-Path $script:Root 'TenantPosture.psm1') -Force -ErrorAction Stop
+        function script:GroupOrOther([string] $Path) { [int](Get-Item -LiteralPath $Path -Force).UnixFileMode -band 0x3F }
+        $script:D = Join-Path $TestDrive 'owner'; $null = New-Item -ItemType Directory -Path $script:D -Force
+    }
+
+    # The durable rule. A writer that creates a file first and narrows it after leaves a
+    # moment in which another account can open it, and one that never narrows it leaves it
+    # readable for good (0644 under the usual umask). Both had crept back in.
+    It 'no shipped script writes a file any other way, except the reviewed ones' {
+        # file : how many direct writes, and why each is not tenant data or is already protected.
+        $reviewed = @{
+            'Apply-TPBaseline.ps1'                 = 1   # appends to the rollback log it created protected
+            'Cli/Install-TPCliLauncher.ps1'        = 1   # the tp command: no tenant data, must be executable
+            'Device/Invoke-TPDeviceCompliance.ps1' = 1   # runs on the endpoint alone; its folder is protected
+            'Install-TenantPosture.ps1'            = 1   # the install marker: version only
+            'Lib/New-TPProfile.ps1'                = 1   # the operator's own branding
+        }
+        $writers = 'Out-File', 'Set-Content', 'Add-Content', 'Export-Csv', 'Export-Clixml', 'Tee-Object'
+        $methods = 'WriteAllText', 'WriteAllLines', 'WriteAllBytes', 'AppendAllText', 'AppendAllLines'
+        $found = @{}
+        Push-Location -LiteralPath $script:Root
+        try { $files = @(& git ls-files '*.ps1' '*.psm1' | Where-Object { $_ -notmatch '(^|/)(Testing|tools|Build)/' }) } finally { Pop-Location }
+        $files.Count | Should -BeGreaterThan 300
+        foreach ($f in $files) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root $f), [ref]$null, [ref]$null)
+            $hits = @($ast.FindAll({ param($n)
+                ($n -is [System.Management.Automation.Language.CommandAst] -and $writers -contains $n.GetCommandName()) -or
+                ($n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $methods -contains [string]$n.Member) }, $true))
+            foreach ($h in $hits) {
+                # The else of `if (Get-Command Set-TPSensitiveFileContent ...)`: the writer is there in every real run.
+                $fallback = $false
+                for ($p = $h.Parent; $p; $p = $p.Parent) {
+                    if ($p -is [System.Management.Automation.Language.IfStatementAst] -and $p.ElseClause -and
+                        $p.Clauses[0].Item1.Extent.Text -match 'Get-Command Set-TPSensitiveFileContent' -and
+                        $h.Extent.StartOffset -ge $p.ElseClause.Extent.StartOffset) { $fallback = $true; break }
+                }
+                if (-not $fallback) { $found[$f] = 1 + [int]$found[$f] }
+            }
+        }
+        $bad = @(foreach ($f in $found.Keys) { if ($found[$f] -ne [int]$reviewed[$f]) { "$f ($($found[$f]) direct writes)" } })
+        $bad | Should -BeNullOrEmpty -Because 'a file that can hold tenant data goes through Set-TPSensitiveFileContent'
+        @($reviewed.Keys | Where-Object { -not $found.ContainsKey($_) }) | Should -BeNullOrEmpty -Because 'a reviewed entry with nothing left to cover is removed'
+    }
+
+    It 'a private folder is open to its owner alone from creation, and refuses a name already there' -Skip:$IsWindows {
+        $p = Join-Path $script:D 'private'
+        $make = { param($p) New-TPPrivateDirectory -Path $p }
+        & (Get-Module TenantPosture) $make $p
+        GroupOrOther $p | Should -Be 0
+        { & (Get-Module TenantPosture) $make $p } | Should -Throw '*already exists*'
+    }
+
+    It 'the browser''s working folder for a PDF is private while the browser runs (was: readable by every account)' -Skip:$IsWindows {
+        $html = Join-Path $script:D 'r.html'; [System.IO.File]::WriteAllText($html, '<p>x</p>')
+        $mode = Join-Path $script:D 'mode.txt'
+        $fake = Join-Path $script:D 'browser.sh'
+        [System.IO.File]::WriteAllText($fake, "#!/bin/sh`nfor a in `"`$@`"; do case `"`$a`" in --print-to-pdf=*) stat -c %a `"`$(dirname `"`${a#--print-to-pdf=}`")`" > '$mode';; esac; done`nexit 1`n")
+        & chmod 700 $fake
+        $null = ConvertTo-TPPdf -HtmlPath $html -PdfPath (Join-Path $script:D 'r.pdf') -Browser $fake -TimeoutSeconds 10
+        (Get-Content -LiteralPath $mode -Raw).Trim() | Should -Be '700'
+    }
+
+    It 'a saved baseline exception is owner-only (was: readable by every account)' -Skip:$IsWindows {
+        $p = Join-Path $script:D 'contoso.example.psd1'
+        & (Get-Module TenantPosture) { param($p) Write-TPBaselineExceptionFile -Path $p -Entries @() -EmergencyAccess @() } $p
+        GroupOrOther $p | Should -Be 0
+    }
+
+    It 'a relative path means the PowerShell location, as it does for every cmdlet' {
+        Push-Location -LiteralPath $script:D
+        try { Set-TPSensitiveFileContent -Path 'rel.txt' -Content 'x' } finally { Pop-Location }
+        Test-Path -LiteralPath (Join-Path $script:D 'rel.txt') | Should -BeTrue
+    }
+}

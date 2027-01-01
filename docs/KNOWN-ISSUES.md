@@ -181,8 +181,7 @@ Confirmed by the 2026-10-04 review; none of them produces a clean conclusion fro
   differently.
 - **Sign-in triage scoring:** SIGNIN-1.6 reasons include the city, so two cities in the same
   neighboring state score twice; ARIN answers carry no top-level country, so the IP country stays
-  empty for North American addresses; EMAIL-4.1's Critical rule rests on `publisherName` (the
-  publishing tenant's name), not Microsoft's publisher verification.
+  empty for North American addresses.
 - **Two lists of DLP policy modes** (`Get-TPDlpRuleStates` and DEF-4.1) must change together if
   Microsoft adds a mode.
 - **`-FromResults` on a results file without a `Connections` key** throws (files the tool writes

@@ -183,6 +183,17 @@ function Set-TPSensitiveFileAcl {
     }
 }
 
+# Creates a working folder only its owner can open (0700 from mkdir(2) itself, so there is
+# no moment before a chmod). On Windows the temporary folder is already inside the signed-in
+# user's own profile. A name that is taken is refused: the folder would not be ours.
+function New-TPPrivateDirectory {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Path)
+    if (Test-Path -LiteralPath $Path) { throw "New-TPPrivateDirectory: '$Path' already exists." }
+    if ($IsWindows) { $null = [System.IO.Directory]::CreateDirectory($Path) }
+    else { $null = [System.IO.Directory]::CreateDirectory($Path, [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute') }
+}
+
 # Writes content to a sensitive file with the ACL applied BEFORE any data is
 # written. Closes a TOCTOU window where a co-resident process on a shared MSP
 # workstation could read tenant data between Out-File completing and Set-Acl
@@ -230,6 +241,9 @@ function Set-TPSensitiveFileContent {
     # replaces the target name itself, so a symbolic link, junction or mount
     # point planted at the output name is replaced, never followed; nothing in
     # between reopens a path.
+    # A relative path means the PowerShell location, as for every cmdlet; the .NET calls
+    # below would read it against the folder pwsh was started in.
+    $Path = [System.IO.Path]::GetFullPath($Path, (Get-Location -PSProvider FileSystem).ProviderPath)
     if (Test-Path -LiteralPath $Path -PathType Container) { throw "Set-TPSensitiveFileContent: '$Path' is a directory." }
     $dir = Split-Path -Parent $Path
     if ([string]::IsNullOrEmpty($dir)) { $dir = (Get-Location).ProviderPath }

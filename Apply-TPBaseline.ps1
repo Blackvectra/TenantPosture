@@ -638,15 +638,8 @@ function Add-TPRollbackJsonl {
         [Parameter(Mandatory)] [string] $Path
     )
     $line = (ConvertTo-Json -InputObject $Entry -Depth 8 -Compress) + "`n"
-    # First write creates the file. ACL it ONCE on creation so subsequent
-    # appends inherit the same restricted ACL (Win) or are no-op (Linux).
-    $created = -not (Test-Path -LiteralPath $Path)
+    # The file exists already, created empty and protected before the first change.
     [System.IO.File]::AppendAllText($Path, $line, [System.Text.UTF8Encoding]::new($false))
-    if ($created -and (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue)) {
-        try { Set-TPSensitiveFileAcl -Path $Path } catch {
-            Write-Warning "Failed to ACL rollback jsonl '$Path': $($_.Exception.Message)"
-        }
-    }
 }
 
 # ── DryRun preview (markdown to console) ────────────────────────────────────
@@ -671,6 +664,14 @@ if ($DryRun -or $WhatIfPreference) {
         }
     }
     Write-Host ""
+}
+
+# ── Rollback log, before the first change ───────────────────────────────────
+# Created empty with its protection here. A folder that cannot hold a protected file
+# stops the run now, not after a change to the tenant that could then not be recorded.
+if (-not $DryRun -and -not $WhatIfPreference -and @($dispatchable).Count -gt 0) {
+    try { Set-TPSensitiveFileContent -Path $rollbackJsonlPath -Content '' }
+    catch { throw "Nothing was changed: the rollback log could not be created. $($_.Exception.Message)" }
 }
 
 # ── Execute apply functions ─────────────────────────────────────────────────
@@ -789,7 +790,9 @@ foreach ($f in $noRemediation) {
 }
 
 # ── Write rollback log ──────────────────────────────────────────────────────
-if ($rollbackEntries.Count -gt 0) {
+if ($rollbackEntries.Count -eq 0) {
+    Remove-Item -LiteralPath $rollbackJsonlPath -Force -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false   # nothing was changed
+} else {
     # H4 ROLLBACK PERSISTENCE: at this point each entry has already been
     # flushed individually to $rollbackJsonlPath via Add-TPRollbackJsonl. The
     # consolidated .json document below is purely for human reading — the

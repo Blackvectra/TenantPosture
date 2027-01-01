@@ -98,7 +98,7 @@ Describe 'Delta report configuration drift reads what the collectors write' {
                     if ($Uri -match '/oauth2PermissionGrants') {
                         if ('grants' -in $f) { throw 'Forbidden' }; return @{ value = @($script:T_State.Grants) } }
                     if ($Uri -match '/servicePrincipals/([^?]+)\?') {
-                        $id = $Matches[1]; return @{ id = $id; appId = $id; displayName = "App $id"; publisherName = 'Contoso' } }
+                        $id = $Matches[1]; return @{ id = $id; appId = $id; displayName = "App $id" } }
                     throw "no route: $Uri"
                 }
                 Clear-TPState

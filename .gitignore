@@ -78,3 +78,6 @@ Config/ai-readiness/*
 Config/physical-review/*.psd1
 !Config/physical-review/example.psd1
 Config/physical-review/*.psd1.txt
+# Approved exceptions and emergency-access accounts, one file per client.
+Config/baseline-exceptions/*.psd1
+!Config/baseline-exceptions/example.psd1
