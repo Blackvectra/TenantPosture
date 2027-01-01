@@ -214,7 +214,7 @@ function Invoke-TPDefenderEndpointApi {
         throw "refused: '$Uri' is not the machines list on this cloud's Defender for Endpoint API host"
     }
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }
-    return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop
+    return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop -Debug:$false
 }
 
 # Adds one page of machines to the counts. Only osPlatform, onboardingStatus

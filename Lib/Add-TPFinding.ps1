@@ -38,6 +38,33 @@ function Initialize-TPState {
 }
 
 
+# ── Credentials in text that is kept ─────────────────────────────────────────
+
+# The one rule for a secret inside a text this tool saves or prints. Error
+# messages are not ours: .NET names a refusing proxy in full, the user and
+# password a proxy variable can carry included, and a service can echo a
+# request. Kept here, beside the state that text goes into: an exception, a
+# coverage note and a finding pass through it, and the entry scripts pass the
+# results file through it (raw data holds error texts too). The userinfo rule is
+# ConvertTo-TPRedactedUrl's (Email-IR/Lib), for a URL anywhere in a text. No
+# pattern crosses a quote or a backslash, so JSON stays the same JSON.
+$script:TPSecretPatterns = @(
+    , @([regex]::new('://[^\s/?#"\\]*@'), '://[redacted]@')
+    , @([regex]::new('(?i)\b(Bearer)\s+[A-Za-z0-9._~+/-]{20,}=*'), '$1 [redacted]')
+    , @([regex]::new('\beyJ[A-Za-z0-9_-]{10,8000}\.[A-Za-z0-9_-]{10,16000}(?:\.[A-Za-z0-9_-]*)?'), '[redacted]')
+    , @([regex]::new('(?i)([?&](?:sig|access_token|refresh_token|id_token|client_secret|client_assertion)=)[^&\s''"\\]+'), '$1[redacted]')
+    , @([regex]::new('\bsk-ant-[A-Za-z0-9_-]{10,}'), '[redacted]')
+)
+
+function Protect-TPSecretText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [AllowNull()] [AllowEmptyString()] [string] $Text)
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    foreach ($p in $script:TPSecretPatterns) { $Text = $p[0].Replace($Text, $p[1]) }
+    return $Text
+}
+
 # ── Finding state ─────────────────────────────────────────────────────────────
 
 function Add-TPFinding {
@@ -95,6 +122,10 @@ function Add-TPFinding {
     if ([string]::IsNullOrWhiteSpace($Detail) -and -not [string]::IsNullOrWhiteSpace($CurrentValue)) {
         $Detail = $CurrentValue.TrimEnd('.') + '.'
     }
+
+    # Both can quote an error text (a lookup that did not complete says why).
+    $Detail       = Protect-TPSecretText -Text $Detail
+    $CurrentValue = Protect-TPSecretText -Text $CurrentValue
 
     # A control that shares its setting with others says so, and says it
     # counts once (Config/control-links.json).
@@ -203,7 +234,7 @@ function Register-TPException {
     # to a single space here, at the single chokepoint, so the source
     # value is preserved for diagnostics but no parser can be tricked.
     $sanitizedSource  = ($Source  -replace '[\x00-\x1F\x7F]+', ' ').Trim()
-    $sanitizedMessage = ($Message -replace '[\x00-\x1F\x7F]+', ' ').Trim()
+    $sanitizedMessage = (Protect-TPSecretText -Text ($Message -replace '[\x00-\x1F\x7F]+', ' ')).Trim()
 
     $script:TPExceptions.Add([PSCustomObject]@{
         Source    = $sanitizedSource
@@ -240,7 +271,7 @@ function Register-TPCoverage {
     # ValidateSet matches without regard to case but keeps the case typed, and
     # the readers compare case-sensitively (-cin): store the canonical name.
     $Status = @('Collected','Partial','NotCollected','Failed','Skipped') | Where-Object { $_ -eq $Status } | Select-Object -First 1
-    $script:TPCoverage[$Family] = "$Status|$Note"
+    $script:TPCoverage[$Family] = "$Status|$(Protect-TPSecretText -Text $Note)"
 }
 
 function Get-TPSectionCoverageStatus {

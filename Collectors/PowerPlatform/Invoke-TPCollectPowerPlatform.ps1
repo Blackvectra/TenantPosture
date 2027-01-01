@@ -391,12 +391,12 @@ function Invoke-TPPowerPlatformApi {
     }
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }
     if (-not $Paged) {
-        return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop
+        return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop -Debug:$false
     }
     $rows = [System.Collections.Generic.List[object]]::new()
     $next = $Uri; $pages = 0
     while ($next -and $pages -lt 50) {
-        $resp = Invoke-RestMethod -Method $Method -Uri $next -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop
+        $resp = Invoke-RestMethod -Method $Method -Uri $next -Headers $headers -ContentType 'application/json' -TimeoutSec 60 -ErrorAction Stop -Debug:$false
         foreach ($r in @(Get-TPObjectField -Item $resp -Key 'value' -Default @())) { if ($null -ne $r) { $rows.Add($r) } }
         # Get-TPObjectField, not Get-TPNestedProperty: a dotted reader
         # would split '@odata.nextLink' and silently stop after page one.

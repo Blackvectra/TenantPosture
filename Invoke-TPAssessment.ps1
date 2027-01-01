@@ -1381,7 +1381,7 @@ function Invoke-TPCollectPhase {
             try {
                 & $fn @callParams -WarningAction SilentlyContinue -WarningVariable w | Out-Null
                 foreach ($x in @($w)) { $warn.Add($x) }
-            } catch { $threw = $_.Exception.Message.Split([char]10)[0].Trim() }
+            } catch { $threw = Protect-TPSecretText -Text $_.Exception.Message.Split([char]10)[0].Trim() }
         }
         $sw.Stop()
         $changed = @((Get-TPCoverage).GetEnumerator() | Where-Object { $covBefore[$_.Key] -ne "$($_.Value.Status)|$($_.Value.Note)" })
@@ -1809,7 +1809,7 @@ function Invoke-TPPublishPhase {
         # Imported SCAP (XCCDF) endpoint results: a separate view, never scored.
         ScapView            = $scapView
     } | ConvertTo-Json -Depth 12
-    Set-TPSensitiveFileContent -Path $jsonPath -Content $jsonPayload
+    Set-TPSensitiveFileContent -Path $jsonPath -Content (Protect-TPSecretText -Text $jsonPayload)
     Write-TPReportFile 'JSON' $jsonPath
     Write-Host "      Holds sensitive tenant inventory (CA policies, admin assignments, OAuth apps); access restricted to you and administrators." -ForegroundColor Yellow
 
@@ -3166,7 +3166,9 @@ catch {
     if (-not $script:TPFatalExitCode) { $script:TPFatalExitCode = 4 }
     $runOutcome = 'Failed'
     Write-Host ""
-    Write-Host "[!] Assessment failed: $($_.Exception.Message)" -ForegroundColor Red
+    $fatalText = [string]$_.Exception.Message
+    if (Get-Command Protect-TPSecretText -ErrorAction SilentlyContinue) { $fatalText = Protect-TPSecretText -Text $fatalText }
+    Write-Host "[!] Assessment failed: $fatalText" -ForegroundColor Red
     if ($_.ScriptStackTrace) {
         Write-Host "    Stack: $($_.ScriptStackTrace)" -ForegroundColor DarkGray
     }

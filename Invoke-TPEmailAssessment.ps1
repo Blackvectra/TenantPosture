@@ -318,7 +318,7 @@ try {
         RawData    = $rawData
         Exceptions = @(Get-TPExceptions)
     } | ConvertTo-Json -Depth 10
-    Set-TPSensitiveFileContent -Path $jsonPath -Content $jsonPayload
+    Set-TPSensitiveFileContent -Path $jsonPath -Content (Protect-TPSecretText -Text $jsonPayload)
     Write-Host "  [+] JSON:     $jsonPath" -ForegroundColor Green
 
     if (Get-Command Publish-TPEmailIncidentReport -ErrorAction SilentlyContinue) {

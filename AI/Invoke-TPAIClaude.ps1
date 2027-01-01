@@ -261,7 +261,8 @@ function Invoke-TPAIHttp {
     $headers = @{ 'x-api-key' = $ApiKey; 'anthropic-version' = $script:TPAIApiVersion }
     foreach ($k in $ExtraHeaders.Keys) { $headers[$k] = $ExtraHeaders[$k] }
     # A redirect is never followed: the x-api-key header would go with it to wherever it points.
-    $req = @{ Uri = $Uri; Method = $Method; Headers = $headers; TimeoutSec = $TimeoutSeconds; SkipHttpErrorCheck = $true; MaximumRetryCount = 0; MaximumRedirection = 0; ErrorAction = 'Stop' }
+    # Debug off whatever the session's preference: the cmdlet writes the request headers, the key among them, to the debug stream.
+    $req = @{ Uri = $Uri; Method = $Method; Headers = $headers; Debug = $false; TimeoutSec = $TimeoutSeconds; SkipHttpErrorCheck = $true; MaximumRetryCount = 0; MaximumRedirection = 0; ErrorAction = 'Stop' }
     if ($Json) { $req.ContentType = 'application/json'; $req.Body = [System.Text.Encoding]::UTF8.GetBytes($Json) }
     $resp = $null
     for ($attempt = 1; $attempt -le ($MaxRetries + 1); $attempt++) {

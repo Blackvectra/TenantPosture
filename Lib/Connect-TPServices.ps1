@@ -592,7 +592,7 @@ function Connect-TPServices {
         # Whatever session is open in this window now (one just refused, or an
         # earlier one for another tenant), this run reads nothing from it.
         Set-TPGraphSessionRefused -Refused $true
-        Write-Host "  [!] Graph: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host "  [!] Graph: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
         $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
         if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
         $msalHint = Get-TPMsalConflictHint -Message $_.Exception.Message
@@ -706,7 +706,7 @@ function Connect-TPServices {
                 if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             }
         } catch {
-            Write-Host "  [!] EXO: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] EXO: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $msalHintExo = Get-TPMsalConflictHint -Message $_.Exception.Message
             if ($msalHintExo) { Write-Host "      $msalHintExo" -ForegroundColor Yellow }
             $exoHint = Get-TPExoConnectHint -Message $_.Exception.Message
@@ -779,7 +779,7 @@ function Connect-TPServices {
                 Write-Host "  [+] Purview / Compliance connected" -ForegroundColor Green
             }
         } catch {
-            Write-Host "  [!] Purview: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] Purview: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $ippsHint = Get-TPExoConnectHint -Message $_.Exception.Message
             if ($ippsHint) { Write-Host "      $ippsHint" -ForegroundColor Yellow }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
@@ -863,7 +863,7 @@ function Connect-TPServices {
             $result['Teams'] = $true
             Write-Host "  [+] Teams connected" -ForegroundColor Green
         } catch {
-            Write-Host "  [!] Teams: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] Teams: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
             if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
@@ -940,7 +940,7 @@ function Connect-TPServices {
                 }
             }
         } catch {
-            Write-Host "  [!] SharePoint: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] SharePoint: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
             if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {

@@ -23,6 +23,7 @@
         'Clear-TPFindings',
         'Clear-TPState',
         'Register-TPException',
+        'Protect-TPSecretText',
         'Get-TPExceptions',
         'New-TPRunFolder',
         'Get-TPRunClientFolder',

@@ -595,7 +595,7 @@ foreach ($client in $clients) {
 
     } catch {
         $status = 'Failed'
-        $errMsg = $_.Exception.Message
+        $errMsg = Protect-TPSecretText -Text $_.Exception.Message
         Write-Host "  [!] $errMsg" -ForegroundColor Red
     } finally {
         # Always disconnect the per-client sessions before the next client —

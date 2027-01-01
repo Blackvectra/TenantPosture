@@ -428,7 +428,7 @@ try {
         DeepDives  = @($(if ((Get-Variable -Name deepDives -ErrorAction SilentlyContinue) -and $deepDives) { $deepDives } else { @() }))
         Exceptions = @(Get-TPExceptions)
     } | ConvertTo-Json -Depth 10
-    Set-TPSensitiveFileContent -Path $jsonPath -Content $jsonPayload
+    Set-TPSensitiveFileContent -Path $jsonPath -Content (Protect-TPSecretText -Text $jsonPayload)
     Write-Host "  [+] JSON:     $jsonPath" -ForegroundColor Green
 
     if (Get-Command Publish-TPSignInTriageReport -ErrorAction SilentlyContinue) {

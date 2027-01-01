@@ -537,7 +537,7 @@ function Invoke-TPArmRequest {
     )
     if (-not (Test-TPArmRequestUri -Uri $Uri)) { throw [System.InvalidOperationException]::new('refused: not an Azure Resource Manager subscription URL') }
     $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }
-    return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop
+    return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop -Debug:$false
 }
 
 # One Azure Resource Manager list read to the end: Items, Complete and Note.
