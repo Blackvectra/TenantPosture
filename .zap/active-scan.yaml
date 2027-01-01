@@ -36,7 +36,8 @@ jobs:
       scanOnlyInScope: true
 
   # The routes app.js builds at run time from /api/runs, which the traditional
-  # spider cannot see. The fixture's run ids are fixed.
+  # spider cannot see. The fixture's run ids are fixed. ZAP sends the launch
+  # key, and a caller with the key needs no run ticket: '-' stands in for it.
   - type: requestor
     requests:
       - url: http://127.0.0.1:8765/
@@ -46,9 +47,9 @@ jobs:
       - url: http://127.0.0.1:8765/api/clients
       - url: http://127.0.0.1:8765/api/runs/_flat/SCANTENANT-20261016-110000/report
       - url: http://127.0.0.1:8765/api/runs/contoso.example/CONTOSO-20261016-100000/report
-      - url: http://127.0.0.1:8765/site/_flat/SCANTENANT-20261016-110000/index.html
-      - url: http://127.0.0.1:8765/site/_flat/SCANTENANT-20261016-110000/AAD.html
-      - url: http://127.0.0.1:8765/site/_flat/SCANTENANT-20261016-110000/ActionPlan.csv
+      - url: http://127.0.0.1:8765/site/_flat/SCANTENANT-20261016-110000/-/index.html
+      - url: http://127.0.0.1:8765/site/_flat/SCANTENANT-20261016-110000/-/AAD.html
+      - url: http://127.0.0.1:8765/site/_flat/SCANTENANT-20261016-110000/-/ActionPlan.csv
       - url: http://127.0.0.1:8765/api/scan
       - url: http://127.0.0.1:8765/api/scan/000000000000/status
       - url: http://127.0.0.1:8765/api/runs?tenant=contoso.example
@@ -65,7 +66,7 @@ jobs:
   # Input vectors are set by their own job (ZAP 2.15+), before the scan.
   - type: activeScan-config
     # Most of this server's input is in the URL path (/api/runs/<folder>/<id>/report,
-    # /site/<folder>/<id>/<page>), which ZAP does not attack by default; with
+    # /site/<folder>/<id>/<ticket>/<page>), which ZAP does not attack by default; with
     # query parameters alone the first run sent 785 requests and never touched
     # the path guard. Headers are attacked too: Host, Origin and Sec-Fetch-Site
     # are what the request policy judges.

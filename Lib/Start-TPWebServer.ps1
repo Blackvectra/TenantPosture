@@ -33,6 +33,10 @@
 #
 # Graph scopes / cmdlets used: none.
 
+# The data-folder rule: the parameter defaults below use it, and the test suite
+# and the dynamic scan load this file on its own.
+. (Join-Path $PSScriptRoot 'Get-TPDataRoot.ps1')
+
 # The repository root: this file is Lib\Start-TPWebServer.ps1 and Web\ sits
 # beside Lib\. A default of Split-Path -Parent $PSCommandPath resolves to Lib\
 # itself, so calling Start-TPWebServer directly failed with "Web asset
@@ -174,14 +178,14 @@ function Start-TPWebServer {
     # The loopback bind keeps the network out, not the other accounts on this
     # computer, and every report served here is one the tool writes for the
     # operator alone. One random key per start, kept in memory only: the
-    # browser is opened at /?key=<key>, that answer sets it as a cookie, and
-    # the request guard serves nobody who holds neither (Test-TPWebGuiKey).
+    # browser is opened at /#key=<key>, the page sends it back as a header, and
+    # the request guard serves no run to anyone without it (the launch-key
+    # functions in Test-TPWebRequestAllowed.ps1 say why it is not a cookie).
     $keyBytes = [byte[]]::new(32)
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($keyBytes) } finally { $rng.Dispose() }
     $guiKey = -join @($keyBytes | ForEach-Object { $_.ToString('x2') })
-    $keyCookie = "tp_gui_$Port"
-    $openUrl = "http://127.0.0.1:$Port/?key=$guiKey"
+    $openUrl = "http://127.0.0.1:$Port/#key=$guiKey"
 
     # ── Auto-open browser after a small delay so the server is listening ─
     if (-not $NoBrowser) {
@@ -199,7 +203,7 @@ function Start-TPWebServer {
 
     Write-Host ''
     Write-Host "  [+] TenantPosture GUI starting on $openUrl" -ForegroundColor Green
-    Write-Host "      Open that address (it carries this start's key); the bare address is refused." -ForegroundColor DarkGray
+    Write-Host "      Open that address (it carries this start's key); the bare address shows no runs." -ForegroundColor DarkGray
     Write-Host "      Press Ctrl+C to stop." -ForegroundColor DarkGray
     Write-Host ''
 
@@ -232,7 +236,6 @@ function Start-TPWebServer {
             Port        = $Port
             Scheme      = 'http'
             GuiKey      = $guiKey
-            KeyCookie   = $keyCookie
             ImgSrc      = $imgSrc
             # The one policy string; {0} is the img-src value, {1} the
             # frame-ancestors value and {2} the style-src value. The middleware
@@ -317,15 +320,18 @@ function Start-TPWebServer {
                 }
                 return $false
             }
-            # Who holds this start's key: the browser the server opened, or whoever
+            # Who holds this start's key: the page the server opened, or whoever
             # was given the address it printed. Another account on this computer
             # reaches the socket, not the key. After the Host rule, so a rebinding
             # page is still refused as one; before every route.
-            $query = $WebEvent.Query
-            $queryKey = [string](Get-TPObjectField -Item $query -Key 'key' -Default '')
-            $key = Test-TPWebGuiKey -CookieHeader (Get-PodeHeader -Name 'Cookie') -QueryKey $queryKey `
-                -Path $WebEvent.Path -Expected $cfg.GuiKey -CookieName $cfg.KeyCookie
-            if (-not $key.Allowed) {
+            $run = $WebEvent.Parameters
+            $ticket = [string](Get-TPObjectField -Item $run -Key 'ticket' -Default '')
+            if (-not $ticket) { $ticket = [string](Get-TPObjectField -Item $WebEvent.Query -Key 'ticket' -Default '') }
+            $known = Test-TPWebCallerAllowed -Path $WebEvent.Path -KeyHeader (Get-PodeHeader -Name 'X-TP-Key') `
+                -Folder ([string](Get-TPObjectField -Item $run -Key 'tenant' -Default '')) `
+                -Id ([string](Get-TPObjectField -Item $run -Key 'id' -Default '')) `
+                -Ticket $ticket -Key $cfg.GuiKey
+            if (-not $known) {
                 if ($WebEvent.Path -clike '/api/*') {
                     $apiError = Get-TPWebApiError -Code Forbidden
                     Write-PodeJsonResponse -Value $apiError.Body -StatusCode $apiError.HttpStatus
@@ -333,12 +339,6 @@ function Start-TPWebServer {
                     Write-PodeTextResponse -Value 'Forbidden.' -StatusCode 403
                 }
                 return $false
-            }
-            if ($key.FromUrl) {
-                # The first page: the key becomes a cookie the browser sends with
-                # the page's own requests (HttpOnly: no script reads it;
-                # SameSite=Strict: no other site's page makes the browser send it).
-                Set-PodeHeader -Name 'Set-Cookie' -Value ('{0}={1}; Path=/; HttpOnly; SameSite=Strict' -f $cfg.KeyCookie, $cfg.GuiKey)
             }
             return $true
         }
@@ -376,12 +376,14 @@ function Start-TPWebServer {
             $cfg = Get-PodeState -Name 'cfg'
             $runs = Get-TPWebRunList -OutputRoot $cfg.OutputRoot -ClientsFile $cfg.ClientsFile `
                 -MetadataCache (Get-PodeState -Name 'runMetadata')
+            # What the page puts in the address of this run's report and site.
+            foreach ($r in $runs) { $r['ticket'] = Get-TPWebRunTicket -Key $cfg.GuiKey -Folder $r['folder'] -Id $r['id'] }
             # @(...) so zero or one row still serializes as a JSON array.
             Write-PodeJsonResponse -Value @($runs)
         }
 
-        # GET /api/runs/:tenant/:id/report — return the HTML report so the
-        # frontend can inject it via iframe srcdoc. The HTML report carries
+        # GET /api/runs/:tenant/:id/report?ticket=… — return the HTML report the
+        # page loads in its iframe. The HTML report carries
         # its own strict CSP; the iframe sandbox is the bound. :tenant is the
         # folder segment from /api/runs (the tenant folder, or the reserved
         # flat segment); a path is never taken from the client. The guards
@@ -412,16 +414,16 @@ function Start-TPWebServer {
             Write-PodeHtmlResponse -Value $html
         }
 
-        # GET /site/:tenant/:id/:page — one file of the multi-page report site
+        # GET /site/:tenant/:id/:ticket/:page — one file of the multi-page report site
         # (<base>-report\: index.html, one page per workload, ActionPlan.csv).
         # It is a route of its own, not a static folder, because the folder is
         # chosen per run. Only a .html or .csv directly inside that run's
         # -report folder is served (Resolve-TPWebRunPath -Kind SitePage); the
         # pages link each other by relative name, which resolves under this
-        # same prefix. The strict CSP above applies unchanged: the site's pages
+        # same prefix; the ticket is in the path, not the query, for that reason. The strict CSP above applies unchanged: the site's pages
         # are self-contained (inline style, no script, no external asset), and
         # frame-ancestors 'none' means they open in their own tab, never framed.
-        Add-PodeRoute -Method Get -Path '/site/:tenant/:id/:page' -ScriptBlock {
+        Add-PodeRoute -Method Get -Path '/site/:tenant/:id/:ticket/:page' -ScriptBlock {
             $found = Resolve-TPWebRunPath -OutputRoot (Get-PodeState -Name 'cfg').OutputRoot `
                 -Folder $WebEvent.Parameters['tenant'] -Id $WebEvent.Parameters['id'] `
                 -Kind SitePage -Page $WebEvent.Parameters['page']

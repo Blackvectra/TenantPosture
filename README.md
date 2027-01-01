@@ -374,13 +374,14 @@ login via GDAP — the same multi-tenant model as the batch assessment.
 exposes itself to the network and never sends tenant data anywhere. It lists the
 runs already in the output folder and shows each one's HTML report inline.
 
-Only the browser it opens can use it. Each start makes a new random launch key; the
-address it opens (and prints) carries it once, `http://127.0.0.1:8765/?key=...`, and the
-server answers that with a cookie that only this browser sends back to this port. Any
-request without the key or that cookie is refused with 403, so another program or user on
-the same machine cannot read the reports. If the browser does not open, copy the printed
-address. Restarting the viewer makes a new key; an old tab then gets 403 until it is
-reopened from the new address.
+Only the page it opens can read your runs. Each start makes a new random launch key; the
+address it opens (and prints) carries it after the `#`, `http://127.0.0.1:8765/#key=...`, which
+a browser never sends to a server. The page keeps the key for that tab and that port only, and
+sends it with each request. Without it the server answers 403, so another program or user on
+the same machine cannot read the reports, and another local web server your browser visits is
+never given the key. If the browser does not open, copy the printed address. Opening the bare
+address shows an empty page. Restarting the viewer makes a new key; an old tab then shows no
+runs until it is opened from the new address.
 
 It is a viewer only. It starts no assessment, signs in to nothing and accepts no
 request that changes anything: every route is a GET. Run an assessment from the
