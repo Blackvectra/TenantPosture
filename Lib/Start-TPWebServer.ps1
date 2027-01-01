@@ -112,7 +112,7 @@ function Start-TPWebServer {
         Write-Host '  [!] The Pode module is required for the report viewer and was not found.' -ForegroundColor Red
         Write-Host '      Install it once (free, MIT-licensed) with:'
         Write-Host ''
-        Write-Host '          Install-Module Pode -MinimumVersion 2.10.0 -MaximumVersion 2.99.99 -Scope CurrentUser' -ForegroundColor Yellow
+        Write-Host '          Install-PSResource -Name Pode -Version ''[2.10.0,2.99.99]'' -Repository PSGallery' -ForegroundColor Yellow
         Write-Host ''
         Write-Host '      Then run .\Start-TPViewer.ps1 again.' -ForegroundColor DarkGray
         return

@@ -175,7 +175,8 @@ create a folder there first. The script refuses to write (exit code 4, naming
 the path and the reason) when any part of the output path is a junction or
 symbolic link, or when the folder or an existing result file is owned by anyone
 but SYSTEM, Administrators or the account running it. A refused file was put
-there by someone else: have an administrator remove it, then run again.
+there by someone else: have an administrator remove it, then run again. A folder
+that is missing is created with its protection already on it.
 
 Then collect the JSONs and feed them back in:
 

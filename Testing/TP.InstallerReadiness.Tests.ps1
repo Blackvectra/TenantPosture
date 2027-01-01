@@ -47,6 +47,7 @@ BeforeAll {
 
     # The installed modules a mocked installer run sees, by name.
     $script:TPTestInstalled = @{}
+    $script:TPTestInstallError = ''   # what a mocked install throws
 
     # Runs the real installer with every command that touches the machine mocked, and
     # returns what it printed. The unblock step's recursive listing returns nothing, the
@@ -57,7 +58,7 @@ BeforeAll {
         Mock Get-ExecutionPolicy { 'Unrestricted' }
         Mock Set-ExecutionPolicy { }
         Mock Get-ChildItem { @() } -ParameterFilter { $Recurse }
-        Mock Install-PSResource { }
+        Mock Install-PSResource { if ($TPTestInstallError) { throw $TPTestInstallError } }
         Mock Uninstall-PSResource { }
         Mock Get-Module -ParameterFilter { $ListAvailable } -MockWith {
             $n = [string]@($Name)[0]
@@ -76,7 +77,8 @@ Describe 'Microsoft.Graph.Authentication: the installer accepts only what the mo
         $r = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
         $r.Min | Should -Be ([string]$script:GraphEntry.ModuleVersion)
         $r.Max | Should -Be ([string]$script:GraphEntry.MaximumVersion)
-        [version]$r.Min | Should -BeGreaterOrEqual ([version]'2.20.0') -Because 'the manifest floor this item was found against'
+        # 2.38.0 is the first release whose bundled Microsoft.Kiota.Abstractions has the fix for CVE-2026-44503.
+        [version]$r.Min | Should -BeGreaterOrEqual ([version]'2.38.0') -Because 'an older release bundles a library with a known vulnerability'
     }
 
     It 'refuses a module the manifest does not require, rather than accepting any version' {
@@ -124,16 +126,95 @@ Describe 'Microsoft.Graph.Authentication: the installer accepts only what the mo
         $g.Issues | Should -Contain 'below-min'
     }
 
-    It 'the entry point preflight and the batch runners take the same floor' {
-        $entry = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
-        $entry | Should -Match "Get-TPRequiredModuleRange -Name 'Microsoft\.Graph\.Authentication'"
-        $entry | Should -Match "Name='Microsoft\.Graph\.Authentication';\s+MinVersion=\`$graphRange\.Min"
-        $script:InstallerText | Should -Match "Name='Microsoft\.Graph\.Authentication';\s+MinVersion=\`$graphRange\.Min;\s+PinVersion=\`$null;\s+MaxVersion=\`$graphRange\.Max"
-        foreach ($script in 'Invoke-TPBatchAssessment.ps1', 'Invoke-TPBatchSignInTriage.ps1') {
+    It 'the entry point, the installer and the health check read one list of modules' {
+        foreach ($f in 'Invoke-TPAssessment.ps1', 'Install-TPPrerequisites.ps1', 'Lib/Get-TPModuleHealth.ps1') {
+            $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
+            $text | Should -Match 'Get-TPRuntimeModuleSpec' -Because $f
+            $text | Should -Not -Match "MinVersion\s*=\s*'\d" -Because "$f must not carry a floor of its own"
+            $text | Should -Not -Match "Min\s*=\s*\[version\]'\d" -Because "$f must not carry a floor of its own"
+        }
+    }
+
+    It 'every script that requires the Graph module at start takes the manifest floor' {
+        foreach ($script in 'Invoke-TPBatchAssessment.ps1', 'Invoke-TPBatchSignInTriage.ps1', 'Sync-TPClientRegistry.ps1') {
             $text = Get-Content -LiteralPath (Join-Path $script:RepoRoot $script) -Raw
             $m = [regex]::Match($text, "#Requires -Modules @\{ ModuleName='Microsoft\.Graph\.Authentication'; ModuleVersion='(?<v>[\d.]+)' \}")
             $m.Success | Should -BeTrue -Because "$script declares the Graph module it needs"
             $m.Groups['v'].Value | Should -Be ([string]$script:GraphEntry.ModuleVersion) -Because "$script must not accept a version the module refuses"
+        }
+    }
+}
+
+Describe 'The modules a run needs, and how they are installed' {
+
+    BeforeAll {
+        $script:Specs = @(Get-TPRuntimeModuleSpec)
+        $script:Spec = { param($n) @($script:Specs | Where-Object { $_.Name -eq $n })[0] }
+    }
+
+    It 'names the three modules with a floor and a range that stays inside one major version' {
+        $script:Specs.Name | Should -Be @('Microsoft.Graph.Authentication', 'ExchangeOnlineManagement', 'MicrosoftTeams')
+        foreach ($s in $script:Specs) {
+            $s.InstallRange | Should -Match '\A\[\d+\.\d+\.\d+,\d+\.99\.99\]\z' -Because $s.Name
+            $s.InstallRange | Should -BeLike "[[]$($s.MinVersion),*"
+        }
+    }
+    It 'never installs a version the manifest would then refuse to load' {
+        foreach ($r in $script:Manifest.RequiredModules) {
+            (& $script:Spec $r.ModuleName).InstallRange | Should -BeLike "*,$($r.MaximumVersion)]" -Because $r.ModuleName
+        }
+    }
+    It 'asks for Teams 8.0.0 or later, whose bundled libraries carry the published fixes' {
+        # Before 8.0.0 the module bundles libraries named in CVE-2024-21907, CVE-2024-21319
+        # and GHSA-73j8-2gch-69rq.
+        (& $script:Spec 'MicrosoftTeams').MinVersion | Should -Be '8.0.0'
+    }
+    It 'installs from the PowerShell Gallery by name, inside the range, and refuses an unsigned package on Windows' {
+        . (Join-Path $script:RepoRoot 'Lib/Install-TPRuntimeModule.ps1')
+        Mock Install-PSResource { }
+        Install-TPRuntimeModule -Name 'MicrosoftTeams' -Scope CurrentUser -OnWindows $true
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'MicrosoftTeams' -and $Version -eq '[8.0.0,8.99.99]' -and $Repository -eq 'PSGallery' -and $AuthenticodeCheck -and $Scope -eq 'CurrentUser' }
+        # PSResourceGet checks Authenticode on Windows only and warns elsewhere.
+        Install-TPRuntimeModule -Name 'MicrosoftTeams' -Scope CurrentUser -OnWindows $false
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { -not $AuthenticodeCheck }
+    }
+    It 'installs only a module on the list' {
+        . (Join-Path $script:RepoRoot 'Lib/Install-TPRuntimeModule.ps1')
+        Mock Install-PSResource { }
+        { Install-TPRuntimeModule -Name 'Some.Other.Module' -Scope CurrentUser } | Should -Throw
+        Should -Invoke Install-PSResource -Times 0 -Exactly
+    }
+    It 'a failed signature check reaches the operator as a failed install' {
+        $script:TPTestInstalled = @{
+            'Microsoft.Graph.Authentication' = @(New-TPModuleRow 'Microsoft.Graph.Authentication' '2.41.2')
+            'ExchangeOnlineManagement'       = @(New-TPModuleRow 'ExchangeOnlineManagement' $script:ExoMin)
+        }
+        $script:TPTestInstallError = "The signature status for 'MicrosoftTeams' file 'x.psm1' is 'HashMismatch'."
+        try { $text = (Invoke-TPInstallerRun -SkipPython) -join "`n" } finally { $script:TPTestInstallError = '' }
+        $text | Should -Match "Install failed: .*HashMismatch"
+        $text | Should -Not -Match 'MicrosoftTeams .*installed'
+    }
+    It 'no script calls Install-PSResource except the one function' {
+        $callers = @(Get-ChildItem -LiteralPath $script:RepoRoot -Recurse -File -Filter '*.ps1' |
+            Where-Object { $_.FullName.Replace('\', '/') -notmatch '/(Testing|output)/|/CLAUDE-SECURITY-' } | ForEach-Object {
+                $e = $null; $tk = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tk, [ref]$e)
+                if ($ast.Find({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Install-PSResource', 'Install-Module', 'Save-PSResource', 'Save-Module' }, $true)) { $_.Name }
+            })
+        $callers | Should -Be @('Install-TPRuntimeModule.ps1')
+    }
+    It 'every install command a person is told to paste names the gallery, the range and the signature check' {
+        $names = ($script:Specs.Name | ForEach-Object { [regex]::Escape($_) }) -join '|'
+        $files = @('README.md', 'DEPLOYMENT.md', 'docs/installation/setup.md', 'docs/security/SBOM.md', 'Lib/Connect-TPServices.ps1', 'Cli/Test-TPCliSetup.ps1' | ForEach-Object { Join-Path $script:RepoRoot $_ })
+        foreach ($f in $files) {
+            $text = Get-Content -LiteralPath $f -Raw
+            $text | Should -Not -Match "Install-Module\s+(-Name\s+)?(Microsoft\.Graph|$names)" -Because $f
+            foreach ($m in [regex]::Matches($text, "Install-PSResource -Name (?:$names|\`$\(\`$m\.Name\))[^\r\n]*")) {
+                $m.Value | Should -Match '-Version ' -Because $f
+                $m.Value | Should -Match '-Repository PSGallery' -Because $f
+                $m.Value | Should -Match '-AuthenticodeCheck' -Because $f
+            }
         }
     }
 }

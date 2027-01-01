@@ -60,7 +60,7 @@ function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, 
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
 '@
-        $script:TeamsStub = { & $script:NewStub 'MicrosoftTeams' '5.9.0' 'd0d0d0d0-1111-4222-8333-666666666666' '# stand-in' }
+        $script:TeamsStub = { & $script:NewStub 'MicrosoftTeams' '8.1.0' 'd0d0d0d0-1111-4222-8333-666666666666' '# stand-in' }
 
         # Runs a script in a fresh pwsh with the stubs first on PSModulePath.
         # Returns Output (console text, ANSI stripped), ExitCode and the output folder.
@@ -107,9 +107,10 @@ function Get-ConnectionInformation { @() }
 
     Context 'A failed prerequisite check stops the run cleanly' {
         It 'exits 1 and does not crash in the cleanup block (the finally read an unset variable)' {
-            # MicrosoftTeams is deliberately not stubbed yet.
+            # MicrosoftTeams is deliberately not stubbed yet. Teams is asked for here: a run with
+            # -SkipTeams does not need the module.
             $out = Join-Path $script:Tmp 'prereq'
-            $r = & $script:Run 'Invoke-TPAssessment.ps1' "-NonInteractive $script:Skips -OutputPath '$out'" $out
+            $r = & $script:Run 'Invoke-TPAssessment.ps1' "-NonInteractive $($script:Skips -replace '-SkipTeams ') -OutputPath '$out'" $out
             $r.ExitCode | Should -Be 1
             $r.Output | Should -Match 'Missing: MicrosoftTeams'
             $r.Output | Should -Not -Match 'cannot be retrieved because it has not been set'

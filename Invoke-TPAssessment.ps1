@@ -2460,41 +2460,22 @@ if ($psSupport.Level -eq 'Warning') { Write-Host "  [!] $($psSupport.Text)" -For
 $exoFloor = Get-TPExoModuleFloor
 # Floor and Store-build notes only (no installed version): the module range is checked per module below.
 foreach ($n in @(Get-TPExoPreflightNotes -Floor $exoFloor -InstalledVersion $null)) { Write-Host "  [!] $($n.Text)" -ForegroundColor $(if ($n.Level -eq 'Error') { 'Red' } else { 'Yellow' }) }
-# Graph's floor is the one the module manifest requires (Get-TPRequiredModuleRange); its
-# ceiling is enforced by the manifest import above, which already succeeded.
-$graphRange = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
-$moduleSpecs = @(
-    @{ Name='Microsoft.Graph.Authentication'; MinVersion=$graphRange.Min; PinVersion=$null; MaxVersion=$null }
-    @{ Name='ExchangeOnlineManagement';       MinVersion=$exoFloor.Min; PinVersion=$null; MaxVersion=$exoFloor.Max }
-    @{ Name='MicrosoftTeams';                 MinVersion='5.0.0';       PinVersion=$null; MaxVersion=$null }
-)
-$needsAction = @()
-foreach ($spec in $moduleSpecs) {
-    $installed = Get-Module -ListAvailable -Name $spec.Name -ErrorAction SilentlyContinue |
-        Sort-Object Version -Descending | Select-Object -First 1
-    if ($installed -and $spec.MaxVersion -and $installed.Version -gt [version]$spec.MaxVersion) {
-        Write-Host "  [!] $($spec.Name) $($installed.Version) is newer than PowerShell $($PSVersionTable.PSVersion) supports (up to $($spec.MaxVersion)); connecting will fail inside the module. Upgrade PowerShell or install a version in [$($spec.MinVersion),$($spec.MaxVersion)]." -ForegroundColor Yellow
-    }
-    if (-not $installed) {
-        $needsAction += @{ Spec=$spec; Action='install'; Current=$null }
-    } elseif ($spec.PinVersion -and $installed.Version -ne [version]$spec.PinVersion) {
-        $needsAction += @{ Spec=$spec; Action='repin'; Current=$installed.Version }
-    } elseif ($installed.Version -lt [version]$spec.MinVersion) {
-        $needsAction += @{ Spec=$spec; Action='upgrade'; Current=$installed.Version }
-    }
-}
+# One list of modules, floors and install ranges (Get-TPRuntimeModuleSpec), shared with the
+# installer and Get-TPModuleHealth. A module is ready when any installed version is in range.
+$needsAction = @(foreach ($spec in @(Get-TPRuntimeModuleSpec)) {
+    if ($SkipTeams -and $spec.Name -eq 'MicrosoftTeams') { continue }
+    $have = @(Get-Module -ListAvailable -Name $spec.Name -ErrorAction SilentlyContinue | Sort-Object Version -Descending)
+    $usable = @($have | Where-Object { $_.Version -ge [version]$spec.MinVersion -and (-not $spec.MaxVersion -or $_.Version -le [version]$spec.MaxVersion) })
+    if ($usable.Count -eq 0) { @{ Spec = $spec; Current = $(if ($have.Count -gt 0) { $have[0].Version } else { $null }) } }
+})
 
 if ($needsAction.Count -gt 0) {
     Write-Host ""
     foreach ($n in $needsAction) {
-        $name = $n.Spec.Name
-        if ($n.Action -eq 'install') {
-            Write-Host "  [!] Missing: $name" -ForegroundColor Yellow
-        } elseif ($n.Action -eq 'repin') {
-            Write-Host "  [!] $name $($n.Current) installed — recommended: $($n.Spec.PinVersion)" -ForegroundColor Yellow
-            if ([version]$n.Current -gt [version]$n.Spec.PinVersion) {
-                Write-Host "      Version $($n.Current) has known crash bugs in this tool's auth flow." -ForegroundColor DarkYellow
-            }
+        if ($null -eq $n.Current) {
+            Write-Host "  [!] Missing: $($n.Spec.Name)" -ForegroundColor Yellow
+        } else {
+            Write-Host "  [!] $($n.Spec.Name) $($n.Current) installed; TenantPosture needs a version in $($n.Spec.InstallRange)." -ForegroundColor Yellow
         }
     }
     if ($NonInteractive) {
@@ -2525,33 +2506,9 @@ if ($needsAction.Count -gt 0) {
         }
         foreach ($n in $needsAction) {
             $name = $n.Spec.Name
-            $targetVer = $n.Spec.PinVersion
             try {
-                if ($n.Action -eq 'repin' -and [version]$n.Current -gt [version]$n.Spec.PinVersion) {
-                    # OneDrive-synced PowerShell module paths can't be removed (OneDrive holds
-                    # file locks on every file in the synced tree). Detect that case up front
-                    # and refuse with an actionable message rather than letting Uninstall-PSResource
-                    # fail mid-sweep with a confusing 'Cannot remove package path' error.
-                    $existing = Get-Module -Name $name -ListAvailable | Sort-Object Version -Descending | Select-Object -First 1
-                    if ($existing -and $existing.ModuleBase -match '(?i)\bOneDrive\b') {
-                        Write-Host "  [!] $name is installed in a OneDrive-synced path:" -ForegroundColor Red
-                        Write-Host "      $($existing.ModuleBase)" -ForegroundColor DarkYellow
-                        Write-Host "      OneDrive prevents PowerShell from removing this module." -ForegroundColor Yellow
-                        Write-Host "      Fix: pause OneDrive sync on your Documents folder, OR move your" -ForegroundColor Yellow
-                        Write-Host "      PowerShell modules out of OneDrive (Settings -> OneDrive -> Backup)." -ForegroundColor Yellow
-                        Write-Host "      Then re-run this script." -ForegroundColor Yellow
-                        continue
-                    }
-                    Write-Host "  [*] Downgrading $name $($n.Current) -> $targetVer..." -ForegroundColor Cyan
-                    Uninstall-PSResource -Name $name -ErrorAction SilentlyContinue
-                }
-                if ($targetVer) {
-                    Write-Host "  [*] Installing $name $targetVer..." -ForegroundColor Cyan
-                    Install-PSResource -Name $name -Version $targetVer -TrustRepository -Scope $installScope -Reinstall -ErrorAction Stop
-                } else {
-                    Write-Host "  [*] Installing $name (latest)..." -ForegroundColor Cyan
-                    Install-PSResource -Name $name -TrustRepository -Scope $installScope -ErrorAction Stop
-                }
+                Write-Host "  [*] Installing $name $($n.Spec.InstallRange)..." -ForegroundColor Cyan
+                Install-TPRuntimeModule -Name $name -Scope $installScope
                 Write-Host "  [+] $name ready" -ForegroundColor Green
             } catch {
                 Write-Host "  [!] $name failed: $($_.Exception.Message)" -ForegroundColor Red

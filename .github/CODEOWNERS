@@ -20,6 +20,7 @@ CODEOWNERS                              @Blackvectra
 # archive ships them; they keep the explicit owner they had there.
 tools/runtime-xlsx-requirements.txt     @Blackvectra
 tools/runtime-pdf-requirements.txt      @Blackvectra
+tools/runtime-questionnaire-requirements.txt @Blackvectra
 Lib/Connect-TPServices.ps1             @Blackvectra
 Lib/Register-TPTenantApp.ps1           @Blackvectra
 Lib/ConvertTo-TPHtmlSafe.ps1           @Blackvectra

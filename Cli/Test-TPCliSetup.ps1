@@ -34,7 +34,7 @@ function Get-TPCliSetupCheck {
     $support = Get-TPPowerShellSupportStatus
     $floor = Get-TPExoModuleFloor
     if ($floor.StoreBuild) {
-        & $row 'PowerShell' 'Note' "$($PSVersionTable.PSVersion), the Microsoft Store build. The Exchange module has failed to load in it. Install the other build: winget install --id Microsoft.PowerShell --source winget"
+        & $row 'PowerShell' 'Note' "$($PSVersionTable.PSVersion), the Microsoft Store build. The Exchange module has failed to load in it.$(if ($support.State -eq 'MissingSecurityUpdate') { " It is also missing the security fixes in $($support.MinimumPatched)." }) Install the other build: $(Get-TPPowerShellInstallCommand)"
     } elseif ($support.Level -eq 'Warning') {
         & $row 'PowerShell' 'Note' $support.Text
     } else { & $row 'PowerShell' 'Ready' ([string]$PSVersionTable.PSVersion) }
@@ -48,7 +48,7 @@ function Get-TPCliSetupCheck {
         if (-not $m.Installed) { & $row $m.Name 'Fix' 'Not installed.' }
         elseif ($m.BelowMin) { & $row $m.Name 'Fix' "$have is too old." }
         elseif ($max -and @($m.Versions | Where-Object { [version]$_ -ge [version]$graph.Min -and [version]$_ -le [version]$max }).Count -eq 0) {
-            & $row $m.Name 'Stop' "$have cannot be used: TenantPosture needs $($graph.Min) to $max. Run: Install-PSResource -Name $($m.Name) -Version '[$($graph.Min),$max]'"
+            & $row $m.Name 'Stop' "$have cannot be used: TenantPosture needs $($graph.Min) to $max. Run: Install-PSResource -Name $($m.Name) -Version '[$($graph.Min),$max]' -Repository PSGallery -AuthenticodeCheck"
         }
         elseif ($m.MsalCarrier -and $m.MultipleVersions) { & $row $m.Name 'Note' "$have are both installed, which can make a sign-in fail. tp setup -Force removes the older one." }
         else { & $row $m.Name 'Ready' $have }
@@ -86,7 +86,7 @@ function Get-TPCliSetupCheck {
     if (-not $PSBoundParameters.ContainsKey('PodeVersion')) { $PodeVersion = @(Get-Module -ListAvailable -Name Pode -ErrorAction SilentlyContinue | ForEach-Object Version) }
     # The range Start-TPWebServer loads.
     if (@($PodeVersion | Where-Object { $_ -ge [version]'2.10.0' -and $_ -le [version]'2.99.99' }).Count -gt 0) { & $row 'Report viewer' 'Ready' 'Pode found.' }
-    else { & $row 'Report viewer' 'Note' 'Optional. tp viewer needs the Pode module: Install-PSResource -Name Pode -Version ''[2.10.0,2.99.99]''' }
+    else { & $row 'Report viewer' 'Note' 'Optional. tp viewer needs the Pode module: Install-PSResource -Name Pode -Version ''[2.10.0,2.99.99]'' -Repository PSGallery' }
 }
 
 # Prints the rows and returns them.

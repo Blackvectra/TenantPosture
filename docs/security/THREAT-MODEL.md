@@ -1,4 +1,4 @@
-# Threat Model — TenantPosture v4.5.5
+# Threat Model — TenantPosture
 
 ## Scope
 
@@ -10,7 +10,7 @@ This threat model covers the TenantPosture PowerShell module and its execution e
 
 ### Trusted
 - PowerShell 7.6 or later (installed, version-verified by `#Requires -Version 7.6`)
-- Microsoft Graph SDK, ExchangeOnlineManagement, Teams, SharePoint modules (version-pinned at install time)
+- Microsoft Graph SDK, ExchangeOnlineManagement and Teams modules (held to a version range, installed from the PowerShell Gallery, signatures checked on Windows), and the optional SharePoint module the operator installs
 - `$PSScriptRoot` — the tool's own directory
 
 ### Untrusted / Attacker-Controlled
@@ -46,7 +46,7 @@ This threat model covers the TenantPosture PowerShell module and its execution e
 
 ### T5: Token Exfiltration via Module Load
 **Vector:** Malicious PS module in `$env:PSModulePath` intercepts Graph token during Connect-MgGraph  
-**Mitigated by:** `-ContextScope Process` limits MSAL token cache scope to the current process. `$env:MSAL_ALLOW_BROKER = '0'` disables WAM broker. `#Requires -Modules` with version pinning reduces substitution risk.  
+**Mitigated by:** `-ContextScope Process` limits MSAL token cache scope to the current process. `$env:MSAL_ALLOW_BROKER = '0'` disables WAM broker. The manifest's version range limits which module can load; it does not prove who published it.  
 **Residual:** Module substitution attacks against a process with local code execution are accepted.
 
 ### T6: clients.json GUID Injection
@@ -69,13 +69,18 @@ This threat model covers the TenantPosture PowerShell module and its execution e
 
 ## Supply Chain Risk
 
-| Component | Version Pinned | Integrity Check |
+| Component | Version the tool accepts | Integrity check |
 |---|---|---|
-| Microsoft.Graph.Authentication | 2.20.0 | PSResourceGet SHAsum |
-| ExchangeOnlineManagement | 3.4.0 | PSResourceGet SHAsum |
-| MicrosoftTeams | 6.4.0 | PSResourceGet SHAsum |
-| Pester | 5.6.1 | PSResourceGet SHAsum |
-| TenantPosture itself | v4.5.5 git tag | CycloneDX SBOM on release |
+| Microsoft.Graph.Authentication | 2.38.0 to 2.99.99 | Valid Authenticode signatures, checked at install on Windows (`Install-TPRuntimeModule`) |
+| ExchangeOnlineManagement | 3.10.0 to 3.99.99 | The same |
+| MicrosoftTeams (optional) | 8.0.0 or later | The same |
+| openpyxl, pypdf, reportlab (optional) | Exact version | SHA-256, `pip --require-hashes` |
+| Modules CI installs | Exact version | SHA-256, `tools/pinned-modules.psd1` |
+| TenantPosture itself | The release the installer downloads | GitHub's signed build record, checked before unpacking; CycloneDX SBOM on release |
+
+A signature check proves that a file is signed and unchanged, not that Microsoft signed it: the module's name on the
+PowerShell Gallery is what ties it to Microsoft. The package's hash is not compared with an independent record on an
+operator's computer. On Linux and macOS PowerShell cannot check Authenticode signatures, so there the gallery and its TLS are all there is.
 
 Gitleaks and TruffleHog run on every push to detect accidentally committed credentials.
 

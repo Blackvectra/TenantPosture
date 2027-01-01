@@ -101,17 +101,17 @@ PowerShell 7.6 or later. The module refuses to import on an earlier version: Mic
 
 ```powershell
 # Install required modules. Versions match the manifest's ranges —
-# Graph.Authentication [2.20.0, <3.0) and ExchangeOnlineManagement [3.7.2, <4.0);
+# Graph.Authentication [2.38.0, <3.0) and ExchangeOnlineManagement [3.7.2, <4.0);
 # major-version bumps are adopted deliberately, never by surprise.
 # The tool requires PowerShell 7.6 or later (TenantPosture.psd1 PowerShellVersion; every file says
 # #Requires -Version 7.6), and on 7.6 ExchangeOnlineManagement must be 3.10.0 or later (Microsoft's
 # support table). Use the MSI build of PowerShell, not the Microsoft Store one.
 # (Install-TPPrerequisites.ps1 picks the newest your PowerShell supports).
-Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.20.0,2.99.99]' -TrustRepository
-Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -TrustRepository
-Install-PSResource -Name MicrosoftTeams                 -TrustRepository   # optional — Teams collector
-Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -TrustRepository   # optional — SPO-2.x/3.x tenant controls
-Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository        # tests only
+Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.38.0,2.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name MicrosoftTeams                 -Version '[8.0.0,8.99.99]'  -Repository PSGallery -AuthenticodeCheck   # optional — Teams collector
+Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Repository PSGallery -AuthenticodeCheck   # optional — SPO-2.x/3.x tenant controls
+Install-PSResource -Name Pester -Version '[6.3.0,6.99.99]' -Repository PSGallery        # tests only
 ```
 
 ### Install
@@ -392,7 +392,7 @@ tenant sign-in.
 
 ```powershell
 # One-time install (free, MIT-licensed PSGallery module)
-Install-Module Pode -MinimumVersion 2.10.0 -MaximumVersion 2.99.99 -Scope CurrentUser
+Install-PSResource -Name Pode -Version '[2.10.0,2.99.99]' -Repository PSGallery
 
 # Launch the GUI (auto-opens your default browser)
 .\Start-TPViewer.ps1
@@ -525,7 +525,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (615 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (618 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -800,7 +800,7 @@ Like the certificate app, a managed-identity run is app-only, so Purview, the Sh
 Setup for one tenant, all in that tenant's own Azure subscription:
 
 1. Create a resource group and an Automation account. Under **Identity**, turn on the system-assigned identity and copy its Object (principal) ID.
-2. Create a PowerShell 7.6 runtime environment (the module requires 7.6; Azure Automation has offered it since July 2026). Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.10.0 or later, which PowerShell 7.6 needs) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
+2. Create a PowerShell 7.6 runtime environment (the module requires 7.6; Azure Automation has offered it since July 2026). Add `Microsoft.Graph.Authentication` (2.38.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.10.0 or later, which PowerShell 7.6 needs) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
 3. Grant the identity its read access, signed in as an administrator who can assign app roles and directory roles (for example Privileged Role Administrator):
 
    ```powershell
@@ -1140,4 +1140,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v5.0.0 · 270 posture controls + EMAIL/SIGNIN IR heuristics · 615 exported functions · full Pester suite (217 suites) gating CI*
+*TenantPosture v5.0.0 · 270 posture controls + EMAIL/SIGNIN IR heuristics · 618 exported functions · full Pester suite (217 suites) gating CI*

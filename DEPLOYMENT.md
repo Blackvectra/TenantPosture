@@ -11,7 +11,7 @@
 
 
 ### PowerShell Version
-PowerShell **7.6 or later** (the MSI build) is required: the manifest's `PowerShellVersion` is 7.6 and every file has `#Requires -Version 7.6`, so an older PowerShell stops before anything runs, the offline tools included. 7.6 is the only PowerShell line Microsoft still supports (7.4 and 7.5 ended on 2026-11-10) and the one CI tests. Upgrade with `winget install --id Microsoft.PowerShell --source winget`.
+PowerShell **7.6 or later** (the MSI build) is required: the manifest's `PowerShellVersion` is 7.6 and every file has `#Requires -Version 7.6`, so an older PowerShell stops before anything runs, the offline tools included. 7.6 is the current LTS line (7.4 and 7.5 lost support on 2026-11-10) and the only one CI tests. Use 7.6.11 or later: it fixes three flaws Microsoft rates 8.8 of 10 (CVE-2026-142658, CVE-2026-142659, CVE-2026-141674), and a run on an older 7.6 says so (`Config/powershell-lifecycle.json`). Install or upgrade with `winget install --id Microsoft.PowerShell --version 7.6.11.0 --installer-type wix --source winget`; without `--installer-type wix` winget installs the MSIX package, and without the version it looks for a 7.7 MSI, which does not exist.
 
 ```powershell
 $PSVersionTable.PSVersion   # 7.6 or later
@@ -29,18 +29,18 @@ The ranges it enforces (source of truth: `TenantPosture.psd1` `RequiredModules`,
 
 | Module | Supported versions | Notes |
 |---|---|---|
-| Microsoft.Graph.Authentication | 2.20.0 to 2.99.99 | Required by the module manifest. |
+| Microsoft.Graph.Authentication | 2.38.0 to 2.99.99 | Required by the module manifest. 2.38.0 is the first release whose bundled libraries carry the fix for CVE-2026-44503. |
 | ExchangeOnlineManagement | 3.10.0 or later | PowerShell 7.6 needs 3.10.0 or later (`Get-TPExoModuleFloor`); 3.9.x fails inside `Connect-ExchangeOnline` there, and the preflight reports it as an error. The manifest's own range is 3.7.2 to 3.99.99 (3.7.2 added `-DisableWAM`), lower so a too-old module is reported by the preflight and the installer rather than refused at import. |
-| MicrosoftTeams | 5.0.0 or later (6.9.0 or later to read per-user policy assignments) | Optional: the Teams collector skips when it is missing. Before 6.9.0, `Get-CsOnlineUser -Properties` fails, so a Teams control whose Global policy passes is not assessed when another policy that exists falls short. |
+| MicrosoftTeams | 8.0.0 or later | Optional: the Teams collector skips when it is missing. Releases before 8.0.0 bundle libraries with published vulnerabilities (CVE-2024-21907, CVE-2024-21319, GHSA-73j8-2gch-69rq). |
 | Microsoft.Online.SharePoint.PowerShell | any | Optional, only for `-IncludeSharePointShell`; SharePoint is otherwise read through Graph. |
 
 Power Platform needs no module (the assessment signs in to its admin API in-process). To install one module by hand, give the range, for example:
 
 ```powershell
-Install-PSResource -Name ExchangeOnlineManagement -Version '[3.10.0,3.99.99]' -TrustRepository
+Install-PSResource -Name ExchangeOnlineManagement -Version '[3.10.0,3.99.99]' -Repository PSGallery -AuthenticodeCheck
 ```
 
-> **Integrity.** Neither `Install-PSResource` nor `Install-Module` verifies a package hash against an independent record; integrity of a PSGallery package rests on the gallery's TLS and the publisher's Authenticode signature on the module, which `Get-AuthenticodeSignature` can check after install. CI installs its tools only through `tools/Install-TPPinnedModule.ps1`, which checks a SHA-256 from `tools/pinned-modules.psd1`.
+> **Integrity.** The installer names the PowerShell Gallery, asks for a version inside the range above, and on Windows refuses a package whose scripts, manifests or catalogs carry no valid Authenticode signature (`Install-TPRuntimeModule`). That proves a file is signed and unchanged, not who signed it, and nothing on an operator's computer compares the package with an independent record of its hash. PowerShell cannot check Authenticode on Linux or macOS. CI installs its tools only through `tools/Install-TPPinnedModule.ps1`, which checks a SHA-256 from `tools/pinned-modules.psd1`.
 
 ### Required Permissions
 

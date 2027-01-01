@@ -141,7 +141,7 @@ function Get-ConnectionInformation {
         IsEopSession = $false; UserPrincipalName = 'admin@golden.example' }
 }
 '@
-        New-StubModule 'MicrosoftTeams' '5.9.0' 'd0d0d0d0-1111-4222-8333-666666666666' '# stand-in'
+        New-StubModule 'MicrosoftTeams' '8.1.0' 'd0d0d0d0-1111-4222-8333-666666666666' '# stand-in'
 
         $script:Out = Join-Path $script:Tmp 'out'
         $old = $env:PSModulePath

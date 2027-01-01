@@ -7,7 +7,7 @@
 # Get-CsExternalAccessPolicy, Get-CsTeamsMeetingPolicy, Get-CsTeamsMeetingConfiguration,
 # Get-CsTeamsMeetingBroadcastPolicy, Get-CsTeamsEventsPolicy, Get-CsTeamsMessagingPolicy,
 # Get-CsTeamsClientConfiguration, Get-CsTeamsGuestMeetingConfiguration, Get-CsOnlineUser
-# (-Properties, module 6.9.0 or later) and Get-CsGroupPolicyAssignment.
+# (-Properties) and Get-CsGroupPolicyAssignment.
 #
 # Sets raw-data key 'Teams'. For the five policy types (Get-TPTeamsPolicyTypeMap),
 # Data.<Type> is the Global policy and Data.PolicyInstances.<Type> every instance;

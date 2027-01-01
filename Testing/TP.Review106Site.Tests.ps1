@@ -252,7 +252,7 @@ function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, 
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
 '@)
-            ,@('MicrosoftTeams', '5.9.0', 'd0d0d0d0-1111-4222-8333-666666666666', '# stand-in')
+            ,@('MicrosoftTeams', '8.1.0', 'd0d0d0d0-1111-4222-8333-666666666666', '# stand-in')
         )
         foreach ($m in $stubs) {
             $dir = Join-Path $mods $m[0] $m[1]

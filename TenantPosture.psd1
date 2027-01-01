@@ -301,6 +301,9 @@
         'Get-TPRequiredModuleRange',
         'Get-TPExoPreflightNotes',
         'Get-TPPowerShellSupportStatus',
+        'Get-TPPowerShellInstallCommand',
+        'Get-TPRuntimeModuleSpec',
+        'Install-TPRuntimeModule',
         'Get-TPConnectErrorText',
         'Get-TPExoConnectHint',
         'Get-TPCloudFileHint',
@@ -658,8 +661,12 @@
     # assembly manifest conflict. A cap makes adopting the next major a
     # deliberate, tested edit instead of a surprise on the operator's next
     # Update-Module.
+    #
+    # Graph 2.38.0 is the first release whose bundled Microsoft.Kiota.Abstractions
+    # carries the fix for CVE-2026-44503. MicrosoftTeams has its floor in
+    # Get-TPRuntimeModuleSpec (Lib/Get-TPModuleInstallScope.ps1).
     RequiredModules = @(
-        @{ ModuleName = 'Microsoft.Graph.Authentication'; ModuleVersion = '2.20.0'; MaximumVersion = '2.99.99' },
+        @{ ModuleName = 'Microsoft.Graph.Authentication'; ModuleVersion = '2.38.0'; MaximumVersion = '2.99.99' },
         @{ ModuleName = 'ExchangeOnlineManagement';       ModuleVersion = '3.7.2';  MaximumVersion = '3.99.99' }
     )
 

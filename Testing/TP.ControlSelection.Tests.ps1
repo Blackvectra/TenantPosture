@@ -417,7 +417,7 @@ function Connect-IPPSSession { Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
 '@)
-            & $stub 'MicrosoftTeams' '5.9.0' 'd0d0d0d0-1111-4222-8333-666666666666' (@'
+            & $stub 'MicrosoftTeams' '8.1.0' 'd0d0d0d0-1111-4222-8333-666666666666' (@'
 function Connect-MicrosoftTeams { Add-Content -LiteralPath $env:TP_SELECTION_SIGNIN_MARK -Value 'Connect-MicrosoftTeams' }
 function Disconnect-MicrosoftTeams { }
 '@)

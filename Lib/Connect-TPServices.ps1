@@ -160,8 +160,8 @@ function Get-TPExoConnectHint {
     $range = if ($floor.Max) { '[{0},{1}]' -f $floor.Min, $floor.Max } else { '[{0},)' -f $floor.Min }
     $psv   = $PSVersionTable.PSVersion
     return ('ExchangeOnlineManagement {0} is not supported on PowerShell {1} (Microsoft pairs this PowerShell with {2}). ' +
-            'Install a supported version: Install-PSResource -Name ExchangeOnlineManagement -Version ''{2}'' -Scope AllUsers -TrustRepository, ' +
-            'then remove the other version and open a new window.') -f $v, $psv, $range
+            'Install a supported version: Install-PSResource -Name ExchangeOnlineManagement -Version ''{3}'' -Repository PSGallery -AuthenticodeCheck -Scope AllUsers, ' +
+            'then remove the other version and open a new window.') -f $v, $psv, $range, @(Get-TPRuntimeModuleSpec | Where-Object { $_.Name -eq 'ExchangeOnlineManagement' })[0].InstallRange
 }
 
 # A module file under a OneDrive-synced Documents folder can be an "online-only"
@@ -823,7 +823,7 @@ function Connect-TPServices {
             if (-not $teamsAvail) {
                 # Try importing directly — may have been installed this session
                 try { Import-Module MicrosoftTeams -Force -ErrorAction Stop -WarningAction SilentlyContinue }
-                catch { throw 'MicrosoftTeams module not installed. Run: Install-Module MicrosoftTeams -Scope CurrentUser -Force' }
+                catch { throw 'MicrosoftTeams module not installed. Run .\Install-TPPrerequisites.ps1 (or tp setup).' }
             }
             Import-Module MicrosoftTeams -ErrorAction Stop -WarningAction SilentlyContinue
 
@@ -891,7 +891,7 @@ function Connect-TPServices {
                 $spoAvail = (Get-Module -ListAvailable -Name Microsoft.Online.SharePoint.PowerShell -ErrorAction SilentlyContinue) -or
                             (Get-Module -Name Microsoft.Online.SharePoint.PowerShell -ErrorAction SilentlyContinue)
                 if (-not $spoAvail) {
-                    Write-Host "      Note: Microsoft.Online.SharePoint.PowerShell not installed. Skipping (Graph-only SPO). Install-Module Microsoft.Online.SharePoint.PowerShell -Scope CurrentUser -Force" -ForegroundColor DarkYellow
+                    Write-Host "      Note: Microsoft.Online.SharePoint.PowerShell not installed. Skipping (Graph-only SPO). Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Repository PSGallery -AuthenticodeCheck" -ForegroundColor DarkYellow
                 } else {
                     # PowerShell 7 can load this module only through Windows
                     # PowerShell compatibility (Microsoft: "you must import the

@@ -88,11 +88,11 @@ $originOf = @{
 $defaultOrigin = @{ Ecosystem = 'powershell'; Supplier = 'Microsoft Corporation'; SupplierUrl = 'https://www.powershellgallery.com'; Distribution = 'https://www.powershellgallery.com/packages/{1}/{0}' }
 $optional = @(
     # Graph SDK submodules Connect-TPServices imports when present (Lib/Connect-TPServices.ps1).
-    @{ Name = 'Microsoft.Graph.Reports';                Version = '2.20.0';         Scope = 'optional' }
-    @{ Name = 'Microsoft.Graph.Identity.Governance';    Version = '2.20.0';         Scope = 'optional' }
-    @{ Name = 'Microsoft.Graph.Identity.SignIns';       Version = '2.20.0';         Scope = 'optional' }
-    @{ Name = 'Microsoft.Graph.Users';                  Version = '2.20.0';         Scope = 'optional' }
-    @{ Name = 'MicrosoftTeams';                         Version = '6.5.0';          Scope = 'optional' }
+    @{ Name = 'Microsoft.Graph.Reports';                Version = '2.38.0';         Scope = 'optional' }
+    @{ Name = 'Microsoft.Graph.Identity.Governance';    Version = '2.38.0';         Scope = 'optional' }
+    @{ Name = 'Microsoft.Graph.Identity.SignIns';       Version = '2.38.0';         Scope = 'optional' }
+    @{ Name = 'Microsoft.Graph.Users';                  Version = '2.38.0';         Scope = 'optional' }
+    @{ Name = 'MicrosoftTeams';                         Version = '8.0.0';          Scope = 'optional'; Semantics = 'declared minimum (Get-TPRuntimeModuleSpec); imported on demand by the Teams collector' }
     @{ Name = 'Microsoft.Online.SharePoint.PowerShell'; Version = '16.0.24720.12000'; Scope = 'optional' }
     # The -Web GUI (Lib/Start-TPWebServer.ps1) imports Pode 2.x and requires 2.10.0 or later.
     @{ Name = 'Pode';                                   Version = '2.10.0';         Scope = 'optional'; Semantics = 'declared minimum; imported by -Web on demand' }
@@ -105,10 +105,10 @@ $optional = @(
     # installer holds a present copy to this version, and the reader refuses one
     # below 4.0.0. tools/runtime-pdf-requirements.txt pins it by SHA-256, kept in its
     # own file so it can be installed by hash without openpyxl. The questionnaire
-    # publishers render the PDF through reportlab, which is neither pinned nor
-    # installed, so no version is recorded for it.
+    # publishers render the PDF through reportlab, pinned with its dependencies in
+    # tools/runtime-questionnaire-requirements.txt and installed the same way.
     @{ Name = 'pypdf';                                  Version = '7.4.2';          Scope = 'optional'; Semantics = 'pinned by version and SHA-256 in tools/runtime-pdf-requirements.txt; installed by hash by the operator or by the installer when a different version is present; the importer refuses below 4.0.0' }
-    @{ Name = 'reportlab';                              Version = '';               Scope = 'optional'; Semantics = 'not pinned; installed by the operator (pip install reportlab) for the questionnaire PDF output' }
+    @{ Name = 'reportlab';                              Version = '5.2.0';          Scope = 'optional'; Semantics = 'pinned by version and SHA-256 in tools/runtime-questionnaire-requirements.txt; installed by hash by the operator or by the installer when a different version is present; used for the questionnaire PDF output' }
 )
 $dependencies = @()
 foreach ($r in $required) { $dependencies += @{ Name = $r.Name; Version = $r.Version; Max = $r.Max; Scope = 'required'; License = $(if ($licenseOf.ContainsKey($r.Name)) { $licenseOf[$r.Name] } else { 'NOASSERTION' }) } }

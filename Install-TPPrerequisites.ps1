@@ -35,7 +35,7 @@ Write-Host "[1/6] Checking PowerShell version..." -ForegroundColor Cyan
 # message; this line is the belt to that brace and names the install command.
 if ([version]('{0}.{1}' -f $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor) -lt [version]'7.6') {
     Write-Host "  [!] PowerShell 7.6 or later required (you have $($PSVersionTable.PSVersion))" -ForegroundColor Red
-    Write-Host "  [!] Install: winget install --id Microsoft.PowerShell --source winget" -ForegroundColor Yellow
+    Write-Host "  [!] Install: winget install --id Microsoft.PowerShell --version 7.6.11.0 --installer-type wix --source winget" -ForegroundColor Yellow
     exit 1
 }
 Write-Host "  [+] PowerShell $($PSVersionTable.PSVersion) — OK" -ForegroundColor Green
@@ -81,12 +81,13 @@ function Get-TPRuntimeRequirement {
     param([Parameter(Mandatory)] [string] $Name)
     # One file per set the operator can install on its own. pip's hash mode verifies a
     # whole requirements file and refuses a package named on the command line for
-    # carrying no hash of its own, so openpyxl cannot share a file with pypdf, which
-    # stays optional. Both live in tools/, a folder the release archive ships: this
-    # runs from an extracted release, and .github/ is never in the archive.
+    # carrying no hash of its own, so openpyxl cannot share a file with pypdf or
+    # reportlab, which stay optional. All live in tools/, a folder the release archive
+    # ships: this runs from an extracted release, and .github/ is never in the archive.
     $files = @(
         (Join-Path $scriptDir 'tools' 'runtime-xlsx-requirements.txt')
         (Join-Path $scriptDir 'tools' 'runtime-pdf-requirements.txt')
+        (Join-Path $scriptDir 'tools' 'runtime-questionnaire-requirements.txt')
     )
     foreach ($path in $files) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Runtime requirements file not found: $path" }
@@ -235,6 +236,7 @@ try {
 # imported. A helper outside the list would also escape the policy check here.
 $helperPaths = @(
     (Join-Path $scriptDir 'Lib' 'Get-TPModuleInstallScope.ps1')
+    (Join-Path $scriptDir 'Lib' 'Install-TPRuntimeModule.ps1')
     (Join-Path $scriptDir 'Lib' 'Invoke-TPPython.ps1')
     (Join-Path $scriptDir 'Lib' 'Get-TPObjectField.ps1')
     (Join-Path $scriptDir 'Lib' 'Get-TPModuleHealth.ps1')
@@ -268,7 +270,7 @@ Write-Host "[4/6] Checking PowerShell modules..." -ForegroundColor Cyan
 #   which Microsoft's module notes require on PowerShell 7.6 (3.9.x and older
 #   fail inside Connect-ExchangeOnline there).
 # - Graph.Authentication 2.x for modern MSAL flow
-# - Teams 5.x+ for device code auth
+# - Teams 8.x for device code auth
 # ── Module install scope: avoid OneDrive-synced paths ────────────────────────
 # The CurrentUser module directory lives under Documents, and on machines with
 # Known Folder Move enabled Documents is redirected into OneDrive. OneDrive then
@@ -321,92 +323,38 @@ if (-not $exoFloor.Supported) {
 if ($exoFloor.StoreBuild) {
     Write-Host "  [!] This is the Microsoft Store build of PowerShell (`$PSHOME is under WindowsApps)." -ForegroundColor Yellow
     Write-Host "      The Exchange Online module has failed to import from it. Install the MSI build:" -ForegroundColor Yellow
-    Write-Host "      winget install --id Microsoft.PowerShell --source winget   (then use 'PowerShell 7 (x64)' from the Start menu)" -ForegroundColor DarkYellow
+    Write-Host "      $(Get-TPPowerShellInstallCommand)   (then use 'PowerShell 7 (x64)' from the Start menu)" -ForegroundColor DarkYellow
 }
-# Microsoft.Graph.Authentication's range is the one the module manifest requires
-# (Get-TPRequiredModuleRange): a floor below it passed a workstation whose module
-# then refused to load.
-$graphRange = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
-$moduleSpecs = @(
-    @{ Name='Microsoft.Graph.Authentication'; MinVersion=$graphRange.Min; PinVersion=$null; MaxVersion=$graphRange.Max }
-    @{ Name='ExchangeOnlineManagement';       MinVersion=$exoFloor.Min;  PinVersion=$null; MaxVersion=$exoFloor.Max }
-    @{ Name='MicrosoftTeams';                 MinVersion='5.0.0';  PinVersion=$null; MaxVersion=$null   }
-)
-
-foreach ($spec in $moduleSpecs) {
+# The modules, their floors and the range an install asks for come from one list
+# (Get-TPRuntimeModuleSpec), and the install itself from Install-TPRuntimeModule.
+foreach ($spec in @(Get-TPRuntimeModuleSpec)) {
     $name = $spec.Name
     $installed = Get-Module -ListAvailable -Name $name -ErrorAction SilentlyContinue |
         Sort-Object Version -Descending | Select-Object -First 1
 
-    if ($spec.PinVersion) {
-        # Pin to a specific known-good version
-        $target = [version]$spec.PinVersion
-        if (-not $installed) {
-            Write-Host "  [*] Installing $name $target..." -ForegroundColor Yellow
-            try {
-                Install-PSResource -Name $name -Version $spec.PinVersion -TrustRepository -Scope $installScope -Reinstall -ErrorAction Stop
-                Write-Host "  [+] $name $target installed" -ForegroundColor Green
-            } catch {
-                Write-Host "  [!] Install failed: $($_.Exception.Message)" -ForegroundColor Red
-            }
-        } elseif ($installed.Version -ne $target) {
-            $current = $installed.Version
-            Write-Host "  [!] $name $current installed — recommended: $target" -ForegroundColor Yellow
-            if ($current -gt $target) {
-                Write-Host "      Version $current has the WAM broker crash bug." -ForegroundColor Yellow
-                Write-Host "      Downgrading to $target..." -ForegroundColor Yellow
-                try {
-                    Uninstall-PSResource -Name $name -ErrorAction SilentlyContinue
-                    Install-PSResource -Name $name -Version $spec.PinVersion -TrustRepository -Scope $installScope -Reinstall -ErrorAction Stop
-                    Write-Host "  [+] $name downgraded to $target" -ForegroundColor Green
-                } catch {
-                    Write-Host "  [!] Downgrade failed: $($_.Exception.Message)" -ForegroundColor Red
-                }
-            } else {
-                Write-Host "      Installing recommended version $target..." -ForegroundColor Yellow
-                try {
-                    Install-PSResource -Name $name -Version $spec.PinVersion -TrustRepository -Scope $installScope -Reinstall -ErrorAction Stop
-                    Write-Host "  [+] $name $target installed" -ForegroundColor Green
-                } catch {
-                    Write-Host "  [!] Install failed: $($_.Exception.Message)" -ForegroundColor Red
-                }
-            }
-        } else {
-            Write-Host "  [+] $name $current — OK (pinned)" -ForegroundColor Green
+    # Any version meeting the minimum is fine -- but "fine" is about the version
+    # NUMBER only. This inspects the newest installed version alone, so a second,
+    # older copy sitting beside it passes as OK and is left in place. For a MSAL
+    # carrier that duplicate is the assembly conflict; the check below handles it.
+    $min = [version]$spec.MinVersion
+    $max = $spec.MaxVersion
+    if ($installed -and $max -and $installed.Version -gt [version]$max) {
+        Write-Host "  [!] $name $($installed.Version) is newer than the module manifest allows (up to $max), so TenantPosture will not load with it alone. Install a version in $($spec.InstallRange)." -ForegroundColor Yellow
+    }
+    if ($installed -and $installed.Version -lt $min -and $name -eq 'ExchangeOnlineManagement') {
+        Write-Host "  [!] $name $($installed.Version) is below the floor for PowerShell $psVer ($min). $($exoFloor.Reason)" -ForegroundColor Yellow
+    }
+    if (-not $installed -or $installed.Version -lt $min -or $Force) {
+        Write-Host "  [*] Installing $name $($spec.InstallRange)..." -ForegroundColor Yellow
+        try {
+            Install-TPRuntimeModule -Name $name -Scope $installScope
+            $newest = Get-Module -ListAvailable -Name $name | Sort-Object Version -Descending | Select-Object -First 1
+            Write-Host "  [+] $name $($newest.Version) installed" -ForegroundColor Green
+        } catch {
+            Write-Host "  [!] Install failed: $($_.Exception.Message)" -ForegroundColor Red
         }
     } else {
-        # Any version meeting minimum is fine -- but "fine" is about the version
-        # NUMBER only. This branch inspects the newest installed version alone,
-        # so a second, older copy sitting beside it passed as OK and was left in
-        # place. For a MSAL carrier that duplicate is the assembly conflict, and
-        # the preflight was sending operators here to fix exactly it.
-        $min = [version]$spec.MinVersion
-        $max = $spec.MaxVersion
-        if ($max -and [version]$max -lt $min) {
-            Write-Host "  [!] $name $min or later cannot be installed on PowerShell $psVer; skipped." -ForegroundColor Red
-            continue
-        }
-        if ($installed -and $max -and $installed.Version -gt [version]$max -and $name -ne 'ExchangeOnlineManagement') {
-            Write-Host "  [!] $name $($installed.Version) is newer than the module manifest allows (up to $max), so TenantPosture will not load with it alone. Install a version in [$min,$max]." -ForegroundColor Yellow
-        } elseif ($installed -and $max -and $installed.Version -gt [version]$max) {
-            Write-Host "  [!] $name $($installed.Version) is newer than PowerShell $psVer supports (up to $max). Upgrade PowerShell, or install a version in [$min,$max]." -ForegroundColor Yellow
-        }
-        if ($installed -and $installed.Version -lt $min -and $name -eq 'ExchangeOnlineManagement') {
-            Write-Host "  [!] $name $($installed.Version) is below the floor for PowerShell $psVer ($min). $($exoFloor.Reason)" -ForegroundColor Yellow
-        }
-        if (-not $installed -or $installed.Version -lt $min -or $Force) {
-            $range = if ($max) { "[$min,$max]" } else { "[$min,)" }
-            Write-Host "  [*] Installing $name $range..." -ForegroundColor Yellow
-            try {
-                Install-PSResource -Name $name -Version $range -TrustRepository -Scope $installScope -ErrorAction Stop
-                $newest = Get-Module -ListAvailable -Name $name | Sort-Object Version -Descending | Select-Object -First 1
-                Write-Host "  [+] $name $($newest.Version) installed" -ForegroundColor Green
-            } catch {
-                Write-Host "  [!] Install failed: $($_.Exception.Message)" -ForegroundColor Red
-            }
-        } else {
-            Write-Host "  [+] $name $($installed.Version) — OK" -ForegroundColor Green
-        }
+        Write-Host "  [+] $name $($installed.Version) — OK" -ForegroundColor Green
     }
 }
 
@@ -521,35 +469,42 @@ if ($SkipPython) {
                 Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Yellow
             }
         }
-        # pypdf (the questionnaire PDF import) stays the operator's to install: most
-        # runs never use it. A copy that IS present is held to the version the bounded
-        # reader (Lib/Read-TPQuestionnaireFields.ps1) was tested with, as openpyxl is;
-        # the reader itself refuses anything below 4.0.0 at run time.
-        $pypdfReq = Get-TPRuntimeRequirement -Name 'pypdf'
-        $pypdfPin = $pypdfReq.Version
-        $pypdfPresent = $false
-        try { if (Test-TPPythonModule -Python $pythonCmd -Module 'pypdf') { $pypdfPresent = $true } } catch { }
-        if ($pypdfPresent) {
-            $havePdf = [string](@(Invoke-TPPython -Python $pythonCmd -Script "import pypdf; print(pypdf.__version__)") | Select-Object -Last 1)
-            if ($havePdf.Trim() -eq $pypdfPin) {
-                Write-Host "  [+] pypdf $pypdfPin — questionnaire PDF import enabled" -ForegroundColor Green
-            } else {
-                Write-Host "  [*] pypdf $($havePdf.Trim()) found; installing the pinned $pypdfPin..." -ForegroundColor Yellow
-                try {
-                    $pipOut = Invoke-TPPython -Python $pythonCmd -Arguments $pypdfReq.Path -Script $script:TPPipInstallScript
-                    if ($LASTEXITCODE -eq 0 -and (Test-TPPythonModule -Python $pythonCmd -Module 'pypdf')) {
-                        Write-Host "  [+] pypdf $pypdfPin installed" -ForegroundColor Green
-                    } else {
-                        Write-Host "  [!] pypdf $pypdfPin could not be installed; the questionnaire importer refuses a version below 4.0.0" -ForegroundColor Yellow
-                        Write-TPPipFailure -Output $pipOut
-                    }
-                } catch {
-                    Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Yellow
-                }
+        # pypdf (reads a filled questionnaire PDF) and reportlab (writes the blank one) stay
+        # the operator's to install: most runs use neither. A copy that IS present is held to
+        # the version the tool was tested with, as openpyxl is; the PDF reader
+        # (Lib/Read-TPQuestionnaireFields.ps1) refuses a pypdf below 4.0.0 at run time.
+        foreach ($optional in @(
+                @{ Name = 'pypdf'; Ready = 'questionnaire PDF import enabled'; Need = 'needed only to import a filled questionnaire PDF'
+                   Failed = 'the questionnaire importer refuses a version below 4.0.0'; Script = 'import pypdf; print(pypdf.__version__)' }
+                @{ Name = 'reportlab'; Ready = 'questionnaire PDF output enabled'; Need = 'needed only to write a questionnaire as a PDF'
+                   Failed = 'it needs Python 3.11 or later; questionnaires are still written as Markdown and HTML'; Script = 'import reportlab; print(reportlab.__version__)' }
+            )) {
+            $req = Get-TPRuntimeRequirement -Name $optional.Name
+            $pin = $req.Version
+            $present = $false
+            try { if (Test-TPPythonModule -Python $pythonCmd -Module $optional.Name) { $present = $true } } catch { }
+            if (-not $present) {
+                Write-Host "  [-] $($optional.Name) not installed — optional; $($optional.Need)" -ForegroundColor DarkGray
+                Write-Host "      To install it: pip install --require-hashes --only-binary=:all: -r $($req.Path)" -ForegroundColor DarkGray
+                continue
             }
-        } else {
-            Write-Host "  [-] pypdf not installed — optional; needed only to import a filled questionnaire PDF" -ForegroundColor DarkGray
-            Write-Host "      To install it: pip install --require-hashes --only-binary=:all: -r $($pypdfReq.Path)" -ForegroundColor DarkGray
+            $haveOptional = ([string](@(Invoke-TPPython -Python $pythonCmd -Script $optional.Script) | Select-Object -Last 1)).Trim()
+            if ($haveOptional -eq $pin) {
+                Write-Host "  [+] $($optional.Name) $pin — $($optional.Ready)" -ForegroundColor Green
+                continue
+            }
+            Write-Host "  [*] $($optional.Name) $haveOptional found; installing the pinned $pin..." -ForegroundColor Yellow
+            try {
+                $pipOut = Invoke-TPPython -Python $pythonCmd -Arguments $req.Path -Script $script:TPPipInstallScript
+                if ($LASTEXITCODE -eq 0 -and (Test-TPPythonModule -Python $pythonCmd -Module $optional.Name)) {
+                    Write-Host "  [+] $($optional.Name) $pin installed" -ForegroundColor Green
+                } else {
+                    Write-Host "  [!] $($optional.Name) $pin could not be installed; $($optional.Failed)" -ForegroundColor Yellow
+                    Write-TPPipFailure -Output $pipOut
+                }
+            } catch {
+                Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Yellow
+            }
         }
     } else {
         Write-Host "  [-] Python not found. Install from python.org or 'winget install Python.Python.3.12'" -ForegroundColor Yellow

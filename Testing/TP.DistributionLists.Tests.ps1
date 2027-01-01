@@ -1659,7 +1659,7 @@ foreach ($x in $script:DlScn.AntiSpamRules) { $x }
             $src | Should -Not -Match 'Invoke-TPDistributionListScan @' -Because 'the scan runs only in its own script'
             $fwd = $src.IndexOf("Script = 'Invoke-TPDistributionListAssessment.ps1'")
             $fwd | Should -BeGreaterThan 0
-            $fwd | Should -BeLessThan $src.IndexOf('$moduleSpecs = @(') -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
+            $fwd | Should -BeLessThan $src.IndexOf('$needsAction = @(') -Because 'the Graph / Teams prerequisite check must not gate an Exchange-only scan'
         }
 
         It 'Invoke-TPDistributionListAssessment.ps1 refuses an unconfirmable tenant, falls back to the routing domain for app-only, and shares the Exchange preflight wording' {

@@ -112,7 +112,7 @@ function Get-TPExoModuleFloor {
     # it stops at #Requires before this runs. Kept so the preflight never reads an
     # older PowerShell as supported.
     return [ordered]@{ Min = '3.10.0'; Max = $null; Supported = $false; StoreBuild = $store
-                       Reason = "TenantPosture needs PowerShell 7.6 or later (found $PSVersion); upgrade PowerShell (winget install --id Microsoft.PowerShell --source winget)." }
+                       Reason = "TenantPosture needs PowerShell 7.6 or later (found $PSVersion); upgrade PowerShell ($(Get-TPPowerShellInstallCommand))." }
 }
 
 # The version range of a module the tool requires, read from the module manifest's
@@ -144,6 +144,36 @@ function Get-TPRequiredModuleRange {
     return [ordered]@{ Name = $Name; Min = $min; Max = $max }
 }
 
+# The Microsoft modules a run signs in with: the floor each must meet, the ceiling the tool
+# accepts, and the range an install asks for. One list, read by the installer, the entry point's
+# preflight and Get-TPModuleHealth. The ceiling keeps an install inside the major version the
+# tool was tested with: a Graph or Exchange release above the manifest's ceiling would install and
+# then refuse to load. MicrosoftTeams is not in the manifest (the Teams collector is optional), so
+# its floor is here: before 8.0.0 it bundles libraries with published vulnerabilities
+# (CVE-2024-21907, CVE-2024-21319, GHSA-73j8-2gch-69rq). An installed newer Teams major is used as it is.
+function Get-TPRuntimeModuleSpec {
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param()
+    $graph = Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication'
+    $exo   = Get-TPRequiredModuleRange -Name 'ExchangeOnlineManagement'
+    $floor = Get-TPExoModuleFloor
+    $exoMax = if ($floor.Max) { [string]$floor.Max } else { [string]$exo.Max }
+    foreach ($s in @(
+            @{ Name = 'Microsoft.Graph.Authentication'; Min = [string]$graph.Min; Max = [string]$graph.Max; InstallMax = [string]$graph.Max; Msal = $true }
+            @{ Name = 'ExchangeOnlineManagement';       Min = [string]$floor.Min; Max = $exoMax;            InstallMax = $exoMax;            Msal = $true }
+            @{ Name = 'MicrosoftTeams';                 Min = '8.0.0';            Max = $null;              InstallMax = '8.99.99';          Msal = $false }
+        )) {
+        [pscustomobject]@{
+            Name         = $s.Name
+            MinVersion   = $s.Min
+            MaxVersion   = $s.Max
+            InstallRange = '[{0},{1}]' -f $s.Min, $s.InstallMax
+            MsalCarrier  = $s.Msal
+        }
+    }
+}
+
 # What to tell the operator before an Exchange Online sign-in, in one place so the full assessment and the
 # distribution-list scan cannot word it differently: the PowerShell is too old, it is the Microsoft Store build,
 # and (when the installed module is given) the module is older or newer than this PowerShell supports. Each
@@ -158,7 +188,7 @@ function Get-TPExoPreflightNotes {
     $notes = [System.Collections.Generic.List[object]]::new()
     if (-not $Floor.Supported) { $notes.Add([ordered]@{ Level = 'Error'; Text = [string]$Floor.Reason }) }
     if ($Floor.StoreBuild) {
-        $notes.Add([ordered]@{ Level = 'Warning'; Text = "Microsoft Store build of PowerShell detected (`$PSHOME is under WindowsApps); the Exchange Online module has failed to import from it. Install the MSI build: winget install --id Microsoft.PowerShell --source winget" })
+        $notes.Add([ordered]@{ Level = 'Warning'; Text = "Microsoft Store build of PowerShell detected (`$PSHOME is under WindowsApps); the Exchange Online module has failed to import from it. Install the MSI build: $(Get-TPPowerShellInstallCommand)" })
     }
     if ($null -ne $InstalledVersion -and $Floor.Supported) {
         if ($InstalledVersion -lt [version]$Floor.Min) {
@@ -170,13 +200,30 @@ function Get-TPExoPreflightNotes {
     return @($notes)
 }
 
+# The command that installs the PowerShell this tool is meant to run on, in one place so every
+# message and document gives the same one. winget's default for Microsoft.PowerShell is the MSIX
+# package, from which the Exchange module has failed to import; --installer-type wix is the MSI
+# (Microsoft Learn, "Install PowerShell 7 on Windows"). The version is named because winget
+# otherwise picks the newest release line, and 7.7 publishes no MSI.
+function Get-TPPowerShellInstallCommand {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([string] $Path)
+    if (-not $Path) { $Path = Join-Path (Split-Path -Parent $PSScriptRoot) 'Config' 'powershell-lifecycle.json' }
+    $version = ''
+    try { $version = [string](Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).installVersion } catch { $version = '' }
+    if ($version -notmatch '\A\d+\.\d+\.\d+\z') { return 'see https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows' }
+    return "winget install --id Microsoft.PowerShell --version $version.0 --installer-type wix --source winget"
+}
+
 # Is the PowerShell running the tool still supported by Microsoft? The dates come from
 # Config/powershell-lifecycle.json, copied from Microsoft's PowerShell Support Lifecycle page
 # (7.4 LTS and 7.5 ended on 2026-11-10; 7.6 LTS runs to 2028-11-14). An operator on an
 # out-of-support release gets no security updates for the shell that holds tenant tokens.
 # The floor itself is the manifest's PowerShellVersion, enforced by #Requires; this is a
 # warning, never a refusal, for a release at or above the floor that has since lost
-# support (7.6 on 2028-11-14) or is about to: the run still works. A release line not in the file (a preview,
+# support (7.6 on 2028-11-14) or is about to, or that lacks a security fix Microsoft has published
+# (the file's securityFloors): the run still works. A release line not in the file (a preview,
 # or a release newer than the file) is reported as unknown, never as supported.
 function Get-TPPowerShellSupportStatus {
     [CmdletBinding()]
@@ -194,20 +241,37 @@ function Get-TPPowerShellSupportStatus {
     if ($text -match '\A(\d+)\.(\d+)(?:\.\d+)?(?:-([0-9A-Za-z.]+))?') { $line = '{0}.{1}' -f $Matches[1], $Matches[2]; $PreReleaseLabel = $Matches[3] }
     else { $line = $text }
     $PSVersion = ($text -split '-', 2)[0]
-    $result = [ordered]@{ Version = [string]$PSVersion; Line = $line; EndOfSupport = $null; State = 'Unknown'; Level = 'None'; Text = ''; Source = $null }
+    $result = [ordered]@{ Version = [string]$PSVersion; Line = $line; EndOfSupport = $null; MinimumPatched = $null; State = 'Unknown'; Level = 'None'; Text = ''; Source = $null }
     $catalog = $null
     try { $catalog = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch {
         $result.Text = "PowerShell $PSVersion support status was not checked: the lifecycle file could not be read."
         return $result
     }
     $result.Source = [string]$catalog.source
-    $upgrade = 'Install the current LTS release: winget install --id Microsoft.PowerShell --source winget'
+    $upgrade = "Install the current LTS release: $(Get-TPPowerShellInstallCommand -Path $Path)"
     if (-not [string]::IsNullOrWhiteSpace($PreReleaseLabel)) {
         $result.State = 'Preview'; $result.Level = 'Warning'
         $result.Text  = "PowerShell $PSVersion-$PreReleaseLabel is a preview release; Microsoft does not support previews in production. $upgrade"
         return $result
     }
+    # Missing security fixes: the first patched release of this line, from the file's
+    # securityFloors. Judged only on a three-part version; anything else is not checked, never patched.
+    $missing = ''; $unchecked = ''
+    $floorRow = @(if ($catalog.PSObject.Properties['securityFloors']) { $catalog.securityFloors | Where-Object { [string]$_.Line -eq $line } }) | Select-Object -First 1
+    if ($floorRow) {
+        $result.MinimumPatched = [string]$floorRow.Version
+        $have = $null
+        if ($PSVersion -match '\A\d+\.\d+\.\d+\z' -and [version]::TryParse($PSVersion, [ref]$have)) {
+            if ($have -lt [version]$floorRow.Version) {
+                $missing = "PowerShell $PSVersion is missing security fixes Microsoft released in $($floorRow.Version) ($(@($floorRow.Cves) -join ', '))."
+            }
+        } else { $unchecked = ' Its patch level was not checked.' }
+    }
     $entry = @($catalog.releases | Where-Object { [string]$_.Line -eq $line }) | Select-Object -First 1
+    if (-not $entry -and $missing) {
+        $result.State = 'MissingSecurityUpdate'; $result.Level = 'Warning'; $result.Text = "$missing $upgrade"
+        return $result
+    }
     if (-not $entry) {
         $result.Text = "PowerShell $PSVersion is not in the tool's lifecycle list ($($catalog.sourceRetrieved)); its support status was not checked."
         return $result
@@ -227,10 +291,13 @@ function Get-TPPowerShellSupportStatus {
         $result.Text  = "PowerShell $line reached end of support on $($result.EndOfSupport) and no longer receives security updates. $upgrade"
     } elseif (($eos.Date - $today).TotalDays -le $warnDays) {
         $result.State = 'EndingSoon'; $result.Level = 'Warning'
-        $result.Text  = "PowerShell $line reaches end of support on $($result.EndOfSupport) ($([int]($eos.Date - $today).TotalDays) days). Move to the current LTS before then; on 7.6 the Exchange module floor is 3.10.0. $upgrade"
+        $result.Text  = "$(if ($missing) { "$missing " })PowerShell $line reaches end of support on $($result.EndOfSupport) ($([int]($eos.Date - $today).TotalDays) days). Move to the current LTS before then; on 7.6 the Exchange module floor is 3.10.0. $upgrade"
+    } elseif ($missing) {
+        $result.State = 'MissingSecurityUpdate'; $result.Level = 'Warning'
+        $result.Text  = "$missing $upgrade"
     } else {
         $result.State = 'Supported'
-        $result.Text  = "PowerShell $line is supported until $($result.EndOfSupport)."
+        $result.Text  = "PowerShell $line is supported until $($result.EndOfSupport).$unchecked"
     }
     return $result
 }

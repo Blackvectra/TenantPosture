@@ -512,7 +512,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         It '-Web forwards to Start-TPViewer.ps1, which starts the server and nothing else (no scan side-effects)' {
             $entry = Get-Content -LiteralPath $script:EntryScript -Raw
             $entry | Should -Match "Switch = '-Web';\s+Script = 'Start-TPViewer\.ps1';\s+Rename = @\{ WebPort = 'Port' \}"
-            $entry.IndexOf("Script = 'Start-TPViewer.ps1'") | Should -BeLessThan $entry.IndexOf('$moduleSpecs = @(') -Because 'no prerequisite check or sign-in runs first'
+            $entry.IndexOf("Script = 'Start-TPViewer.ps1'") | Should -BeLessThan $entry.IndexOf('$needsAction = @(') -Because 'no prerequisite check or sign-in runs first'
             $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'Start-TPViewer.ps1'), [ref]$null, [ref]$null)
             $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
             $calls | Should -Contain 'Start-TPWebServer'
