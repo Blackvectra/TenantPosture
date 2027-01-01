@@ -42,7 +42,7 @@ function Connect-TPEmailServices {
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
-    # OWASP ASVS V11.2.2 — TLS 1.2/1.3 minimum before any HTTPS handshake.
+    # OWASP ASVS V12.1.1 — TLS 1.2/1.3 minimum before any HTTPS handshake.
     try {
         [Net.ServicePointManager]::SecurityProtocol =
             [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13

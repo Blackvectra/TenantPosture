@@ -136,29 +136,35 @@ Researchers who comply with this policy will be acknowledged in the advisory (wi
 
 ## Security Controls Applied
 
-### OWASP Top 10:2021
+### OWASP Top 10:2025
 
-| Control | Implementation |
+The categories below are the [2025 list](https://owasp.org/Top10/2025/0x00_2025-Introduction/). OWASP folded server-side request forgery into A01.
+
+| Category | Implementation |
 |---|---|
-| A01 — Broken Access Control | `-LiteralPath` on all file ops; path traversal checks on `OutputPath`, `ClientsFile`, config files; tenantTag sanitized before use in output paths |
-| A02 — Cryptographic Failures | TLS 1.2/1.3 enforced at entry; process-scoped MSAL token cache; no credential serialization |
-| A03 — Injection | `[ValidatePattern]`/`[ValidateSet]`/`[ValidateScript]` on all parameters; controls.json content validated against allowlists; HTML output through `ConvertTo-TPHtmlSafe` |
-| A04 — Insecure Design | Read-only architecture; fail-closed on missing security helpers; session cleanup in `finally` |
-| A07 — Auth Failures | `try/finally` guarantees EXO/Graph disconnect; process-scoped MSAL prevents cross-session token leakage |
-| A08 — Supply Chain | No `Install-Module` in production code; `PSResourceGet` with version pinning recommended; Gitleaks + TruffleHog in CI |
-| A09 — Logging Failures | `-Encoding utf8` on all `Out-File`; no plaintext HTTP |
-| A10 — SSRF | All outbound requests use validated URLs; DNS queries use validated FQDNs only |
+| A01 — Broken Access Control | `-LiteralPath` on all file ops; path traversal checks on `OutputPath`, `ClientsFile`, config files; tenantTag sanitized before use in output paths; outbound requests use validated URLs, and DNS queries validated FQDNs only (SSRF) |
+| A02 — Security Misconfiguration | `Set-StrictMode -Version Latest` at entry; the WAM broker is off before any module loads |
+| A03 — Software Supply Chain Failures | No `Install-Module` in production code; CI modules installed by exact version and SHA-256; Actions pinned to full commit SHAs; Gitleaks + TruffleHog in CI |
+| A04 — Cryptographic Failures | TLS 1.2/1.3 enforced at entry; no plaintext HTTP; process-scoped MSAL token cache; no credential serialization |
+| A05 — Injection | `[ValidatePattern]`/`[ValidateSet]`/`[ValidateScript]` on parameters; controls.json content validated against allowlists; HTML output through `ConvertTo-TPHtmlSafe` |
+| A06 — Insecure Design | Read-only architecture; fail-closed on missing security helpers |
+| A07 — Authentication Failures | `try/finally` guarantees EXO/Graph disconnect; process-scoped MSAL prevents cross-session token leakage |
+| A08 — Software or Data Integrity Failures | controls.json content checked at load, and a tampered value throws before any evaluator runs; a release archive is unpacked only after its build record verifies |
+| A09 — Security Logging and Alerting Failures | A run log records phases, collectors and statuses, never a tenant, an account or exception text |
+| A10 — Mishandling of Exceptional Conditions | `$ErrorActionPreference = 'Stop'`; a failed or partial read is reported as not assessed, never as a pass |
 
-### ASVS v5 Controls
+### ASVS 5.0.0
 
-| Control | Implementation |
+Section numbers are those of [ASVS 5.0.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0), which renumbered every chapter of version 4. The tool is a command-line assessment, not a web application, so these are the requirements its design follows, not a claim to an ASVS level.
+
+| Requirement | Implementation |
 |---|---|
-| V5.1.3 — Input Validation | All parameters validated; controls.json content validated against allowlists |
-| V7.3.2 — Session Termination | `finally` block guarantees `Disconnect-TPServices` runs |
-| V11.2.2 — TLS | `[Net.ServicePointManager]::SecurityProtocol = Tls12 -bor Tls13` at entry |
-| V12.3.1 — Path Traversal | `-LiteralPath` universally; `GetFullPath()` origin checks on all config files |
-| V16.2.3 — Output Encoding | `-Encoding utf8` on all `Out-File` calls |
-| V16.4.1 — Error Handling | `Set-StrictMode -Version Latest` + `$ErrorActionPreference = 'Stop'` on all files |
+| V1.2.1 — Output encoding for the context | HTML output through `ConvertTo-TPHtmlSafe` |
+| V2.2.1 — Input validation | Parameters validated against patterns, sets or ranges; controls.json content validated against allowlists |
+| V5.3.2 — File paths from trusted or validated data | `-LiteralPath` universally; `GetFullPath()` origin checks on all config files |
+| V7.4.1 — Session termination | `finally` block guarantees `Disconnect-TPServices` runs |
+| V12.1.1 — Current TLS versions only | `[Net.ServicePointManager]::SecurityProtocol = Tls12 -bor Tls13` at entry |
+| V16.5.3 — Fails securely on an exception | `Set-StrictMode -Version Latest` + `$ErrorActionPreference = 'Stop'`; an unread setting is never a pass |
 
 ### CVE-2025-54100
 
@@ -238,4 +244,4 @@ If you suspect a credential leak, malicious dependency, signed-release tamper, o
 
 ---
 
-*TenantPosture v5.0.0 · Hardened against OWASP Top 10:2021, ASVS v5, CVE-2025-54100 · NIST SP 800-218 (SSDF) aligned · CISA BOD 20-01 VDP compliant*
+*TenantPosture v5.0.0 · Mapped to OWASP Top 10:2025 and ASVS 5.0.0 · CVE-2025-54100 mitigated · NIST SP 800-218 (SSDF) aligned · CISA BOD 20-01 VDP compliant*

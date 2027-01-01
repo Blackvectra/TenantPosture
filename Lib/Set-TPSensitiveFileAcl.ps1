@@ -130,7 +130,7 @@ function Set-TPSensitiveFileAcl {
 
     # Non-Windows host: Set-Acl is a no-op shim that returns $null; the
     # FileSystemAccessRule constructor will fail because Windows identity
-    # types are unavailable. **ASVS V12.3 / NIST AC-3 / CWE-732** —
+    # types are unavailable. **NIST AC-3 / CWE-732** —
     # previously the helper silently returned here, leaving the file with
     # whatever the parent directory's umask granted (typically 0644 =
     # group/other readable). Tenant findings (UPN, CA policies, OAuth
