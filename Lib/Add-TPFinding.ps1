@@ -174,6 +174,8 @@ function Clear-TPState {
     # So is the Microsoft cloud the run was set to (Lib/Get-TPCloudEnvironment.ps1):
     # the next client's sign-in records its own.
     $script:TPRunCloudEnvironment = ''
+    # And a Graph session the last run refused (Lib/Invoke-TPGraphRequest.ps1).
+    $script:TPGraphSessionRefused = $false
 }
 
 # ── Exception state ───────────────────────────────────────────────────────────

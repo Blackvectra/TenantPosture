@@ -368,6 +368,7 @@ function Connect-TPServices {
 
     # ── 1. Microsoft Graph ────────────────────────────────────────────────────
     Write-Host "  [*] Microsoft Graph..." -ForegroundColor Cyan
+    Set-TPGraphSessionRefused -Refused $false
     try {
         # v4.6.4 EMERGENCY FIX (Medium #9): align the requested Graph scopes
         # with CLAUDE.md. Previously 15 — missing scopes caused
@@ -588,6 +589,9 @@ function Connect-TPServices {
             foreach ($n in $consentNotice) { Write-Host $n[0] -ForegroundColor $n[1] }
         }
     } catch {
+        # Whatever session is open in this window now (one just refused, or an
+        # earlier one for another tenant), this run reads nothing from it.
+        Set-TPGraphSessionRefused -Refused $true
         Write-Host "  [!] Graph: $($_.Exception.Message)" -ForegroundColor Yellow
         $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
         if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
@@ -623,15 +627,17 @@ function Connect-TPServices {
             $reuseExoSession = $false
             if (-not $isAppOnly -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                 try {
-                    $exoConn = @(Get-ConnectionInformation -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Connected' })
-                    # As with Graph above, a caller-supplied ExpectedTenantId
-                    # narrows reuse to a session actually connected to that
-                    # tenant — a leftover session for a different tenant must
-                    # not be silently treated as this run's mailbox data.
-                    if ($exoExpectedTenantId) {
-                        $exoConn = @($exoConn | Where-Object { "$($_.TenantId)" -eq $exoExpectedTenantId })
-                    }
-                    if ($exoConn.Count -gt 0) { $reuseExoSession = $true }
+                    # A Security & Compliance session is not an Exchange one.
+                    $exoConn = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
+                        Where-Object { $_.State -eq 'Connected' -and -not (Test-TPEopConnection -Connection $_) })
+                    # Reused only when every open Exchange session is for this run's
+                    # tenant. Each session loads the same cmdlets and the one loaded
+                    # last answers, so a session for the right tenant beside one for
+                    # another does not say whose mailboxes would be read; a fresh
+                    # session is loaded last and settles it.
+                    $exoTenants = @($exoConn | ForEach-Object { "$($_.TenantId)".ToLowerInvariant() } | Sort-Object -Unique)
+                    $reuseExoSession = $exoTenants.Count -eq 1 -and
+                        (-not $exoExpectedTenantId -or $exoTenants[0] -eq $exoExpectedTenantId.ToLowerInvariant())
                 } catch { $reuseExoSession = $false }
             }
 

@@ -1476,7 +1476,7 @@ function Invoke-TPCollectPhase {
 
         if (-not $SkipSharePoint) {
             Write-TPCollectorGroup 'SharePoint and OneDrive' -Function 'Invoke-TPCollectSharePoint'
-            Invoke-TPCollectorStep 'Tenant sharing settings'            'Invoke-TPCollectSharePoint'
+            Invoke-TPCollectorStep 'Tenant sharing settings'            'Invoke-TPCollectSharePoint' -Params @{ ShellConnected = [bool]$conn.SharePoint }
         }
         if (-not $SkipIntune) {
             Write-TPCollectorGroup 'Intune' -Function 'Invoke-TPCollectIntuneEndpointSecurity', 'Invoke-TPCollectIntuneDeviceCompliance', 'Invoke-TPCollectIntuneAppProtection', 'Invoke-TPCollectDefenderEndpointDevices'

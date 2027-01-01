@@ -600,9 +600,11 @@ foreach ($client in $clients) {
     } finally {
         # Always disconnect the per-client sessions before the next client —
         # ASVS V7.4.1. Disconnect-ExchangeOnline with no -ConnectionId closes
-        # every Exchange AND Security & Compliance session; Teams is separate.
+        # every Exchange AND Security & Compliance session; Teams and the
+        # SharePoint shell are separate.
         try { Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue } catch {}
         try { if (Get-Command Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue) { Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue | Out-Null } } catch {}
+        try { if (Get-Command Disconnect-SPOService -ErrorAction SilentlyContinue) { Disconnect-SPOService -ErrorAction SilentlyContinue | Out-Null } } catch {}
     }
 
     $elapsed = [int](New-TimeSpan -Start $clientStart -End (Get-Date)).TotalMinutes

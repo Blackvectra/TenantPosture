@@ -57,6 +57,8 @@ function Invoke-TPCAWhatIfEvaluation {
         appliedPoliciesOnly = $true
     }
     $json = $body | ConvertTo-Json -Depth 5 -Compress
+    # As Invoke-TPGraphRequest: nothing is asked of a session the run refused.
+    if (Test-TPGraphSessionRefused) { throw 'Microsoft Graph was not connected for this run; not read.' }
     # The constant URI, on the Graph host of the cloud the session signed in
     # to (Resolve-TPGraphUri, Lib/Get-TPCloudEnvironment.ps1).
     $resp = Invoke-MgGraphRequest -Method POST -Uri (Resolve-TPGraphUri -Uri 'https://graph.microsoft.com/v1.0/identity/conditionalAccess/evaluate') `
