@@ -730,10 +730,8 @@ try {
 
         if ($r) {
             # An error text can name a proxy with its password; from here it is shown and saved.
-            foreach ($field in 'Error', 'Notes') {
-                $value = Get-TPObjectField -Item $r -Key $field -Default $null
-                if ($value) { $r.$field = Protect-TPSecretText -Text ([string]$value) }
-            }
+            if (Get-TPObjectField -Item $r -Key 'Error' -Default $null) { $r.Error = Protect-TPSecretText -Text ([string]$r.Error) }
+            if (Get-TPObjectField -Item $r -Key 'Notes' -Default $null) { $r.Notes = Protect-TPSecretText -Text ([string]$r.Notes) }
             $applyResults.Add($r)
             $color = switch ($r.Status) {
                 'Applied'          { 'Green' }
