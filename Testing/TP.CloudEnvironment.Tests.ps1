@@ -98,7 +98,7 @@ function Connect-IPPSSession {
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
 '@
-        & $stub 'MicrosoftTeams' '5.9.0' 'd0d0d0d0-1111-4222-8333-666666666666' @'
+        & $stub 'MicrosoftTeams' '8.1.0' 'd0d0d0d0-1111-4222-8333-666666666666' @'
 function Connect-MicrosoftTeams {
     [CmdletBinding()] param($TenantId, $TeamsEnvironmentName, $ApplicationId, $CertificateThumbprint)
     Add-Content -LiteralPath $env:TP_CLOUD_LOG -Encoding utf8 -Value ("Connect-MicrosoftTeams TeamsEnvironmentName=" + $(if ($PSBoundParameters.ContainsKey('TeamsEnvironmentName')) { [string]$TeamsEnvironmentName } else { '<none>' }))

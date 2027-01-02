@@ -9,11 +9,11 @@
 #   .github/workflows/*.yml (e.g. actions/checkout, github/codeql-action,
 #   actions/upload-artifact).
 #
-#   PowerShell module versions for runtime dependencies (Microsoft.Graph,
-#   ExchangeOnlineManagement) are pinned in TenantPosture.psd1 and
-#   bumped deliberately — Dependabot can't help there. CI module versions
-#   (Pester, PSScriptAnalyzer) are pinned in ci.yml on closed ranges
-#   ([5.5.0,5.99.99] etc.) and also bumped deliberately.
+#   PowerShell modules are outside Dependabot. The ranges a run accepts are in
+#   TenantPosture.psd1 and Get-TPRuntimeModuleSpec; the exact versions and
+#   SHA-256 hashes CI installs are in tools/pinned-modules.psd1, and
+#   tools/Test-TPPinnedModuleFreshness.ps1 reports one that has fallen behind.
+#   Both are changed deliberately.
 
 version: 2
 updates:
@@ -49,8 +49,9 @@ updates:
       prefix: "ci(deps)"
 
   # The pinned, hash-locked Python packages the tool itself runs:
-  # tools/runtime-xlsx-requirements.txt (openpyxl, the XLSX publishers) and
-  # tools/runtime-pdf-requirements.txt (pypdf, the questionnaire importers).
+  # tools/runtime-xlsx-requirements.txt (openpyxl, the XLSX publishers),
+  # tools/runtime-pdf-requirements.txt (pypdf, the questionnaire importers) and
+  # tools/runtime-questionnaire-requirements.txt (reportlab, the questionnaire PDFs).
   # They live in tools/, not .github/, because Install-TPPrerequisites.ps1 reads
   # them from an extracted release and the archive ships only SHIP_DIRS.
   - package-ecosystem: "pip"

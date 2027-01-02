@@ -242,7 +242,7 @@ $entriesText
     }
 }
 "@
-        [System.IO.File]::WriteAllText($targetPath, $header, [System.Text.UTF8Encoding]::new($false))
+        Set-TPSensitiveFileContent -Path $targetPath -Content $header
         Write-Host "  [+] Created $targetPath with $($accepted.Count) answered requirement(s)." -ForegroundColor Green
     } else {
         $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
@@ -258,7 +258,7 @@ $entriesText
 
 $entriesText
 "@
-        [System.IO.File]::WriteAllText($snippetPath, $snippetHeader, [System.Text.UTF8Encoding]::new($false))
+        Set-TPSensitiveFileContent -Path $snippetPath -Content $snippetHeader
         Write-Host "  [+] $targetPath already exists — wrote $($accepted.Count) answer(s) to:" -ForegroundColor Green
         Write-Host "      $snippetPath" -ForegroundColor Green
         Write-Host "      Paste its contents into the existing file's Requirements block by hand." -ForegroundColor Yellow

@@ -20,7 +20,6 @@
 # Required Graph scopes (already requested by Connect-TPServices):
 #   Organization.Read.All     — /subscribedSkus
 #   User.Read.All             — /users?$select=assignedLicenses
-#   Policy.Read.All           — /security/dataLossPreventionPolicies (when accessible)
 #   Application.Read.All      — /applications (Copilot Studio bot apps detection)
 #   CopilotPolicySettings.Read — beta /copilot/admin/policySettings/{id}
 #                               (web search setting; delegated sign-in only)

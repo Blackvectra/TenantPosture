@@ -268,7 +268,7 @@ function Connect-ExchangeOnline { [CmdletBinding()] param([switch] $ShowBanner, 
 function Disconnect-ExchangeOnline { [CmdletBinding()] param($Confirm) }
 function Get-ConnectionInformation { @() }
 '@
-        & $stub 'MicrosoftTeams' '5.9.0' 'd0d0d0d0-1111-4222-8333-666666666666' 'function Connect-MicrosoftTeams { }'
+        & $stub 'MicrosoftTeams' '8.1.0' 'd0d0d0d0-1111-4222-8333-666666666666' 'function Connect-MicrosoftTeams { }'
         $script:RunEntry = {
             param([string] $ArgText)
             $old = $env:PSModulePath

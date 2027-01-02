@@ -59,6 +59,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         $script:ApiErrorLib = Join-Path $script:RepoRoot 'Lib\Get-TPWebApiError.ps1'
         $script:FieldLib   = Join-Path $script:RepoRoot 'Lib\Get-TPObjectField.ps1'
         $script:ProfileLib = Join-Path $script:RepoRoot 'Lib\Resolve-TPProfilePath.ps1'
+        $script:DataRootLib = Join-Path $script:RepoRoot 'Lib\Get-TPDataRoot.ps1'
         $script:WebRoot    = Join-Path $script:RepoRoot 'Web'
         $script:IndexHtml  = Join-Path $script:WebRoot  'index.html'
         $script:AppJs      = Join-Path $script:WebRoot  'static\app.js'
@@ -317,7 +318,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
             # resolver, which whitelists and contains them (tested below,
             # without a server). A route that built a path itself would bypass it.
             $script:ServerSrc | Should -Match "(?s)'/api/runs/:tenant/:id/report'.*?Resolve-TPWebRunPath.*?-Kind Report"
-            $script:ServerSrc | Should -Match "(?s)'/site/:tenant/:id/:page'.*?Resolve-TPWebRunPath.*?-Kind SitePage"
+            $script:ServerSrc | Should -Match "(?s)'/site/:tenant/:id/:ticket/:page'.*?Resolve-TPWebRunPath.*?-Kind SitePage"
             $script:ServerSrc | Should -Not -Match 'Join-Path[^\r\n]*\$WebEvent\.Parameters' `
                 -Because 'a route that joins a request parameter onto a path skips the guards'
         }
@@ -395,7 +396,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
                 }
                 $block.Extent.Text | Should -Not -Match 'Invoke-TPAssessment|Diagnostics\.Process|\$PID' -Because "route $path starts nothing"
             }
-            @($seen | Sort-Object) | Should -Be @(@('/', '/*', '/api/runs', '/api/runs/:tenant/:id/report', '/site/:tenant/:id/:page', '/static/app.css', '/static/app.js') | Sort-Object)
+            @($seen | Sort-Object) | Should -Be @(@('/', '/*', '/api/runs', '/api/runs/:tenant/:id/report', '/site/:tenant/:id/:ticket/:page', '/static/app.css', '/static/app.js') | Sort-Object)
             $script:ServerSrc | Should -Not -Match "Set-PodeState -Name 'scans'"
             $script:ServerSrc | Should -Not -Match '/api/scan|/api/clients'
         }
@@ -511,7 +512,7 @@ Describe 'TenantPosture Web GUI invariants — Lib/Start-TPWebServer.ps1 + Web/'
         It '-Web forwards to Start-TPViewer.ps1, which starts the server and nothing else (no scan side-effects)' {
             $entry = Get-Content -LiteralPath $script:EntryScript -Raw
             $entry | Should -Match "Switch = '-Web';\s+Script = 'Start-TPViewer\.ps1';\s+Rename = @\{ WebPort = 'Port' \}"
-            $entry.IndexOf("Script = 'Start-TPViewer.ps1'") | Should -BeLessThan $entry.IndexOf('$moduleSpecs = @(') -Because 'no prerequisite check or sign-in runs first'
+            $entry.IndexOf("Script = 'Start-TPViewer.ps1'") | Should -BeLessThan $entry.IndexOf('$needsAction = @(') -Because 'no prerequisite check or sign-in runs first'
             $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'Start-TPViewer.ps1'), [ref]$null, [ref]$null)
             $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
             $calls | Should -Contain 'Start-TPWebServer'
@@ -1547,7 +1548,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 foreach ($i in 1..40) {
                     Start-Sleep -Milliseconds 750
                     if (-not $script:GuiKeys.ContainsKey([int]$Opt.Port) -and (Test-Path -LiteralPath "$boot.log")) {
-                        $printed = [regex]::Match((Get-Content -LiteralPath "$boot.log" -Raw -ErrorAction SilentlyContinue) + '', '\?key=([0-9a-f]{64})')
+                        $printed = [regex]::Match((Get-Content -LiteralPath "$boot.log" -Raw -ErrorAction SilentlyContinue) + '', '/#key=([0-9a-f]{64})')
                         if ($printed.Success) { $script:GuiKeys[[int]$Opt.Port] = $printed.Groups[1].Value }
                     }
                     if (-not $script:GuiKeys.ContainsKey([int]$Opt.Port)) { continue }
@@ -1561,20 +1562,21 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
             }
 
             # The launch key each server printed, by port. Every request below
-            # carries it as the cookie the first page sets, as the browser does;
-            # a test that must send no key passes a Cookie header of '' to Raw.
+            # carries it in the header the viewer's own page sends; a test that
+            # must send no key passes an X-TP-Key header of '' to Raw. A caller
+            # with the key needs no run ticket, so '-' stands in for it in /site/.
             $script:GuiKeys = @{}
-            $script:KeyCookieFor = {
+            $script:KeyFor = {
                 param([int] $Port)
-                if ($script:GuiKeys.ContainsKey($Port)) { "tp_gui_$Port=$($script:GuiKeys[$Port])" } else { '' }
+                if ($script:GuiKeys.ContainsKey($Port)) { [string]$script:GuiKeys[$Port] } else { '' }
             }
-            # Invoke-WebRequest, with this server's key cookie added: the tests
+            # Invoke-WebRequest, with this server's key added: the tests
             # below use only these four parameters.
             function Invoke-WebRequest {
                 param([string] $Uri, [int] $TimeoutSec = 8, [switch] $UseBasicParsing, [switch] $SkipHttpErrorCheck)
-                $cookie = & $script:KeyCookieFor ([uri]$Uri).Port
+                $key = & $script:KeyFor ([uri]$Uri).Port
                 $h = @{}
-                if ($cookie) { $h['Cookie'] = $cookie }
+                if ($key) { $h['X-TP-Key'] = $key }
                 Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri $Uri -TimeoutSec $TimeoutSec -UseBasicParsing:$UseBasicParsing -SkipHttpErrorCheck:$SkipHttpErrorCheck -Headers $h
             }
 
@@ -1592,11 +1594,11 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                     $stream = $client.GetStream()
                     $stream.ReadTimeout = 8000
                     $hdr = [ordered]@{ Host = "127.0.0.1:$Port" }
-                    $cookie = & $script:KeyCookieFor $Port
-                    if ($cookie) { $hdr['Cookie'] = $cookie }
+                    $key = & $script:KeyFor $Port
+                    if ($key) { $hdr['X-TP-Key'] = $key }
                     foreach ($k in $Headers.Keys) { $hdr[$k] = $Headers[$k] }
-                    # Cookie = '' sends no cookie at all (a caller without the key).
-                    if ($hdr.Contains('Cookie') -and -not "$($hdr['Cookie'])") { $hdr.Remove('Cookie') }
+                    # X-TP-Key = '' sends no key at all (a caller without it).
+                    if ($hdr.Contains('X-TP-Key') -and -not "$($hdr['X-TP-Key'])") { $hdr.Remove('X-TP-Key') }
                     $payload = [System.Text.Encoding]::UTF8.GetBytes($Body)
                     if ($payload.Length -gt 0) { $hdr['Content-Length'] = $payload.Length }
                     $lines = @("$Method $Target HTTP/1.1") + @($hdr.Keys | ForEach-Object { "${_}: $($hdr[$_])" }) + 'Connection: close'
@@ -1651,7 +1653,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
             $script:FxB = & $script:NewFixture $script:Install
             Copy-Item -LiteralPath $script:WebRoot -Destination (Join-Path $script:Install 'Web') -Recurse
             $null = New-Item -ItemType Directory -Path (Join-Path $script:Install 'Lib') -Force
-            foreach ($f in $script:FieldLib, $script:RunFolderLib, $script:PathLib, $script:IndexLib, $script:RequestLib, $script:DomainLib, $script:ApiErrorLib, $script:ProfileLib) {
+            foreach ($f in $script:FieldLib, $script:RunFolderLib, $script:PathLib, $script:IndexLib, $script:RequestLib, $script:DomainLib, $script:ApiErrorLib, $script:ProfileLib, $script:DataRootLib) {
                 Copy-Item -LiteralPath $f -Destination (Join-Path $script:Install 'Lib')
             }
             $script:PortB = Get-Random -Minimum 23001 -Maximum 26000
@@ -1774,11 +1776,11 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
 
         Context 'report site' {
             It 'serves the index and a workload page as HTML' {
-                $i = & $script:Get "/site/_flat/$($script:Id)/index.html"
+                $i = & $script:Get "/site/_flat/$($script:Id)/-/index.html"
                 $i.StatusCode | Should -Be 200
                 $i.Headers['Content-Type'] | Should -Match 'text/html'
                 $i.Content | Should -Match 'SITE-INDEX-MARKER'
-                $p = & $script:Get "/site/_flat/$($script:Id)/AAD.html"
+                $p = & $script:Get "/site/_flat/$($script:Id)/-/AAD.html"
                 $p.StatusCode | Should -Be 200
                 $p.Content | Should -Match 'SITE-AAD-MARKER'
             }
@@ -1786,16 +1788,16 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
             It 'the pages resolve their own relative links under the same prefix' {
                 # index.html links "AAD.html" and "ActionPlan.csv" by relative
                 # name: from /site/_flat/<id>/index.html they resolve to siblings.
-                $base = [Uri]"http://127.0.0.1:$($script:Port)/site/_flat/$($script:Id)/index.html"
+                $base = [Uri]"http://127.0.0.1:$($script:Port)/site/_flat/$($script:Id)/-/index.html"
                 foreach ($href in 'AAD.html', 'ActionPlan.csv') {
                     $u = [Uri]::new($base, $href)
-                    $u.AbsolutePath | Should -Be "/site/_flat/$($script:Id)/$href"
+                    $u.AbsolutePath | Should -Be "/site/_flat/$($script:Id)/-/$href"
                     (& $script:Get $u.AbsolutePath).StatusCode | Should -Be 200
                 }
             }
 
             It 'serves the action plan as a CSV attachment, once-charset media type' {
-                $c = & $script:Get "/site/_flat/$($script:Id)/ActionPlan.csv"
+                $c = & $script:Get "/site/_flat/$($script:Id)/-/ActionPlan.csv"
                 $c.StatusCode | Should -Be 200
                 $c.Headers['Content-Type'] | Should -Match 'text/csv'
                 [string]$c.Headers['Content-Type'] | Should -Not -Match 'charset=[^;]*;\s*charset=' -Because 'Pode adds the charset itself'
@@ -1809,7 +1811,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 # non-ASCII text turns to mojibake in Excel.
                 $disk = [System.IO.File]::ReadAllBytes((Join-Path $script:Fx.Out "$($script:Id)-report" 'ActionPlan.csv'))
                 $disk[0..2] -join ',' | Should -Be '239,187,191' -Because 'the fixture carries a BOM'
-                $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/ActionPlan.csv"
+                $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/-/ActionPlan.csv"
                 $r.Status | Should -Be 200
                 $r.BodyBytes.Length | Should -Be $disk.Length
                 ($r.BodyBytes -join ',') | Should -Be ($disk -join ',')
@@ -1817,7 +1819,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
 
             It 'the site is served under the same strict CSP, not a relaxed one' {
                 $idx  = (& $script:Get '/').Headers['Content-Security-Policy']
-                $site = (& $script:Get "/site/_flat/$($script:Id)/index.html").Headers['Content-Security-Policy']
+                $site = (& $script:Get "/site/_flat/$($script:Id)/-/index.html").Headers['Content-Security-Policy']
                 # The same policy, with the two differences a report page gets: the
                 # origin of the brand logo its results file recorded (this run's
                 # cdn.example), and 'unsafe-inline' for the publisher's inline styles.
@@ -1835,28 +1837,28 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
 
             It 'refuses a file that is not .html or .csv, even though it is in the report folder' {
                 foreach ($name in 'notes.txt', 'raw.json') {
-                    $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/$name"
+                    $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/-/$name"
                     $r.Status | Should -Be 400
                     $r.Body | Should -Not -Match 'TXT-MARKER|JSON-MARKER'
                 }
             }
 
             It 'refuses a request that tries to leave the report folder (<_>)' -ForEach @(
-                "/site/_flat/CLITENANT-20261002-114907/..%2Foutside.html",
-                "/site/_flat/CLITENANT-20261002-114907/%2e%2e%2foutside.html",
-                "/site/_flat/CLITENANT-20261002-114907/..%5Coutside.html",
-                "/site/_flat/CLITENANT-20261002-114907/../outside.html",
-                "/site/_flat/CLITENANT-20261002-114907/../../secret.html",
-                "/site/_flat/CLITENANT-20261002-114907/..%2F..%2F..%2Fsecret.html",
-                "/site/_flat/CLITENANT-20261002-114907/..%2FCLITENANT-20261002-114907-assessment.html",
-                "/site/_flat/..%2FCLITENANT-20261002-114907/index.html",
-                "/site/..%2F/CLITENANT-20261002-114907/index.html",
-                "/site/%2e%2e/CLITENANT-20261002-114907/index.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/..%2Foutside.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/%2e%2e%2foutside.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/..%5Coutside.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/../outside.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/../../secret.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/..%2F..%2F..%2Fsecret.html",
+                "/site/_flat/CLITENANT-20261002-114907/-/..%2FCLITENANT-20261002-114907-assessment.html",
+                "/site/_flat/..%2FCLITENANT-20261002-114907/-/index.html",
+                "/site/..%2F/CLITENANT-20261002-114907/-/index.html",
+                "/site/%2e%2e/CLITENANT-20261002-114907/-/index.html",
                 "/api/runs/_flat/..%2Foutside/report",
                 "/api/runs/..%2F/CLITENANT-20261002-114907/report",
                 "/api/runs/_flat/CLITENANT-20261002-114907%00/report",
-                "/site/_flat/CLITENANT-20261002-114907/index.html%00.txt",
-                "/site/_flat/CLITENANT-20261002-114907/index.html%3A%3A%24DATA") {
+                "/site/_flat/CLITENANT-20261002-114907/-/index.html%00.txt",
+                "/site/_flat/CLITENANT-20261002-114907/-/index.html%3A%3A%24DATA") {
                 $r = & $script:Raw $script:Port $_
                 $r.Status | Should -BeIn @(400, 404)
                 $r.Body | Should -Not -Match 'OUTSIDE-MARKER|SECRET-MARKER|FLAT-REPORT-MARKER|SITE-INDEX-MARKER|TXT-MARKER'
@@ -1866,7 +1868,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 # outside.html and the single-page report exist, are .html, and
                 # are not inside <id>-report: nothing but containment refuses them.
                 foreach ($name in 'outside.html', "$($script:Id)-assessment.html") {
-                    $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/$name"
+                    $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/-/$name"
                     $r.Status | Should -BeIn @(400, 404)
                     $r.Body | Should -Not -Match 'OUTSIDE-MARKER|FLAT-REPORT-MARKER'
                 }
@@ -1874,16 +1876,16 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
 
             It 'does not follow a symbolic link out of the report folder' {
                 if (-not $script:Fx.LinksMade) { Set-ItResult -Skipped -Because 'this filesystem could not create symbolic links'; return }
-                $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/linked.html"
+                $r = & $script:Raw $script:Port "/site/_flat/$($script:Id)/-/linked.html"
                 $r.Status | Should -Be 404
                 $r.Body | Should -Not -Match 'OUTSIDE-MARKER'
-                $d = & $script:Raw $script:Port '/site/_flat/LINKDIR-20261002-070000/index.html'
+                $d = & $script:Raw $script:Port '/site/_flat/LINKDIR-20261002-070000/-/index.html'
                 $d.Status | Should -Be 404
                 $d.Body | Should -Not -Match 'LINKDIR-MARKER'
             }
 
             It 'answers an unknown run with 404 and a plain-text body that says so' {
-                $r = & $script:Raw $script:Port '/site/_flat/NOSUCH-20261002-000000/index.html'
+                $r = & $script:Raw $script:Port '/site/_flat/NOSUCH-20261002-000000/-/index.html'
                 $r.Status | Should -Be 404
                 $r.Body | Should -Be 'Not found.' -Because 'status and body are sent together'
                 $r.Headers['content-type'] | Should -Match 'text/plain'
@@ -1899,8 +1901,8 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 @{ Path = '/static/app.js';                                        HostCase = 'evil.example.com' }
                 @{ Path = '/api/runs';                                             HostCase = 'evil.example.com' }
                 @{ Path = '/api/runs/_flat/CLITENANT-20261002-114907/report';      HostCase = 'evil.example.com' }
-                @{ Path = '/site/_flat/CLITENANT-20261002-114907/index.html';      HostCase = 'evil.example.com' }
-                @{ Path = '/site/_flat/CLITENANT-20261002-114907/ActionPlan.csv';  HostCase = 'evil.example.com' }
+                @{ Path = '/site/_flat/CLITENANT-20261002-114907/-/index.html';      HostCase = 'evil.example.com' }
+                @{ Path = '/site/_flat/CLITENANT-20261002-114907/-/ActionPlan.csv';  HostCase = 'evil.example.com' }
                 @{ Path = '/api/runs';                                             HostCase = 'lan' }
                 @{ Path = '/api/runs';                                             HostCase = 'noport' }
                 @{ Path = '/api/runs';                                             HostCase = 'localhost-noport' }
@@ -1945,9 +1947,9 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 @{ Path = '/static/app.js' }
                 @{ Path = '/api/runs' }
                 @{ Path = '/api/runs/_flat/CLITENANT-20261002-114907/report' }
-                @{ Path = '/site/_flat/CLITENANT-20261002-114907/index.html' }
-                @{ Path = '/site/_flat/CLITENANT-20261002-114907/ActionPlan.csv' }
-                @{ Path = '/site/_flat/NOSUCH-20261002-000000/index.html' }) {
+                @{ Path = '/site/_flat/CLITENANT-20261002-114907/-/index.html' }
+                @{ Path = '/site/_flat/CLITENANT-20261002-114907/-/ActionPlan.csv' }
+                @{ Path = '/site/_flat/NOSUCH-20261002-000000/-/index.html' }) {
                 $r = & $script:Raw $script:Port $Path
                 $r.Headers['cache-control'] | Should -Be 'no-store'
                 $r.Headers['cross-origin-resource-policy'] | Should -Be 'same-origin'
@@ -2096,11 +2098,11 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
                 $r.Status | Should -Be 200
                 $r.Headers['content-security-policy'] | Should -Match "img-src 'self' data: https://cdn\.example;"
                 $r.Headers['content-security-policy'] | Should -Match "frame-ancestors 'self';"
-                $site = & $script:Raw $script:Port "/site/_flat/$($script:Id)/index.html"
+                $site = & $script:Raw $script:Port "/site/_flat/$($script:Id)/-/index.html"
                 $site.Status | Should -Be 200
                 $site.Headers['content-security-policy'] | Should -Match "img-src 'self' data: https://cdn\.example;"
                 $site.Headers['content-security-policy'] | Should -Match "frame-ancestors 'none';"
-                $csv = & $script:Raw $script:Port "/site/_flat/$($script:Id)/ActionPlan.csv"
+                $csv = & $script:Raw $script:Port "/site/_flat/$($script:Id)/-/ActionPlan.csv"
                 $csv.Headers['content-security-policy'] | Should -Match "img-src 'self' data:;"
                 $index = & $script:Raw $script:Port '/'
                 $index.Headers['content-security-policy'] | Should -Match "img-src 'self' data:;" -Because 'the framed report carries its own policy; the index needs no origin'
@@ -2135,7 +2137,7 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
             }
 
             It 'a document route (the report site) still refuses in plain text, and says the same thing' {
-                $r = & $script:Raw $script:Port '/site/_flat/NOSUCH-20261002-000000/index.html'
+                $r = & $script:Raw $script:Port '/site/_flat/NOSUCH-20261002-000000/-/index.html'
                 $r.Status | Should -Be 404
                 $r.Headers['content-type'] | Should -Not -Match 'json'
                 $r.Body | Should -BeExactly 'Not found.'
@@ -2158,30 +2160,69 @@ Start-TPWebServer $($parts -join ' ') -NoBrowser
         }
 
         # F101: the loopback bind keeps the network out, not the other accounts on
-        # this computer. Without this start's key nothing is served.
+        # this computer. Without this start's key nothing about a run is served.
+        # The key was once held in a cookie. A browser sends a cookie to every
+        # port of the same address, so any other local server the operator's
+        # browser opened was handed the key and could read every report.
         Context 'the launch key' {
-            It 'refuses every route to a caller with no key: <Target>' -ForEach @(
-                @{ Target = '/' }
+            BeforeAll {
+                $script:TicketOf = {
+                    param([string] $Folder, [string] $Id, [int] $Port = $script:Port)
+                    . $script:RequestLib
+                    Get-TPWebRunTicket -Key $script:GuiKeys[$Port] -Folder $Folder -Id $Id
+                }
+            }
+            It 'refuses a caller with no key: <Target>' -ForEach @(
                 @{ Target = '/api/runs' }
-                @{ Target = '/static/app.js' }
-                @{ Target = '/site/_flat/NOSUCH-20261002-000000/index.html' }) {
-                (& $script:Raw $script:Port $Target 'GET' @{ Cookie = '' }).Status | Should -Be 403
+                @{ Target = '/api/runs/_flat/CLITENANT-20261002-114907/report' }
+                @{ Target = '/site/_flat/CLITENANT-20261002-114907/-/index.html' }
+                @{ Target = '/site/_flat/NOSUCH-20261002-000000/-/index.html' }
+                @{ Target = '/nothing-here' }) {
+                (& $script:Raw $script:Port $Target 'GET' @{ 'X-TP-Key' = '' }).Status | Should -Be 403
             }
-            It 'refuses a wrong key, in the cookie or in the address' {
-                $wrong = 'f' * 64
-                (& $script:Raw $script:Port '/api/runs' 'GET' @{ Cookie = "tp_gui_$($script:Port)=$wrong" }).Status | Should -Be 403
-                (& $script:Raw $script:Port "/?key=$wrong" 'GET' @{ Cookie = '' }).Status | Should -Be 403
-            }
-            It 'accepts the printed address on / only, and sets the key as an HttpOnly SameSite=Strict cookie' {
-                $key = $script:GuiKeys[[int]$script:Port]
-                $r = & $script:Raw $script:Port "/?key=$key" 'GET' @{ Cookie = '' }
+            It 'serves the empty page and its two assets to anyone, and they name no run: <Target>' -ForEach @(
+                @{ Target = '/' }, @{ Target = '/static/app.js' }, @{ Target = '/static/app.css' }) {
+                $r = & $script:Raw $script:Port $Target 'GET' @{ 'X-TP-Key' = '' }
                 $r.Status | Should -Be 200
-                $r.Headers['set-cookie'] | Should -Match "^tp_gui_$($script:Port)=$key; Path=/; HttpOnly; SameSite=Strict$"
-                (& $script:Raw $script:Port "/api/runs?key=$key" 'GET' @{ Cookie = '' }).Status | Should -Be 403
+                $r.Body   | Should -Not -Match 'CLITENANT'
+                $r.Body   | Should -Not -Match ([regex]::Escape($script:GuiKeys[[int]$script:Port]))
             }
-            It 'does not accept one server''s key on another server' {
+            It 'never puts the key in a cookie: no answer sets one (was: every other local port received it)' {
+                foreach ($target in '/', '/api/runs', '/static/app.js', "/site/_flat/$($script:Id)/-/index.html") {
+                    (& $script:Raw $script:Port $target).Headers.ContainsKey('set-cookie') | Should -BeFalse -Because $target
+                }
+            }
+            It 'refuses a wrong key, and the right one anywhere but in the header' {
+                $key = $script:GuiKeys[[int]$script:Port]
+                (& $script:Raw $script:Port '/api/runs' 'GET' @{ 'X-TP-Key' = ('f' * 64) }).Status | Should -Be 403
+                (& $script:Raw $script:Port '/api/runs' 'GET' @{ 'X-TP-Key' = ''; Cookie = "tp_gui_$($script:Port)=$key" }).Status | Should -Be 403
+                (& $script:Raw $script:Port "/api/runs?key=$key" 'GET' @{ 'X-TP-Key' = '' }).Status | Should -Be 403
+                (& $script:Raw $script:Port "/api/runs?ticket=$key" 'GET' @{ 'X-TP-Key' = '' }).Status | Should -Be 403
+            }
+            It 'does not accept one server''s key, or ticket, on another server' {
                 $keyA = $script:GuiKeys[[int]$script:Port]
-                (& $script:Raw $script:PortB '/api/runs' 'GET' @{ Cookie = "tp_gui_$($script:PortB)=$keyA" }).Status | Should -Be 403
+                (& $script:Raw $script:PortB '/api/runs' 'GET' @{ 'X-TP-Key' = $keyA }).Status | Should -Be 403
+                $ticketA = & $script:TicketOf '_flat' $script:FxB.Id $script:Port
+                (& $script:Raw $script:PortB "/api/runs/_flat/$($script:FxB.Id)/report?ticket=$ticketA" 'GET' @{ 'X-TP-Key' = '' }).Status | Should -Be 403
+            }
+            It 'gives each listed run a ticket that opens that run''s report and site without the key' {
+                $row = @((& $script:Raw $script:Port '/api/runs').Body | ConvertFrom-Json | Where-Object id -eq $script:Id)[0]
+                $row.ticket | Should -Match '\A[0-9a-f]{64}\z'
+                $row.ticket | Should -Not -Be $script:GuiKeys[[int]$script:Port]
+                (& $script:Raw $script:Port "/api/runs/_flat/$($script:Id)/report?ticket=$($row.ticket)" 'GET' @{ 'X-TP-Key' = '' }).Status | Should -Be 200
+                foreach ($page in 'index.html', 'AAD.html', 'ActionPlan.csv') {
+                    (& $script:Raw $script:Port "/site/_flat/$($script:Id)/$($row.ticket)/$page" 'GET' @{ 'X-TP-Key' = '' }).Status | Should -Be 200 -Because $page
+                }
+            }
+            It 'a ticket opens nothing else: not the list, not another run, not with one character changed' {
+                $ticket = & $script:TicketOf '_flat' $script:Id
+                $no = @{ 'X-TP-Key' = '' }
+                (& $script:Raw $script:Port "/api/runs?ticket=$ticket" 'GET' $no).Status | Should -Be 403
+                (& $script:Raw $script:Port '/api/runs' 'GET' @{ 'X-TP-Key' = $ticket }).Status | Should -Be 403
+                (& $script:Raw $script:Port "/site/_flat/NOSUCH-20261002-000000/$ticket/index.html" 'GET' $no).Status | Should -Be 403
+                (& $script:Raw $script:Port "/api/runs/_flat/NOSUCH-20261002-000000/report?ticket=$ticket" 'GET' $no).Status | Should -Be 403
+                $changed = $(if ($ticket[0] -eq 'a') { 'b' } else { 'a' }) + $ticket.Substring(1)
+                (& $script:Raw $script:Port "/site/_flat/$($script:Id)/$changed/index.html" 'GET' $no).Status | Should -Be 403
             }
         }
     }
@@ -2193,30 +2234,34 @@ Describe 'Test-TPWebGuiKey (launch key of the web GUI)' {
         . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Test-TPWebRequestAllowed.ps1')
         $script:Key = ('0123456789abcdef' * 4)
     }
-    It 'accepts the right cookie on any path' {
-        $r = Test-TPWebGuiKey -CookieHeader "a=b; tp_gui_8765=$($script:Key)" -Path '/api/runs' -Expected $script:Key -CookieName 'tp_gui_8765'
-        $r.Allowed | Should -BeTrue
-        $r.FromUrl | Should -BeFalse
-    }
-    It 'accepts the key in the address on / only, and says so' {
-        (Test-TPWebGuiKey -QueryKey $script:Key -Path '/' -Expected $script:Key -CookieName 'tp_gui_8765').FromUrl | Should -BeTrue
-        (Test-TPWebGuiKey -QueryKey $script:Key -Path '/api/runs' -Expected $script:Key -CookieName 'tp_gui_8765').Allowed | Should -BeFalse
-    }
+    It 'accepts the key' { Test-TPWebGuiKey -Presented $script:Key -Expected $script:Key | Should -BeTrue }
     It 'refuses <Label>' -ForEach @(
-        @{ Label = 'no key at all';                Cookie = '';                                           Query = '' }
-        @{ Label = 'a wrong key';                  Cookie = "tp_gui_8765=$('f' * 64)";                   Query = '' }
-        @{ Label = 'the key under another name';   Cookie = "tp_gui_9999=$('0123456789abcdef' * 4)";     Query = '' }
-        @{ Label = 'the key in upper case';        Cookie = "tp_gui_8765=$(('0123456789abcdef' * 4).ToUpperInvariant())"; Query = '' }
-        @{ Label = 'a key one character short';    Cookie = "tp_gui_8765=$(('0123456789abcdef' * 4).Substring(1))"; Query = '' }
-        @{ Label = 'a key with a trailing space';  Cookie = '';                                           Query = "$('0123456789abcdef' * 4) " }) {
-        (Test-TPWebGuiKey -CookieHeader $Cookie -QueryKey $Query -Path '/' -Expected $script:Key -CookieName 'tp_gui_8765').Allowed | Should -BeFalse
+        @{ Label = 'no key at all';                Presented = '' }
+        @{ Label = 'a null key';                   Presented = $null }
+        @{ Label = 'a wrong key';                  Presented = 'f' * 64 }
+        @{ Label = 'the key in upper case';        Presented = ('0123456789abcdef' * 4).ToUpperInvariant() }
+        @{ Label = 'a key one character short';    Presented = ('0123456789abcdef' * 4).Substring(1) }
+        @{ Label = 'a key with a trailing space';  Presented = ('0123456789abcdef' * 4) + ' ' }
+        @{ Label = 'a key with a trailing line break'; Presented = ('0123456789abcdef' * 4) + "`n" }) {
+        Test-TPWebGuiKey -Presented $Presented -Expected $script:Key | Should -BeFalse
+    }
+    It 'a run ticket is HMAC-SHA256 of the run''s address under the key' {
+        # Computed apart from the code: printf '_flat\nRUN-20260101-000000' | openssl dgst -sha256 -hmac <key>
+        Get-TPWebRunTicket -Key $script:Key -Folder '_flat' -Id 'RUN-20260101-000000' | Should -BeExactly '9dd5e14ee7841ade24c6e39830a248ebda07ff7b46ae513b63256e8e6fb37abe'
     }
     It 'the server checks the key in the request guard, after the Host rule and before every route' {
         $src = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'Lib' 'Start-TPWebServer.ps1') -Raw
         $src | Should -Match 'RandomNumberGenerator'
         $src.IndexOf('$verdict = Test-TPWebRequestAllowed') | Should -BeGreaterThan 0
-        $src.IndexOf('$verdict = Test-TPWebRequestAllowed') | Should -BeLessThan $src.IndexOf('$key = Test-TPWebGuiKey -CookieHeader')
-        $src | Should -Match "HttpOnly; SameSite=Strict"
+        $src.IndexOf('$verdict = Test-TPWebRequestAllowed') | Should -BeLessThan $src.IndexOf('$known = Test-TPWebCallerAllowed -Path')
+        $src | Should -Not -Match 'Set-Cookie|Set-PodeCookie'
+    }
+    It 'the page keeps the key for its own origin only: from the address fragment to session storage, sent as a header' {
+        $js = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'Web' 'static' 'app.js') -Raw
+        $js | Should -Match 'sessionStorage'
+        $js | Should -Match "'X-TP-Key'"
+        $js | Should -Match 'history\.replaceState'
+        $js | Should -Not -Match 'document\.cookie|localStorage'
     }
 }
 

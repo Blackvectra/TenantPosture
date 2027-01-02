@@ -102,7 +102,7 @@ function Publish-TPPhysicalReviewQuestionnaire {
             [void]$md.AppendLine()
         }
     }
-    [System.IO.File]::WriteAllText($OutputPath, $md.ToString(), [System.Text.UTF8Encoding]::new($false))
+    Set-TPSensitiveFileContent -Path $OutputPath -Content $md.ToString()
 
     # ── HTML ─────────────────────────────────────────────────────────────────
     $htmlPath = [System.IO.Path]::ChangeExtension($OutputPath, '.html')
@@ -149,12 +149,7 @@ function Publish-TPPhysicalReviewQuestionnaire {
         }
     }
     [void]$sb.AppendLine('</body></html>')
-    [System.IO.File]::WriteAllText($htmlPath, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
-
-    if (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue) {
-        Set-TPSensitiveFileAcl -Path $OutputPath -ErrorAction SilentlyContinue
-        Set-TPSensitiveFileAcl -Path $htmlPath -ErrorAction SilentlyContinue
-    }
+    Set-TPSensitiveFileContent -Path $htmlPath -Content $sb.ToString()
 
     if ($items.Count -eq 0) { return }
 

@@ -100,6 +100,74 @@ Describe 'An interactive run stays on one tenant' {
         }
     }
 
+    Context 'an Exchange session is reused only when it is the one the cmdlets belong to' {
+        # Two Exchange sessions in one window each load the same cmdlets, and the
+        # session loaded last answers an unqualified call. A session for the right
+        # tenant beside one for another tenant is therefore no proof of who answers.
+        It 'opens a fresh session when another tenant''s is connected too, whichever came first (was: reused)' {
+            foreach ($order in @($script:TenantA, $script:TenantB), @($script:TenantB, $script:TenantA)) {
+                $global:TPStubExoConnectCalls = 0
+                $global:TPStubExoSessions = @($order | ForEach-Object { [pscustomobject]@{ State = 'Connected'; TenantID = $_; ConnectionUri = 'https://outlook.office365.com'; UserPrincipalName = 'x' } })
+                (Connect 'admin@corp.example').EXO | Should -BeTrue
+                $global:TPStubExoConnectCalls | Should -Be 1 -Because 'the loaded cmdlets may belong to the other tenant'
+            }
+        }
+        It 'a Security & Compliance session alone is not an Exchange session (was: reused)' {
+            $global:TPStubExoSessions = @([pscustomobject]@{ State = 'Connected'; TenantID = $script:TenantA; IsEopSession = $true; ConnectionUri = 'https://nam12b.ps.compliance.protection.outlook.com'; UserPrincipalName = 'x' })
+            (Connect 'admin@corp.example').EXO | Should -BeTrue
+            $global:TPStubExoConnectCalls | Should -Be 1
+        }
+        It 'reuses the one session for the tenant, a Security & Compliance one beside it or not' {
+            $exo = [pscustomobject]@{ State = 'Connected'; TenantID = $script:TenantA; ConnectionUri = 'https://outlook.office365.com'; UserPrincipalName = 'x' }
+            $scc = [pscustomobject]@{ State = 'Connected'; TenantID = $script:TenantA; IsEopSession = $true; ConnectionUri = 'https://nam12b.ps.compliance.protection.outlook.com'; UserPrincipalName = 'x' }
+            foreach ($open in @(, @($exo)), @(, @($exo, $scc))) {
+                $global:TPStubExoConnectCalls = 0
+                $global:TPStubExoSessions = @($open[0])
+                (Connect 'admin@corp.example').EXO | Should -BeTrue
+                $global:TPStubExoConnectCalls | Should -Be 0
+            }
+        }
+    }
+
+    Context 'nothing is read from a Graph session the run refused' {
+        # Exchange connects, so the run goes on. Two collectors that run for Exchange
+        # also read Graph, and the refused session is still open in the window.
+        BeforeAll {
+            function global:Invoke-MgGraphRequest { $global:TPStubGraphReads++; @{ value = @(@{ displayName = 'Other tenant campaign'; status = 'succeeded' }) } }
+        }
+        BeforeEach { $global:TPStubGraphReads = 0 }
+        AfterAll {
+            Remove-Item -Path 'function:global:Invoke-MgGraphRequest' -ErrorAction SilentlyContinue
+            Remove-Variable -Scope Global -Name TPStubGraphReads -ErrorAction SilentlyContinue
+        }
+        It 'the Defender collector records no campaign of the other tenant (was: read and stored)' {
+            $global:TPStubGraphAccount = 'someone@other.example'
+            (Connect 'admin@corp.example').Graph | Should -BeFalse
+            Invoke-TPCollectDefender 3>$null | Out-Null
+            $global:TPStubGraphReads | Should -Be 0
+            (Get-TPRawData -Key 'Defender-Policies').Data.AttackSimulations.Available | Should -BeFalse
+        }
+        It 'the domain list is not taken from the other tenant' {
+            $global:TPStubGraphAccount = 'someone@other.example'
+            Connect 'admin@corp.example' | Out-Null
+            & (Get-Module 'TenantPosture') { { Invoke-TPGraphRequest -Uri 'https://graph.microsoft.com/v1.0/organization' } | Should -Throw '*not read*' }
+            $global:TPStubGraphReads | Should -Be 0
+        }
+        It 'the next run reads Graph again' {
+            $global:TPStubGraphAccount = 'someone@other.example'
+            Connect 'admin@corp.example' | Out-Null
+            $global:TPStubGraphAccount = 'admin@corp.example'
+            (Connect 'admin@corp.example').Graph | Should -BeTrue
+            $global:TPStubGraphReads | Should -BeGreaterThan 0 -Because 'the accepted session names the tenant'
+        }
+        It 'clearing the state between clients lifts it' {
+            $global:TPStubGraphAccount = 'someone@other.example'
+            Connect 'admin@corp.example' | Out-Null
+            Clear-TPState
+            { & (Get-Module 'TenantPosture') { Invoke-TPGraphRequest -Uri 'https://graph.microsoft.com/v1.0/organization' } } | Should -Not -Throw
+        }
+    }
+
     Context 'Onboarding requests what app-only Exchange needs' {
         It 'requests and grants Exchange.ManageAsApp on Office 365 Exchange Online' {
             $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Onboard/Register-TPTenantApp.ps1') -Raw

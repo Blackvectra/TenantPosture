@@ -282,7 +282,7 @@ function Invoke-TPCollectAADInventory {
                 foreach ($cid in $clientIds) {
                     try {
                         $sp = Invoke-TPGraphRequest -Method GET `
-                            -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/${cid}?`$select=displayName,appId,publisherName" `
+                            -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/${cid}?`$select=displayName,appId" `
                             -ErrorAction Stop
                         $appNames[$cid] = [string]($sp.displayName ?? $cid)
                     } catch { $appNames[$cid] = $cid }

@@ -29,7 +29,7 @@ workstation (see CHANGELOG).
   the `Web` folder does not exist. `Start-TPViewer.ps1` passes the right folder, so normal
   use is not affected.
 - **Pode is a separate install.** `Install-Module Pode` fails on a machine whose PowerShellGet or
-  NuGet layer is broken; `Install-PSResource` or `Save-PSResource` works without NuGet.
+  NuGet layer is broken; `Install-PSResource -Repository PSGallery` or `Save-PSResource` works without NuGet.
 - **The tests that start a real server run only where Pode is installed.** CI skips them. Run
   `Testing/TP.WebServer.Tests.ps1` locally with Pode installed.
 
@@ -181,8 +181,7 @@ Confirmed by the 2026-10-04 review; none of them produces a clean conclusion fro
   differently.
 - **Sign-in triage scoring:** SIGNIN-1.6 reasons include the city, so two cities in the same
   neighboring state score twice; ARIN answers carry no top-level country, so the IP country stays
-  empty for North American addresses; EMAIL-4.1's Critical rule rests on `publisherName` (the
-  publishing tenant's name), not Microsoft's publisher verification.
+  empty for North American addresses.
 - **Two lists of DLP policy modes** (`Get-TPDlpRuleStates` and DEF-4.1) must change together if
   Microsoft adds a mode.
 - **`-FromResults` on a results file without a `Connections` key** throws (files the tool writes
@@ -261,10 +260,10 @@ Not defects in this tool, but they stop it or its companions from running.
 Found on a real workstation on 2026-10-04; each fix is its own change.
 
 - **Fixed (Blackvectra/TenantPosture#323): it accepted Microsoft.Graph.Authentication 2.0 or later.** The module manifest
-  requires 2.20.0 to 2.99.99, so a machine holding only an older 2.x (2.9.1 was seen) passed the
+  required 2.20.0 to 2.99.99 then (2.38.0 now), so a machine holding only an older 2.x (2.9.1 was seen) passed the
   installer and the module then failed to load. The installer, the entry point's preflight and
   `Get-TPModuleHealth` now read the range from the manifest (`Get-TPRequiredModuleRange`), and the
-  two batch runners' `#Requires` lines name 2.20.0. `TP.InstallerReadiness.Tests.ps1` runs the
+  two batch runners' `#Requires` lines name the same floor. `TP.InstallerReadiness.Tests.ps1` runs the
   installer with the module commands mocked and holds it to installing the range on 2.9.1. Not yet
   seen on a Windows workstation.
 - **Fixed (Blackvectra/TenantPosture#323): the Microsoft Store `python` alias counted as Python.** On Windows,

@@ -47,23 +47,12 @@ function Get-TPModuleHealth {
 
     Set-StrictMode -Version Latest
 
-    # Critical modules. ExchangeOnlineManagement's floor follows the PowerShell
-    # in use (Get-TPExoModuleFloor: 3.10.0 on the 7.6 floor); the fallback is the
-    # same figure. No version is pinned. The MSAL carriers are the two
-    # that bundle Microsoft.Identity.Client and therefore drive the assembly
-    # conflict.
-    $exoMin = [version]'3.10.0'
-    if (Get-Command Get-TPExoModuleFloor -ErrorAction SilentlyContinue) { $exoMin = [version](Get-TPExoModuleFloor).Min }
-    # Graph's floor is the manifest's (Get-TPRequiredModuleRange), the version the module loader enforces.
-    $graphMin = [version]'2.20.0'
-    if (Get-Command Get-TPRequiredModuleRange -ErrorAction SilentlyContinue) {
-        try { $graphMin = [version](Get-TPRequiredModuleRange -Name 'Microsoft.Graph.Authentication').Min } catch { $graphMin = [version]'2.20.0' }
-    }
-    $specs = @(
-        @{ Name = 'Microsoft.Graph.Authentication'; Min = $graphMin;        Pin = $null; MsalCarrier = $true  }
-        @{ Name = 'ExchangeOnlineManagement';       Min = $exoMin;          Pin = $null; MsalCarrier = $true  }
-        @{ Name = 'MicrosoftTeams';                 Min = [version]'5.0.0'; Pin = $null; MsalCarrier = $false }
-    )
+    # The modules and their floors are Get-TPRuntimeModuleSpec's, the list the installer and the
+    # entry point use. No version is pinned. The MSAL carriers are the two that bundle
+    # Microsoft.Identity.Client and therefore drive the assembly conflict.
+    $specs = @(Get-TPRuntimeModuleSpec | ForEach-Object {
+        @{ Name = $_.Name; Min = [version]$_.MinVersion; Pin = $null; MsalCarrier = [bool]$_.MsalCarrier }
+    })
 
     $modules = [System.Collections.Generic.List[object]]::new()
     $anyRisk = $false

@@ -30,6 +30,7 @@ Describe 'Repair-TPModuleHealth — duplicate MSAL carrier removal' {
     BeforeAll {
         $script:RepoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
         . (Join-Path $script:RepoRoot 'Lib/Get-TPObjectField.ps1') -ErrorAction SilentlyContinue
+        . (Join-Path $script:RepoRoot 'Lib/Get-TPModuleInstallScope.ps1')
         . (Join-Path $script:RepoRoot 'Lib/Get-TPModuleHealth.ps1')
         . (Join-Path $script:RepoRoot 'Lib/Repair-TPModuleHealth.ps1')
 

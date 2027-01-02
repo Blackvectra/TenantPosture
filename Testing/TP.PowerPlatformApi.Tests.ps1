@@ -432,7 +432,7 @@ Describe 'Power Platform admin API collector' {
             & $script:Mod {
                 $script:T_Page = 0
                 Set-Item -Path 'function:script:Invoke-RestMethod' -Value {
-                    param($Method, $Uri, $Headers, $ContentType, $TimeoutSec, $ErrorAction)
+                    param($Method, $Uri, $Headers, $ContentType, $TimeoutSec, $MaximumRedirection, $ErrorAction)
                     $script:T_Page++
                     if ($script:T_Page -eq 1) { return [pscustomobject]@{ value = @(1, 2); nextLink = 'https://api.bap.microsoft.com/next' } }
                     [pscustomobject]@{ value = @(3) }
@@ -452,7 +452,7 @@ Describe 'Power Platform admin API collector' {
             & $script:Mod {
                 $script:T_Page = 0
                 Set-Item -Path 'function:script:Invoke-RestMethod' -Value {
-                    param($Method, $Uri, $Headers, $ContentType, $TimeoutSec, $ErrorAction)
+                    param($Method, $Uri, $Headers, $ContentType, $TimeoutSec, $MaximumRedirection, $ErrorAction)
                     $script:T_Page++
                     [pscustomobject]@{ value = @($script:T_Page); nextLink = 'https://api.bap.microsoft.com/next' }
                 }
@@ -461,6 +461,25 @@ Describe 'Power Platform admin API collector' {
                 $page = & $script:Mod { param($api) & $api -Uri 'https://api.bap.microsoft.com/x' -Token 't' -Paged } $script:RealApi
                 @($page.Rows).Count | Should -Be 50
                 $page.Truncated | Should -BeTrue -Because 'the truncation travels with the rows, never in a flag each caller must reset and read'
+            } finally {
+                & $script:Mod { Remove-Item -Path 'function:script:Invoke-RestMethod' -ErrorAction SilentlyContinue }
+            }
+        }
+
+        It 'a next page on another host is never requested, and the list says it was cut short (was: reported complete)' {
+            & $script:Mod {
+                $script:T_Uris = [System.Collections.Generic.List[string]]::new(); $script:T_Redirect = @()
+                Set-Item -Path 'function:script:Invoke-RestMethod' -Value {
+                    param($Method, $Uri, $Headers, $ContentType, $TimeoutSec, $MaximumRedirection, $ErrorAction)
+                    $script:T_Uris.Add([string]$Uri); $script:T_Redirect += $MaximumRedirection
+                    [pscustomobject]@{ value = @(1); nextLink = 'https://other.example/next' }
+                }
+            }
+            try {
+                $page = & $script:Mod { param($api) & $api -Uri 'https://api.bap.microsoft.com/x' -Token 't' -Paged } $script:RealApi
+                @(& $script:Mod { $script:T_Uris }) | Should -Be @('https://api.bap.microsoft.com/x')
+                $page.Truncated | Should -BeTrue -Because 'a page was left unread'
+                @(& $script:Mod { $script:T_Redirect }) | Should -Be @(0) -Because 'a redirect is never followed with the token'
             } finally {
                 & $script:Mod { Remove-Item -Path 'function:script:Invoke-RestMethod' -ErrorAction SilentlyContinue }
             }

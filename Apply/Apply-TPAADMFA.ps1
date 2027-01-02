@@ -33,7 +33,9 @@
 function Apply-TPAADMFA {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
-        [Parameter(Mandatory)] [object] $Finding
+        [Parameter(Mandatory)] [object] $Finding,
+        # Approved emergency access (Get-TPBaselineExceptions); empty excludes nobody.
+        [Parameter()] [AllowNull()] [System.Collections.IDictionary] $EmergencyAccess
     )
 
     $controlId  = 'AAD-2.1'
@@ -124,33 +126,22 @@ function Apply-TPAADMFA {
             return [PSCustomObject]$result
         }
 
-        # ── H7: locate break-glass / emergency-access accounts and inject them
-        # as exclusions so the policy is safe even if a future operator promotes
-        # it from report-only to enabled via portal.
-        $bg = $null
-        if (Get-Command Get-TPBreakGlassExclusions -ErrorAction SilentlyContinue) {
-            try { $bg = Get-TPBreakGlassExclusions } catch {
-                Write-Verbose "Get-TPBreakGlassExclusions threw: $($_.Exception.Message)"
-            }
-        }
-        # Two statements. An if-block yielding an empty array assigns $null,
-        # and the .Count interpolated into $action below then threw a
-        # StrictMode property error — on a tenant with NO break-glass
-        # accounts, which is precisely the tenant this code exists to warn
-        # about. The warning printed and the policy was never created.
-        $excludeUsers  = @()
-        $excludeGroups = @()
-        if ($bg -and $bg.ExcludeUsers)  { $excludeUsers  = @($bg.ExcludeUsers)  }
-        if ($bg -and $bg.ExcludeGroups) { $excludeGroups = @($bg.ExcludeGroups) }
+        # ── H7: exclude the client's approved emergency access accounts, so the
+        # policy is safe even if an operator later turns it on. Only accounts on
+        # the approved record, and only those this tenant has.
+        $bg = Get-TPBreakGlassExclusions -Approved $EmergencyAccess
+        $excludeUsers  = @($bg.ExcludeUsers)
+        $excludeGroups = @($bg.ExcludeGroups)
 
         $bgWarning = $null
-        if (-not $bg -or -not $bg.Found) {
-            $bgWarning = "WARNING: No break-glass account exclusions detected on this tenant. The CA policy will be created in report-only mode (safe), but if a future operator promotes it to enabled, ALL USERS WILL BE BLOCKED. Create a 'Break Glass' group or named admin before promoting this policy to enabled."
+        if (-not $bg.Found -or $bg.NotFound.Count -gt 0) {
+            $bgWarning = if ($bg.Found) { "WARNING: '$policyName' does not exclude every account on the emergency access record: $($bg.NotFound -join '; ')." }
+                         else { Get-TPBreakGlassWarning -PolicyName $policyName -NotFound $bg.NotFound }
             Write-Warning $bgWarning
         }
 
         $target = "Tenant Conditional Access policies"
-        $action = "Create CA policy '$policyName' (state: enabledForReportingButNotEnforced; excludeUsers=$($excludeUsers.Count), excludeGroups=$($excludeGroups.Count))"
+        $action = "Create CA policy '$policyName' (state: enabledForReportingButNotEnforced; $($bg.Summary))"
         if (-not $PSCmdlet.ShouldProcess($target, $action)) {
             $result.Status = 'Skipped'
             return [PSCustomObject]$result
@@ -185,8 +176,8 @@ function Apply-TPAADMFA {
             CreatedPolicyId  = $created.Id
             DisplayName      = $created.DisplayName
             State            = $created.State
-            ExcludedUsers    = if ($bg -and $bg.UserUPNs)   { @($bg.UserUPNs)   } else { @() }
-            ExcludedGroups   = if ($bg -and $bg.GroupNames) { @($bg.GroupNames) } else { @() }
+            ExcludedUsers    = @($bg.UserUPNs)
+            ExcludedGroups   = @($bg.GroupNames)
             Note             = 'Report-only mode. Confirm break-glass exclusions cover ALL emergency accounts before promoting to enabled.'
             VerificationRead = @($after | Select-Object Id, DisplayName, State)
         }

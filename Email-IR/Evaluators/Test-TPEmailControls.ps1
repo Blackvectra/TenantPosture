@@ -785,8 +785,10 @@ function Test-TPEmailControlOAuthConsents {
     $flagged = @()
     $watched = @()
     $identifiedFlagged = 0
-    $noPublisherFlagged = 0
+    $outsideFlagged = 0
     $unidentifiedFlagged = 0
+    $catalog  = Get-TPAppPermissionRiskCatalog
+    $tenantId = [string](Get-TPNestedProperty -Object $consentRaw -Path 'Data.TenantId' -Default '')
     foreach ($g in $grants) {
         $scopeList = @(([string]$g.Scope) -split '\s+' | Where-Object { $_ })
         $hits  = @($scopeList | Where-Object { $riskScopes  -contains $_ })
@@ -794,16 +796,27 @@ function Test-TPEmailControlOAuthConsents {
         # Say only what was checked. The app lookup needs Directory.Read.All, which a delegated
         # user sign-in does not have, so "UNVERIFIED publisher" was printed for every app whose publisher
         # was never read (Microsoft's own apps included).
-        $appKnown = [bool]($g.App -and $g.App.DisplayName)
-        $appLabel = if ($appKnown) { $g.App.DisplayName } else { "app not identified, service principal $($g.ClientSpId)" }
-        $verified = if ($g.App -and $g.App.PublisherName) { "publisher '$($g.App.PublisherName)'" }
-                    elseif ($appKnown) { 'UNVERIFIED publisher (the lookup returned no publisher name)' }
-                    else { 'publisher not checked: the lookup needs Directory.Read.All' }
+        $app = Get-TPObjectField -Item $g -Key 'App' -Default $null
+        $appKnown = [bool][string](Get-TPObjectField -Item $app -Key 'DisplayName' -Default '')
+        $appLabel = if ($appKnown) { $app.DisplayName } else { "app not identified, service principal $($g.ClientSpId)" }
+        $owner = Get-TPAppOwnerClass -OwnerOrgId ([string](Get-TPObjectField -Item $app -Key 'OwnerOrgId' -Default '')) -TenantId $tenantId -Catalog $catalog
+        $vp    = [string](Get-TPObjectField -Item $app -Key 'VerifiedPublisher' -Default '')
+        $vpRead = (Get-TPObjectField -Item $app -Key 'PublisherRead' -Default $false) -eq $true
+        $publisher = if ($vp) { "verified publisher '$vp'" } elseif ($vpRead) { 'no verified publisher' } else { 'verified publisher not checked' }
+        $verified = if (-not $appKnown) { 'publisher not checked: the lookup needs Directory.Read.All' }
+                    elseif ($owner -eq 'Microsoft') { 'registered by Microsoft' }
+                    elseif ($owner -eq 'This tenant') { 'registered in this tenant' }
+                    elseif ($owner -eq 'External') { "registered by another organization, $publisher" }
+                    else { "owner not returned, $publisher" }
+        # Another organization's app that holds no publisher verification is the shape of a
+        # consent phish. Counted only when both facts were read, and only when this tenant's
+        # ID is known, or an in-house app would count as another organization's.
+        $outside = $owner -eq 'External' -and $tenantId -and $vpRead -and -not $vp
         if ($hits.Count -gt 0) {
             $flagged += "  - '$appLabel' ($verified): $($hits -join ', ')  [full scope: $($g.Scope)]"
             if ($appKnown) {
                 $identifiedFlagged++
-                if (-not $g.App.PublisherName) { $noPublisherFlagged++ }
+                if ($outside) { $outsideFlagged++ }
             } else { $unidentifiedFlagged++ }
         } elseif ($soft.Count -gt 0) {
             $watched += "  - '$appLabel' ($verified): $($soft -join ', ')"
@@ -816,15 +829,12 @@ function Test-TPEmailControlOAuthConsents {
                   $(if ($unidentifiedFlagged -gt 0) { "`n`nIdentify each app first: Entra admin center > Enterprise applications > search the service principal ID (the Object ID). A Microsoft or other recognized app that holds this scope on purpose is expected; an app nobody recognizes is not." } else { '' }) +
                   $(if ($watched.Count -gt 0) { "`nAlso review (read-level scopes):`n" + ($watched -join "`n") } else { '' }) +
                   $(if ($grantsTruncated) { "`n$truncNote" } else { '' })
-        # Critical only when an app was identified AND its lookup returned no publisher
-        # name. An identified app with a publisher name is High ("verify the app"): Graph
-        # documents publisherName as the name of the Entra tenant that published the app,
-        # so it is a lead to check, not proof either way, and a Microsoft app holding a
-        # mail scope on purpose must not read as Critical. An unidentified app is High,
-        # because it may be an ordinary Microsoft one.
-        $grantSeverity = if ($noPublisherFlagged -gt 0) { 'Critical' } else { 'High' }
-        if ($identifiedFlagged -gt $noPublisherFlagged) {
-            $detail += "`nVerify each app that names a publisher: the publisher name is the Entra tenant that published the app, not a verification. Confirm the app and publisher are ones the user and the organization expect."
+        # Critical only for another organization's app shown to have no verified publisher. Every
+        # other app is High: Microsoft's own and this tenant's carry no verified publisher
+        # either, and can hold a mail scope on purpose, and an unidentified app may be one of them.
+        $grantSeverity = if ($outsideFlagged -gt 0) { 'Critical' } else { 'High' }
+        if ($identifiedFlagged -gt $outsideFlagged) {
+            $detail += "`nVerify each app: who registered it, and a verified publisher, say where it comes from, not that it is safe or that the user meant to allow it. Confirm each one is an app the user and the organization expect."
         }
         Add-TPFinding -ControlId $cid -State 'Gap' -Category $cat `
             -Title $title -Severity $grantSeverity -Detail $detail `

@@ -98,13 +98,13 @@ Describe 'Runtime scans: the dynamic scan of the web GUI and the image scan' {
         It 'starts the real server headless over the fixture and proves the run index lists it before scanning' {
             $script:Dast | Should -Match '\. \./Lib/Start-TPWebServer\.ps1; Start-TPWebServer -Port 8765 -ScriptDir \(Get-Location\)\.Path -OutputRoot \$env:TP_SCAN_OUTPUT -NoBrowser'
             $script:Dast | Should -Match '\./tools/New-TPWebScanFixture\.ps1 -Path'
-            $script:Dast | Should -Match 'curl -fsS -H "Cookie: tp_gui_8765=\$\{key\}" http://127\.0\.0\.1:8765/api/runs \| grep -q SCANTENANT'
+            $script:Dast | Should -Match 'curl -fsS -H "X-TP-Key: \$\{key\}" http://127\.0\.0\.1:8765/api/runs \| grep -q SCANTENANT'
             # The launch key (F101): the scan reads it from the server's log, masks it,
             # checks that a request without it is refused, and has ZAP send it.
-            $script:Dast | Should -Match 'grep -oE ''\\\?key=\[0-9a-f\]\{64\}'''
+            $script:Dast | Should -Match 'grep -oE ''/#key=\[0-9a-f\]\{64\}'''
             $script:Dast | Should -Match '::add-mask::\$\{key\}'
             $script:Dast | Should -Match '!= "403"'
-            $script:Dast | Should -Match 'replacer\.full_list\(0\)\.replacement=tp_gui_8765=\$\{TP_GUI_KEY\}'
+            $script:Dast | Should -Match 'replacer\.full_list\(0\)\.matchstr=X-TP-Key .*replacer\.full_list\(0\)\.replacement=\$\{TP_GUI_KEY\}'
             $script:Dast | Should -Match 'Install-TPPinnedModule\.ps1 -Name Pode'
         }
 

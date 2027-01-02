@@ -213,7 +213,7 @@ $entriesText
     }
 }
 "@
-        [System.IO.File]::WriteAllText($TargetPath, $text, [System.Text.UTF8Encoding]::new($false))
+        Set-TPSensitiveFileContent -Path $TargetPath -Content $text
         return [ordered]@{ Path = $TargetPath; Created = $true }
     }
 
@@ -229,6 +229,6 @@ $entriesText
 
 $entriesText
 "@
-    [System.IO.File]::WriteAllText($snippetPath, $snippet, [System.Text.UTF8Encoding]::new($false))
+    Set-TPSensitiveFileContent -Path $snippetPath -Content $snippet
     return [ordered]@{ Path = $snippetPath; Created = $false }
 }

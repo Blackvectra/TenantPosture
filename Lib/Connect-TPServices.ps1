@@ -160,8 +160,8 @@ function Get-TPExoConnectHint {
     $range = if ($floor.Max) { '[{0},{1}]' -f $floor.Min, $floor.Max } else { '[{0},)' -f $floor.Min }
     $psv   = $PSVersionTable.PSVersion
     return ('ExchangeOnlineManagement {0} is not supported on PowerShell {1} (Microsoft pairs this PowerShell with {2}). ' +
-            'Install a supported version: Install-PSResource -Name ExchangeOnlineManagement -Version ''{2}'' -Scope AllUsers -TrustRepository, ' +
-            'then remove the other version and open a new window.') -f $v, $psv, $range
+            'Install a supported version: Install-PSResource -Name ExchangeOnlineManagement -Version ''{3}'' -Repository PSGallery -AuthenticodeCheck -Scope AllUsers, ' +
+            'then remove the other version and open a new window.') -f $v, $psv, $range, @(Get-TPRuntimeModuleSpec | Where-Object { $_.Name -eq 'ExchangeOnlineManagement' })[0].InstallRange
 }
 
 # A module file under a OneDrive-synced Documents folder can be an "online-only"
@@ -368,6 +368,7 @@ function Connect-TPServices {
 
     # ── 1. Microsoft Graph ────────────────────────────────────────────────────
     Write-Host "  [*] Microsoft Graph..." -ForegroundColor Cyan
+    Set-TPGraphSessionRefused -Refused $false
     try {
         # v4.6.4 EMERGENCY FIX (Medium #9): align the requested Graph scopes
         # with CLAUDE.md. Previously 15 — missing scopes caused
@@ -588,7 +589,10 @@ function Connect-TPServices {
             foreach ($n in $consentNotice) { Write-Host $n[0] -ForegroundColor $n[1] }
         }
     } catch {
-        Write-Host "  [!] Graph: $($_.Exception.Message)" -ForegroundColor Yellow
+        # Whatever session is open in this window now (one just refused, or an
+        # earlier one for another tenant), this run reads nothing from it.
+        Set-TPGraphSessionRefused -Refused $true
+        Write-Host "  [!] Graph: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
         $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
         if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
         $msalHint = Get-TPMsalConflictHint -Message $_.Exception.Message
@@ -623,15 +627,17 @@ function Connect-TPServices {
             $reuseExoSession = $false
             if (-not $isAppOnly -and (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
                 try {
-                    $exoConn = @(Get-ConnectionInformation -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Connected' })
-                    # As with Graph above, a caller-supplied ExpectedTenantId
-                    # narrows reuse to a session actually connected to that
-                    # tenant — a leftover session for a different tenant must
-                    # not be silently treated as this run's mailbox data.
-                    if ($exoExpectedTenantId) {
-                        $exoConn = @($exoConn | Where-Object { "$($_.TenantId)" -eq $exoExpectedTenantId })
-                    }
-                    if ($exoConn.Count -gt 0) { $reuseExoSession = $true }
+                    # A Security & Compliance session is not an Exchange one.
+                    $exoConn = @(Get-ConnectionInformation -ErrorAction SilentlyContinue |
+                        Where-Object { $_.State -eq 'Connected' -and -not (Test-TPEopConnection -Connection $_) })
+                    # Reused only when every open Exchange session is for this run's
+                    # tenant. Each session loads the same cmdlets and the one loaded
+                    # last answers, so a session for the right tenant beside one for
+                    # another does not say whose mailboxes would be read; a fresh
+                    # session is loaded last and settles it.
+                    $exoTenants = @($exoConn | ForEach-Object { "$($_.TenantId)".ToLowerInvariant() } | Sort-Object -Unique)
+                    $reuseExoSession = $exoTenants.Count -eq 1 -and
+                        (-not $exoExpectedTenantId -or $exoTenants[0] -eq $exoExpectedTenantId.ToLowerInvariant())
                 } catch { $reuseExoSession = $false }
             }
 
@@ -700,7 +706,7 @@ function Connect-TPServices {
                 if ($exoGap) { Write-Host "      $exoGap" -ForegroundColor Yellow }
             }
         } catch {
-            Write-Host "  [!] EXO: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] EXO: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $msalHintExo = Get-TPMsalConflictHint -Message $_.Exception.Message
             if ($msalHintExo) { Write-Host "      $msalHintExo" -ForegroundColor Yellow }
             $exoHint = Get-TPExoConnectHint -Message $_.Exception.Message
@@ -773,7 +779,7 @@ function Connect-TPServices {
                 Write-Host "  [+] Purview / Compliance connected" -ForegroundColor Green
             }
         } catch {
-            Write-Host "  [!] Purview: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] Purview: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $ippsHint = Get-TPExoConnectHint -Message $_.Exception.Message
             if ($ippsHint) { Write-Host "      $ippsHint" -ForegroundColor Yellow }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
@@ -817,7 +823,7 @@ function Connect-TPServices {
             if (-not $teamsAvail) {
                 # Try importing directly — may have been installed this session
                 try { Import-Module MicrosoftTeams -Force -ErrorAction Stop -WarningAction SilentlyContinue }
-                catch { throw 'MicrosoftTeams module not installed. Run: Install-Module MicrosoftTeams -Scope CurrentUser -Force' }
+                catch { throw 'MicrosoftTeams module not installed. Run .\Install-TPPrerequisites.ps1 (or tp setup).' }
             }
             Import-Module MicrosoftTeams -ErrorAction Stop -WarningAction SilentlyContinue
 
@@ -857,7 +863,7 @@ function Connect-TPServices {
             $result['Teams'] = $true
             Write-Host "  [+] Teams connected" -ForegroundColor Green
         } catch {
-            Write-Host "  [!] Teams: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] Teams: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
             if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {
@@ -885,7 +891,7 @@ function Connect-TPServices {
                 $spoAvail = (Get-Module -ListAvailable -Name Microsoft.Online.SharePoint.PowerShell -ErrorAction SilentlyContinue) -or
                             (Get-Module -Name Microsoft.Online.SharePoint.PowerShell -ErrorAction SilentlyContinue)
                 if (-not $spoAvail) {
-                    Write-Host "      Note: Microsoft.Online.SharePoint.PowerShell not installed. Skipping (Graph-only SPO). Install-Module Microsoft.Online.SharePoint.PowerShell -Scope CurrentUser -Force" -ForegroundColor DarkYellow
+                    Write-Host "      Note: Microsoft.Online.SharePoint.PowerShell not installed. Skipping (Graph-only SPO). Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Repository PSGallery -AuthenticodeCheck" -ForegroundColor DarkYellow
                 } else {
                     # PowerShell 7 can load this module only through Windows
                     # PowerShell compatibility (Microsoft: "you must import the
@@ -934,7 +940,7 @@ function Connect-TPServices {
                 }
             }
         } catch {
-            Write-Host "  [!] SharePoint: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  [!] SharePoint: $(Protect-TPSecretText -Text $_.Exception.Message)" -ForegroundColor Yellow
             $cloudHint = Get-TPCloudFileHint -Message $_.Exception.Message
             if ($cloudHint) { Write-Host "      $cloudHint" -ForegroundColor Yellow }
             if (Get-Command Register-TPException -ErrorAction SilentlyContinue) {

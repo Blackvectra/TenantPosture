@@ -21,7 +21,13 @@
 #
 
 function Invoke-TPCollectSharePoint {
-    [CmdletBinding()] param()
+    [CmdletBinding()]
+    param(
+        # This run signed in to the SharePoint Online Management Shell of the tenant
+        # it assesses (Connect-TPServices: SharePoint = $true). Without it the shell is
+        # not read, whatever session is open in the window.
+        [switch] $ShellConnected
+    )
     $result = @{
         CollectorId = 'SharePoint'
         CollectedAt = (Get-Date).ToUniversalTime().ToString('o')
@@ -39,7 +45,7 @@ function Invoke-TPCollectSharePoint {
             # failed read is Failed, so the maturity label says the evidence is
             # incomplete instead of the SPO controls quietly reading "not
             # assessed". The root-site read feeds no verdict and is not listed.
-            # TenantSettingsShell stays NotRun when no shell session exists.
+            # TenantSettingsShell stays NotRun when this run has no shell session.
             SectionStatus = [ordered]@{ TenantSettings = 'NotRun'; TenantSettingsShell = 'NotRun' }
         }
     }
@@ -120,11 +126,13 @@ function Invoke-TPCollectSharePoint {
             }
         }
 
-        # SharePoint Online Management Shell tenant settings — only if a
-        # Connect-SPOService session is live (see Connect-TPServices section 5).
+        # SharePoint Online Management Shell tenant settings — only from the session
+        # this run opened (Connect-TPServices section 5). Get-SPOTenant names no
+        # tenant in its answer, so a session left in the window by another client's
+        # run cannot be told apart: its settings used to be stored as this client's.
         # Get-SPOTenant surfaces the sharing-governance fields Graph omits.
         # Field names verified against Set-SPOTenant docs.
-        if (Get-Command Get-SPOTenant -ErrorAction SilentlyContinue) {
+        if ($ShellConnected -and (Get-Command Get-SPOTenant -ErrorAction SilentlyContinue)) {
             try {
                 $t = Get-SPOTenant -ErrorAction Stop
                 if ($t) {

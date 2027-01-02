@@ -55,6 +55,8 @@ $script:TPNcdForbiddenPaths = @(
     @{ Pattern = '-email-incident\.[a-z]+$';       Reason = 'Email-IR incident report (<timestamp>-email-incident.html/.md)' }
     @{ Pattern = '(^|/)batch-summary-[^/]*\.md$';  Reason = 'batch summary, which names every client' }
     @{ Pattern = '\.(pfx|pem)$';                   Reason = 'certificate or private key file' }
+    @{ Pattern = '(^|/)Config/(baseline-exceptions|monthly-delta|group-naming|manual-review|ssp|physical-review|ai-readiness|profiles)/(?!(example\.(psd1|json)|EXAMPLE-example\.com-[0-9-]+\.psd1|README\.md)$)'
+       Reason = 'one client''s (or practice''s) own configuration file; only the folder''s example is tracked' }
 )
 
 # Known service addresses the tool legitimately names (exact domain or a

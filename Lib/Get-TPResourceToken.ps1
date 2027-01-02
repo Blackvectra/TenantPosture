@@ -402,7 +402,7 @@ function Get-TPResourceToken {
             $uri = '{0}{1}resource={2}&api-version=2019-08-01' -f $endpoint, $sep, [uri]::EscapeDataString($res.ResourceUri)
             $resp = $null
             try {
-                $resp = Invoke-RestMethod -Method Get -Uri $uri -Headers @{ 'X-IDENTITY-HEADER' = $secret; Metadata = 'true' } -MaximumRedirection 0 -TimeoutSec 30 -ErrorAction Stop
+                $resp = Invoke-RestMethod -Method Get -Uri $uri -Headers @{ 'X-IDENTITY-HEADER' = $secret; Metadata = 'true' } -MaximumRedirection 0 -TimeoutSec 30 -ErrorAction Stop -Debug:$false
             } catch {
                 throw (New-TPResourceTokenError "the managed-identity token request for $($res.Label) failed: $(Format-TPGraphError -ErrorRecord $_)")
             }

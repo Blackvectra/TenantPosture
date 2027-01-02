@@ -13,35 +13,56 @@
 
   function setStatus(text) { $('status').textContent = text; }
 
-  async function jsonFetch(url, opts) {
-    const res = await fetch(url, opts || {});
-    if (!res.ok) throw new Error(url + ' → ' + res.status);
+  // This start's key. The viewer opens the browser at /#key=<key>: a browser
+  // sends what follows the # to no server. It is kept in session storage, which
+  // belongs to this origin and port only (a cookie would go to every port of
+  // 127.0.0.1), taken out of the address bar, and sent as a header.
+  const KEY_ITEM = 'tp-key';
+  function takeKey() {
+    const m = /^#key=([0-9a-f]{64})$/.exec(location.hash);
+    if (!m) return;
+    sessionStorage.setItem(KEY_ITEM, m[1]);
+    history.replaceState(null, '', '/');
+  }
+
+  async function jsonFetch(url) {
+    const key = sessionStorage.getItem(KEY_ITEM);
+    const res = await fetch(url, { headers: key ? { 'X-TP-Key': key } : {} });
+    if (!res.ok) { const err = new Error(url + ' → ' + res.status); err.status = res.status; throw err; }
     return res.json();
   }
 
   // ─────────────────────── prior runs ─────────────────────────
   // Where the multi-page report site for a run is served. `folder` is the
   // address segment from /api/runs (the tenant folder, or the reserved segment
-  // for a command-line run), never the display label.
+  // for a command-line run), never the display label. `ticket` opens this one
+  // run: a tab or a frame cannot send the key header.
   function siteUrl(run) {
-    return '/site/' + encodeURIComponent(run.folder) + '/' + encodeURIComponent(run.id) + '/index.html';
+    return '/site/' + encodeURIComponent(run.folder) + '/' + encodeURIComponent(run.id) + '/' + encodeURIComponent(run.ticket) + '/index.html';
   }
 
   // The fields the viewer needs from a row of /api/runs. Older servers sent only
   // `tenant`, which was the folder name then.
   function toRun(r) {
-    return { folder: r.folder || r.tenant, id: r.id, tenant: r.tenant, timestamp: r.timestamp, hasSite: !!r.hasSite };
+    return { folder: r.folder || r.tenant, id: r.id, tenant: r.tenant, timestamp: r.timestamp, hasSite: !!r.hasSite, ticket: r.ticket };
   }
 
   // Returns the list it rendered.
   async function loadRuns() {
     let runs = [];
+    let refused = false;
     try { runs = await jsonFetch('/api/runs'); }
-    catch (e) { /* empty list is fine */ }
+    catch (e) { refused = e.status === 403; /* otherwise an empty list is fine */ }
     if (!Array.isArray(runs)) runs = [];
 
     const list = $('run-list');
     list.replaceChildren();
+    if (refused) {
+      // No key, or one from an earlier start of the viewer.
+      const note = document.createElement('p');
+      note.textContent = 'This page cannot read the runs. Open the address the viewer printed when it started; each start makes a new one.';
+      list.appendChild(note);
+    }
     runs.forEach(function (r) {
       const run = toRun(r);
 
@@ -116,7 +137,7 @@
   // `run` is a row from /api/runs: { folder, id, tenant, timestamp, hasSite }.
   async function openReport(run) {
     setStatus('Loading report…');
-    const url = '/api/runs/' + encodeURIComponent(run.folder) + '/' + encodeURIComponent(run.id) + '/report';
+    const url = '/api/runs/' + encodeURIComponent(run.folder) + '/' + encodeURIComponent(run.id) + '/report?ticket=' + encodeURIComponent(run.ticket);
     $('panel-report').hidden = false;
     $('report-title').textContent = run.tenant + (run.timestamp ? ' — ' + run.timestamp : '');
     // Loaded through src, never srcdoc: a srcdoc document inherits THIS page's
@@ -170,6 +191,10 @@
   document.addEventListener('DOMContentLoaded', function () {
     $('btn-refresh-runs').addEventListener('click', loadRuns);
     $('btn-close-report').addEventListener('click', closeReport);
+    // The printed address opened in a tab that already shows the viewer changes
+    // only the part after the #, which loads no new page.
+    window.addEventListener('hashchange', function () { takeKey(); loadRuns(); });
+    takeKey();
     loadRuns();
   });
 })();

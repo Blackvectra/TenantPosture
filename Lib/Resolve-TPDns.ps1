@@ -84,7 +84,7 @@ function Resolve-TPDns {
         try {
             $uri  = "${baseUrl}?name=$([uri]::EscapeDataString($Name))&type=$Type"
             $resp = Invoke-RestMethod -Uri $uri -Headers @{ accept = 'application/dns-json' } `
-                        -TimeoutSec $TimeoutSeconds -ErrorAction Stop
+                        -TimeoutSec $TimeoutSeconds -ErrorAction Stop -Debug:$false
             if ($null -eq $resp) { $failures.Add("${provider}: empty response"); continue }
 
             # A DoH answer is a JSON object carrying a Status. Anything else

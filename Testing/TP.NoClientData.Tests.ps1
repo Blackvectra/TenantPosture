@@ -77,6 +77,33 @@ Describe 'Client data guard: synthetic trees' {
         @((Invoke-Ncd $script:Tree).Findings | Where-Object Kind -eq 'ForbiddenPath').Count | Should -Be 7
     }
 
+    # Each of these folders holds one file per client (rules, answers, approved exceptions), or a
+    # practice's own contact data. .gitignore missed one of them, and git add -f passes them all.
+    It 'fails a client''s file in every per-client configuration folder, and passes its example' {
+        $script:Tree = New-NcdTree @{
+            'Config/baseline-exceptions/contoso.example.psd1' = '@{}'; 'Config/monthly-delta/contoso-2026-05.psd1' = '@{}'
+            'Config/group-naming/contoso.example.json' = '{}';         'Config/manual-review/contoso.example.psd1' = '@{}'
+            'Config/ssp/contoso.example.psd1.import-1.psd1.txt' = 'x'; 'Config/physical-review/contoso.example.psd1' = '@{}'
+            'Config/ai-readiness/contoso.psd1' = '@{}';                'Config/profiles/contoso.psd1' = '@{}'
+        }
+        @((Invoke-Ncd $script:Tree).Findings | Where-Object Kind -eq 'ForbiddenPath').Count | Should -Be 8
+        $script:Tree = New-NcdTree @{
+            'Config/baseline-exceptions/example.psd1' = '@{}'; 'Config/monthly-delta/EXAMPLE-example.com-2026-05.psd1' = '@{}'
+            'Config/group-naming/example.json' = '{}'; 'Config/profiles/README.md' = 'x'; 'Config/clients.json' = '{}'
+        }
+        @((Invoke-Ncd $script:Tree).Findings | Where-Object Kind -eq 'ForbiddenPath') | Should -BeNullOrEmpty
+    }
+
+    It 'git ignores a client''s file in every one of those folders and tracks the example (was: baseline-exceptions was not ignored)' {
+        $root = Split-Path -Parent $PSScriptRoot
+        foreach ($d in 'baseline-exceptions', 'monthly-delta', 'group-naming', 'manual-review', 'ssp', 'physical-review', 'ai-readiness', 'profiles') {
+            $ext = if ($d -eq 'group-naming') { 'json' } else { 'psd1' }
+            & git -C $root check-ignore -q --no-index "Config/$d/contoso.example.$ext"; $LASTEXITCODE | Should -Be 0 -Because "Config/$d holds one file per client"
+            $ex = if ($d -eq 'monthly-delta') { 'EXAMPLE-example.com-2026-05' } else { 'example' }
+            & git -C $root check-ignore -q --no-index "Config/$d/$ex.$ext"; $LASTEXITCODE | Should -Be 1 -Because "Config/$d/$ex.$ext is the tracked example"
+        }
+    }
+
     It 'passes a reserved or baselined address' {
         $script:Tree = New-NcdTree -Files @{ 'a.md' = "mail alice@contoso.com or ops@vendor.example`r`nreports@dmarc.cyber.dhs.gov x@example.org" } `
             -Baseline @(@{ domain = 'contoso.com'; reason = 'fixture' })

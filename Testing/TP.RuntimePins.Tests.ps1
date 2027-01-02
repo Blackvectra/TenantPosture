@@ -7,11 +7,12 @@
 # with are pinned in tools/pinned-modules.psd1 (exact version and SHA-256, the same freshness
 # check the CI pins get), and the Python packages it runs are pinned by version and hash in
 # tools/runtime-xlsx-requirements.txt (the XLSX publishers) and
-# tools/runtime-pdf-requirements.txt (the questionnaire PDF importers), which Dependabot
-# updates. They live in tools/ because the installer reads them from an extracted release,
+# tools/runtime-pdf-requirements.txt (the questionnaire PDF importers) and
+# tools/runtime-questionnaire-requirements.txt (the questionnaire PDF publishers), which
+# Dependabot updates. They live in tools/ because the installer reads them from an extracted release,
 # which ships only the SHIP_DIRS folders (TP.WorkflowSecurity.Tests.ps1, 'release package').
-# Two files, not one, because pip verifies a whole requirements file in hash mode and
-# refuses a package named on the command line for carrying no hash, so either set has to be
+# Separate files, not one, because pip verifies a whole requirements file in hash mode and
+# refuses a package named on the command line for carrying no hash, so each set has to be
 # installable on its own. These tests keep each pin exact, keep every install going through
 # --require-hashes, and keep the copies that must agree (the installer, the SBOM, the docs)
 # from drifting.
@@ -22,6 +23,7 @@ BeforeAll {
     $script:ReqFile = [ordered] @{
         xlsx = Join-Path $script:RepoRoot 'tools/runtime-xlsx-requirements.txt'
         pdf  = Join-Path $script:RepoRoot 'tools/runtime-pdf-requirements.txt'
+        form = Join-Path $script:RepoRoot 'tools/runtime-questionnaire-requirements.txt'
     }
     $script:Req = @{}
     foreach ($key in @($script:ReqFile.Keys)) {
@@ -51,26 +53,30 @@ Describe 'Runtime dependencies are pinned' {
         }
         $script:Req['xlsx'] | Should -Match '(?m)^openpyxl==\d+\.\d+\.\d+ \\'
         $script:Req['pdf'] | Should -Match '(?m)^pypdf==\d+\.\d+\.\d+ \\'
+        $script:Req['form'] | Should -Match '(?m)^reportlab==\d+\.\d+\.\d+ \\'
     }
 
-    It 'keeps both files in one folder that Dependabot watches, with the cooldown every ecosystem has' {
+    It 'keeps the files in one folder that Dependabot watches, with the cooldown every ecosystem has' {
         # The folder is read from the paths above, so moving the files again without moving
         # the Dependabot entry fails here instead of leaving the pins untracked.
         $dirs = @($script:ReqFile.Values | ForEach-Object {
             '/' + [System.IO.Path]::GetRelativePath($script:RepoRoot, (Split-Path -Parent $_)).Replace('\', '/')
         } | Sort-Object -Unique)
-        $dirs.Count | Should -Be 1 -Because 'one Dependabot entry covers both files only when they share a folder'
+        $dirs.Count | Should -Be 1 -Because 'one Dependabot entry covers every file only when they share a folder'
         $dependabot = Get-Content -LiteralPath (Join-Path $script:RepoRoot '.github/dependabot.yml') -Raw
         $dependabot | Should -Match ('package-ecosystem: "pip"\s+directory: "{0}"\s+schedule:\s+interval: "weekly"[\s\S]*?cooldown:\s+default-days: 7' -f [regex]::Escape($dirs[0]))
     }
 
-    It 'gives each file its own dependency closure, so either installs without the other' {
+    It 'gives each file its own dependency closure, so each installs without the others' {
         # --require-hashes resolves a whole file: a dependency pinned in the other file
         # would make that file uninstallable on its own, which is the only reason to split.
         $script:Req['xlsx'] | Should -Match '(?m)^et-xmlfile==' -Because 'openpyxl needs it'
         $script:Req['pdf'] | Should -Match '(?m)^typing_extensions==' -Because 'pypdf needs it below Python 3.11'
         $script:Req['xlsx'] | Should -Not -Match '(?m)^pypdf=='
         $script:Req['pdf'] | Should -Not -Match '(?m)^openpyxl=='
+        $script:Req['form'] | Should -Match '(?m)^pillow==' -Because 'reportlab needs it'
+        $script:Req['form'] | Should -Match '(?m)^charset-normalizer==' -Because 'reportlab needs it'
+        $script:Req['form'] | Should -Not -Match '(?m)^(pypdf|openpyxl)=='
     }
 
     It 'installs every Python package with --require-hashes, never a bare name==version' {
@@ -86,7 +92,7 @@ Describe 'Runtime dependencies are pinned' {
             $m.Value | Should -Not -Match '==' -Because 'a bare name==version install verifies no hash'
         }
         # The advice printed when pypdf is absent is a command the operator will paste.
-        $script:InstallerText | Should -Not -Match "pip install pypdf=="
+        $script:InstallerText | Should -Not -Match "pip install (pypdf|reportlab)"
         # A refused hash must not reach the operator as "install failed": pip still prints
         # the mismatch under --quiet, so every install reports why pip refused.
         $callSites = @([regex]::Matches($script:InstallerText, '-Script \$script:TPPipInstallScript')).Count
@@ -96,7 +102,8 @@ Describe 'Runtime dependencies are pinned' {
     }
 
     It 'the installer reads its Python pins from the requirements files, not from literals' {
-        $script:InstallerText | Should -Match "Get-TPRuntimeRequirement -Name 'pypdf'"
+        foreach ($name in 'pypdf', 'reportlab') { $script:InstallerText | Should -Match "Name = '$name'" }
+        $script:InstallerText | Should -Match 'Get-TPRuntimeRequirement -Name \$optional\.Name'
         $script:InstallerText | Should -Match "Get-TPRuntimeRequirement -Name 'openpyxl'"
         $script:InstallerText | Should -Not -Match "\`$pypdfPin = '\d"
         $script:InstallerText | Should -Not -Match "\`$openpyxlPin = '\d"
@@ -114,7 +121,8 @@ Describe 'Runtime dependencies are pinned' {
         $getReq = $fn.Body.GetScriptBlock()
         $scriptDir = $script:RepoRoot
         foreach ($case in @(@{ Name = 'openpyxl'; File = 'xlsx' }, @{ Name = 'et-xmlfile'; File = 'xlsx' },
-                            @{ Name = 'pypdf'; File = 'pdf' }, @{ Name = 'typing_extensions'; File = 'pdf' })) {
+                            @{ Name = 'pypdf'; File = 'pdf' }, @{ Name = 'typing_extensions'; File = 'pdf' },
+                            @{ Name = 'reportlab'; File = 'form' }, @{ Name = 'pillow'; File = 'form' })) {
             $r = & $getReq -Name $case.Name
             $r.Version | Should -Match '\A\d+\.\d+\.\d+\z'
             # The path is what the install runs -r against, so it must be the file that pins
@@ -128,12 +136,31 @@ Describe 'Runtime dependencies are pinned' {
         { & $getReq -Name 'no-such-package' } | Should -Throw
     }
 
-    It 'the SBOM and the docs state the pypdf version the requirements file pins' {
-        $pypdf = [regex]::Match($script:Req['pdf'], '(?m)^pypdf==(?<v>[^\s\\]+)').Groups['v'].Value
-        $pypdf | Should -Not -BeNullOrEmpty
+    It 'the SBOM and the docs state the <Name> version the requirements file pins' -ForEach @(
+        @{ Name = 'pypdf'; File = 'pdf' }, @{ Name = 'reportlab'; File = 'form' }
+    ) {
+        $pin = [regex]::Match($script:Req[$File], "(?m)^$Name==(?<v>[^\s\\]+)").Groups['v'].Value
+        $pin | Should -Not -BeNullOrEmpty
         $sbom = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'tools/Generate-SBOM.ps1') -Raw
-        $sbom | Should -Match "Name = 'pypdf'[^\r\n]*Version = '$([regex]::Escape($pypdf))'"
+        $sbom | Should -Match "Name = '$Name'[^\r\n]*Version = '$([regex]::Escape($pin))'"
         $doc = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'docs/security/SBOM.md') -Raw
-        $doc | Should -Match "pypdf \| $([regex]::Escape($pypdf)) "
+        $doc | Should -Match "$Name \| $([regex]::Escape($pin)) "
+    }
+
+    It 'the SBOM and the current documents state the module floors the code enforces' {
+        . (Join-Path $script:RepoRoot 'Lib/Get-TPModuleInstallScope.ps1')
+        $docs = [ordered]@{}
+        foreach ($f in 'README.md', 'DEPLOYMENT.md', 'docs/security/SBOM.md', 'docs/security/THREAT-MODEL.md', 'docs/validation/LIVE-RUN-CHECKLIST.md') {
+            $docs[$f] = Get-Content -LiteralPath (Join-Path $script:RepoRoot $f) -Raw
+        }
+        foreach ($s in Get-TPRuntimeModuleSpec) {
+            foreach ($f in $docs.Keys) {
+                $docs[$f] | Should -Match "$([regex]::Escape($s.Name))[^\r\n]*(?:\r?\n[^\r\n]*)?$([regex]::Escape($s.MinVersion))" -Because "$f states the floor of $($s.Name)"
+            }
+        }
+        foreach ($f in $docs.Keys) { $docs[$f] | Should -Not -Match '2\.20\.0|SHAsum' -Because $f }
+        $sbom = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'tools/Generate-SBOM.ps1') -Raw
+        $teams = @(Get-TPRuntimeModuleSpec | Where-Object { $_.Name -eq 'MicrosoftTeams' })[0].MinVersion
+        $sbom | Should -Match "Name = 'MicrosoftTeams';\s+Version = '$([regex]::Escape($teams))'"
     }
 }

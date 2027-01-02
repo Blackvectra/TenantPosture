@@ -65,6 +65,22 @@ function Get-TPAppPermissionRiskCatalog {
     return $data
 }
 
+# Who registered an app: 'Microsoft', 'This tenant', 'External' or 'Unknown'. The one rule, from
+# appOwnerOrganizationId (Learn, "Understand why a service principal was created in your
+# tenant": "Apps registered in your own tenant - the value matches your tenant ID",
+# "Microsoft-owned apps", "Other external or partner apps - the value matches a different
+# external tenant"). Without this tenant's ID another organization cannot be told from this
+# one; it reads External, as an outside party until shown otherwise.
+function Get-TPAppOwnerClass {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyString()] [string] $OwnerOrgId, [AllowNull()] [AllowEmptyString()] [string] $TenantId, [AllowNull()] [object] $Catalog)
+    if (-not $OwnerOrgId) { return 'Unknown' }
+    if (@(Get-TPObjectField -Item $Catalog -Key 'microsoftOwnerTenantIds' -Default @()) -contains $OwnerOrgId) { return 'Microsoft' }
+    if ($TenantId -and $OwnerOrgId -eq $TenantId) { return 'This tenant' }
+    return 'External'
+}
+
 # Shared work for both controls: gate on collection, then split the grants
 # into scored (third-party) and set-aside (Microsoft first-party).
 #
@@ -137,10 +153,6 @@ function Get-TPAppPermissionContext {
         return $null
     }
 
-    $msOrgs = @{}
-    foreach ($o in @(Get-TPObjectField -Item $catalog -Key 'microsoftOwnerTenantIds' -Default @())) {
-        if ($o) { $msOrgs[[string]$o] = $true }
-    }
     $tenantId = [string](Get-TPObjectField -Item $data -Key 'TenantId' -Default '')
     $principals = Get-TPObjectField -Item $data -Key 'Principals' -Default $null
 
@@ -151,10 +163,7 @@ function Get-TPAppPermissionContext {
         $owner = [string](Get-TPObjectField -Item $g -Key 'OwnerOrgId' -Default '')
         # Owner attribution, conservative by default: an unknown owner is
         # treated as third-party and scored, never set aside as Microsoft's.
-        $origin = if ($owner -and $msOrgs.ContainsKey($owner)) { 'Microsoft' }
-                  elseif ($owner -and $tenantId -and $owner -eq $tenantId) { 'This tenant' }
-                  elseif ($owner) { 'External' }
-                  else { 'Unknown' }
+        $origin = Get-TPAppOwnerClass -OwnerOrgId $owner -TenantId $tenantId -Catalog $catalog
         # What KIND of principal holds the grant is kept apart from who owns
         # it. An Entra agent identity (servicePrincipalType ServiceIdentity,
         # Learn "servicePrincipal resource type" and "agentIdentity resource

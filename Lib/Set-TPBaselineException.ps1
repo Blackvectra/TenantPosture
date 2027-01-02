@@ -115,7 +115,7 @@ function Write-TPBaselineExceptionFile {
     $text = ConvertTo-TPBaselineExceptionPsd1 -Entries $Entries -EmergencyAccess $ea
     $tmp = Join-Path $dir ((Split-Path -Leaf $Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp.psd1')
     try {
-        Set-Content -LiteralPath $tmp -Value $text -Encoding utf8 -NoNewline
+        Set-TPSensitiveFileContent -Path $tmp -Content $text
         $check = Import-PowerShellDataFile -LiteralPath $tmp -ErrorAction Stop
         $n = @(Get-TPObjectField -Item $check -Key 'Exceptions' -Default @()).Count
         $expected = @($Entries | Where-Object { $null -ne $_ }).Count

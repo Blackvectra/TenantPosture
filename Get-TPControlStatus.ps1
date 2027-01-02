@@ -79,7 +79,7 @@ $counts = $rows | Group-Object { $_.Status } | Sort-Object Name
 Write-Host (($counts | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join '   ')
 
 if ($OutputPath) {
-    $rows | ForEach-Object { [pscustomobject]$_ } | Export-Csv -LiteralPath $OutputPath -NoTypeInformation -Encoding utf8
+    Set-TPSensitiveFileContent -Path $OutputPath -Content ($rows | ForEach-Object { [pscustomobject]$_ } | ConvertTo-Csv -NoTypeInformation | Out-String)
     Write-Host "Rows written: $OutputPath" -ForegroundColor Green
 }
 if ($PassThru) { return $rows }

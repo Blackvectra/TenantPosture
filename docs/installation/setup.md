@@ -14,7 +14,7 @@
 If not already installed:
 
 ```powershell
-winget install Microsoft.PowerShell
+winget install --id Microsoft.PowerShell --version 7.6.11.0 --installer-type wix --source winget
 ```
 
 Or download from: https://github.com/PowerShell/PowerShell/releases
@@ -23,13 +23,12 @@ Or download from: https://github.com/PowerShell/PowerShell/releases
 
 ## Step 2 — Install Required Modules
 
-Open PowerShell 7 (`pwsh`) and run:
+`Install-TPPrerequisites.ps1`, or `tp setup`, does this step once you have the files from Step 3. By hand, in PowerShell 7 (`pwsh`):
 
 ```powershell
-Install-Module Microsoft.Graph          -Scope CurrentUser -Force
-Install-Module ExchangeOnlineManagement -Scope CurrentUser -Force
-Install-Module MicrosoftTeams           -Scope CurrentUser -Force
-Install-Module Microsoft.Online.SharePoint.PowerShell -Scope CurrentUser -Force   # optional — SPO tenant controls
+Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.38.0,2.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name MicrosoftTeams                 -Version '[8.0.0,8.99.99]'  -Repository PSGallery -AuthenticodeCheck   # optional
 ```
 
 ---

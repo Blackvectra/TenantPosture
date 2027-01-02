@@ -111,7 +111,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ScriptVersion = '1.2.0'
+$script:ScriptVersion = '1.2.1'
 $script:Schema        = 'tp-device-compliance/1.0'
 $script:Checks        = New-Object System.Collections.ArrayList
 
@@ -266,19 +266,44 @@ function New-ProtectedDirectorySecurity {
     return $sec
 }
 
+function New-ProtectedDirectory {
+    # The folder and its access list in ONE step, so there is no moment at which it
+    # exists without its protection. The call is a static method of Directory on .NET
+    # Framework (Windows PowerShell 5.1, what this script runs on) and an extension
+    # method on the runtime the test job uses. A folder already there is left as it is.
+    param([Parameter(Mandatory = $true)] [string] $Path)
+    $sec = New-ProtectedDirectorySecurity
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [System.IO.FileSystemAclExtensions]::CreateDirectory($sec, $Path) }
+    else { $null = [System.IO.Directory]::CreateDirectory($Path, $sec) }
+}
+
 function Initialize-OutputDirectory {
-    # Create the folder, then make sure it is protected. The DACL is only ever applied
-    # to the default folder under ProgramData, and only while elevated. Set-Acl, not a
-    # .NET call: the static Directory methods that take a DirectorySecurity exist on
-    # .NET Framework (Windows PowerShell 5.1) and not on the runtime the test job uses.
-    # The caller judges the result file AGAIN after this, which covers the instant
-    # between creation and protection.
+    # Make sure the folder exists and, for the default folder under ProgramData while
+    # elevated, that it is protected. The caller judged the location before this, but a
+    # standard user can create a folder, or a junction to another one, in ProgramData
+    # at any moment until ours is there. So a missing folder is created protected, and
+    # a folder that IS there is judged here again before its access list is changed:
+    # never through a link, never on a folder another account owns. The link rule is
+    # applied on both sides of the owner, which is read through a link. The caller
+    # judges the location and the result file once more after this.
     param(
         [Parameter(Mandatory = $true)] [string] $Path,
-        [bool] $Protect
+        [bool] $Protect,
+        [string[]] $TrustedSids = @()
     )
-    if (-not (Test-Path -LiteralPath $Path)) { $null = [System.IO.Directory]::CreateDirectory($Path) }
-    if ($Protect) { Set-Acl -LiteralPath $Path -AclObject (New-ProtectedDirectorySecurity) }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        if ($Protect) { New-ProtectedDirectory -Path $Path } else { $null = [System.IO.Directory]::CreateDirectory($Path) }
+        return
+    }
+    if (-not $Protect) { return }
+    $refuse = 'refusing to write the result: {0}. An administrator should remove or replace it; nothing was written.'
+    $where = Test-OutputLocation -Directory $Path -File (Join-Path $Path 'device-compliance.json') -TrustedSids $TrustedSids
+    if (-not $where.Ok) { throw ($refuse -f $where.Reason) }
+    $link = Get-ReparsePointInPath -Path $Path
+    if ($link) { throw ($refuse -f "'$link' is a junction or symbolic link") }
+    # On every run, whatever list is there: a folder that inherits nothing can still
+    # let Users write, so that alone never counts as protected.
+    Set-Acl -LiteralPath $Path -AclObject (New-ProtectedDirectorySecurity)
 }
 
 # ── Result vocabulary ────────────────────────────────────────────────────────
@@ -1107,8 +1132,8 @@ try {
         throw "refusing to write the result: $($where.Reason). An administrator should remove or replace it; nothing was written."
     }
     # The default folder is protected BEFORE the result file is checked again, so a
-    # file created between the check and the write is impossible, not just unlikely.
-    Initialize-OutputDirectory -Path $dir -Protect ($managedFolder -and $script:IsElevated)
+    # standard user cannot put a file there between that check and the write.
+    Initialize-OutputDirectory -Path $dir -Protect ($managedFolder -and $script:IsElevated) -TrustedSids $trustedSids
     $again = Test-OutputLocation -Directory $dir -File $OutputPath -TrustedSids $trustedSids -CheckOwner $judgeOwner
     if (-not $again.Ok) {
         throw "refusing to write the result: $($again.Reason). An administrator should remove or replace it; nothing was written."

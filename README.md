@@ -101,17 +101,17 @@ PowerShell 7.6 or later. The module refuses to import on an earlier version: Mic
 
 ```powershell
 # Install required modules. Versions match the manifest's ranges —
-# Graph.Authentication [2.20.0, <3.0) and ExchangeOnlineManagement [3.7.2, <4.0);
+# Graph.Authentication [2.38.0, <3.0) and ExchangeOnlineManagement [3.7.2, <4.0);
 # major-version bumps are adopted deliberately, never by surprise.
 # The tool requires PowerShell 7.6 or later (TenantPosture.psd1 PowerShellVersion; every file says
 # #Requires -Version 7.6), and on 7.6 ExchangeOnlineManagement must be 3.10.0 or later (Microsoft's
 # support table). Use the MSI build of PowerShell, not the Microsoft Store one.
 # (Install-TPPrerequisites.ps1 picks the newest your PowerShell supports).
-Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.20.0,2.99.99]' -TrustRepository
-Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -TrustRepository
-Install-PSResource -Name MicrosoftTeams                 -TrustRepository   # optional — Teams collector
-Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -TrustRepository   # optional — SPO-2.x/3.x tenant controls
-Install-PSResource -Name Pester -Version '[5.5.0,5.99.99]' -TrustRepository        # tests only
+Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.38.0,2.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name MicrosoftTeams                 -Version '[8.0.0,8.99.99]'  -Repository PSGallery -AuthenticodeCheck   # optional — Teams collector
+Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Repository PSGallery -AuthenticodeCheck   # optional — SPO-2.x/3.x tenant controls
+./tools/Install-TPPinnedModule.ps1 -Name Pester   # tests only: the pinned version, SHA-256 checked
 ```
 
 ### Install
@@ -374,13 +374,14 @@ login via GDAP — the same multi-tenant model as the batch assessment.
 exposes itself to the network and never sends tenant data anywhere. It lists the
 runs already in the output folder and shows each one's HTML report inline.
 
-Only the browser it opens can use it. Each start makes a new random launch key; the
-address it opens (and prints) carries it once, `http://127.0.0.1:8765/?key=...`, and the
-server answers that with a cookie that only this browser sends back to this port. Any
-request without the key or that cookie is refused with 403, so another program or user on
-the same machine cannot read the reports. If the browser does not open, copy the printed
-address. Restarting the viewer makes a new key; an old tab then gets 403 until it is
-reopened from the new address.
+Only the page it opens can read your runs. Each start makes a new random launch key; the
+address it opens (and prints) carries it after the `#`, `http://127.0.0.1:8765/#key=...`, which
+a browser never sends to a server. The page keeps the key for that tab and that port only, and
+sends it with each request. Without it the server answers 403, so another program or user on
+the same machine cannot read the reports, and another local web server your browser visits is
+never given the key. If the browser does not open, copy the printed address. Opening the bare
+address shows an empty page. Restarting the viewer makes a new key; an old tab then shows no
+runs until it is opened from the new address.
 
 It is a viewer only. It starts no assessment, signs in to nothing and accepts no
 request that changes anything: every route is a GET. Run an assessment from the
@@ -391,7 +392,7 @@ tenant sign-in.
 
 ```powershell
 # One-time install (free, MIT-licensed PSGallery module)
-Install-Module Pode -MinimumVersion 2.10.0 -MaximumVersion 2.99.99 -Scope CurrentUser
+Install-PSResource -Name Pode -Version '[2.10.0,2.99.99]' -Repository PSGallery
 
 # Launch the GUI (auto-opens your default browser)
 .\Start-TPViewer.ps1
@@ -524,7 +525,7 @@ Start-TPMcpServer.ps1            ← Local read-only MCP server over saved resul
 Invoke-TPRunLedger.ps1           ← Offline run ledger: problems runs keep meeting, from the run logs (connects to nothing)
 Invoke-TPAIAnalysis.ps1          ← Optional BYOK AI commentary on saved results (off by default; reaches only the Claude API)
 TenantPosture.psm1               ← Module loader (recursive dot-source, path traversal check)
-TenantPosture.psd1               ← Module manifest (614 exports, dependency declarations)
+TenantPosture.psd1               ← Module manifest (618 exports, dependency declarations)
 
 Lib/                              ← Shared infrastructure
   Add-TPFinding.ps1              State management (findings, exceptions, coverage, raw data)
@@ -602,7 +603,7 @@ Config/
   group-naming/                   Per-client group naming conventions for -GroupHygiene (only example.json is tracked)
   framework-baselines/            Authoritative SCuBA (ScubaGear v2.0.0) + CIS Controls v8.1 ID lists (CI-enforced)
 
-Testing/                          216 Pester suites — the FULL suite gates every PR
+Testing/                          217 Pester suites — the FULL suite gates every PR
   TP.Security.Tests.ps1          OWASP/ASVS static + runtime invariants
   TP.FrameworkAccuracy.Tests.ps1 Framework citations vs authoritative baselines
   TP.GraphRequest.Tests.ps1      Graph response shape (StrictMode paging regression guard)
@@ -799,7 +800,7 @@ Like the certificate app, a managed-identity run is app-only, so Purview, the Sh
 Setup for one tenant, all in that tenant's own Azure subscription:
 
 1. Create a resource group and an Automation account. Under **Identity**, turn on the system-assigned identity and copy its Object (principal) ID.
-2. Create a PowerShell 7.6 runtime environment (the module requires 7.6; Azure Automation has offered it since July 2026). Add `Microsoft.Graph.Authentication` (2.20.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.10.0 or later, which PowerShell 7.6 needs) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
+2. Create a PowerShell 7.6 runtime environment (the module requires 7.6; Azure Automation has offered it since July 2026). Add `Microsoft.Graph.Authentication` (2.38.0 or later, below 3.0) and `ExchangeOnlineManagement` (3.10.0 or later, which PowerShell 7.6 needs) from the gallery, then a zip of this repository whose top folder is `TenantPosture` (it holds `TenantPosture.psd1`).
 3. Grant the identity its read access, signed in as an administrator who can assign app roles and directory roles (for example Privileged Role Administrator):
 
    ```powershell
@@ -1040,7 +1041,7 @@ This tool is hardened against the threats it assesses. Every production file has
 
 **controls.json content validation** — before any evaluator runs, the loader validates every control against allowlists for Severity, Workload, Category, ControlId format, prefix/workload consistency, injection patterns in Remediation, and duplicate IDs. Fail-closed: any violation throws.
 
-The full Pester suite — **216 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
+The full Pester suite — **217 suites** — covers all of the above plus framework-citation accuracy, docs-freshness enforcement, and an end-to-end HTML-report render, and gates every pull request in CI.
 
 ```powershell
 # Run the full test suite through the same gate CI uses. The gate parses every
@@ -1103,7 +1104,7 @@ Ten GitHub Actions workflows cover the repository. All run automatically on push
 
 | Workflow | What it does |
 |---|---|
-| **CI** | Full Pester suite (216 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
+| **CI** | Full Pester suite (217 suites) · PSScriptAnalyzer with SARIF upload · PowerShell security rules and InjectionHunter (any unreviewed finding fails) · CI modules installed by exact version and SHA-256 · Export List Sync (psd1 ↔ psm1) · module-manifest validation · JSON-Schema enforcement of `controls.json` + `clients.json` |
 | **Secret Scan** | Gitleaks (full history) + TruffleHog (live-verified secrets) — both SHA-pinned; weekly scheduled sweep |
 | **CodeQL** | Scans the Actions workflow YAML for supply-chain weaknesses (PowerShell isn't CodeQL-supported; PSSA covers it) |
 | **Dependency Review** | Flags vulnerable dependency changes on PRs |
@@ -1139,4 +1140,4 @@ You may use, modify and redistribute it under that license, including commercial
 
 ---
 
-*TenantPosture v5.0.0 · 270 posture controls + EMAIL/SIGNIN IR heuristics · 614 exported functions · full Pester suite (216 suites) gating CI*
+*TenantPosture v5.0.0 · 270 posture controls + EMAIL/SIGNIN IR heuristics · 618 exported functions · full Pester suite (217 suites) gating CI*

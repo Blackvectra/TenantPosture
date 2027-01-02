@@ -3,7 +3,7 @@
   "source": "https://learn.microsoft.com/powershell/scripting/install/powershell-support-lifecycle",
   "sourceTitle": "PowerShell Support Lifecycle",
   "sourceRetrieved": "2026-10-27",
-  "purpose": "End-of-support dates for PowerShell 7 releases, copied from Microsoft's PowerShell Support Lifecycle page. Get-TPPowerShellSupportStatus reads this file to warn an operator running a release that is out of support or about to be. Update the file when Microsoft publishes a new release line.",
+  "purpose": "End-of-support dates for PowerShell 7 releases, copied from Microsoft's PowerShell Support Lifecycle page. Get-TPPowerShellSupportStatus reads this file to warn an operator running a release that is out of support or about to be, or that lacks a published security fix. Update the file when Microsoft publishes a new release line or a PowerShell security update.",
   "warnDays": 90,
   "warnDaysNote": "The tool's own lead time for the warning, not a Microsoft figure: an operator sees it a quarter before the date.",
   "releases": [
@@ -14,5 +14,13 @@
     { "Line": "7.4", "Lts": true,  "EndOfSupport": "2026-11-10" },
     { "Line": "7.5", "Lts": false, "EndOfSupport": "2026-11-10" },
     { "Line": "7.6", "Lts": true,  "EndOfSupport": "2028-11-14" }
-  ]
+  ],
+  "securityFloorsNote": "The first release of each line that carries every PowerShell security fix Microsoft has published, from the Microsoft Security Response Center advisories named in Cves (https://msrc.microsoft.com/update-guide/vulnerability/<CVE>). A line with a floor and no row in releases has no end-of-support date on Microsoft's page yet.",
+  "securityFloorsRetrieved": "2027-01-01",
+  "securityFloors": [
+    { "Line": "7.6", "Version": "7.6.11", "Cves": ["CVE-2026-142658", "CVE-2026-142659", "CVE-2026-141674"] },
+    { "Line": "7.7", "Version": "7.7.1",  "Cves": ["CVE-2026-142658", "CVE-2026-142659", "CVE-2026-141674"] }
+  ],
+  "installVersionNote": "The release the install command names: the current LTS line at its security floor. The command asks for the MSI by version, because winget otherwise installs the MSIX package and 7.7 has no MSI.",
+  "installVersion": "7.6.11"
 }

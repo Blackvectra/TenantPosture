@@ -232,7 +232,7 @@ function ConvertTo-TPPdf {
         if (-not $Browser) { return (& $fail 'No Microsoft Edge, Chrome or Chromium was found on this computer.') }
 
         $work = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-pdf-' + [guid]::NewGuid().ToString('N'))
-        $null = [System.IO.Directory]::CreateDirectory($work)
+        New-TPPrivateDirectory -Path $work   # the browser's copy of the report is in here
         $printed = Invoke-TPPdfBrowser -Browser $Browser -HtmlPath $HtmlPath -WorkFolder $work -TimeoutSeconds $TimeoutSeconds
         if ($null -eq $printed.Bytes) {
             $result = & $fail $printed.Reason

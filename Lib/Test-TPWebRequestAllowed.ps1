@@ -119,56 +119,69 @@ function Test-TPWebRequestAllowed {
 # them can connect to the loopback port, send a right Host, and read every
 # report the tool otherwise writes for the operator alone
 # (Set-TPSensitiveFileAcl). The server makes one random key per start and opens
-# the browser at /?key=<key>; that answer sets the key as a cookie, and every
-# request must carry the cookie (or be that first address). This is the
-# comparison, as one pure function so it is tested without a server.
+# the browser at /#key=<key>. A browser never sends what follows the # to any
+# server; the page's own script reads it, keeps it in session storage and sends
+# it as a request header. Session storage belongs to one origin, port included.
+# A cookie does not: a browser sends a 127.0.0.1 cookie to every port, so a
+# cookie handed the key to any other local server the operator's browser opened.
 #
-#   -CookieHeader  the Cookie header, exactly as received
-#   -QueryKey      the value of the key query parameter, when sent
-#   -Path          the request path; the query key counts on '/' only
-#   -Expected      the key this server made: 64 lower-case hex characters
-#   -CookieName    the cookie's name (it carries the port: a browser keeps
-#                  cookies apart by host, not by port)
-#
-# Returns Allowed, and FromUrl: $true when the key came in the address and not
-# in the cookie, which the server answers by setting the cookie. Never echoes
-# what was presented.
+# Three pure functions, so they are tested without a server.
+
+# The comparison. Exactly the key's shape, then a fixed-time compare. Never
+# echoes what was presented.
 function Test-TPWebGuiKey {
     [CmdletBinding()]
-    [OutputType([pscustomobject])]
+    [OutputType([bool])]
     param(
-        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $CookieHeader,
-        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $QueryKey,
-        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Path,
-        [Parameter(Mandatory)] [ValidatePattern('\A[0-9a-f]{64}\z', Options = 'None')] [string] $Expected,
-        [Parameter(Mandatory)] [ValidatePattern('\A[A-Za-z0-9_]{1,64}\z', Options = 'None')] [string] $CookieName
+        # The key header (or a ticket), exactly as received.
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Presented,
+        # What this server expects: 64 lower-case hex characters.
+        [Parameter(Mandatory)] [ValidatePattern('\A[0-9a-f]{64}\z', Options = 'None')] [string] $Expected
     )
-
     Set-StrictMode -Version Latest
+    if ($Presented -cnotmatch '\A[0-9a-f]{64}\z') { return $false }
+    return [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
+        [System.Text.Encoding]::ASCII.GetBytes($Presented), [System.Text.Encoding]::ASCII.GetBytes($Expected))
+}
 
-    # Exactly the key's shape, then every character compared, with no early
-    # exit at the first difference.
-    $matches64 = {
-        param([string] $Presented)
-        if ($Presented -cnotmatch '\A[0-9a-f]{64}\z') { return $false }
-        $diff = 0
-        for ($i = 0; $i -lt 64; $i++) { $diff = $diff -bor ([int]$Presented[$i] -bxor [int]$Expected[$i]) }
-        return ($diff -eq 0)
-    }
+# What opens ONE run without the key. The browser loads a framed report and a
+# report-site tab itself, and no script can add a header to those requests, so
+# each row of the run list carries this value and the page puts it in the
+# address: HMAC-SHA256 of the run's folder and id under the key. It does not
+# reveal the key, opens no other run, and dies with the key when the server stops.
+function Get-TPWebRunTicket {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [ValidatePattern('\A[0-9a-f]{64}\z', Options = 'None')] [string] $Key,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Folder,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Id
+    )
+    Set-StrictMode -Version Latest
+    $mac = [System.Security.Cryptography.HMACSHA256]::HashData([System.Text.Encoding]::ASCII.GetBytes($Key), [System.Text.Encoding]::UTF8.GetBytes("$Folder`n$Id"))
+    return [System.Convert]::ToHexString($mac).ToLowerInvariant()
+}
 
-    # The cookie first: a browser that already holds it is the usual case.
-    if (-not [string]::IsNullOrEmpty($CookieHeader)) {
-        foreach ($pair in ($CookieHeader -split ';')) {
-            $kv = @($pair.Trim() -split '=', 2)
-            if ($kv.Count -eq 2 -and [string]::Equals($kv[0], $CookieName, [System.StringComparison]::Ordinal) -and (& $matches64 ([string]$kv[1]))) {
-                return [pscustomobject]@{ Allowed = $true; FromUrl = $false }
-            }
-        }
-    }
-    # Then the address the server opened. A cookie left by an earlier start on
-    # the same port holds an old key, so it never hides a right key here.
-    if ([string]::Equals($Path, '/', [System.StringComparison]::Ordinal) -and (& $matches64 ([string]$QueryKey))) {
-        return [pscustomobject]@{ Allowed = $true; FromUrl = $true }
-    }
-    return [pscustomobject]@{ Allowed = $false; FromUrl = $false }
+# Who is served. The page shell and its two assets are the same bytes in every
+# installation and name no run, so anyone may have them (the browser must load
+# the page before its script can send a key). Everything else needs the key, or
+# the ticket of the run its address names.
+function Test-TPWebCallerAllowed {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Path,
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $KeyHeader,
+        # The run the matched route names, and the ticket sent with it. From the
+        # route's own parameters: what is checked here is what the route opens.
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Folder,
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Id,
+        [Parameter()] [AllowNull()] [AllowEmptyString()] [string] $Ticket,
+        [Parameter(Mandatory)] [ValidatePattern('\A[0-9a-f]{64}\z', Options = 'None')] [string] $Key
+    )
+    Set-StrictMode -Version Latest
+    if ($Path -cin @('/', '/static/app.js', '/static/app.css')) { return $true }
+    if (Test-TPWebGuiKey -Presented $KeyHeader -Expected $Key) { return $true }
+    if (-not $Folder -or -not $Id) { return $false }
+    return (Test-TPWebGuiKey -Presented $Ticket -Expected (Get-TPWebRunTicket -Key $Key -Folder $Folder -Id $Id))
 }

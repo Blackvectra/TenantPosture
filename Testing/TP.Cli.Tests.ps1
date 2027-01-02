@@ -146,7 +146,7 @@ Describe 'tp setup' {
         $script:Cf2 = Join-Path $TestDrive 'setup-clients.json'
         Set-Content -LiteralPath $script:Cf2 -Value '{"clients":[{"ClientName":"Fabrikam","TenantDomain":"fabrikam.org","Active":true}]}'
         $script:Mod = { param([string[]] $v, [string] $base = '/m') foreach ($x in $v) { [pscustomobject]@{ Version = [version]$x; ModuleBase = $base } } }
-        $script:Good = @{ 'Microsoft.Graph.Authentication' = @(& $script:Mod '2.30.0'); ExchangeOnlineManagement = @(& $script:Mod '3.10.0'); MicrosoftTeams = @(& $script:Mod '6.0.0') }
+        $script:Good = @{ 'Microsoft.Graph.Authentication' = @(& $script:Mod '2.38.0'); ExchangeOnlineManagement = @(& $script:Mod '3.10.0'); MicrosoftTeams = @(& $script:Mod '8.0.0') }
         $script:Look = {
             param([hashtable] $Change = @{})
             $i = $script:Good.Clone(); foreach ($k in $Change.Keys) { $i[$k] = $Change[$k] }
@@ -175,7 +175,7 @@ Describe 'tp setup' {
         (& $script:Look @{ $Name = $v } | Where-Object Name -EQ $Name).Status | Should -Be $Status
     }
     It 'names a module folder in OneDrive and a drive that cannot protect results' {
-        $od = & $script:Look @{ MicrosoftTeams = @(& $script:Mod '6.0.0' 'C:\Users\x\OneDrive - Contoso\Documents') }
+        $od = & $script:Look @{ MicrosoftTeams = @(& $script:Mod '8.0.0' 'C:\Users\x\OneDrive - Contoso\Documents') }
         ($od | Where-Object Name -EQ 'Module folder').Status | Should -Be 'Note'
         Mock Get-TPVolumeFormat { 'exFAT' }
         (& $script:Look | Where-Object Name -EQ 'Output folder').Status | Should -Be 'Stop'
@@ -314,8 +314,17 @@ Describe 'The launcher' {
         { Get-TPCliLauncherText -ScriptPath "$la-other\tp.ps1" -Windows $true -LocalAppData $la } | Should -Throw '*plain name*'
     }
     It 'reads nothing after the program ends, so an update can rewrite it while it runs' {
-        $lines = (Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData '').TrimEnd() -split "`r`n"
-        $lines[-1] | Should -Be 'pwsh -NoLogo -NoProfile -File "C:\t\tp.ps1" %* & exit /b'
+        $lines = (Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData '' -PwshPath 'C:\Program Files\PowerShell\7\pwsh.exe').TrimEnd() -split "`r`n"
+        $lines[-1] | Should -Be '"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -File "C:\t\tp.ps1" %* & exit /b'
+    }
+    It 'names PowerShell by its full path: cmd looks for a bare pwsh in the current folder first (was: ran a planted pwsh.exe)' {
+        $la = "C:\Users\J`u{00F6}rg\AppData\Local"
+        Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData $la -PwshPath "$la\Microsoft\WindowsApps\pwsh.exe" |
+            Should -Match ([regex]::Escape("`n" + '"%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe" -NoLogo'))
+        $default = Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -LocalAppData ''
+        $default | Should -Match ('"' + [regex]::Escape((Get-Command pwsh -CommandType Application | Select-Object -First 1).Source) + '" -NoLogo')
+        $default | Should -Not -Match '(?m)^pwsh'
+        { Get-TPCliLauncherText -ScriptPath 'C:\t\tp.ps1' -Windows $true -PwshPath 'pwsh.exe' } | Should -Throw '*full path*'
     }
     It 'tp.cmd passes on the exit code' {
         if (-not $IsWindows) { Set-ItResult -Skipped -Because 'tp.cmd is for Windows'; return }

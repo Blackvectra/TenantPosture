@@ -200,14 +200,14 @@ function Invoke-TPDataverseApi {
         Prefer             = "odata.maxpagesize=$PageSize"
     }
     if (-not $Paged) {
-        return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop
+        return Invoke-RestMethod -Method Get -Uri $Uri -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop -Debug:$false
     }
     $rows  = [System.Collections.Generic.List[object]]::new()
     $next  = $Uri
     $pages = 0
     while ($next -and $pages -lt $MaxPages) {
         $null = Test-TPDataverseRequestUri -Uri $next -ExpectedHost $startHost
-        $resp = Invoke-RestMethod -Method Get -Uri $next -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop
+        $resp = Invoke-RestMethod -Method Get -Uri $next -Headers $headers -MaximumRedirection 0 -TimeoutSec 120 -ErrorAction Stop -Debug:$false
         $vals = Get-TPObjectField -Item $resp -Key 'value' -Default $null
         if ($null -eq $vals -and -not (Test-TPFieldPresent -Item $resp -Key 'value')) { throw 'the response carried no value collection' }
         foreach ($r in @($vals)) { if ($null -ne $r) { $rows.Add($r) } }

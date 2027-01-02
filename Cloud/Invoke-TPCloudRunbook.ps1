@@ -66,7 +66,7 @@ function Get-TPRunbookStorageToken {
         throw 'No managed-identity endpoint in this environment. Run this as an Azure Automation runbook with a system-assigned managed identity.'
     }
     $uri = '{0}?resource={1}&api-version=2019-08-01' -f $env:IDENTITY_ENDPOINT, [uri]::EscapeDataString('https://storage.azure.com/')
-    $resp = Invoke-RestMethod -Method Get -Uri $uri -Headers @{ 'X-IDENTITY-HEADER' = $env:IDENTITY_HEADER; Metadata = 'true' } -ErrorAction Stop
+    $resp = Invoke-RestMethod -Method Get -Uri $uri -Headers @{ 'X-IDENTITY-HEADER' = $env:IDENTITY_HEADER; Metadata = 'true' } -ErrorAction Stop -Debug:$false
     return [string]$resp.access_token
 }
 
@@ -91,7 +91,7 @@ function Send-TPRunbookBlob {
         'x-ms-blob-type' = 'BlockBlob'
         'x-ms-date'      = [DateTime]::UtcNow.ToString('R')
     }
-    Invoke-RestMethod -Method Put -Uri $uri -Headers $headers -ContentType $type -InFile $LiteralPath -ErrorAction Stop | Out-Null
+    Invoke-RestMethod -Method Put -Uri $uri -Headers $headers -ContentType $type -InFile $LiteralPath -ErrorAction Stop -Debug:$false | Out-Null
 }
 
 # ── Which tenant ─────────────────────────────────────────────────────────────

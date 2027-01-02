@@ -75,7 +75,7 @@ Describe 'Purview by default, -DisableWAM, and honest -Skip flags' {
         }
         It 'Get-TPModuleHealth takes its Exchange minimum from the helper' {
             $health = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Get-TPModuleHealth.ps1') -Raw
-            $health | Should -Match 'Get-TPExoModuleFloor'
+            $health | Should -Match 'Get-TPRuntimeModuleSpec'
         }
     }
 
@@ -85,16 +85,17 @@ Describe 'Purview by default, -DisableWAM, and honest -Skip flags' {
             $exo.ModuleVersion | Should -Be '3.7.2'
             # The floor follows the PowerShell in use (Get-TPExoModuleFloor); the
             # entry point and the installer must both take it from the helper.
-            $script:Entry   | Should -Match "Name='ExchangeOnlineManagement';\s+MinVersion=\`$exoFloor\.Min;\s+PinVersion=\`$null"
-            $script:Install | Should -Match "Name='ExchangeOnlineManagement';\s+MinVersion=\`$exoFloor\.Min;\s+PinVersion=\`$null"
+            $helper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Get-TPModuleInstallScope.ps1') -Raw
+            $helper | Should -Match "Name = 'ExchangeOnlineManagement';\s+Min = \[string\]\`$floor\.Min"
+            foreach ($text in $script:Entry, $script:Install) { $text | Should -Match 'Get-TPRuntimeModuleSpec' }
             $script:Entry   | Should -Match 'Get-TPExoModuleFloor'
             $script:Install | Should -Match 'Get-TPExoModuleFloor'
-            $script:Entry   | Should -Not -Match "PinVersion='3\.2\.0'"
-            $script:Install | Should -Not -Match "PinVersion='3\.2\.0'"
+            $script:Entry   | Should -Not -Match "PinVersion"
+            $script:Install | Should -Not -Match "PinVersion"
         }
         It 'the installer takes the version range from the helper and installs by range' {
-            $script:Install | Should -Match 'MaxVersion=\$exoFloor\.Max'
-            $script:Install | Should -Match "Install-PSResource -Name \`$name -Version \`$range"
+            $script:Install | Should -Match 'Install-TPRuntimeModule -Name \$name -Scope \$installScope'
+            $script:Entry   | Should -Match 'Install-TPRuntimeModule -Name \$name -Scope \$installScope'
             $helper = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Lib/Get-TPModuleInstallScope.ps1') -Raw
             $helper | Should -Match "\[version\]'7\.6\.0'"
             # One threshold: the 7.4/7.5 branch went with the 7.6 floor.

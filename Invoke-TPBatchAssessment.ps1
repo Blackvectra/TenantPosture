@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-#Requires -Modules @{ ModuleName='Microsoft.Graph.Authentication'; ModuleVersion='2.20.0' }
+#Requires -Modules @{ ModuleName='Microsoft.Graph.Authentication'; ModuleVersion='2.38.0' }
 #Requires -Modules @{ ModuleName='ExchangeOnlineManagement'; ModuleVersion='3.0.0' }
 <#
 .SYNOPSIS
@@ -595,14 +595,16 @@ foreach ($client in $clients) {
 
     } catch {
         $status = 'Failed'
-        $errMsg = $_.Exception.Message
+        $errMsg = Protect-TPSecretText -Text $_.Exception.Message
         Write-Host "  [!] $errMsg" -ForegroundColor Red
     } finally {
         # Always disconnect the per-client sessions before the next client —
         # ASVS V7.4.1. Disconnect-ExchangeOnline with no -ConnectionId closes
-        # every Exchange AND Security & Compliance session; Teams is separate.
+        # every Exchange AND Security & Compliance session; Teams and the
+        # SharePoint shell are separate.
         try { Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue } catch {}
         try { if (Get-Command Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue) { Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue | Out-Null } } catch {}
+        try { if (Get-Command Disconnect-SPOService -ErrorAction SilentlyContinue) { Disconnect-SPOService -ErrorAction SilentlyContinue | Out-Null } } catch {}
     }
 
     $elapsed = [int](New-TimeSpan -Start $clientStart -End (Get-Date)).TotalMinutes
@@ -708,15 +710,9 @@ if ($skipped.Count -gt 0) {
     }
 }
 
-$sb.ToString() | Out-File -LiteralPath $summaryPath -Encoding utf8
-
-# Audit-finding fix (HIGH #2): batch summary includes per-tenant status,
-# tenant domains, and exception messages — same sensitivity tier as the
-# per-client baseline JSON. Apply ACL hardening if helper is loaded
-# (Set-TPSensitiveFileAcl was exported by the module imported above).
-if (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue) {
-    Set-TPSensitiveFileAcl -Path $summaryPath -ErrorAction SilentlyContinue
-}
+# The summary names every client, with its status and error text: as sensitive as the
+# per-client results, so it is written the same way, protected before any content.
+Set-TPSensitiveFileContent -Path $summaryPath -Content $sb.ToString()
 
 # ── Final ─────────────────────────────────────────────────────────────────────
 $success = @($batchResults | Where-Object { $_.Status -eq 'Success' }).Count

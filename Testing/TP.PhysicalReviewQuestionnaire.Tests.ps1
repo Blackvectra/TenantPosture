@@ -267,7 +267,7 @@ Describe 'Invoke-TPAssessment.ps1 -PhysicalReviewQuestionnaire' {
         foreach ($m in @(
                 @{ N = 'Microsoft.Graph.Authentication'; V = '2.40.0'; G = 'b0b0b0b0-1111-4222-8333-444444444444' },
                 @{ N = 'ExchangeOnlineManagement'; V = $exoVersion; G = 'c0c0c0c0-1111-4222-8333-555555555555' },
-                @{ N = 'MicrosoftTeams'; V = '5.9.0'; G = 'd0d0d0d0-1111-4222-8333-666666666666' })) {
+                @{ N = 'MicrosoftTeams'; V = '8.1.0'; G = 'd0d0d0d0-1111-4222-8333-666666666666' })) {
             $dir = Join-Path $mods $m.N $m.V
             $null = New-Item -ItemType Directory -Path $dir -Force
             Set-Content -LiteralPath (Join-Path $dir "$($m.N).psd1") -Encoding utf8 -Value "@{ RootModule = '$($m.N).psm1'; ModuleVersion = '$($m.V)'; GUID = '$($m.G)'; FunctionsToExport = '*'; CmdletsToExport = @(); AliasesToExport = @() }"

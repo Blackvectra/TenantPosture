@@ -1,14 +1,14 @@
-# Software Bill of Materials — TenantPosture v4.5.5
+# Software Bill of Materials — TenantPosture
 
 ## Runtime Dependencies
 
 | Package | Version | Source | License | Purpose |
 |---|---|---|---|---|
-| Microsoft.Graph.Authentication | 2.20.0 | PSGallery | MIT | Graph API authentication |
-| ExchangeOnlineManagement | 3.7.2 or later (see the manifest's range) | PSGallery | MIT (the package's license.txt) | Exchange Online cmdlets |
-| MicrosoftTeams | 6.5.0 | PSGallery | MIT (the package's license.txt) | Teams policy collection |
+| Microsoft.Graph.Authentication | 2.38.0 or later, 2.x only | PSGallery | MIT | Graph API authentication |
+| ExchangeOnlineManagement | 3.10.0 or later, 3.x only (the floor on PowerShell 7.6; the manifest's own is 3.7.2) | PSGallery | MIT (the package's license.txt) | Exchange Online cmdlets |
+| MicrosoftTeams | 8.0.0 or later (optional; an install asks for 8.x) | PSGallery | MIT (the package's license.txt) | Teams policy collection |
 | Microsoft.Online.SharePoint.PowerShell | 16.0.24720.12000 | PSGallery | Microsoft license terms (no license file in the package) | SharePoint collection |
-| PowerShell | 7.6+ | Microsoft | MIT | Runtime |
+| PowerShell | 7.6 or later; 7.6.11 or later carries the published security fixes | Microsoft | MIT | Runtime |
 
 The license column is what each package publishes, read at the gallery when the
 SBOM generator's table was last checked, not what its publisher's name suggests.
@@ -24,41 +24,40 @@ inventory.
 | Pode | 2.10.0 or later, 2.x only | PSGallery | MIT | The `-Web` GUI (`Lib/Start-TPWebServer.ps1`) |
 | openpyxl | 3.1.5 (pinned by version and SHA-256 in `tools/runtime-xlsx-requirements.txt`; the installer installs from that file with `--require-hashes`) | PyPI | MIT | The XLSX publishers, through `Lib/Invoke-TPPython.ps1` |
 | pypdf | 7.4.2 when present (pinned by version and SHA-256 in `tools/runtime-pdf-requirements.txt`, its own file so it installs by hash without openpyxl; the operator installs it, the installer holds a present copy to this version; the importer refuses below 4.0.0) | PyPI | BSD-3-Clause | The questionnaire importers (`Import-TPSSPQuestionnaire.ps1`, `Import-TPManualReviewQuestionnaire.ps1`, `Import-TPPhysicalReviewQuestionnaire.ps1`) |
-| reportlab | not pinned (operator installs with pip) | PyPI | BSD-3-Clause | The questionnaire PDF publishers (`Publish-TPSSPQuestionnaire.ps1`, `Publish-TPManualReviewQuestionnaire.ps1`, `Publish-TPPhysicalReviewQuestionnaire.ps1`) |
-| Microsoft.Graph.Reports, .Identity.Governance, .Identity.SignIns, .Users | 2.20.0 | PSGallery | MIT | Collectors, when present (`Lib/Connect-TPServices.ps1`) |
+| reportlab | 5.2.0 when present (pinned with its dependencies pillow and charset-normalizer by version and SHA-256 in `tools/runtime-questionnaire-requirements.txt`; the operator installs it, the installer holds a present copy to this version) | PyPI | BSD-3-Clause | The questionnaire PDF publishers (`Publish-TPSSPQuestionnaire.ps1`, `Publish-TPManualReviewQuestionnaire.ps1`, `Publish-TPPhysicalReviewQuestionnaire.ps1`) |
+| Microsoft.Graph.Reports, .Identity.Governance, .Identity.SignIns, .Users | 2.38.0 or later | PSGallery | MIT | Collectors, when present (`Lib/Connect-TPServices.ps1`) |
 
 ## Test Dependencies
 
 | Package | Version | Source | Purpose |
 |---|---|---|---|
-| Pester | 5.6.1 | PSGallery | Security test suite |
-| PSScriptAnalyzer | latest | PSGallery | Static analysis (CI) |
+| Pester | exact version in `tools/pinned-modules.psd1` | PSGallery | Test suite |
+| PSScriptAnalyzer, InjectionHunter | exact versions in `tools/pinned-modules.psd1` | PSGallery | Static analysis |
 
-## Install Commands (Exact Versions)
+CI installs these only through `tools/Install-TPPinnedModule.ps1`, which checks each package's SHA-256.
+
+## Install Commands
+
+`Install-TPPrerequisites.ps1` (or `tp setup`) installs what is missing. By hand, with the same ranges:
 
 ```powershell
-Install-PSResource -Name Microsoft.Graph.Authentication -Version 2.20.0 -TrustRepository
-Install-PSResource -Name ExchangeOnlineManagement       -Version 3.4.0  -TrustRepository
-Install-PSResource -Name MicrosoftTeams                -Version 6.4.0  -TrustRepository
-Install-PSResource -Name Microsoft.Online.SharePoint.PowerShell -Version 16.0.24720.12000 -TrustRepository
-Install-PSResource -Name Pester                        -Version 5.6.1  -TrustRepository
+Install-PSResource -Name Microsoft.Graph.Authentication -Version '[2.38.0,2.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name ExchangeOnlineManagement       -Version '[3.10.0,3.99.99]' -Repository PSGallery -AuthenticodeCheck
+Install-PSResource -Name MicrosoftTeams                 -Version '[8.0.0,8.99.99]'  -Repository PSGallery -AuthenticodeCheck   # optional
 ```
 
-> **Use `Install-PSResource` not `Install-Module`** — PSResourceGet supports exact version pinning. Neither verifies a package hash against an independent record; check the publisher's Authenticode signature on the installed module if that matters to you.
+> `-Repository PSGallery` keeps another registered repository from answering with a package of the same name. `-AuthenticodeCheck` refuses a package whose scripts, manifests or catalogs carry no valid signature; it works on Windows only, and it does not check who signed. Neither compares the package with an independent record of its hash.
 
 ## CycloneDX SBOM
 
 A machine-readable CycloneDX SBOM (`tp-assessment.cdx.json`) is generated by `tools/Generate-SBOM.ps1` in the release workflow's `sbom` job (`.github/workflows/release.yml`), attached to the release and attested with it. It lists the manifest's required modules and every optional runtime dependency above, each with its purl, supplier, license and the meaning of its version (declared minimum, tested version or installer pin).
 
-## Version Pinning Rationale
+## How Versions Are Held
 
-All dependencies are pinned to exact versions to:
-1. Prevent supply chain substitution attacks
-2. Ensure reproducible installs across MSP workstations
-3. Allow regression testing against specific API behaviors
+| What | How |
+|---|---|
+| PowerShell modules on an operator's computer | A range: a floor for compatibility and published security fixes, and a ceiling at the next major version. The floors are in `TenantPosture.psd1` and `Get-TPRuntimeModuleSpec`. |
+| Python packages | Exact version and SHA-256, `tools/runtime-*-requirements.txt`. |
+| Modules CI installs, and the runtime module versions the tool is checked against | Exact version and SHA-256, `tools/pinned-modules.psd1`. |
 
-When updating a dependency version: update this file, the psd1 `RequiredModules`, DEPLOYMENT.md install block, and the GitHub Actions workflow simultaneously.
-
----
-
-*Last updated: May 2026 · v4.5.5*
+`TP.RuntimePins.Tests.ps1` fails when this file, `README.md`, `DEPLOYMENT.md` or the SBOM generator states another floor or pin than the code.

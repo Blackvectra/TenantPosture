@@ -130,7 +130,7 @@ Write-Host ''
 Write-Host $plan.Note -ForegroundColor DarkGray
 
 if ($OutputPath) {
-    $plan | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $OutputPath -Encoding utf8
+    Set-TPSensitiveFileContent -Path $OutputPath -Content ($plan | ConvertTo-Json -Depth 8)
     Write-Host "Plan written: $OutputPath" -ForegroundColor Green
 }
 if ($PassThru) { return $plan }

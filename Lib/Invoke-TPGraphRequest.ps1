@@ -38,7 +38,9 @@
 #           Lib/Get-TPCloudEnvironment.ps1), to send a request written for
 #           https://graph.microsoft.com to the Graph host of that cloud.
 # Sets:     no raw-data key. Module state: $script:TPGraphRequestStats, the
-#           request counters the run log reads (Get-TPGraphRequestStats).
+#           request counters the run log reads (Get-TPGraphRequestStats), and
+#           $script:TPGraphSessionRefused, set by Connect-TPServices when the
+#           run refused the Graph session (Set-TPGraphSessionRefused).
 # Graph:    proxies GET requests only (all current call sites are GET).
 # Cmdlets:  Invoke-MgGraphRequest (Microsoft.Graph.Authentication).
 
@@ -69,6 +71,13 @@ function Invoke-TPGraphRequest {
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
+    # The run refused this session (another tenant, cloud or account), but it is
+    # still open in the window. Collectors that run for Exchange read Graph too,
+    # and would store the other tenant's answer under this client's name.
+    if (Test-TPGraphSessionRefused) {
+        throw 'Microsoft Graph was not connected for this run; not read.'
+    }
+
     # A URI written for the worldwide Graph host goes to the host of the
     # cloud the session signed in to (-Environment gcchigh or dod).
     $splat = @{
@@ -93,6 +102,23 @@ function Invoke-TPGraphRequest {
         if ($stats.ByStatus.Contains($key)) { $stats.ByStatus[$key]++ } else { $stats.ByStatus[$key] = 1 }
         throw
     }
+}
+
+# Whether the run may read Graph at all. Connect-TPServices sets it when it ends
+# without a Graph session it accepts; the next connection attempt and
+# Clear-TPState lift it.
+function Set-TPGraphSessionRefused {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [bool] $Refused)
+    $script:TPGraphSessionRefused = $Refused
+}
+
+function Test-TPGraphSessionRefused {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    $v = Get-Variable -Name TPGraphSessionRefused -Scope Script -ErrorAction SilentlyContinue
+    return ($null -ne $v -and $v.Value -eq $true)
 }
 
 # The module's Graph request counters, created on first use (a test that

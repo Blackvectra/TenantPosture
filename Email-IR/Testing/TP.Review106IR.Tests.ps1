@@ -136,7 +136,7 @@ Describe 'Review 106 — incident-response honesty' {
     Context 'B4: a truncated consent-grant list cannot support "none carry mail or file scopes"' {
         BeforeAll {
             $script:Required = { foreach ($k in 'IR-MailboxProfile', 'IR-MailboxSentItems', 'IR-MailboxInbox', 'IR-MailboxRules') { & $script:Ok $k ([ordered]@{ Count = 0; Truncated = $false }) } }
-            $script:Benign = [ordered]@{ GrantId = 'g1'; ClientSpId = 'sp1'; App = [ordered]@{ DisplayName = 'Teams'; AppId = 'a1'; PublisherName = 'Microsoft' }; ConsentType = 'Principal'; Scope = 'User.Read openid profile' }
+            $script:Benign = [ordered]@{ GrantId = 'g1'; ClientSpId = 'sp1'; App = [ordered]@{ DisplayName = 'Teams'; AppId = 'a1'; OwnerOrgId = 'f8cdef31-a31e-4b4a-93e4-5f571e91255a'; PublisherRead = $true; VerifiedPublisher = $null }; ConsentType = 'Principal'; Scope = 'User.Read openid profile' }
         }
 
         It 'benign grants on a list that stopped at one page: not cleared, never Satisfied' {
@@ -291,24 +291,31 @@ Describe 'Review 106 — incident-response honesty' {
             (& $script:Geo 'Ile-de-France' 'FR').Severity | Should -Be 'Critical'
         }
     }
-    Context 'R2d: EMAIL-4.1 is Critical only for an identified app with no publisher name' {
+    # The rule used to rest on publisherName, which Graph v1.0 does not document on a service
+    # principal: where it came back empty, every app read as unverified and Critical, Microsoft's own
+    # included. Learn documents appOwnerOrganizationId for telling the three kinds of app apart ("Understand why
+    # a service principal was created in your tenant": "Apps registered in your own tenant",
+    # "Microsoft-owned apps", "Other external or partner apps") and verifiedPublisher.
+    Context 'R2d: EMAIL-4.1 is Critical only for another organization''s app that has no verified publisher' {
         BeforeAll {
-            $script:Grant = { param($App) & $script:Ok 'IR-UserConsents' ([ordered]@{ Count = 1; Truncated = $false; Grants = @([ordered]@{ GrantId = 'g1'; ClientSpId = 'sp1'; App = $App; ConsentType = 'Principal'; Scope = 'Mail.ReadWrite Mail.Send offline_access' }) }) }
+            $script:Own = '00000000-0000-0000-0000-000000000001'
+            $script:Grant = { param($App) & $script:Ok 'IR-UserConsents' ([ordered]@{ Count = 1; Truncated = $false; TenantId = $script:Own; Grants = @([ordered]@{ GrantId = 'g1'; ClientSpId = 'sp1'; App = $App; ConsentType = 'Principal'; Scope = 'Mail.ReadWrite Mail.Send offline_access' }) }) }
         }
 
-        It 'an identified app with a publisher name holding a write scope is High (verify the app), not Critical' {
-            & $script:Grant ([ordered]@{ DisplayName = 'Microsoft Outlook Sync'; AppId = 'a1'; PublisherName = 'Microsoft Services' })
+        It '<Case>: <Severity>' -ForEach @(
+            @{ Case = 'another organization, no verified publisher';      Owner = '99999999-0000-0000-0000-000000000009'; Read = $true;  Name = $null;        Severity = 'Critical'; Says = 'another organization' }
+            @{ Case = 'another organization, verified publisher';         Owner = '99999999-0000-0000-0000-000000000009'; Read = $true;  Name = 'Vendor Inc'; Severity = 'High';     Says = "verified publisher 'Vendor Inc'" }
+            @{ Case = 'another organization, verification not returned';  Owner = '99999999-0000-0000-0000-000000000009'; Read = $false; Name = $null;        Severity = 'High';     Says = 'not checked' }
+            @{ Case = 'Microsoft''s own app, which has no verified publisher'; Owner = 'f8cdef31-a31e-4b4a-93e4-5f571e91255a'; Read = $true; Name = $null;    Severity = 'High';     Says = 'registered by Microsoft' }
+            @{ Case = 'an app registered in this tenant';                 Owner = '00000000-0000-0000-0000-000000000001'; Read = $true;  Name = $null;        Severity = 'High';     Says = 'registered in this tenant' }
+            @{ Case = 'owner not returned';                               Owner = '';                                     Read = $true;  Name = $null;        Severity = 'High';     Says = 'owner not returned' }
+        ) {
+            & $script:Grant ([ordered]@{ DisplayName = 'Microsoft Outlook Sync'; AppId = 'a1'; OwnerOrgId = $Owner; PublisherRead = $Read; VerifiedPublisher = $Name })
             Test-TPEmailControlOAuthConsents
             $f = & $script:Finding 'EMAIL-4.1'
             $f.State    | Should -Be 'Gap'
-            $f.Severity | Should -Be 'High'
-            $f.Detail   | Should -Match 'Microsoft Services'
-        }
-
-        It 'an identified app with no publisher name holding a write scope stays Critical' {
-            & $script:Grant ([ordered]@{ DisplayName = 'Mail Helper Pro'; AppId = 'a2'; PublisherName = $null })
-            Test-TPEmailControlOAuthConsents
-            (& $script:Finding 'EMAIL-4.1').Severity | Should -Be 'Critical'
+            $f.Severity | Should -Be $Severity
+            $f.Detail   | Should -Match ([regex]::Escape($Says))
         }
     }
     Context 'R3: dates are kept as ISO 8601 and parsed culture-invariantly' {

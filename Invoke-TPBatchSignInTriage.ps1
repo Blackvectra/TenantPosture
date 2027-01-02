@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-#Requires -Modules @{ ModuleName='Microsoft.Graph.Authentication'; ModuleVersion='2.20.0' }
+#Requires -Modules @{ ModuleName='Microsoft.Graph.Authentication'; ModuleVersion='2.38.0' }
 
 <#
 .SYNOPSIS
@@ -248,8 +248,9 @@ foreach ($client in $clients) {
         }
     } catch {
         $status = 'ERROR'
-        $errMsg = $_.Exception.Message
-        Write-Host "  [!] $errMsg" -ForegroundColor Red
+        # The summary is a saved file, and an error text can name a proxy with its password.
+        $errMsg = 'The triage stopped with an error; see the console output above.'
+        Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red
     }
 
     $elapsed = [int](New-TimeSpan -Start $clientStart -End (Get-Date)).TotalMinutes

@@ -199,9 +199,9 @@ $aclHelperPath = Join-Path $scriptDir 'Lib' 'Set-TPSensitiveFileAcl.ps1'
 Assert-TPApplyHelper -Path $aclHelperPath
 . $aclHelperPath
 
-# Break-glass exclusion helper (H7) — looked up by AAD CA-creating Apply
-# functions before writing a policy body, to prevent tenant-wide lockout if
-# a future operator promotes the report-only policy to enabled via portal.
+# Emergency access (H7): the AAD Apply functions that create a Conditional
+# Access policy exclude the accounts on the client's approved record, so that
+# nobody is locked out if an operator later turns the report-only policy on.
 $bgHelperPath = Join-Path $scriptDir 'Lib' 'Get-TPBreakGlassExclusions.ps1'
 Assert-TPApplyHelper -Path $bgHelperPath
 . $bgHelperPath
@@ -210,8 +210,9 @@ Assert-TPApplyHelper -Path $bgHelperPath
 # the Apply-owned CA policy name helpers (Lib/Get-TPApplyPolicyName.ps1) are
 # called by the AAD Apply functions; without them every AAD apply fails.
 # The data-folder rule and the run-folder layout find the latest results file when
-# -ResultsPath is not given.
-foreach ($helper in @('Get-TPDataRoot.ps1', 'Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1', 'Resolve-TPRunFolder.ps1')) {
+# -ResultsPath is not given. Get-TPBaseline.ps1 reads the client's approved
+# emergency access accounts (Get-TPBaselineExceptions).
+foreach ($helper in @('Get-TPDataRoot.ps1', 'Get-TPObjectField.ps1', 'Add-TPFinding.ps1', 'Get-TPApplyPolicyName.ps1', 'Resolve-TPRunFolder.ps1', 'Get-TPBaseline.ps1')) {
     $helperPath = Join-Path $scriptDir 'Lib' $helper
     Assert-TPApplyHelper -Path $helperPath
     . $helperPath
@@ -470,6 +471,19 @@ if ($PSCmdlet.ParameterSetName -eq 'FromFile') {
     }
 }
 
+# ── Approved emergency access accounts ──────────────────────────────────────
+# The record is keyed by the tenant's domain, which only a results file carries.
+# Every approval on it is checked against the connected tenant before use.
+$emergencyAccess = @{}
+$recordDomain = if ($PSCmdlet.ParameterSetName -eq 'FromFile') { $resultsTenantDomain } else { $null }
+if ($recordDomain) {
+    $record = Get-TPBaselineExceptions -TenantDomain $recordDomain
+    $emergencyAccess = $record.EmergencyAccess
+    foreach ($e in @($record.EmergencyAccessRejected)) {
+        Write-Warning "Emergency access record, $($e.ObjectId) $($e.UserPrincipalName): $($e.Verdict)"
+    }
+}
+
 # ── Filter: Gap/Partial only ────────────────────────────────────────────────
 $actionable = @($loadedFindings | Where-Object { $_.State -eq 'Gap' -or $_.State -eq 'Partial' })
 Write-Host "  [+] $($actionable.Count) findings in Gap/Partial state" -ForegroundColor Green
@@ -624,15 +638,8 @@ function Add-TPRollbackJsonl {
         [Parameter(Mandatory)] [string] $Path
     )
     $line = (ConvertTo-Json -InputObject $Entry -Depth 8 -Compress) + "`n"
-    # First write creates the file. ACL it ONCE on creation so subsequent
-    # appends inherit the same restricted ACL (Win) or are no-op (Linux).
-    $created = -not (Test-Path -LiteralPath $Path)
+    # The file exists already, created empty and protected before the first change.
     [System.IO.File]::AppendAllText($Path, $line, [System.Text.UTF8Encoding]::new($false))
-    if ($created -and (Get-Command Set-TPSensitiveFileAcl -ErrorAction SilentlyContinue)) {
-        try { Set-TPSensitiveFileAcl -Path $Path } catch {
-            Write-Warning "Failed to ACL rollback jsonl '$Path': $($_.Exception.Message)"
-        }
-    }
 }
 
 # ── DryRun preview (markdown to console) ────────────────────────────────────
@@ -657,6 +664,14 @@ if ($DryRun -or $WhatIfPreference) {
         }
     }
     Write-Host ""
+}
+
+# ── Rollback log, before the first change ───────────────────────────────────
+# Created empty with its protection here. A folder that cannot hold a protected file
+# stops the run now, not after a change to the tenant that could then not be recorded.
+if (-not $DryRun -and -not $WhatIfPreference -and @($dispatchable).Count -gt 0) {
+    try { Set-TPSensitiveFileContent -Path $rollbackJsonlPath -Content '' }
+    catch { throw "Nothing was changed: the rollback log could not be created. $($_.Exception.Message)" }
 }
 
 # ── Execute apply functions ─────────────────────────────────────────────────
@@ -696,6 +711,7 @@ try {
         $invokeParams = @{ Finding = $finding }
         if ($WhatIfPreference) { $invokeParams['WhatIf'] = $true }
         if ($Force)            { $invokeParams['Confirm'] = $false }
+        if ((Get-Command $fnName).Parameters.ContainsKey('EmergencyAccess')) { $invokeParams['EmergencyAccess'] = $emergencyAccess }
 
         $r = $null
         try {
@@ -713,6 +729,9 @@ try {
         }
 
         if ($r) {
+            # An error text can name a proxy with its password; from here it is shown and saved.
+            if (Get-TPObjectField -Item $r -Key 'Error' -Default $null) { $r.Error = Protect-TPSecretText -Text ([string]$r.Error) }
+            if (Get-TPObjectField -Item $r -Key 'Notes' -Default $null) { $r.Notes = Protect-TPSecretText -Text ([string]$r.Notes) }
             $applyResults.Add($r)
             $color = switch ($r.Status) {
                 'Applied'          { 'Green' }
@@ -774,7 +793,9 @@ foreach ($f in $noRemediation) {
 }
 
 # ── Write rollback log ──────────────────────────────────────────────────────
-if ($rollbackEntries.Count -gt 0) {
+if ($rollbackEntries.Count -eq 0) {
+    Remove-Item -LiteralPath $rollbackJsonlPath -Force -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false   # nothing was changed
+} else {
     # H4 ROLLBACK PERSISTENCE: at this point each entry has already been
     # flushed individually to $rollbackJsonlPath via Add-TPRollbackJsonl. The
     # consolidated .json document below is purely for human reading — the

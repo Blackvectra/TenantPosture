@@ -1,5 +1,9 @@
 # Runbook — Getting a Clean NRG Collection (and comparing to ScubaGear)
 
+> **The versions pinned in Steps 1 and 2 are out of date.** This runbook was written for the 4.x releases. The tool
+> now refuses Graph 2.25.0 and Exchange 3.5.1; run `tp setup` (or `Install-TPPrerequisites.ps1`) to install versions it
+> accepts.
+
 **Use this when a run comes back with mass "Gap" findings, empty DNS, or `EXO: false` in the
 results JSON `Connections` block.** The reference incident (a small customer tenant) is the pattern: Graph
 object-shape mismatch + an EXO MSAL assembly conflict corrupted collection and produced false

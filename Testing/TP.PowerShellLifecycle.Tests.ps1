@@ -39,8 +39,34 @@ Describe 'PowerShell lifecycle catalog' {
 
 Describe 'Get-TPPowerShellSupportStatus' {
     It 'is quiet on a supported release outside the warning window' {
-        $r = Status '7.6.6' '2026-10-27'
+        $r = Status '7.6.11' '2026-12-31'
         $r.State | Should -Be 'Supported'; $r.Level | Should -Be 'None'
+        (Status '7.6.12' '2026-12-31').Level | Should -Be 'None'
+    }
+    It 'warns that <Have> lacks the security fixes in <Need>, and names them' -ForEach @(
+        @{ Have = '7.6.0'; Need = '7.6.11' }
+        @{ Have = '7.6.10'; Need = '7.6.11' }
+        @{ Have = '7.7.0'; Need = '7.7.1' }
+    ) {
+        $r = Status $Have '2026-12-31'
+        $r.State | Should -Be 'MissingSecurityUpdate'; $r.Level | Should -Be 'Warning'
+        $r.MinimumPatched | Should -Be $Need
+        $r.Text | Should -Match ([regex]::Escape("PowerShell $Have is missing security fixes Microsoft released in $Need"))
+        foreach ($cve in 'CVE-2026-142658', 'CVE-2026-142659', 'CVE-2026-141674') { $r.Text | Should -Match $cve }
+        $r.Text | Should -Match 'winget install --id Microsoft.PowerShell'
+    }
+    It 'a patched release of a line with no published end date is still unknown, never supported' {
+        $r = Status '7.7.1' '2026-12-31'
+        $r.State | Should -Be 'Unknown'; $r.Level | Should -Be 'None'
+    }
+    It 'says both things when an unpatched release is also about to lose support' {
+        $r = Status '7.6.10' '2028-10-01'
+        $r.Level | Should -Be 'Warning'
+        $r.Text | Should -Match 'missing security fixes'; $r.Text | Should -Match '2028-11-14'
+    }
+    It 'does not call a version it cannot read patched' {
+        $r = Status '7.6' '2026-12-31'
+        $r.State | Should -Be 'Supported'; $r.Text | Should -Match 'patch level was not checked'
     }
     It 'warns inside the window, with the date and the upgrade command' {
         $r = Status '7.4.13' '2026-10-27'
@@ -70,6 +96,41 @@ Describe 'Get-TPPowerShellSupportStatus' {
     }
     It 'accepts the running shell''s own SemanticVersion' {
         { Get-TPPowerShellSupportStatus -Path $script:LifePath } | Should -Not -Throw
+    }
+}
+
+Describe 'The command that installs PowerShell' {
+    # Microsoft Learn, "Install PowerShell 7 on Windows": "winget install --id
+    # Microsoft.PowerShell --source winget" installs the MSIX package, and
+    # "--installer-type wix" the MSI. 7.7 ships no MSI, so without a version the MSI
+    # command finds nothing to install.
+    It 'asks for the MSI of the current patched LTS release' {
+        Get-TPPowerShellInstallCommand -Path $script:LifePath |
+            Should -BeExactly 'winget install --id Microsoft.PowerShell --version 7.6.11.0 --installer-type wix --source winget'
+        $lts = @($script:Life.releases | Where-Object { $_.Lts } | Sort-Object { [version]$_.Line } | Select-Object -Last 1)[0]
+        $floor = @($script:Life.securityFloors | Where-Object { $_.Line -eq $lts.Line })[0]
+        [string]$script:Life.installVersion | Should -Be ([string]$floor.Version)
+    }
+    It 'points at Microsoft''s page when the lifecycle file cannot be read' {
+        Get-TPPowerShellInstallCommand -Path (Join-Path $TestDrive 'missing.json') | Should -Match '^see https://learn\.microsoft\.com/'
+    }
+    It 'is the one command every script and current document gives' {
+        $want = Get-TPPowerShellInstallCommand -Path $script:LifePath
+        $files = @(Get-ChildItem -LiteralPath $script:RepoRoot -Recurse -File -Include '*.ps1', '*.psm1', '*.md' |
+            Where-Object { $_.FullName.Replace('\', '/') -notmatch '/(Testing|docs/reviews|\.git|output)/|/CLAUDE-SECURITY-' -and $_.Name -ne 'CHANGELOG.md' })
+        $files += Get-Item -LiteralPath (Join-Path $script:RepoRoot 'CHANGELOG.md')
+        $found = 0
+        foreach ($f in $files) {
+            $text = Get-Content -LiteralPath $f.FullName -Raw
+            # Only the newest version's upgrade steps in the changelog are instructions; older entries are history.
+            if ($f.Name -eq 'CHANGELOG.md') { $text = [regex]::Match($text, '(?s)### Before you upgrade.*?### Highlights').Value }
+            foreach ($m in [regex]::Matches($text, 'winget install (?:--id )?Microsoft\.PowerShell(?!\.)[^`''"\r\n(;)]*')) {
+                if ($m.Value -match '\$version') { continue }   # the helper that builds the command
+                $found++
+                $m.Value.Trim() | Should -BeExactly $want -Because $f.FullName
+            }
+        }
+        $found | Should -BeGreaterThan 3
     }
 }
 

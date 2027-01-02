@@ -258,7 +258,7 @@ Describe 'SharePoint settings are read for the control that names them' {
             }
             try {
                 Clear-TPState
-                Invoke-TPCollectSharePoint 3>$null | Out-Null
+                Invoke-TPCollectSharePoint -ShellConnected 3>$null | Out-Null
                 $sh = (Get-TPRawData -Key 'SharePoint').Data.TenantSettingsSPO
                 $sh | Should -Not -BeNullOrEmpty -Because 'one missing property must not lose the whole block'
                 $sh['NotifyOwnersWhenItemsReshared'] | Should -BeExactly $true
@@ -273,6 +273,50 @@ Describe 'SharePoint settings are read for the control that names them' {
                     Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o
                 } $origGraph
             }
+        }
+    }
+
+    # The cmdlet being there says nothing about which tenant it is signed in to: the
+    # operator may have connected another client's shell in this window, and a batch
+    # keeps the module loaded from one client to the next.
+    Context 'the shell is read only when this run signed in to it' {
+        BeforeAll {
+            $script:SpoMod  = Get-Module 'TenantPosture'
+            $script:SpoOrig = & $script:SpoMod { ${function:Invoke-TPGraphRequest} }
+            & $script:SpoMod {
+                Remove-Item -LiteralPath 'function:Get-SPOTenant' -ErrorAction Ignore
+                Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value { param($Method, $Uri, $ErrorAction)
+                    if ($Uri -match 'sites/root') { @{ id = 'b'; displayName = 'Client B'; webUrl = 'https://clientb.sharepoint.com' } } else { @{ sharingCapability = 'disabled' } } }
+            }
+            function global:Get-SPOTenant { [CmdletBinding()] param() [pscustomobject]@{ ConditionalAccessPolicy = 'AnotherClient'; EmailAttestationRequired = $true } }
+        }
+        AfterAll {
+            Remove-Item -Path 'function:global:Get-SPOTenant' -ErrorAction SilentlyContinue
+            & $script:SpoMod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $script:SpoOrig
+        }
+        It 'a session opened before the run is not read, and the section says not run (was: stored as this client''s settings)' {
+            Clear-TPState
+            Invoke-TPCollectSharePoint 3>$null | Out-Null
+            $d = (Get-TPRawData -Key 'SharePoint').Data
+            $null -eq $d.TenantSettingsSPO | Should -BeTrue
+            $d.SectionStatus.TenantSettingsShell | Should -Be 'NotRun'
+            $d.ExternalSharing | Should -Be 'disabled' -Because 'the Graph settings are still read'
+        }
+        It 'the run''s own session is read' {
+            Clear-TPState
+            Invoke-TPCollectSharePoint -ShellConnected 3>$null | Out-Null
+            $d = (Get-TPRawData -Key 'SharePoint').Data
+            $d.TenantSettingsSPO.ConditionalAccessPolicy | Should -Be 'AnotherClient'
+            $d.SectionStatus.TenantSettingsShell | Should -Be 'Collected'
+        }
+        It 'the assessment tells the collector whether its own sign-in succeeded' {
+            $src = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPAssessment.ps1') -Raw
+            $src | Should -Match "'Invoke-TPCollectSharePoint' -Params @\{ ShellConnected = \[bool\]\`$conn\.SharePoint \}"
+        }
+        It 'the batch signs out of the shell before the next client' {
+            $src  = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Invoke-TPBatchAssessment.ps1') -Raw
+            $tail = $src.Substring($src.LastIndexOf('Always disconnect the per-client sessions'))
+            $tail | Should -Match 'Disconnect-SPOService'
         }
     }
 
@@ -379,7 +423,7 @@ Describe 'SharePoint settings are read for the control that names them' {
             }
             try {
                 Clear-TPState
-                Invoke-TPCollectSharePoint 3>$null | Out-Null
+                Invoke-TPCollectSharePoint -ShellConnected 3>$null | Out-Null
                 $sh = (Get-TPRawData -Key 'SharePoint').Data.TenantSettingsSPO
                 $sh['DisallowInfectedFileDownload'] | Should -BeExactly $true
                 $sh['EnableAzureADB2BIntegration']  | Should -BeExactly $false

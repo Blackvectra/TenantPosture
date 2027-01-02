@@ -36,7 +36,7 @@ Describe '-ReportView' {
         }
         & $newStub 'Microsoft.Graph.Authentication' '2.40.0' 'b3b3b3b3-1111-4222-8333-444444444444' 'function Connect-MgGraph { [CmdletBinding()] param($Scopes, $ContextScope, [switch] $NoWelcome, $TenantId, $Environment) throw "sign-in attempted" }; function Get-MgContext { $null }; function Disconnect-MgGraph { }; function Invoke-MgGraphRequest { throw "sign-in attempted" }'
         & $newStub 'ExchangeOnlineManagement' $exoVersion 'c3c3c3c3-1111-4222-8333-555555555555' 'function Connect-ExchangeOnline { throw "sign-in attempted" }; function Disconnect-ExchangeOnline { }; function Get-ConnectionInformation { @() }'
-        & $newStub 'MicrosoftTeams' '5.9.0' 'd3d3d3d3-1111-4222-8333-666666666666' 'function Connect-MicrosoftTeams { throw "sign-in attempted" }'
+        & $newStub 'MicrosoftTeams' '8.1.0' 'd3d3d3d3-1111-4222-8333-666666666666' 'function Connect-MicrosoftTeams { throw "sign-in attempted" }'
 
         $script:Run = {
             param([string] $ArgText)

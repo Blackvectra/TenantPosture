@@ -118,6 +118,16 @@ Describe 'Reading SCAP results' {
         $r.Ok | Should -BeFalse
         $r.Reason | Should -Match 'limit'
     }
+    # The XML document object walks its tree by recursion, so a file nested deeply enough ended
+    # PowerShell itself: a stack overflow is not an exception and nothing can catch it. A small
+    # file is enough, and the run it ends is the whole assessment.
+    It 'refuses a file nested far deeper than any scan result, without loading it (was: ended PowerShell)' {
+        $deep = Join-Path $script:Tmp 'deep.xml'
+        [System.IO.File]::WriteAllText($deep, ('<a>' * 400) + ('</a>' * 400))
+        $r = & (Get-Module TenantPosture) { param($p) Read-TPScapResultFile -Path $p } $deep
+        $r.Ok | Should -BeFalse
+        $r.Reason | Should -Match 'nested'
+    }
     It 'keeps no IP address, MAC address or user name from the target facts' {
         $json = $script:View | ConvertTo-Json -Depth 20
         $json | Should -Not -Match '10\.0\.0\.55'

@@ -74,13 +74,6 @@
       "Reason": "The repository's one quoting rule for generated PowerShell: the value has already been refused if it holds U+2018..U+201B, a line break or separator, NUL, or a control or format character, so doubling the ASCII apostrophe is complete. TP.PsLiteral.Tests.ps1 parses the emitted script to prove it."
     },
     {
-      "Path": "Lib/Get-TPBreakGlassExclusions.ps1",
-      "Rule": "InjectionRisk.UnsafeEscaping",
-      "Text": "$pat -replace \"'\", \"''\"",
-      "Count": 1,
-      "Reason": "OData string escaping for a Graph $filter (the OData rule is doubling the apostrophe); $pat iterates the literal list 'Break Glass','BreakGlass','Emergency Access','EmergencyAccess'. No input reaches it."
-    },
-    {
       "Path": "Lib/Get-TPControlDefinitions.ps1",
       "Rule": "InjectionRisk.StaticPropertyInjection",
       "Text": "$ctrl.$field",
