@@ -3734,10 +3734,15 @@ function Test-TPControlAADPrivilegedWorkstation {
     $pawMaybe       = @((& $judge @($unknownScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') (Get-TPCAInteractiveClientAppTypes)).Ok)
     # Every role on the tool's privileged list must be covered, and nobody left out: a
     # policy naming one administrator role, or excluding a group, used to pass for all.
-    $mustCover = [ordered]@{}
+    # A role whose flag was not recorded, or a role list that failed beside the flags, leaves
+    # open which roles that is: never "every role is covered".
+    $mustCover = [ordered]@{}; $mayNeedCover = [ordered]@{}
     foreach ($d in @(Get-TPNestedProperty -Object $roleRaw -Path 'Data.RoleDefinitions' -Default @())) {
         $did = [string](Get-TPObjectField -Item $d -Key 'Id' -Default '')
-        if ($did -and (Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true) { $mustCover[$did] = [string](Get-TPObjectField -Item $d -Key 'DisplayName' -Default $did) }
+        if (-not $did) { continue }
+        $onList = ConvertTo-TPTriStateBool (Get-TPObjectField -Item $d -Key 'IsPriv' -Default $null)
+        if ($onList -eq $true) { $mustCover[$did] = [string](Get-TPObjectField -Item $d -Key 'DisplayName' -Default $did) }
+        elseif ($null -eq $onList) { $mayNeedCover[$did] = [string](Get-TPObjectField -Item $d -Key 'DisplayName' -Default $did) }
     }
     $v = @(); $sf = @(); $ne = @(); $ao = @()
     foreach ($half in @(
@@ -3748,6 +3753,9 @@ function Test-TPControlAADPrivilegedWorkstation {
             $v += "$($half.Ok): $(@($r.Ok) -join ', ')."
             $rc = Get-TPCARoleCoverage -Policies $r.OkPolicies -Roles $mustCover
             if (@($rc.Uncovered).Count) { $sf += "$(@($r.Ok) -join ', ') $(if (@($r.Ok).Count -eq 1) { 'does' } else { 'do' }) not cover $(@($rc.Uncovered).Count) of the $($mustCover.Count) privileged roles in this tenant's role catalog: $(@($rc.Uncovered) -join ', ')." }
+            $open = @((Get-TPCARoleCoverage -Policies $r.OkPolicies -Roles $mayNeedCover).Uncovered)
+            if ($open.Count) { $ne += "whether $(@($r.Ok) -join ', ') must also cover $($open -join ', '), because whether that is a privileged role was not recorded." }
+            elseif ($mustCover.Count + $mayNeedCover.Count -eq 0 -and @($r.OkPolicies | Where-Object { Test-TPCAAllUsers $_ }).Count -eq 0) { $ne += "whether $(@($r.Ok) -join ', ') covers every privileged role, because the tenant's list of directory roles was not read." }
             if (@($rc.Unproven).Count) { $ne += "whether any holder of $(@($rc.Unproven) -join ', ') is excluded from every one of $(@($r.Ok) -join ', '); each excludes different users or groups and group membership was not resolved." }
             if (@($rc.Exceptions).Count) {
                 $cv = Get-TPCACoverageVerdict -Coverage ([ordered]@{ Kind = 'Exceptions'; Names = @($r.Ok); FullNames = @(); Exceptions = @($rc.Exceptions); Narrowed = @() }) -What $half.Ok

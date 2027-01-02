@@ -2336,6 +2336,21 @@ Describe 'Benchmark gap fixes (AAD)' {
             $f = V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7'
             $f.State | Should -Be 'Partial'; $f.Detail | Should -Match 'Security Administrator'
         }
+        It 'which roles must be covered is known only when it was read: a role without the flag, or no role list, is not assessed, and an all-users policy covers it either way' {
+            $both = { param([string[]] $Users, [string[]] $Roles)
+                @((Pol -Name 'Compliant' -Users $Users -Roles $Roles -Grant @('compliantDevice')),
+                  (Pol -Name 'PAW only' -Users $Users -Roles $Roles -Grant @('block') -FilterMode 'exclude' -FilterRule 'device.extensionAttribute1 -eq "PAW"')) }
+            $unflagged = { Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(@{ Id = $script:GA; DisplayName = 'Global Administrator'; IsPriv = $true }, @{ Id = 'sec'; DisplayName = 'Security Administrator' }) }) }
+            # The role list and Microsoft's flags are two reads: the list can fail alone.
+            $flagsOnly = { Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(); PrivilegedRoleIds = @($script:GA, 'sec') }) }
+            foreach ($c in @(@{ Roles = $unflagged; Says = 'Security Administrator' }, @{ Roles = $flagsOnly; Says = 'list of directory roles was not read' })) {
+                Clear-TPState; Ca (& $both @() @($script:GA)); & $c.Roles
+                $f = V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7'
+                $f.State | Should -Be 'NotApplicable' -Because $c.Says; $f.Detail | Should -Match $c.Says
+                Clear-TPState; Ca (& $both @('All') @()); & $c.Roles
+                (V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7').State | Should -Be 'Satisfied' -Because "$($c.Says), all users"
+            }
+        }
         It 'report-only halves are shortfalls naming them; the role catalog unread is not assessed' {
             $comp = Pol -Name 'Staged compliant' -State 'enabledForReportingButNotEnforced' -Users @() -Roles @($script:GA) -Grant @('compliantDevice')
             Ca @($comp); PrivCatalog
