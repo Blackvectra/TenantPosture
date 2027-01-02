@@ -462,7 +462,7 @@ function Get-TPCis5225RoleShortfall {
     $exc = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.ExcludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { ([string]$_).ToLowerInvariant() })
     $missing = @($script:TPCis5225AdminRoles.Keys | Where-Object { $_ -notin $inc -or $_ -in $exc } | ForEach-Object { $script:TPCis5225AdminRoles[$_] })
     if ($missing.Count -eq 0) { return '' }
-    return "it does not cover $($missing.Count) of the $($script:TPCis5225AdminRoles.Count) administrator roles CIS 5.2.2.5 lists ($($missing -join ', '))"
+    return "does not cover $($missing.Count) of the $($script:TPCis5225AdminRoles.Count) administrator roles CIS 5.2.2.5 lists ($($missing -join ', '))"
 }
 
 # The roles Microsoft "recommends requiring phishing-resistant multifactor authentication
@@ -606,11 +606,11 @@ function Test-TPControlAADPhishResistantMFA {
             $nar = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes @('browser', 'mobileAppsAndDesktopClients', 'exchangeActiveSync', 'other') -Ignore @('applies to only some users, groups or roles'))
             # A block beside the strength makes the policy a block, not a
             # phishing-resistant MFA requirement (CIS 5.2.2.5 audits the strength).
-            if (@((Get-TPCAGrantAlternatives -Policy $p).Controls) -contains 'block') { $nar += 'its grant also blocks access, so it is a block rather than a phishing-resistant MFA requirement' }
+            if (@((Get-TPCAGrantAlternatives -Policy $p).Controls) -contains 'block') { $nar += 'also blocks access, so it is a block rather than a phishing-resistant MFA requirement' }
             if (-not (Test-TPCAAllUsers $p)) {
                 $rc = Get-TPCAAdminRoleCoverage -Policy $p -PrivRoleIds $privIds
                 if ($null -eq $rc) { $roleUnverified += $nm }
-                elseif ($rc.CoveredCount -lt $rc.TotalPriv) { $nar += "it covers $($rc.CoveredCount) of $($rc.TotalPriv) privileged roles" }
+                elseif ($rc.CoveredCount -lt $rc.TotalPriv) { $nar += "covers $($rc.CoveredCount) of $($rc.TotalPriv) privileged roles" }
                 $cisShort = Get-TPCis5225RoleShortfall -Policy $p
                 if ($cisShort) { $nar += $cisShort } else { $cisNamed += $nm }
             }
@@ -619,7 +619,7 @@ function Test-TPControlAADPhishResistantMFA {
         }
         $cov = Get-TPExclusionCoverage -Candidates $cands
         $cov['Narrowed'] = @($narrowed)
-        $cv = Get-TPCACoverageVerdict -Coverage $cov -What 'Phishing-resistant MFA (Authentication Strength) is required for admin roles'
+        $cv = Get-TPCACoverageVerdict -Coverage $cov -What 'Phishing-resistant MFA (Authentication Strength) is required' -Who 'every administrator role'
         if ($cov.Kind -ne 'None' -and $roleUnverified.Count -gt 0 -and @($cov.FullNames | Where-Object { $_ -notin $roleUnverified }).Count -eq 0) {
             $cv.NotEstablished = @($cv.NotEstablished) + "whether $($roleUnverified -join ', ') covers every privileged role, because this tenant's role catalog was not read."
         }

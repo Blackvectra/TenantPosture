@@ -503,9 +503,15 @@ function Get-TPCACoverageVerdict {
     }
     foreach ($n in @(Get-TPObjectField -Item $Coverage -Key 'ComplementNotes' -Default @() | Where-Object { $_ })) { $u += $n }
     foreach ($n in @($Coverage.Narrowed)) {
-        $note = "'$($n.Name)' also delivers it but $($n.Why), so it is not counted as $(if ($Who -eq 'all users') { 'all-user coverage' } else { "covering $Who" })."
-        if ($Coverage.Kind -eq 'None') { $s += "only a narrower policy delivers it: $note" }
-        elseif ($Coverage.Kind -eq 'Full' -or [string]$n.Why -eq 'applies to no application') { $v += $(if ([string]$n.Why -eq 'applies to no application') { "'$($n.Name)' is enabled but applies to no application, so it provides no protection and is not counted." } else { $note }) }
+        # Reasons are written for a list ("limited by a device filter"); in a sentence they need a verb.
+        $why  = [string]$n.Why -replace '(^|; )limited ', '$1is limited '
+        $note = "'$($n.Name)' also delivers it but $why, so it is not counted as $(if ($Who -eq 'all users') { 'all-user coverage' } else { "covering $Who" })."
+        $idle = if ([string]$n.Why -eq 'applies to no application') { "'$($n.Name)' is enabled but applies to no application, so it provides no protection and is not counted." } else { '' }
+        # With nothing counted there is no earlier sentence for "it" to refer to, so this
+        # one says what the policy does, whom it misses and why.
+        if ($Coverage.Kind -eq 'None') { $s += $(if ($idle) { $idle } else { "$What only in part: '$($n.Name)' $why, so it is not counted as covering $Who $Scope." }) }
+        elseif ($idle) { $v += $idle }
+        elseif ($Coverage.Kind -eq 'Full') { $v += $note }
         else { $u += "what the narrower policy adds: $note" }
     }
     return [ordered]@{ Verified = $v; Shortfalls = $s; NotEstablished = $u; AffectedObjects = $ao }

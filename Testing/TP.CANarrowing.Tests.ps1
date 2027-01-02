@@ -197,7 +197,7 @@ Describe 'Conditional Access scope narrowing (batch 1: guest exclusions and auth
             Ca @(Pol -Name 'mfa-dc' -Flows @($script:DeviceCode))
             $f = V 'Test-TPControlAADMFA' 'AAD-1.2'
             $f.State | Should -Be 'Gap' -Because "MFA is enforced only for device-code sign-ins (got: $($f.State): $($f.Detail))"
-            $f.Detail | Should -Match "Shortfall: .*'mfa-dc' also delivers it but applies only to some authentication flows \(deviceCodeFlow\)"
+            $f.Detail | Should -Match "Shortfall: MFA is required only in part: 'mfa-dc' applies only to some authentication flows \(deviceCodeFlow\), so it is not counted as covering all users on all applications\."
         }
 
         It 'AAD-1.4: a risk policy limited to an authentication flow is not Satisfied and earns no CIS credit' {

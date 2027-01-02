@@ -199,7 +199,7 @@ Describe 'Coverage is judged on who is protected, not on which policies exist' {
         It 'AAD-11.1: a device-code policy for one application is reported as narrower, not as coverage' {
             Ca @(Pol -AuthFlows @(@{ transferMethods = 'deviceCodeFlow' }) -Grant @('block') -Apps @('11111111-1111-1111-1111-111111111111'))
             $v = V 'Test-TPControlAADDeviceCode' 'AAD-11.1'
-            $v.State | Should -Not -Be 'Satisfied'; $v.Detail | Should -Match 'narrower'
+            $v.State | Should -Not -Be 'Satisfied'; $v.Detail | Should -Match "blocked only in part: 'p' applies to only some applications"
         }
         BeforeAll {
             $script:Users = { param($registered) @{ Users = @(1..4 | ForEach-Object { @{ UserPrincipalName = "u$_@x.example"; AccountEnabled = $true; UserType = 'Member' } })

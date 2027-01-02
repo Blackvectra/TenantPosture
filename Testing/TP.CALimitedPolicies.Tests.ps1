@@ -342,6 +342,17 @@ Describe 'No Conditional Access check passes on a limited policy' {
         }
     }
 
+    Context 'the finding says what is covered only in part' {
+        It 'a service principal policy names whose sign-ins it was judged for; a policy for no application is said to protect nothing' {
+            $say = { param($p, $a) & $script:Mod { param($p, $a) @((Get-TPCACoverageVerdict -Coverage (Get-TPCAEffectiveCoverage -Policies @($p) @a) -What 'High risk is blocked' -Who $(if ($a.Count) { 'every service principal' } else { 'all users' })).Shortfalls) } $p $a }
+            & $say (New-Pol 'one' @{ Users = @('None'); Sp = @('11111111-aaaa-4aaa-8aaa-111111111111') }) @{ Subject = 'ServicePrincipal' } |
+                Should -Be "High risk is blocked only in part: 'one' applies to only selected service principals, so it is not counted as covering every service principal on all applications."
+            & $say (New-Pol 'pc' @{ Platforms = @('windows'); FilterMode = 'exclude'; FilterRule = 'device.isCompliant -eq True' }) @{} |
+                Should -Be "High risk is blocked only in part: 'pc' is limited to some device platforms; is limited by a device filter, so it is not counted as covering all users on all applications."
+            & $say (New-Pol 'none' @{ Apps = @('None') }) @{} | Should -Be "'none' is enabled but applies to no application, so it provides no protection and is not counted."
+        }
+    }
+
     Context 'nothing is left out' {
         It 'the rows and templates above are the ones run' -ForEach @(@{ RowIds = $rowIds; TemplateIds = $templateIds }) {
             @($script:Rows.Keys | Sort-Object) | Should -Be @($RowIds | Sort-Object)
