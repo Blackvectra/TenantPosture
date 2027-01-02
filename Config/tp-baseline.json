@@ -1173,7 +1173,7 @@
         "AAD-CAPolicies"
       ],
       "EvidenceSource": "Assessment control AAD-10.4 (AAD-CAPolicies)",
-      "ExpectedState": "CIS 5.2.2.4: Ensure Sign-in frequency is enabled and browser sessions are not persistent for Administrative users. Checked as: one enabled CA policy naming all 15 CIS administrative roles, on all resources, with sign-in frequency of 4 hours or less and persistent browser Never; every privileged role and guests (24 hours or less) are also judged.",
+      "ExpectedState": "CIS 5.2.2.4: Ensure Sign-in frequency is enabled and browser sessions are not persistent for Administrative users. Checked as: one enabled CA policy naming all 15 CIS administrative roles, on all resources, with sign-in frequency of 4 hours or less and persistent browser Never; every privileged role and every guest type (24 hours or less) are also judged.",
       "SlaClass": "High",
       "DependsOn": [],
       "FreshnessClass": "Weekly",
@@ -3642,13 +3642,13 @@
       "Tier": "Hardened",
       "Cis": "5.2.2.16",
       "CisProfile": "E3 Level 2 / E5 Level 2",
-      "CisRelation": "Equivalent",
+      "CisRelation": "Stricter",
       "Owner": "Identity",
       "RawDataKeys": [
         "AAD-CAPolicies"
       ],
       "EvidenceSource": "Assessment control AAD-11.4 (AAD-CAPolicies)",
-      "ExpectedState": "CIS 5.2.2.16: Ensure Token Protection is enforced for session tokens. Checked as: an enabled CA policy with token protection, users not None, Exchange Online, SharePoint Online and Teams Services selected, the Windows platform, and client apps limited to mobile apps and desktop clients.",
+      "ExpectedState": "CIS 5.2.2.16: Ensure Token Protection is enforced for session tokens. Checked as: an enabled CA policy with token protection, users not None, Exchange Online, SharePoint Online and Teams Services selected, the Windows platform, and client apps limited to mobile apps and desktop clients; the policy must also cover all users (a policy for some users is Partial).",
       "SlaClass": "Standard",
       "DependsOn": [],
       "FreshnessClass": "Weekly",

@@ -105,10 +105,10 @@ Describe 'False-pass paths from the 2026-10-11 review' {
             @(Get-TPCANarrowing -Policy (Pol -ClientApps @('browser'))).Count | Should -Be 0 -Because 'nothing required: the legacy block and device-code callers are unchanged'
             @(Get-TPCANarrowing -Policy (Pol -ClientApps @('browser') -SignInRisk @('high')) -RequiredClientAppTypes $script:Interactive -Ignore @('applies only at certain risk levels')) | Should -Not -Contain 'applies only at certain risk levels'
         }
-        It 'AAD-1.2: a browser-only all-users MFA policy is not all-user coverage (Partial with every user registered, Gap otherwise), and the detail names the client app types' {
+        It 'AAD-1.2: a browser-only all-users MFA policy is a Gap whether or not every user registered, and the detail names the client app types' {
             Ca @(Pol -Name 'browser-mfa' -ClientApps @('browser') -Grant @('mfa')); Set-Users
             $v = V 'Test-TPControlAADMFA' 'AAD-1.2'
-            $v.State | Should -Be 'Partial' -Because "registration is verified, enforcement is narrower (got: $($v.Detail))"
+            $v.State | Should -Be 'Gap' -Because "registration does not require MFA at sign-in (got: $($v.Detail))"
             $v.Detail | Should -Match 'limited to some client app types \(browser\)'
             $v.Detail | Should -Not -Match 'Verified: MFA is required for all users'
             Ca @(Pol -Name 'browser-mfa' -ClientApps @('browser') -Grant @('mfa')); Set-Users -Registered 1

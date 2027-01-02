@@ -176,8 +176,13 @@ Describe 'Conditional Access view (inventory + recommended baseline)' {
         BeforeEach { SetSD -IsEnabled $false }
         It 'admin roles + phishing-resistant authentication strength -> Enforced' {
             SetRoles -PrivIds @('r1')
-            SetCA -Policies @((Pol -IncludeUsers @() -IncludeRoles @('r1') -AuthStrengthId '00000000-0000-0000-0000-000000000004'))
+            SetCA -Policies @((Pol -IncludeUsers @() -IncludeRoles @('r1') -BuiltInControls @() -AuthStrengthId '00000000-0000-0000-0000-000000000004'))
             (Baseline (View) 'admin-phish-resistant-mfa').Status | Should -Be 'Enforced'
+        }
+        It 'the strength offered as one alternative beside plain MFA (OR) is not required -> Similar' {
+            SetRoles -PrivIds @('r1')
+            SetCA -Policies @((Pol -IncludeUsers @() -IncludeRoles @('r1') -BuiltInControls @('mfa') -AuthStrengthId '00000000-0000-0000-0000-000000000004'))
+            (Baseline (View) 'admin-phish-resistant-mfa').Status | Should -Not -Be 'Enforced'
         }
         It 'admin roles with plain MFA (not phishing-resistant) -> does not match' {
             SetRoles -PrivIds @('r1')

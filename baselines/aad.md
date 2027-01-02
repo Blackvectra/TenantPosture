@@ -183,7 +183,7 @@ CA policy: Users = All users (exclude emergency access accounts only), Target re
 **License required:** M365 Business Premium or Entra ID P1
 
 **Description:**
-At minimum three enabled CA policies provide coverage for legacy auth block, MFA all users, and MFA for admins.
+At least three enabled CA policies, none limited by a condition or to some applications, cover the legacy auth block, MFA for all users, and MFA for every administrator role Microsoft names as a minimum.
 
 **Business risk:**
 Without Conditional Access or Security Defaults, access control can be password-only (unless legacy per-user MFA is enforced). Security Defaults is a fallback — not a substitute for a mature CA posture.
@@ -1018,13 +1018,13 @@ Entra ID > Security > Authentication methods > FIDO2 security key > Enable. Cons
 **License required:** Entra ID P2
 
 **Description:**
-Automated response to Identity Protection risky user signals via CA user risk policy.
+An enabled Conditional Access policy answers high user risk automatically for all users on all resources: it blocks access, or requires a password change, risk remediation or MFA.
 
 **Business risk:**
 Identity Protection detects credential compromise, leaked credentials, and anomalous sign-ins. Without automated response, the human follow-up is too slow.
 
 **Remediation:**
-CA policy: Condition = User risk = High, Grant = Require password change. Requires Entra P2.
+CA policy: Users = All users (exclude only emergency access accounts), Target resources = All resources, Conditions > User risk = High, Grant = Require password change together with Require multifactor authentication. Keep sign-in risk in a policy of its own: with both conditions in one policy it applies only when both risks are present. Requires Entra ID P2.
 
 **Framework mappings:**
 
@@ -1112,13 +1112,13 @@ Create an alert rule that fires on any sign-in by each emergency access account,
 **License required:** M365 Business Premium or Entra ID P1
 
 **Description:**
-Enabled CA policies set a sign-in frequency of 4 hours or less with a persistent browser session of never persistent for every privileged role (the tool's list, Microsoft's isPrivileged roles and the administrative roles CIS 5.2.2.4 lists, named in the policy's roles, on all applications), with at least one such policy naming every role CIS 5.2.2.4 lists, and 24 hours or less (or every time) for guest or external users, limiting the lifetime of stolen session tokens.
+Enabled CA policies set a sign-in frequency of 4 hours or less with a persistent browser session of never persistent for every privileged role (the tool's list, Microsoft's isPrivileged roles and the administrative roles CIS 5.2.2.4 lists, named in the policy's roles, on all applications), with at least one such policy naming every role CIS 5.2.2.4 lists, and 24 hours or less (or every time) for every type of guest or external user from every organization, limiting the lifetime of stolen session tokens.
 
 **Business risk:**
 Stolen tokens (from AiTM, token theft via malware) remain valid for the full session lifetime. Sign-in frequency limits re-use to the configured window.
 
 **Remediation:**
-CA policy for the privileged directory roles (Users > Directory roles: every privileged role, including Application, Authentication, Billing, Cloud Application, Conditional Access, Exchange, Global, Helpdesk, Password, Privileged Authentication, Privileged Role, Security, SharePoint and User Administrator and Global Reader), Target resources = All resources: Session > Sign-in frequency > Periodic reauthentication, 4 hours or less, and Session > Persistent browser session > Never persistent. CA policy for Guest or external users: Session > Sign-in frequency, 24 hours or less (or Every time).
+CA policy for the privileged directory roles (Users > Directory roles: every privileged role, including Application, Authentication, Billing, Cloud Application, Conditional Access, Exchange, Global, Helpdesk, Password, Privileged Authentication, Privileged Role, Security, SharePoint and User Administrator and Global Reader), Target resources = All resources: Session > Sign-in frequency > Periodic reauthentication, 4 hours or less, and Session > Persistent browser session > Never persistent. CA policy for Guest or external users (all six types, all organizations): Session > Sign-in frequency, 24 hours or less (or Every time).
 
 **Framework mappings:**
 
@@ -1234,13 +1234,13 @@ Entra ID > Identity Protection > Risky workload identities. Investigate and reme
 **License required:** M365 Business Premium or Entra ID P1
 
 **Description:**
-CA policy enforces token protection for Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services on Windows mobile apps and desktop clients, binding tokens to the originating device and blocking replay attacks.
+An enabled CA policy enforces token protection for all users on Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services on Windows mobile apps and desktop clients, binding tokens to the originating device and blocking replay attacks.
 
 **Business risk:**
 AiTM (adversary-in-the-middle) phishing steals authenticated session tokens. Without token binding, stolen tokens work from any device — effectively bypassing MFA entirely.
 
 **Remediation:**
-CA policy: Users = the users in scope (not None), Target resources = Select resources: Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services only (not All resources or the Office 365 group), Conditions > Device platforms = Windows, Client apps = Mobile apps and desktop clients only, Session > Require token protection for sign-in sessions. Requires Entra ID P1+. Note: unsupported clients are blocked; test in report-only mode first.
+CA policy: Users = All users (exclude only emergency access accounts; a pilot group is a first step and scores as part-way), Target resources = Select resources: Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services only (not All resources or the Office 365 group), Conditions > Device platforms = Windows, Client apps = Mobile apps and desktop clients only, Session > Require token protection for sign-in sessions. Requires Entra ID P1+. Note: unsupported clients are blocked; test in report-only mode first.
 
 **Framework mappings:**
 
@@ -1264,13 +1264,13 @@ CA policy: Users = the users in scope (not None), Target resources = Select reso
 **License required:** M365 Business Premium or Entra ID P1
 
 **Description:**
-CA policy enforces CAE strict mode ensuring near-real-time session revocation when risk or network conditions change.
+An enabled CA policy sets continuous access evaluation to strictly enforce location policies for all users on all resources, so access stops as soon as the resource sees an IP address the location policy does not allow.
 
 **Business risk:**
-Default CAE uses best-effort revocation with up to 60-minute delays. Strict mode provides near-real-time enforcement when IP changes or risk signals fire.
+With the standard mode, when Microsoft Entra ID sees an allowed address and the resource sees another, Entra issues a one-hour token that suspends the resource's address checks, so a stolen token used from elsewhere can keep working for that time.
 
 **Remediation:**
-CA policy > Session controls > Customize continuous access evaluation > Strict enforcement.
+In the location-based CA policy (Users = All users, Target resources = All resources): Session > Customize continuous access evaluation > Strictly enforce location policies. First add every egress IP address, as Entra ID and as the resources see it, to the named locations, and try it on a small group: a user whose address is missing is blocked.
 
 **Framework mappings:**
 
@@ -1324,13 +1324,13 @@ Entra ID > External Identities > Cross-tenant access settings > Default settings
 **License required:** M365 Business Premium or Entra ID P1 + Intune
 
 **Description:**
-Conditional Access enforces that privileged role activations or admin operations occur from compliant or specifically designated devices.
+Conditional Access requires a compliant device for every privileged role and blocks every privileged role on devices outside a designated device filter (privileged access workstations).
 
 **Business risk:**
 Admins authenticating from any arbitrary device — including personal laptops with no endpoint controls — expose privileged credentials to malware on unmanaged endpoints.
 
 **Remediation:**
-CA policy: Target admin roles > Require compliant device or Hybrid AD join. Alternatively define a named device group as a PAW group and require membership.
+Two CA policies, each for every privileged directory role on all resources: (1) Grant > Require device to be marked as compliant; (2) Grant > Block access, with Conditions > Filter for devices set to exclude the privileged access workstations (for example device.extensionAttribute1 -eq "PAW").
 
 **Framework mappings:**
 
@@ -1354,13 +1354,13 @@ CA policy: Target admin roles > Require compliant device or Hybrid AD join. Alte
 **License required:** M365 Business Premium or Entra ID P1
 
 **Description:**
-A CA policy enforces Terms of Use acceptance for users accessing organizational resources.
+An enabled CA policy requires every user to accept terms of use on all resources.
 
 **Business risk:**
 Without ToU enforcement, there is no documented acknowledgment of acceptable use policy — creating legal and HR gaps, especially for guest users and contractors.
 
 **Remediation:**
-Entra ID > Security > Conditional Access > Terms of use > Create ToU document. Add to CA policy: Grant > Require terms of use.
+Entra admin center > Conditional Access > Terms of use: create the document. CA policy: Users = All users (exclude only emergency access accounts), Target resources = All resources, Grant > the terms of use. When the terms must be accepted on every device, exclude the Microsoft Intune Enrollment app, which does not support them; the check allows that one exclusion.
 
 **Framework mappings:**
 
@@ -1383,13 +1383,13 @@ Entra ID > Security > Conditional Access > Terms of use > Create ToU document. A
 **License required:** Entra Workload Identities Premium (add-on)
 
 **Description:**
-CA policies are applied to service principals and managed identities, not just user accounts.
+An enabled CA policy blocks every service principal this tenant owns at high service principal risk, on all resources.
 
 **Business risk:**
 Without CA policies on workload identities, compromised service principals face no access controls — no location restriction, no risk-based blocking, no session limits.
 
 **Remediation:**
-CA policy > Users > Select Workload identities > Apply conditions and access controls to high-privilege service principals. Requires Entra Workload Identities Premium add-on.
+CA policy: Workload identities > All owned service principals, Target resources = All resources, Conditions > Service principal risk = High, Grant > Block access. Requires the Microsoft Entra Workload ID Premium add-on. Conditional Access reaches single-tenant applications registered in this tenant; managed identities and multitenant applications are outside it.
 
 **Framework mappings:**
 

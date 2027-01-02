@@ -193,10 +193,10 @@ Describe 'Conditional Access scope narrowing (batch 1: guest exclusions and auth
 
     Context 'D2: an authentication-flow condition narrows the policy' {
 
-        It 'AAD-1.2: MFA for All users limited to the device-code flow is not all-user coverage (Partial with every user registered, as for a browser-only policy), never Satisfied' {
+        It 'AAD-1.2: MFA for All users limited to the device-code flow is not all-user coverage (a Gap even with every user registered, as for a browser-only policy)' {
             Ca @(Pol -Name 'mfa-dc' -Flows @($script:DeviceCode))
             $f = V 'Test-TPControlAADMFA' 'AAD-1.2'
-            $f.State | Should -Be 'Partial' -Because "MFA is enforced only for device-code sign-ins (got: $($f.State): $($f.Detail))"
+            $f.State | Should -Be 'Gap' -Because "MFA is enforced only for device-code sign-ins (got: $($f.State): $($f.Detail))"
             $f.Detail | Should -Match "Shortfall: .*'mfa-dc' also delivers it but applies only to some authentication flows \(deviceCodeFlow\)"
         }
 
@@ -274,7 +274,7 @@ Describe 'Conditional Access scope narrowing (batch 1: guest exclusions and auth
             $f = V 'Test-TPControlAADCA' 'AAD-2.1'
             $f.State | Should -Be 'Partial'
             $f.Detail | Should -Match "Missing track\(s\): $Missing\."
-            $f.Detail | Should -Match "application filter.*$(if ($Legacy) { 'legacy' } else { 'mfa' })"
+            $f.Detail | Should -Match "'$(if ($Legacy) { "legacy' for block-legacy-auth" } else { "mfa' for mfa-all-users" }) \(limited by an application filter\)"
         }
         It 'the per-account MFA reading leaves a filtered policy undetermined' {
             $r = @(& $script:Mod { param($p) @(Get-TPCAMfaCountingPolicy -Policies @($p)) } (Filtered (Pol)))

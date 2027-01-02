@@ -381,8 +381,8 @@ function Test-TPControlAADLegacyAuth {
     # when another covers them, and is reported as an exception when none does.
     $cov     = Get-TPCAEffectiveCoverage -Policies @($legacy | Where-Object { $_.State -eq 'enabled' })
     $scoped  = @($cov.Narrowed)
-    $audit   = @($legacy | Where-Object { $_.State -eq 'enabledForReportingButNotEnforced' })
-    $names   = { param($l) (@($l) | ForEach-Object { $_.DisplayName }) -join ', ' }
+    $staged  = Get-TPCAEffectiveCoverage -Policies @($legacy | Where-Object { $_.State -eq 'enabledForReportingButNotEnforced' })
+    $reasons = { param($l) (@($l) | ForEach-Object { "$($_.Name): $($_.Why)" }) -join '; ' }
 
     if ($cov.Kind -ne 'None') {
         $cv = Get-TPCACoverageVerdict -Coverage $cov -What 'Legacy authentication (Other clients) is blocked'
@@ -397,11 +397,24 @@ function Test-TPControlAADLegacyAuth {
             -Verified $verified -Shortfalls $cv.Shortfalls -NotEstablished $cv.NotEstablished -AffectedObjects $cv.AffectedObjects `
             -CurrentValue "Legacy block: $($cov.Kind) coverage by $($cov.Names -join ', ')" `
             -RequiredValue 'CA policy blocking Other clients for all users on all applications, or Security Defaults'
-    } elseif ($scoped.Count -gt 0 -or $audit.Count -gt 0) {
-        $why = if ($scoped.Count -gt 0) { "blocked only for a subset of users, groups or applications, or under a narrowing condition ($(($scoped | ForEach-Object { "$($_.Name): $($_.Why)" }) -join '; ')); everyone else can still use legacy protocols" } else { "configured only in report-only mode ($(& $names $audit)); nothing is blocked" }
+    } elseif (@($staged.Names).Count -gt 0) {
+        # Report-only for everyone is the last step before enforcement: half credit.
         Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
-            -Detail "Legacy authentication is $why." `
+            -Detail "A policy that would block legacy authentication for all users is only in report-only mode ($(@($staged.Names) -join ', ')); nothing is blocked.$(if ($scoped.Count) { " Enabled but limited, so not counted: $(& $reasons $scoped)." })" `
+            -CurrentValue 'Legacy auth block not enforced for all users' -RequiredValue 'CA policy blocking Other clients for all users' `
+            -Remediation $control.Remediation
+    } elseif ($scoped.Count -gt 0 -or @($staged.Narrowed).Count -gt 0) {
+        # A block that leaves someone out is a Gap, not half a block: a password sprayed over
+        # IMAP needs one account the policy does not reach (AAD-1.5 and AAD-2.3 judge a
+        # narrower policy the same way).
+        $why = @(
+            if ($scoped.Count) { "blocked only for a subset of users, groups or applications, or under a narrowing condition ($(& $reasons $scoped))" }
+            if (@($staged.Narrowed).Count) { "covered only in part by policies in report-only mode, which block nothing ($(& $reasons $staged.Narrowed))" }
+        ) -join ', and '
+        Add-TPFinding -ControlId $controlId -State 'Gap' -Category $control.Category `
+            -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
+            -Detail "Legacy authentication is $why; everyone else can still use legacy protocols." `
             -CurrentValue 'Legacy auth block not enforced for all users' -RequiredValue 'CA policy blocking Other clients for all users' `
             -Remediation $control.Remediation
     } else {
@@ -450,6 +463,45 @@ function Get-TPCis5225RoleShortfall {
     $missing = @($script:TPCis5225AdminRoles.Keys | Where-Object { $_ -notin $inc -or $_ -in $exc } | ForEach-Object { $script:TPCis5225AdminRoles[$_] })
     if ($missing.Count -eq 0) { return '' }
     return "it does not cover $($missing.Count) of the $($script:TPCis5225AdminRoles.Count) administrator roles CIS 5.2.2.5 lists ($($missing -join ', '))"
+}
+
+# The roles Microsoft "recommends requiring phishing-resistant multifactor authentication
+# for at least" (Microsoft Learn, "Require phishing-resistant multifactor authentication
+# for administrators"): the CIS list above without Global Reader.
+function Get-TPAdminRoleMinimum {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    $o = [ordered]@{}
+    foreach ($id in @($script:TPCis5225AdminRoles.Keys)) { if ($script:TPCis5225AdminRoles[$id] -ne 'Global Reader') { $o[$id] = $script:TPCis5225AdminRoles[$id] } }
+    return $o
+}
+
+function Get-TPCAAdminCoverage {
+    <#
+    .SYNOPSIS
+        Whether a set of enabled policies, which already require the control asked about,
+        reaches every administrator: nothing narrows them but the users they name, and
+        between them they cover every role in Get-TPAdminRoleMinimum (an all-users policy
+        covers them all).
+    .DESCRIPTION
+        Returns Covers, Whole (the policies nothing narrows), Names, Missing (roles none of
+        them covers) and Limited ("'name' why" for each narrowed policy). Excluded users
+        and groups are not judged here; AAD-1.3 judges them for the policies it counts.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies)
+    $whole = @(); $limited = @()
+    foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
+        $why = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -Ignore @('applies to only some users, groups or roles'))
+        if ($why.Count) { $limited += "'$([string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?'))' $($why -join '; ')" } else { $whole += $p }
+    }
+    $missing = @((Get-TPCARoleCoverage -Policies $whole -Roles (Get-TPAdminRoleMinimum)).Uncovered)
+    return [ordered]@{
+        Covers  = ($whole.Count -gt 0 -and $missing.Count -eq 0); Whole = $whole; Missing = $missing; Limited = $limited
+        Names   = @($whole | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })
+    }
 }
 
 function Test-TPControlAADPhishResistantMFA {
@@ -521,6 +573,11 @@ function Test-TPControlAADPhishResistantMFA {
         ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
     $mfaForRolePolicies = @($adminPolicies | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
     $mfaRoleNotRead     = @($adminPolicies | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
+    # MFA that is not phishing-resistant is this control's part-way state, and only when it
+    # reaches every administrator. One policy for one role, or for one application, used to
+    # earn the same half credit.
+    $anyMfa  = Get-TPCAAdminCoverage -Policies $mfaForRolePolicies
+    $unknown = Get-TPCAAdminCoverage -Policies $unknownStrengthPolicies
 
     if ($phishResistantPolicies.Count -gt 0) {
         # Coverage of the administrator population, not just "a policy exists": an
@@ -566,6 +623,11 @@ function Test-TPControlAADPhishResistantMFA {
         if ($cov.Kind -ne 'None' -and $roleUnverified.Count -gt 0 -and @($cov.FullNames | Where-Object { $_ -notin $roleUnverified }).Count -eq 0) {
             $cv.NotEstablished = @($cv.NotEstablished) + "whether $($roleUnverified -join ', ') covers every privileged role, because this tenant's role catalog was not read."
         }
+        # No policy gives every administrator a phishing-resistant method, but MFA of some
+        # kind does reach them all: part-way, as when no such policy exists.
+        if ($cov.Kind -eq 'None' -and $anyMfa.Covers) {
+            $cv.Verified = @($cv.Verified) + "MFA is required of every administrator role Microsoft names as a minimum by: $($anyMfa.Names -join ', ')."
+        }
         # CIS 5.2.2.5's audit looks for a policy that names the administrator roles.
         # An All users policy covers administrators too, but does not pass that audit
         # as written, so it is credited for the coverage and the missing role-scoped
@@ -577,20 +639,21 @@ function Test-TPControlAADPhishResistantMFA {
             -Verified $cv.Verified -Shortfalls $cv.Shortfalls -NotEstablished $cv.NotEstablished -AffectedObjects $cv.AffectedObjects `
             -CurrentValue "Phishing-resistant MFA for admins: $($cov.Kind) coverage" `
             -RequiredValue 'CA policy with a phishing-resistant authentication strength naming every CIS 5.2.2.5 administrator role and every privileged role in the tenant catalog, on all resources with no narrowing condition'
-    } elseif ($unknownStrengthPolicies.Count -gt 0) {
-        # A strength is required, but which methods it allows could not be
-        # read, so phishing resistance is unverified in either direction.
+    } elseif ($unknown.Covers) {
+        # A strength is required of every administrator, but which methods it allows
+        # could not be read, so phishing resistance is unverified in either direction.
+        # A narrower policy leaves administrators out whichever way it reads.
         Add-TPFinding -ControlId $controlId -State 'NotApplicable' -Category $control.Category `
             -Title $control.Title -FrameworkIds $citations `
             -Detail "Admin roles require an authentication strength ($(($unknownStrengthPolicies | ForEach-Object { "$($_.DisplayName) [$(Get-TPObjectField -Item $_.GrantControls -Key 'AuthStrengthName' -Default 'custom strength')]" }) -join ', ')), but its allowed methods could not be read, so whether it is phishing-resistant is not assessed. Verify in Entra > Protection > Authentication methods > Authentication strengths."
-    } elseif ($weakStrengthPolicies.Count -gt 0) {
+    } elseif ($anyMfa.Covers -and @($anyMfa.Whole | Where-Object { $_ -in $weakStrengthPolicies }).Count -gt 0) {
         Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
             -Title $control.Title -Severity 'Medium' -FrameworkIds $citations `
             -Detail "Admin roles require an authentication strength that is NOT phishing-resistant — it allows methods such as SMS, voice, or app push that AiTM phishing can relay: $(($weakStrengthPolicies | ForEach-Object { "$($_.DisplayName) [$(Get-TPObjectField -Item $_.GrantControls -Key 'AuthStrengthName' -Default 'custom strength')]" }) -join ', ')." `
             -CurrentValue 'Authentication strength for admins allows non-phishing-resistant methods' `
             -RequiredValue 'Phishing-resistant MFA strength (FIDO2/passkey, Windows Hello for Business, certificate-based MFA) for admin roles' `
             -Remediation $control.Remediation
-    } elseif ($mfaForRolePolicies.Count -gt 0) {
+    } elseif ($anyMfa.Covers) {
         Add-TPFinding -ControlId $controlId -State 'Partial' -Category $control.Category `
             -Title $control.Title -Severity 'Medium' -FrameworkIds $citations `
             -Detail 'Admin roles have MFA required via CA, but not using Authentication Strength (phishing-resistant). AiTM attacks can bypass standard MFA.' `
@@ -598,9 +661,15 @@ function Test-TPControlAADPhishResistantMFA {
             -RequiredValue 'CA using Authentication Strength (phishing-resistant MFA) for admin roles' `
             -Remediation $control.Remediation
     } else {
+        $short = @(
+            if (@($anyMfa.Whole).Count) { " $($anyMfa.Names -join ', ') $(if (@($anyMfa.Whole).Count -eq 1) { 'requires' } else { 'require' }) MFA but not of $(@($anyMfa.Missing).Count) of the $((Get-TPAdminRoleMinimum).Count) administrator roles Microsoft names as a minimum: $($anyMfa.Missing -join ', ')." }
+            if (@($anyMfa.Limited).Count) { " Limited, so not counted: $($anyMfa.Limited -join '; ')." }
+            $unreadLimits = @(@($unknown.Limited) + @(if (@($unknown.Whole).Count) { "$($unknown.Names -join ', ') does not cover $($unknown.Missing -join ', ')" }))
+            if ($unreadLimits.Count) { " An authentication strength whose methods could not be read is required only in part: $($unreadLimits -join '; ')." }
+        ) -join ''
         Add-TPFinding -ControlId $controlId -State 'Gap' -Category $control.Category `
             -Title $control.Title -Severity $control.Severity -FrameworkIds $citations `
-            -Detail "No CA policy found that requires MFA for privileged directory roles.$(if ($mfaRoleNotRead.Count) { " Not assessed: $(Get-TPCAMfaNotReadText -Policies $mfaRoleNotRead) If $(if ($mfaRoleNotRead.Count -eq 1) { 'it does' } else { 'any does' }), administrators have MFA that is not phishing-resistant, which is Partial." })" `
+            -Detail "$(if ($short) { 'No Conditional Access policy requires MFA of every administrator.' } else { 'No CA policy found that requires MFA for privileged directory roles.' })$short$(if ($mfaRoleNotRead.Count) { " Not assessed: $(Get-TPCAMfaNotReadText -Policies $mfaRoleNotRead) If $(if ($mfaRoleNotRead.Count -eq 1) { 'it does' } else { 'any does' }), administrators have MFA that is not phishing-resistant, which is Partial." })" `
             -CurrentValue 'No phishing-resistant MFA for admins' `
             -RequiredValue 'CA policy with Authentication Strength targeting admin roles' `
             -Remediation $control.Remediation
@@ -787,14 +856,10 @@ function Get-TPCisRiskPolicyCheck {
     $problems = [System.Collections.Generic.List[string]]::new()
     $notRead  = [System.Collections.Generic.List[string]]::new()
     $cond  = if ($Kind -eq 'SignIn') { 'SignInRiskLevels' } else { 'UserRiskLevels' }
-    $other = if ($Kind -eq 'SignIn') { 'UserRiskLevels' } else { 'SignInRiskLevels' }
     $need  = if ($Kind -eq 'SignIn') { @('high', 'medium') } else { @('high') }
     $levels = @(Get-TPNestedProperty -Object $Policy -Path "Conditions.$cond" -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
     $missing = @($need | Where-Object { $_ -notin $levels })
     if ($missing.Count -gt 0) { $problems.Add("does not select $($missing -join ' and ') risk") }
-    if (@(Get-TPNestedProperty -Object $Policy -Path "Conditions.$other" -Default @() | Where-Object { $_ }).Count -gt 0) {
-        $problems.Add("also sets a $(if ($Kind -eq 'SignIn') { 'user' } else { 'sign-in' }) risk condition, so it applies only when both risk conditions hold")
-    }
     foreach ($n in @(Get-TPCANarrowing -Policy $Policy -RequiredClientAppTypes (Get-TPCAAllClientAppTypes) -Ignore @('applies only at certain risk levels'))) { $problems.Add($n) }
     $g = Get-TPCAGrantAlternatives -Policy $Policy
     $ctl = @($g.Controls)
@@ -879,6 +944,15 @@ function Merge-TPExpectedStateParts {
     }
 }
 
+# The grants that answer a risky user: any of them makes the account prove itself,
+# change its password or stay out. One list for AAD-1.5 and AAD-10.1.
+function Get-TPUserRiskResponse {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    return @('mfa', 'authStrength', 'passwordChange', 'riskRemediation', 'unknownFutureValue', 'block')
+}
+
 # ── AAD-1.5 User Risk CA Policy ───────────────────────────────────────────────
 function Test-TPControlAADUserRisk {
     [CmdletBinding()] param()
@@ -896,14 +970,14 @@ function Test-TPControlAADUserRisk {
     if (-not $ca -or -not $ca.Success) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'CA data not collected'; return
     }
+    # riskRemediation ("require risk remediation", Microsoft's current template)
+    # arrives as unknownFutureValue from data collected without the Prefer header;
+    # block and auth strengths are responses too (Get-TPUserRiskResponse). As for
+    # AAD-1.4 this asks whether the grant responds to the risk, not the MFA rule's
+    # question, so any authentication strength still counts.
     $riskPolicies = @($ca.Data['Policies'] | Where-Object {
-        # riskRemediation ("require risk remediation", Microsoft's current
-        # template) arrives as unknownFutureValue from data collected without
-        # the Prefer header; block and auth strengths are responses too. As for
-        # AAD-1.4 this asks whether the grant responds to the risk, not the MFA
-        # rule's question, so any authentication strength still counts.
         $_.State -eq 'enabled' -and @($_.Conditions.UserRiskLevels).Count -gt 0 -and
-        (Test-TPCAGrantRequires -Policy $_ -Any @('mfa','authStrength','passwordChange','riskRemediation','unknownFutureValue','block'))
+        (Test-TPCAGrantRequires -Policy $_ -Any (Get-TPUserRiskResponse))
     })
     # Microsoft's template is "Require password change for high-risk users":
     # a policy without the High level never applies to those accounts, and
@@ -912,7 +986,7 @@ function Test-TPControlAADUserRisk {
     $levels = @($riskPolicies | ForEach-Object { @($_.Conditions.UserRiskLevels) } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
     $names = (@($riskPolicies | ForEach-Object { [string]$_.DisplayName }) -join ', ')
     $perLevel = Get-TPRiskLevelCoverage -Policies $riskPolicies -Condition 'UserRiskLevels' -RequiredLevels @('high')
-    $ro15 = Get-TPRiskReportOnlyPolicies -Policies $ca.Data['Policies'] -Condition 'UserRiskLevels' -RequiredLevels @('high') -GrantAny @('mfa','authStrength','passwordChange','riskRemediation','unknownFutureValue','block')
+    $ro15 = Get-TPRiskReportOnlyPolicies -Policies $ca.Data['Policies'] -Condition 'UserRiskLevels' -RequiredLevels @('high') -GrantAny (Get-TPUserRiskResponse)
     # Microsoft's v1.0 list withholds some policies (the risk-remediation ones were withheld on the first full
     # run), so with the beta list unread, "no qualifying policy" is not a conclusion the evidence supports.
     if ($perLevel['high'].Kind -ne 'Full' -and (Get-TPPolicyListIncomplete -CA $ca)) {
@@ -2511,22 +2585,22 @@ function Test-TPControlAADIdentityProtection {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category `
             -Title $ctrl.Title -Detail 'CA data not collected'; return
     }
-    # Check for user risk policy as proxy for Identity Protection workflow
-    $userRiskPolicies = @($ca.Data['Policies'] | Where-Object {
-        $_.State -eq 'enabled' -and @($_.Conditions.UserRiskLevels).Count -gt 0
-    })
-    if ($userRiskPolicies.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category `
-            -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit `
-            -Detail "User risk CA policy is active — Identity Protection risk signals are actioned automatically.$riskNote" `
-            -CurrentValue "Enabled user risk policies: $((@($userRiskPolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category `
-            -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit `
-            -Detail "No automated response to user risk: accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)$riskNote" `
-            -CurrentValue 'No enabled Conditional Access policy with a user risk condition' -RequiredValue 'An enabled user risk Conditional Access policy' `
-            -Remediation $ctrl.Remediation
-    }
+    # Judged on who the response protects, with AAD-1.5's reading of it: high user risk
+    # (the level Identity Protection gives a likely compromised account), a grant that
+    # responds, all users on all applications and every interactive client type. A
+    # policy for some users, or for low risk alone, used to pass. AAD-1.5 adds the one
+    # policy CIS 5.2.2.6 audits; this control asks only that the response is automatic.
+    $userRisk = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ -and @(Get-TPNestedProperty -Object $_ -Path 'Conditions.UserRiskLevels' -Default @() | Where-Object { $_ }).Count -gt 0 })
+    $answers  = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.UserRiskLevels' -Default @()) -contains 'high' -and (Test-TPCAGrantRequires -Policy $p -Any (Get-TPUserRiskResponse)) }
+    $weak = @($userRisk | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and -not (& $answers $_) } | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })
+    $weakNote = if ($weak.Count) { "Not counted (does not select high user risk, or its grant does not respond to it): $($weak -join ', ')." } else { '' }
+    Add-TPCACoverageFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies @($userRisk | Where-Object { & $answers $_ }) `
+        -What 'High user risk is answered automatically' `
+        -Missing 'no enabled Conditional Access policy responds to high user risk.' `
+        -Consequence 'Accounts Identity Protection detects as compromised are not remediated until someone acts on the alert. (Needs Entra ID P2; on a tenant without it this control is not scored.)' `
+        -Note "$weakNote$riskNote".Trim() -StagedIsGap -ListIncomplete:(Get-TPPolicyListIncomplete -CA $ca) `
+        -Limits @{ RequiredClientAppTypes = (Get-TPCAInteractiveClientAppTypes); Ignore = @('applies only at certain risk levels') } `
+        -RequiredValue 'An enabled Conditional Access policy for all users on all applications that answers high user risk (password change, risk remediation, MFA or block)'
 }
 
 # ── AAD-10.2 Privileged Accounts Dedicated Cloud-Only ────────────────────────
@@ -2860,7 +2934,9 @@ function Test-TPControlAADBreakGlassMonitoring {
 #   Guests (test 21824, "Guests don't have long lived sign-in sessions"): an
 #   enabled policy selecting 'Guest or external users'
 #   (includeGuestsOrExternalUsers) whose frequency is 24 hours or less, 1 day, or
-#   every time.
+#   every time. The test asks no more; this control also names each guest type no
+#   such policy selects for every organization (Get-TPCAGuestTypeNames), because
+#   those accounts keep the long session.
 # Beyond the tests, a counted policy must reach every application and the
 # interactive client app types with no platform, location, device-filter or risk
 # narrowing, and user or group exclusions are judged across the counted policies
@@ -3091,7 +3167,10 @@ function Test-TPControlAADSignInFrequency {
 
     # ── Guests and external users: 24 hours or less, 1 day, or every time (ZTA 21824) ──
     $guestMet = { param($p) $h = Get-TPSignInFrequencyHours -Policy $p; $null -ne $h -and $h -le 24 }
-    $targetsGuests = { param($p) $null -ne (Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeGuestsOrExternalUsers' -Default $null) }
+    # The older includeUsers value GuestsOrExternalUsers selects every guest type.
+    $legacyGuests  = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeUsers' -Default @()) -contains 'GuestsOrExternalUsers' }
+    $targetsGuests = { param($p) (& $legacyGuests $p) -or $null -ne (Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeGuestsOrExternalUsers' -Default $null) }
+    $guestScopeOf  = { param($p) if (& $legacyGuests $p) { Get-TPCAGuestScope -Legacy } else { Get-TPCAGuestScope -Scope (Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeGuestsOrExternalUsers' -Default $null) } }
     $guestNote = ''
     $anyShortEnabled = @($policies | Where-Object { (& $stateOf $_) -eq 'enabled' -and (& $guestMet $_) -and @(& $narrowingOf $_).Count -eq 0 }).Count -gt 0
     if ((Get-TPNestedProperty -Object $ca -Path 'Data.GuestConditionsRead' -Default $false) -ne $true -and -not $anyShortEnabled -and -not $listIncomplete) {
@@ -3105,14 +3184,37 @@ function Test-TPControlAADSignInFrequency {
     } else {
         $gEnabled = @($policies | Where-Object { (& $stateOf $_) -eq 'enabled' -and (& $targetsGuests $_) -and (& $guestMet $_) })
         $gStaged = @($policies | Where-Object { (& $stateOf $_) -eq 'enabledForReportingButNotEnforced' -and (& $targetsGuests $_) -and (& $guestMet $_) } | ForEach-Object { & $nameOf $_ })
-        $cands = @(); $gNarrowed = [ordered]@{}
+        # A policy names guest types, and may limit them to some organizations. Each of the
+        # six types is covered only by a policy that selects it for every organization.
+        $guestTypes = Get-TPCAGuestTypeNames
+        $cands = @(); $gNarrowed = [ordered]@{}; $gTypesUnread = @(); $byType = [ordered]@{}
+        foreach ($type in @($guestTypes.Keys)) { $byType[$type] = @() }
         foreach ($p in $gEnabled) {
             $nar = @(& $narrowingOf $p)
+            $scope = & $guestScopeOf $p
+            if ($null -ne $scope -and -not $scope.AllTenants) { $nar += 'applies to guests from only some organizations' }
             if ($nar.Count -gt 0) { $gNarrowed[(& $nameOf $p)] = ($nar -join '; '); continue }
-            $cands += [pscustomobject]@{ Name = (& $nameOf $p); Exclusions = @(& $userGroupExclusions $p) }
+            $cand = [pscustomobject]@{ Name = (& $nameOf $p); Exclusions = @(& $userGroupExclusions $p) }
+            $cands += $cand
+            if ($null -eq $scope) { $gTypesUnread += $cand.Name; continue }
+            foreach ($type in @($scope.Types)) { if ($byType.Contains($type)) { $byType[$type] += $cand } }
         }
         $gcov = Get-TPExclusionCoverage -Candidates $cands
-        $typesOf = { param($p) $t = [string](Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeGuestsOrExternalUsers.GuestOrExternalUserTypes' -Default ''); if ($t) { $t } else { 'types not returned' } }
+        $kinds = @(); $typesMissing = @(); $typeExceptions = @()
+        foreach ($type in @($guestTypes.Keys)) {
+            $tc = Get-TPExclusionCoverage -Candidates $byType[$type]
+            $kinds += $tc.Kind
+            if ($tc.Kind -eq 'None') { $typesMissing += $guestTypes[$type] }
+            if ($tc.Kind -eq 'Exceptions') { $typeExceptions += @($tc.Exceptions) }
+        }
+        # Exclusions are judged type by type. A policy whose types were not returned
+        # answers for no type in particular, so then the policies are judged as one set.
+        if ($cands.Count -gt 0 -and $gTypesUnread.Count -eq 0) {
+            $kind = if ($kinds -contains 'Exceptions') { 'Exceptions' } elseif ($kinds -contains 'Unproven') { 'Unproven' } elseif ($kinds -contains 'Full') { 'Full' } else { 'None' }
+            $names = @($cands | ForEach-Object { $_.Name })
+            $gcov = [ordered]@{ Kind = $kind; Names = $names; FullNames = $names; Exceptions = @($typeExceptions | Sort-Object -Unique) }
+        }
+        $typesOf = { param($p) if (& $legacyGuests $p) { return 'all' }; $t = [string](Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeGuestsOrExternalUsers.GuestOrExternalUserTypes' -Default ''); if ($t) { $t } else { 'types not returned' } }
         $describe = { param($names) (@($gEnabled | Where-Object { (& $nameOf $_) -in @($names) } | ForEach-Object { "$(& $nameOf $_) [$(& $fmt $_); guest types: $(& $typesOf $_)]" })) -join ', ' }
         switch ($gcov.Kind) {
             'Full' {
@@ -3135,12 +3237,28 @@ function Test-TPControlAADSignInFrequency {
                     $u += 'whether guest or external users have a sign-in frequency of 24 hours or less, because the Conditional Access policy list could not be read in full.'
                     $cur += 'Guests: not assessed (policy list incomplete)'
                 } else {
-                    $s += 'No enabled policy that selects guest or external users sets a sign-in frequency of 24 hours or less (or every time), so a guest''s session follows the default rolling window of up to 90 days.'
+                    # "All users in the directory, including B2B guests" (Microsoft Learn,
+                    # "Conditional Access: Users, groups, agents, and workload identities"). Microsoft's
+                    # test counts only a policy that selects guests, and so does this control, but
+                    # the sessions are then not unlimited and the finding does not say they are.
+                    $everyone = @($policies | Where-Object { (& $stateOf $_) -eq 'enabled' -and (Test-TPCAAllUsers -Policy $_) -and (& $guestMet $_) -and @(& $narrowingOf $_).Count -eq 0 } | ForEach-Object { & $nameOf $_ })
+                    $s += "No enabled policy that selects guest or external users sets a sign-in frequency of 24 hours or less (or every time)$(if ($everyone.Count) { ". $($everyone -join ', ') limits the sessions of all users, which includes B2B guests, but Microsoft's check counts only a policy that selects guests." } else { ', so a guest''s session follows the default rolling window of up to 90 days.' })"
                     $cur += 'Guests: no policy at 24 hours or less'
                 }
             }
         }
-        if ($gcov.Kind -eq 'None' -and -not $listIncomplete) {
+        if ($gcov.Kind -ne 'None' -and $typesMissing.Count -gt 0) {
+            $missingText = $typesMissing -join ', '
+            if ($gTypesUnread.Count -gt 0) {
+                $u += "whether these guest or external user types are covered, because the guest types $($gTypesUnread -join ', ') selects were not returned: $missingText."
+            } elseif ($listIncomplete) {
+                $u += "whether these guest or external user types have a sign-in frequency of 24 hours or less, because the Conditional Access policy list could not be read in full: $missingText."
+            } else {
+                $s += "These guest or external user types have no sign-in frequency of 24 hours or less, because no counted policy selects them for every organization: $missingText."
+            }
+            $cur += "Guest types not covered: $missingText"
+        }
+        if (($gcov.Kind -eq 'None' -or $typesMissing.Count -gt 0) -and -not $listIncomplete) {
             foreach ($n in @($gNarrowed.Keys)) { $s += "'$n' sets a short sign-in frequency for guests but $($gNarrowed[$n]), so it is not counted." }
             if ($gStaged.Count -gt 0) { $s += "Report-only for guests (enforces nothing, not counted): $($gStaged -join ', ')." }
         }
@@ -3204,7 +3322,7 @@ function Test-TPControlAADDeviceCode {
     # Combined coverage: all users, all applications, no extra condition; exclusions are
     # judged across every qualifying policy (see Get-TPCAEffectiveCoverage). The
     # device-code flow condition is what this control judges, so it does not narrow.
-    $cov = Get-TPCAEffectiveCoverage -Policies $dcPolicies -AllowAuthFlows
+    $cov = Get-TPCAEffectiveCoverage -Policies $dcPolicies -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes) -AllowAuthFlows
     if ($cov.Kind -ne 'None' -or @($cov.Narrowed).Count -gt 0) {
         $cv = Get-TPCACoverageVerdict -Coverage $cov -What 'The device code authentication flow is blocked'
         Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit `
@@ -3393,12 +3511,27 @@ function Test-TPControlAADTokenProtection {
     $narrow = @($tpPolicies | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced') -and @(& $tpShort $_).Count -gt 0 } |
         ForEach-Object { "'$([string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?'))' requires token protection but $((& $tpShort $_) -join ' and ')" })
     $narrowNote = if ($narrow.Count) { " Not counted: $($narrow -join '; ')." } else { '' }
+    $required = 'Enabled CA policy requiring token protection of all users, Windows platform, client apps = mobile apps and desktop clients only, target resources = Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services'
+    # CIS 5.2.2.16 audits the policy and asks only that it includes users. Who is left out
+    # is a shortfall of its own: a policy for one pilot account used to pass. The scope the
+    # guide prescribes (applications, platform, client apps) is judged above, so only the
+    # users are left to judge here.
+    $live = @($tpPolicies | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and @(& $tpShort $_).Count -eq 0 })
+    if ($live.Count -gt 0) {
+        $cov = Get-TPCAEffectiveCoverage -Policies $live -Ignore @('applies to only some applications', 'limited to some device platforms', 'excludes some applications')
+        $cv  = Get-TPCACoverageVerdict -Coverage $cov -What 'Token protection (binding) is required' -Scope 'in Exchange Online, SharePoint Online and Teams on Windows desktop clients'
+        $v = @("A token protection policy is enabled for Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services on Windows mobile apps and desktop clients: $(@($live | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') }) -join ', ').") + @($cv.Verified)
+        if ($narrowNote) { $v += $narrowNote.Trim() }
+        Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $v -Shortfalls $cv.Shortfalls -NotEstablished $cv.NotEstablished -AffectedObjects $cv.AffectedObjects `
+            -CurrentValue "Enabled ($($live.Count) policy(ies)), all-user coverage: $($cov.Kind)" -RequiredValue $required
+        return
+    }
     Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $tpPolicies `
         -Match { @(& $tpShort $_).Count -eq 0 } `
         -What 'Token protection (binding) for Exchange Online, SharePoint Online and Teams on Windows desktop clients' `
-        -EnabledDetail "token protection binds session tokens to the originating device for Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services on Windows mobile apps and desktop clients, so a stolen token cannot be replayed from attacker infrastructure.$narrowNote" `
+        -EnabledDetail 'token protection binds session tokens to the originating device.' `
         -MissingDetail "no enabled token protection (binding) Conditional Access policy covers Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services on Windows mobile apps and desktop clients. AiTM phishing steals session tokens and replays them from attacker infrastructure; token binding ties tokens to the originating device.$narrowNote" `
-        -RequiredValue 'Enabled CA policy requiring token protection for users (not None), Windows platform, client apps = mobile apps and desktop clients only, target resources = Office 365 Exchange Online, Office 365 SharePoint Online and Microsoft Teams Services'
+        -RequiredValue $required
 }
 
 # ── AAD-11.5 Continuous Access Evaluation Enabled ────────────────────────────
@@ -3417,15 +3550,18 @@ function Test-TPControlAADContinuousAccess {
     if (-not $ca -or -not $ca.Success) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'CA data not collected'; return
     }
-    # CAE is enabled by default in most tenants; CA policy can enforce strict mode
-    # Graph values are strictEnforcement / strictLocation; 'strict' never
-    # matched. Stored as the mode string; older data nested it under .Mode.
+    # Continuous access evaluation itself is on by default; what this control asks for is
+    # strict location enforcement, which a Conditional Access policy turns on: "immediately
+    # stopping access if the IP address detected by the resource provider isn't allowed by
+    # Conditional Access policy" (Microsoft Learn, "Strictly enforce location policies using
+    # continuous access evaluation"). Graph values are strictEnforcement / strictLocation;
+    # 'strict' never matched. Stored as the mode string; older data nested it under .Mode.
     $caePolicies = @($ca.Data['Policies'] | Where-Object {
         $cae = Get-TPNestedProperty -Object $_ -Path 'SessionControls.ContinuousAccessEvaluation' -Default ''
         if ($cae -is [System.Collections.IDictionary] -or $cae -is [pscustomobject]) { $cae = Get-TPObjectField -Item $cae -Key 'Mode' -Default '' }
-        $_.State -eq 'enabled' -and [string]$cae -in @('strictEnforcement','strictLocation')
+        [string]$cae -in @('strictEnforcement','strictLocation')
     })
-    if ($caePolicies.Count -eq 0) {
+    if (@($caePolicies | Where-Object { $_.State -eq 'enabled' }).Count -eq 0) {
         # The mode is read from the beta policy list (v1.0 has no such session control).
         # A failed beta read, or results from before that read (a status table without
         # the key), leave the mode unread: not assessed, never a Gap. Results with no
@@ -3441,11 +3577,16 @@ function Test-TPControlAADContinuousAccess {
             }
         }
     }
-    if ($caePolicies.Count -gt 0) {
-        Add-TPFinding -ControlId $cid -State 'Satisfied' -Category $ctrl.Category -Title $ctrl.Title -Severity 'Informational' -FrameworkIds $cit -Detail 'Continuous Access Evaluation strict mode enforced via CA policy. Session revocation propagates in near-real-time.' -CurrentValue "Strict CAE enforced by: $((@($caePolicies | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })) -join ', ')"
-    } else {
-        Add-TPFinding -ControlId $cid -State 'Gap' -Category $ctrl.Category -Title $ctrl.Title -Severity $ctrl.Severity -FrameworkIds $cit -Detail 'CAE strict mode not enforced (the default; not configured). CAE is active by default but strict mode ensures immediate session revocation when IP or risk changes — consider enforcing for sensitive workloads.' -CurrentValue 'No enabled policy enforces strict CAE' -RequiredValue 'CAE strict enforcement in an enabled CA policy' -Remediation $ctrl.Remediation
-    }
+    # Judged on who it covers: the same page ends its rollout when the setting is "applied
+    # across the target user base". It belongs in a location-based policy, so the policy's
+    # own location condition is how it works and does not limit it.
+    Add-TPCACoverageFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $caePolicies `
+        -What 'Strict location enforcement (continuous access evaluation) is turned on' `
+        -Missing 'no enabled Conditional Access policy turns on strict location enforcement (the default; continuous access evaluation itself is active).' `
+        -Consequence 'In the default mode, a client whose address the resource sees as not allowed can be given a short-lived token instead of being blocked, so a stolen token replayed from elsewhere is not stopped at once.' `
+        -StagedIsGap `
+        -Limits @{ RequiredClientAppTypes = (Get-TPCAInteractiveClientAppTypes); Ignore = @('limited to some locations', 'excludes some locations') } `
+        -RequiredValue 'Enabled CA policy for all users on all applications with continuous access evaluation strict location enforcement'
 }
 
 # ── AAD-11.6 Cross-Tenant Access Inbound Trust Settings ──────────────────────
@@ -3568,34 +3709,52 @@ function Test-TPControlAADPrivilegedWorkstation {
     $stateOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'State' -Default '') }
     $rolesOf = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
     $roleScoped = @($pols | Where-Object { @(& $rolesOf $_).Count -gt 0 })
-    $privScoped = @($roleScoped | Where-Object { @(& $rolesOf $_ | Where-Object { $privIds.ContainsKey($_) }).Count -gt 0 })
+    # An all-users policy covers administrators too, whatever roles it names.
+    $privScoped = @($pols | Where-Object { (Test-TPCAAllUsers $_) -or @(& $rolesOf $_ | Where-Object { $privIds.ContainsKey($_) }).Count -gt 0 })
     $unknownScoped = @($roleScoped | Where-Object { $_ -notin $privScoped -and @(& $rolesOf $_ | Where-Object { $flagUnread.ContainsKey($_) }).Count -gt 0 })
     $usersIgnore = 'applies to only some users, groups or roles'
     $judge = { param([object[]] $Candidates, [string[]] $Ignore, [string[]] $Clients)
-        $ok = @(); $narrow = @(); $staged = @()
+        $ok = @(); $okPolicies = @(); $narrow = @(); $staged = @()
         foreach ($p in $Candidates) {
             $nar = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes $Clients -Ignore $Ignore)
             if ($nar.Count) { if ((& $stateOf $p) -in @('enabled','enabledForReportingButNotEnforced')) { $narrow += "'$(& $nameOf $p)' $($nar -join '; ')" }; continue }
-            if ((& $stateOf $p) -eq 'enabled') { $ok += (& $nameOf $p) } elseif ((& $stateOf $p) -eq 'enabledForReportingButNotEnforced') { $staged += (& $nameOf $p) }
+            if ((& $stateOf $p) -eq 'enabled') { $ok += (& $nameOf $p); $okPolicies += $p } elseif ((& $stateOf $p) -eq 'enabledForReportingButNotEnforced') { $staged += (& $nameOf $p) }
         }
-        [pscustomobject]@{ Ok = $ok; Narrow = $narrow; Staged = $staged } }
+        [pscustomobject]@{ Ok = $ok; OkPolicies = $okPolicies; Narrow = $narrow; Staged = $staged } }
     $needsCompliant = { param($p) Test-TPCAGrantRequires -Policy $p -Any @('compliantDevice') }
     $pawSel = { param($p)
             [string](Get-TPNestedProperty -Object $p -Path 'Conditions.Devices.FilterMode' -Default '') -eq 'exclude' -and
             [string](Get-TPNestedProperty -Object $p -Path 'Conditions.Devices.FilterRule' -Default '') -and
             @(Get-TPNestedProperty -Object $p -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' }
     $compliant = & $judge @($privScoped | Where-Object { & $needsCompliant $_ }) @($usersIgnore) (Get-TPCAInteractiveClientAppTypes)
-    $pawBlock  = & $judge @($privScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') @()
+    $pawBlock  = & $judge @($privScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') (Get-TPCAInteractiveClientAppTypes)
     # The same judgment over policies scoped only to roles whose flag was not
     # read: one that would count leaves its half not established, never a shortfall.
     $compliantMaybe = @((& $judge @($unknownScoped | Where-Object { & $needsCompliant $_ }) @($usersIgnore) (Get-TPCAInteractiveClientAppTypes)).Ok)
-    $pawMaybe       = @((& $judge @($unknownScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') @()).Ok)
-    $v = @(); $sf = @(); $ne = @()
+    $pawMaybe       = @((& $judge @($unknownScoped | Where-Object { & $pawSel $_ }) @($usersIgnore, 'limited by a device filter') (Get-TPCAInteractiveClientAppTypes)).Ok)
+    # Every role on the tool's privileged list must be covered, and nobody left out: a
+    # policy naming one administrator role, or excluding a group, used to pass for all.
+    $mustCover = [ordered]@{}
+    foreach ($d in @(Get-TPNestedProperty -Object $roleRaw -Path 'Data.RoleDefinitions' -Default @())) {
+        $did = [string](Get-TPObjectField -Item $d -Key 'Id' -Default '')
+        if ($did -and (Get-TPObjectField -Item $d -Key 'IsPriv' -Default $false) -eq $true) { $mustCover[$did] = [string](Get-TPObjectField -Item $d -Key 'DisplayName' -Default $did) }
+    }
+    $v = @(); $sf = @(); $ne = @(); $ao = @()
     foreach ($half in @(
             @{ R = $compliant; Maybe = $compliantMaybe; Ok = 'A privileged role must use a compliant device'; Miss = 'no enabled Conditional Access policy for a privileged role requires a compliant device' },
             @{ R = $pawBlock;  Maybe = $pawMaybe; Ok = 'Privileged roles are blocked outside the designated devices (device filter, exclude mode, block)'; Miss = 'no enabled Conditional Access policy for a privileged role blocks every device outside a device filter (filter mode exclude, grant block), so administrators are not kept on designated workstations' })) {
         $r = $half.R
-        if (@($r.Ok).Count) { $v += "$($half.Ok): $(@($r.Ok) -join ', ')." }
+        if (@($r.Ok).Count) {
+            $v += "$($half.Ok): $(@($r.Ok) -join ', ')."
+            $rc = Get-TPCARoleCoverage -Policies $r.OkPolicies -Roles $mustCover
+            if (@($rc.Uncovered).Count) { $sf += "$(@($r.Ok) -join ', ') $(if (@($r.Ok).Count -eq 1) { 'does' } else { 'do' }) not cover $(@($rc.Uncovered).Count) of the $($mustCover.Count) privileged roles in this tenant's role catalog: $(@($rc.Uncovered) -join ', ')." }
+            if (@($rc.Unproven).Count) { $ne += "whether any holder of $(@($rc.Unproven) -join ', ') is excluded from every one of $(@($r.Ok) -join ', '); each excludes different users or groups and group membership was not resolved." }
+            if (@($rc.Exceptions).Count) {
+                $cv = Get-TPCACoverageVerdict -Coverage ([ordered]@{ Kind = 'Exceptions'; Names = @($r.Ok); FullNames = @(); Exceptions = @($rc.Exceptions); Narrowed = @() }) -What $half.Ok
+                # Both halves usually exclude the same emergency account: said once.
+                if (@($cv.Shortfalls | Where-Object { $_ -notin $sf }).Count) { $sf += @($cv.Shortfalls | Where-Object { $_ -notin $sf }); $ao += @($cv.AffectedObjects) }
+            }
+        }
         else {
             $m = $half.Miss
             if (@($r.Staged).Count) { $m += "; report-only, which enforces nothing: $(@($r.Staged) -join ', ')" }
@@ -3610,7 +3769,7 @@ function Test-TPControlAADPrivilegedWorkstation {
     }
     $other = @($roleScoped | Where-Object { $_ -notin $privScoped -and $_ -notin $unknownScoped -and (& $stateOf $_) -eq 'enabled' -and ([string](Get-TPNestedProperty -Object $_ -Path 'Conditions.Devices.FilterRule' -Default '') -or (Test-TPCAGrantRequires -Policy $_ -Any @('compliantDevice','domainJoinedDevice'))) } | ForEach-Object { & $nameOf $_ })
     if ($other.Count -and $privIds.Count) { if ($sf.Count) { $sf += "Not counted (no privileged role included): $($other -join ', ')." } else { $v += "Not counted (no privileged role included): $($other -join ', ')." } }
-    Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $v -Shortfalls $sf -NotEstablished $ne `
+    Add-TPExpectedStateFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Verified $v -Shortfalls $sf -NotEstablished $ne -AffectedObjects $ao `
         -CurrentValue "Compliant-device policy: $(if (@($compliant.Ok).Count) { @($compliant.Ok) -join ', ' } else { 'none' }); PAW device-filter block: $(if (@($pawBlock.Ok).Count) { @($pawBlock.Ok) -join ', ' } else { 'none' })" `
         -RequiredValue 'Enabled CA policy for privileged roles requiring a compliant device, and an enabled CA policy for privileged roles blocking devices outside a device filter (exclude mode)'
 }
@@ -3631,12 +3790,21 @@ function Test-TPControlAADTermsOfUse {
     if (-not $ca -or -not $ca.Success) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'CA data not collected'; return
     }
-    Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $ca.Data['Policies'] `
-        -Match { @(Get-TPNestedProperty -Object $_ -Path 'GrantControls.TermsOfUse' -Default @()).Count -gt 0 } `
-        -What 'Terms of Use' `
-        -EnabledDetail 'users must acknowledge acceptable use before accessing resources.' `
-        -MissingDetail 'no Terms of Use Conditional Access policy. For organizations with guests or external contractors, Terms of Use create a legal acknowledgment of acceptable use.' `
-        -RequiredValue 'Enabled CA policy requiring Terms of Use acceptance'
+    # Required, not one alternative beside MFA, and of everyone on every application: a
+    # policy for one group, one application or one platform used to pass. Microsoft requires
+    # one exclusion, because per-device terms of use do not support the Microsoft Intune
+    # Enrollment app: "Ensure that it's excluded from any Conditional Access policy requiring
+    # Terms of Use" (Microsoft Learn, "Microsoft Entra terms of use").
+    $touListed = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ -and @(Get-TPNestedProperty -Object $_ -Path 'GrantControls.TermsOfUse' -Default @() | Where-Object { $_ }).Count -gt 0 })
+    $required  = @($touListed | Where-Object { Test-TPCAGrantRequires -Policy $_ -Any @('termsOfUse') })
+    $optional  = @($touListed | Where-Object { $_ -notin $required -and [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' } | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') })
+    Add-TPCACoverageFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $required `
+        -What 'Terms of use acceptance is required' `
+        -Missing 'no enabled Conditional Access policy requires everyone to accept terms of use.' `
+        -Consequence 'Terms of use record that a person acknowledged acceptable use; for guests and external contractors they are often the only such record.' `
+        -Note $(if ($optional.Count) { "Not counted (terms of use is only one alternative in the grant, so it can be skipped): $($optional -join ', ')." } else { '' }) `
+        -Limits @{ RequiredClientAppTypes = (Get-TPCAInteractiveClientAppTypes); AllowExcludedApps = @('d4ebce55-015a-49b5-a083-c84d1797ae8c') } `
+        -RequiredValue 'Enabled CA policy requiring terms of use acceptance of all users on all applications (the Microsoft Intune Enrollment app may be excluded)'
 }
 
 # ── AAD-11.9 Workload Identity CA Policy ─────────────────────────────────────
@@ -3655,31 +3823,38 @@ function Test-TPControlAADWorkloadIdentityCA {
     if (-not $ca -or -not $ca.Success) {
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -Detail 'CA data not collected'; return
     }
-    # A workload identity policy earns the control only when it responds to
-    # service principal RISK (Microsoft's recommendation: a risk-based
-    # Conditional Access policy for workload identities), i.e. includes service
-    # principals, selects at least one service principal risk level and blocks.
-    # A location-only workload policy is named, not counted. A results file from
-    # before ServicePrincipalRiskLevels was collected is not assessed.
-    $isSp = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.IncludeServicePrincipals' -Default @() | Where-Object { $_ }).Count -gt 0 }
-    $spPols = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ -and (& $isSp $_) })
-    $unread = @($spPols | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced') -and -not (Test-TPFieldPresent -Item (Get-TPObjectField -Item $_ -Key 'Conditions' -Default $null) -Key 'ServicePrincipalRiskLevels') })
-    $qualifies = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.ServicePrincipalRiskLevels' -Default @() | Where-Object { $_ -and $_ -ne 'none' }).Count -gt 0 -and
-                             @(Get-TPNestedProperty -Object $p -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' }
+    # Microsoft's risk-based policy for workload identities: every service principal the
+    # tenant owns, All resources, high service principal risk, block (Microsoft Learn,
+    # "Microsoft Entra Conditional Access for workload identities"). A policy for a few
+    # selected service principals, or for low risk alone, used to pass. A location-only
+    # workload policy is named, not counted.
+    $isSp  = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.IncludeServicePrincipals' -Default @() | Where-Object { $_ }).Count -gt 0 }
+    $live  = @(@($ca.Data['Policies']) | Where-Object { $null -ne $_ -and (& $isSp $_) -and [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled', 'enabledForReportingButNotEnforced') })
     $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?') }
-    if ($unread.Count -gt 0 -and @($spPols | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' -and (& $qualifies $_) }).Count -eq 0) {
+    $blocksHigh = { param($p) @(Get-TPNestedProperty -Object $p -Path 'Conditions.ServicePrincipalRiskLevels' -Default @()) -contains 'high' -and (Test-TPCAGrantRequires -Policy $p -Any @('block')) }
+    $limits = @{ Subject = 'ServicePrincipal'; Ignore = @('applies only at certain risk levels') }
+    $wholeAndEnabled = { param($p) [string](Get-TPObjectField -Item $p -Key 'State' -Default '') -eq 'enabled' -and (& $blocksHigh $p) -and @(Get-TPCANarrowing -Policy $p @limits).Count -eq 0 }
+    # Settings an older results file does not hold: the risk condition, and whether an
+    # attribute filter limits the service principals. Not assessed, unless another policy
+    # answers the question.
+    $riskUnread = @($live | Where-Object { -not (Test-TPFieldPresent -Item (Get-TPObjectField -Item $_ -Key 'Conditions' -Default $null) -Key 'ServicePrincipalRiskLevels') })
+    $filterUnread = @($live | Where-Object { $_ -notin $riskUnread -and (& $wholeAndEnabled $_) -and $null -eq (Get-TPNestedProperty -Object $_ -Path 'Conditions.ClientApplications.ServicePrincipalFilterPresent' -Default $null) })
+    if (@($live | Where-Object { $_ -notin $riskUnread -and $_ -notin $filterUnread -and (& $wholeAndEnabled $_) }).Count -eq 0 -and ($riskUnread.Count + $filterUnread.Count) -gt 0) {
+        $what = @(
+            if ($riskUnread.Count) { "the service principal risk condition of $(@($riskUnread | ForEach-Object { & $nameOf $_ }) -join ', ')" }
+            if ($filterUnread.Count) { "whether an attribute filter limits $(@($filterUnread | ForEach-Object { & $nameOf $_ }) -join ', ')" }
+        ) -join ' and '
         Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
-            -Detail "Workload identity Conditional Access policies were found ($(@($unread | ForEach-Object { & $nameOf $_ }) -join ', ')), but their service principal risk condition was not recorded (a results file from before it was collected), so whether any responds to workload identity risk is not known. Not assessed."
+            -Detail "Workload identity Conditional Access policies were found, but $what was not recorded (a results file from before it was collected), so whether every service principal is blocked at high risk is not known. Not assessed."
         return
     }
-    $other = @($spPols | Where-Object { [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced') -and -not (& $qualifies $_) } | ForEach-Object { & $nameOf $_ })
-    $otherNote = if ($other.Count) { " Not counted (applies to workload identities without blocking on service principal risk): $($other -join ', ')." } else { '' }
-    Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $spPols `
-        -Match { & $qualifies $_ } `
-        -What 'A risk-based workload identity policy' `
-        -EnabledDetail "Conditional Access blocks service principals at the selected workload identity risk levels.$otherNote" `
-        -MissingDetail "no Conditional Access policy blocks workload identities (service principals) on service principal risk.$otherNote" `
-        -RequiredValue 'Enabled CA policy including service principals, with service principal risk levels selected, that blocks access'
+    $other = @($live | Where-Object { -not (& $blocksHigh $_) } | ForEach-Object { & $nameOf $_ })
+    Add-TPCACoverageFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies @($live | Where-Object { & $blocksHigh $_ }) `
+        -What 'High service principal risk is blocked' -Who 'every service principal this tenant owns' -Limits $limits `
+        -Missing 'no enabled Conditional Access policy blocks workload identities (service principals) at high service principal risk.' `
+        -Consequence 'A compromised service principal keeps its access until someone revokes it by hand.' `
+        -Note $(if ($other.Count) { "Not counted (applies to workload identities without blocking them at high service principal risk): $($other -join ', ')." } else { '' }) `
+        -RequiredValue 'Enabled CA policy: all service principals this tenant owns, all resources, service principal risk High, grant Block'
 }
 
 
@@ -3730,7 +3905,6 @@ function Test-TPControlAADRiskyAgentsBlocked {
     $blocksHigh = { param($p) (& $riskOf $p) -contains 'high' -and @(Get-TPNestedProperty -Object $p -Path 'GrantControls.BuiltInControls' -Default @()) -contains 'block' -and
                               @(@(Get-TPNestedProperty -Object $p -Path 'Conditions.Applications.Include' -Default @()) | Where-Object { $_ -in @('All','AllAgentIdResources') }).Count -gt 0 -and
                               @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientAppTypes' -Default @('all')) -contains 'all' }
-    $allAgents = { param($p) @(& $agentsOf $p) -contains 'All' }
     $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?') }
     # "All resources" and "All agent identities" hold only when nothing narrows them: an
     # application filter ("Filters for applications are evaluated at token issuance runtime,
@@ -3739,12 +3913,11 @@ function Test-TPControlAADRiskyAgentsBlocked {
     # filter (Graph beta agentIdServicePrincipalFilter: rules on custom security attributes
     # "to include/exclude agent identities in the policy"). The tool reads none of those
     # attributes, so who and what such a policy reaches is not known: it is named with the
-    # reason and not counted. Include scope and client apps are judged by $blocksHigh.
+    # reason and not counted (Get-TPCANarrowing -Subject Agent). $blocksHigh has already
+    # judged the include scope, where AllAgentIdResources counts beside All, and the risk.
+    $limits = @{ Subject = 'Agent'; Ignore = @('applies to only some applications', 'applies only at certain risk levels') }
+    $whole  = { param($p) (& $blocksHigh $p) -and @(Get-TPCANarrowing -Policy $p @limits).Count -eq 0 }
     $filterOf = { param($p) Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.AgentIdFilterPresent' -Default $null }
-    $limits = { param($p)
-        Get-TPCANarrowing -Policy $p -Ignore @('applies to only some users, groups or roles', 'applies to only some applications')
-        if ((& $filterOf $p) -eq $true) { 'limited by an agent identity attribute filter' } }
-    $whole = { param($p) (& $blocksHigh $p) -and (& $allAgents $p) -and @(& $limits $p).Count -eq 0 }
     # A results file from before the attribute filter was read: a policy that would pass is
     # not known to cover every agent.
     $unreadFilter = @($live | Where-Object { (& $whole $_) -and $null -eq (& $filterOf $_) })
@@ -3754,20 +3927,11 @@ function Test-TPControlAADRiskyAgentsBlocked {
             -Detail "A risky-agent block policy was found ($(@($unreadFilter | ForEach-Object { & $nameOf $_ }) -join ', ')), but whether an agent identity attribute filter limits it was not recorded (a results file from before it was collected), so whether it covers every agent is not known. Not assessed."
         return
     }
-    $selected = @($live | Where-Object { (& $blocksHigh $_) -and -not (& $allAgents $_) -and @(& $agentsOf $_).Count -gt 0 } | ForEach-Object { & $nameOf $_ })
-    $note = if ($selected.Count) { " Not counted (blocks high-risk agents for selected agent identities only): $($selected -join ', ')." } else { '' }
-    $narrowed = @($live | Where-Object { (& $blocksHigh $_) -and (& $allAgents $_) -and -not (& $whole $_) } | ForEach-Object { "$(& $nameOf $_) ($(@(& $limits $_) -join '; '))" })
-    if ($narrowed.Count) { $note += " Not counted (blocks high-risk agents, but its scope is narrowed): $($narrowed -join ', ')." }
-    # Excluded agents are not protected by the policy; name them (ScubaGear
-    # fails a policy whose agent exclusions are not approved in its config).
-    $excl = @($live | Where-Object { (& $blocksHigh $_) -and (& $allAgents $_) } | ForEach-Object {
-        $p = $_; $ids = @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.ExcludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
-        if ($ids.Count) { "$(& $nameOf $p) excludes $($ids -join ', ')" } })
-    if ($excl.Count) { $note += " Agent identities excluded from the block, and so unprotected (confirm each exclusion is intended): $($excl -join '; ')." }
-    Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $pols `
-        -Match { & $whole $_ } `
-        -What 'A risky-agent block policy' `
-        -EnabledDetail "Conditional Access blocks all agent identities at high agent risk on all resources.$note" `
-        -MissingDetail "no Conditional Access policy blocks all agent identities at high agent risk on all resources.$note" `
+    # Agents every such policy excludes are not protected: Partial, named (ScubaGear fails a
+    # policy whose agent exclusions are not approved in its configuration).
+    Add-TPCACoverageFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies @($live | Where-Object { (& $blocksHigh $_) -and @(& $agentsOf $_).Count -gt 0 }) `
+        -What 'High agent risk is blocked' -Who 'all agent identities' -Scope 'on all resources' -Limits $limits `
+        -Missing 'no enabled Conditional Access policy blocks all agent identities at high agent risk on all resources.' `
+        -Consequence 'A compromised or misused agent keeps its access until someone revokes it by hand.' `
         -RequiredValue 'Enabled CA policy: all agent identities, all resources, agent risk High, grant Block'
 }

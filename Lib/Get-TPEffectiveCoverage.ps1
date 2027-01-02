@@ -127,14 +127,40 @@ function Get-TPCANarrowing {
         all users and all resources with no extra condition. -RequiredClientAppTypes
         names the client app types the protection must reach (none by default);
         -Ignore drops reasons the caller expects (a risk policy applies only at
-        certain risk levels by design).
+        certain risk levels by design). A policy that sets BOTH a sign-in risk and a
+        user risk condition gives a second reason that ignoring the first does not
+        drop: it applies only to a sign-in that meets both, so neither risk is
+        covered on its own. Microsoft: "Don't combine sign-in risk and user risk
+        conditions in the same Conditional Access policy. Create separate policies
+        for each risk condition."
+        (learn.microsoft.com/entra/id-protection/howto-identity-protection-configure-risk-policies)
+        Results files from before a condition was collected (ExcludePlatforms,
+        InsiderRiskLevels, Devices.ExcludedStates) read as not setting it.
+        -Subject says whose sign-ins the protection is for: User (default),
+        ServicePrincipal (every service principal this tenant owns) or Agent (every
+        agent identity); each has its own include scope and attribute filter.
+        -AllowExcludedApps names applications Microsoft requires such a policy to
+        exclude; excluding only those narrows nothing.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
-    param([AllowNull()] $Policy, [AllowNull()] [string[]] $RequiredClientAppTypes = @(), [AllowNull()] [string[]] $Ignore = @(), [switch] $AllowAuthFlows)
+    param([AllowNull()] $Policy, [AllowNull()] [string[]] $RequiredClientAppTypes = @(), [AllowNull()] [string[]] $Ignore = @(), [switch] $AllowAuthFlows,
+          [ValidateSet('User', 'ServicePrincipal', 'Agent')] [string] $Subject = 'User', [AllowNull()] [string[]] $AllowExcludedApps = @())
     $why = [System.Collections.Generic.List[string]]::new()
-    $inc = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.IncludeUsers' -Default @())
-    if ($inc -notcontains 'All') { $why.Add('applies to only some users, groups or roles') }
+    $client = { param($key) Get-TPNestedProperty -Object $Policy -Path "Conditions.ClientApplications.$key" -Default $null }
+    switch ($Subject) {
+        'User' {
+            if (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.IncludeUsers' -Default @()) -notcontains 'All') { $why.Add('applies to only some users, groups or roles') }
+        }
+        'ServicePrincipal' {
+            if (@(& $client 'IncludeServicePrincipals') -notcontains 'ServicePrincipalsInMyTenant') { $why.Add('applies to only selected service principals') }
+            if ((& $client 'ServicePrincipalFilterPresent') -eq $true) { $why.Add('limited by a service principal attribute filter') }
+        }
+        'Agent' {
+            if (@(& $client 'IncludeAgentIdServicePrincipals') -notcontains 'All') { $why.Add('applies to only selected agent identities') }
+            if ((& $client 'AgentIdFilterPresent') -eq $true) { $why.Add('limited by an agent identity attribute filter') }
+        }
+    }
     $apps = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Include' -Default @())
     $appFilter = Test-TPCAApplicationFilter -Policy $Policy
     if ($apps -notcontains 'All') {
@@ -142,7 +168,7 @@ function Get-TPCANarrowing {
         elseif (-not $appFilter) { $why.Add('applies to no application') }
     }
     if ($appFilter) { $why.Add('limited by an application filter') }
-    if (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ }).Count -gt 0) { $why.Add('excludes some applications') }
+    if (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Applications.Exclude' -Default @() | Where-Object { $_ -and $_ -notin @($AllowExcludedApps) }).Count -gt 0) { $why.Add('excludes some applications') }
     $clientShort = Get-TPCAClientAppTypeShortfall -Policy $Policy -Required $RequiredClientAppTypes
     if ($clientShort) { $why.Add($clientShort) }
     # Platforms holds Graph's includePlatforms. 'all' is "Any device" and narrows
@@ -155,6 +181,11 @@ function Get-TPCANarrowing {
     if ($locInc.Count -gt 0 -and $locInc -notcontains 'All') { $why.Add('limited to some locations') }
     if (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Locations.Exclude' -Default @() | Where-Object { $_ }).Count -gt 0) { $why.Add('excludes some locations') }
     if ([string](Get-TPNestedProperty -Object $Policy -Path 'Conditions.Devices.FilterMode' -Default '')) { $why.Add('limited by a device filter') }
+    # The deprecated device state condition (Graph beta excludeDevices,
+    # excludeDeviceStates, deviceStates.excludeStates: "States excluded from the scope
+    # of the policy. Possible values: Compliant, DomainJoined").
+    $states = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Devices.ExcludedStates' -Default @() | Where-Object { $_ })
+    if ($states.Count -gt 0) { $why.Add("excludes devices by state ($($states -join ', '))") }
     # An authentication-flow condition (device code, authentication transfer)
     # limits the policy to those sign-ins; 'none' is no condition. A caller that
     # judges the flow itself (AAD-11.1) passes -AllowAuthFlows.
@@ -162,8 +193,15 @@ function Get-TPCANarrowing {
         $flows = @(Get-TPCAAuthFlowMethods -Policy $Policy)
         if ($flows.Count -gt 0) { $why.Add("applies only to some authentication flows ($($flows -join ', '))") }
     }
-    if (@(Get-TPNestedProperty -Object $Policy -Path 'Conditions.SignInRiskLevels' -Default @() | Where-Object { $_ }).Count -gt 0 -or
-        @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.UserRiskLevels' -Default @() | Where-Object { $_ }).Count -gt 0) { $why.Add('applies only at certain risk levels') }
+    $signInRisk = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.SignInRiskLevels' -Default @() | Where-Object { $_ }).Count -gt 0
+    $userRisk   = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.UserRiskLevels' -Default @() | Where-Object { $_ }).Count -gt 0
+    if ($signInRisk -or $userRisk) { $why.Add('applies only at certain risk levels') }
+    if ($signInRisk -and $userRisk) { $why.Add('sets both a sign-in risk and a user risk condition, so it applies only when both risk conditions hold') }
+    # Insider risk (Microsoft Purview Adaptive Protection) limits a policy to the
+    # users at those levels (Graph conditionalAccessConditionSet.insiderRiskLevels:
+    # "Insider risk levels included in the policy").
+    $insider = @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.InsiderRiskLevels' -Default @() | Where-Object { $_ })
+    if ($insider.Count -gt 0) { $why.Add("applies only to users at certain insider risk levels ($($insider -join ', '))") }
     $skip = @($Ignore | Where-Object { $_ })
     return @($why | Where-Object { $_ -notin $skip })
 }
@@ -232,8 +270,13 @@ function Get-TPCAGuestScope {
 function Get-TPCAPrincipalExclusions {
     [CmdletBinding()]
     [OutputType([string[]])]
-    param([AllowNull()] $Policy)
+    param([AllowNull()] $Policy, [ValidateSet('User', 'ServicePrincipal', 'Agent')] [string] $Subject = 'User')
     $o = [System.Collections.Generic.List[string]]::new()
+    if ($Subject -ne 'User') {
+        $key = if ($Subject -eq 'Agent') { 'ExcludeAgentIdServicePrincipals' } else { 'ExcludeServicePrincipals' }
+        $prefix = if ($Subject -eq 'Agent') { 'agent' } else { 'serviceprincipal' }
+        return @(@(Get-TPNestedProperty -Object $Policy -Path "Conditions.ClientApplications.$key" -Default @()) | Where-Object { $_ } | ForEach-Object { "${prefix}:$_" })
+    }
     $guestScopes = @()
     foreach ($id in @(Get-TPNestedProperty -Object $Policy -Path 'Conditions.Users.ExcludeUsers' -Default @() | Where-Object { $_ })) {
         # Graph allows the legacy value GuestsOrExternalUsers here: every guest type,
@@ -280,17 +323,19 @@ function Get-TPCAEffectiveCoverage {
         (right grant, client type or flow); this sorts them into those that cover all
         users on all applications with no extra condition (candidates, judged by their
         exclusions) and those narrowed by scope or condition (reported, never counted).
-        -RequiredClientAppTypes and -Ignore are passed to Get-TPCANarrowing.
+        -RequiredClientAppTypes, -Ignore, -AllowAuthFlows, -Subject and
+        -AllowExcludedApps are passed to Get-TPCANarrowing.
     #>
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
-    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies, [AllowNull()] [string[]] $RequiredClientAppTypes = @(), [AllowNull()] [string[]] $Ignore = @(), [switch] $AllowAuthFlows)
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies, [AllowNull()] [string[]] $RequiredClientAppTypes = @(), [AllowNull()] [string[]] $Ignore = @(), [switch] $AllowAuthFlows,
+          [ValidateSet('User', 'ServicePrincipal', 'Agent')] [string] $Subject = 'User', [AllowNull()] [string[]] $AllowExcludedApps = @())
 
     $cands = @(); $narrowed = @(); $complements = @()
     $userScope = 'applies to only some users, groups or roles'
     foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
         $name = [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '')
-        $nar  = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes $RequiredClientAppTypes -Ignore $Ignore -AllowAuthFlows:$AllowAuthFlows)
+        $nar  = @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes $RequiredClientAppTypes -Ignore $Ignore -AllowAuthFlows:$AllowAuthFlows -Subject $Subject -AllowExcludedApps $AllowExcludedApps)
         if ($nar.Count -gt 0) {
             # A policy whose only narrowing is that it targets guests and external
             # users (no member user, group or role) can complement all-user policies
@@ -312,7 +357,7 @@ function Get-TPCAEffectiveCoverage {
             }
             continue
         }
-        $cands += [pscustomobject]@{ Name = $name; Exclusions = @(Get-TPCAPrincipalExclusions -Policy $p) }
+        $cands += [pscustomobject]@{ Name = $name; Exclusions = @(Get-TPCAPrincipalExclusions -Policy $p -Subject $Subject) }
     }
     # A guest population an all-user policy excludes is covered by a complement that
     # includes that type for the same organizations (or all of them). A complement
@@ -401,19 +446,21 @@ function Get-TPCACoverageVerdict {
     #>
     [CmdletBinding()]
     # -Scope is what the policies were judged to cover: every application unless
-    # the caller judged one service (EXO-12.2, Exchange Online).
-    param([Parameter(Mandatory)] $Coverage, [Parameter(Mandatory)] [string] $What, [string] $Scope = 'on all applications')
+    # the caller judged one service (EXO-12.2, Exchange Online). -Who is whose
+    # sign-ins: all users unless the caller judged service principals or agents.
+    param([Parameter(Mandatory)] $Coverage, [Parameter(Mandatory)] [string] $What, [string] $Scope = 'on all applications', [string] $Who = 'all users')
     $v = @(); $s = @(); $u = @(); $ao = @()
     $names = $Coverage.Names -join ', '
     switch ($Coverage.Kind) {
         'Full' {
-            $v += "$What for all users $Scope by: $($Coverage.FullNames -join ', ')."
+            $v += "$What for $Who $Scope by: $($Coverage.FullNames -join ', ')."
         }
         'Exceptions' {
             $v += "$What by: $names."
             # Accounts, groups and roles first (an emergency-access record can approve an
             # account or group); guest and external-user populations apart (never).
-            $people = @(@($Coverage.Exceptions) | Where-Object { $_ -notlike 'guests:*' })
+            $apart  = @(@($Coverage.Exceptions) | Where-Object { $_ -like 'serviceprincipal:*' -or $_ -like 'agent:*' })
+            $people = @(@($Coverage.Exceptions) | Where-Object { $_ -notlike 'guests:*' -and $_ -notin $apart })
             $guests = @(@($Coverage.Exceptions) | Where-Object { $_ -like 'guests:*' })
             $ao = @()
             if ($people.Count -gt 0) {
@@ -429,6 +476,13 @@ function Get-TPCACoverageVerdict {
                 $gSentence = "every qualifying policy excludes these guest or external users, so they are not covered: $(($guests | ForEach-Object { (Get-TPCAPrincipalLabel -Principal $_) -replace '^guest or external users: ', '' }) -join '; '). Cover them with a policy that includes these guest types, or remove the exclusion; a guest population is never an emergency-access account. Whether the tenant currently holds users of these types was not judged."
                 $s += $gSentence
                 $ao += @($guests | ForEach-Object { [ordered]@{ Principal = [string]$_; Exclusion = 'SharedByEveryQualifyingPolicy'; Sentence = $gSentence } })
+            }
+            if ($apart.Count -gt 0) {
+                # Service principals and agent identities: an emergency-access record
+                # never approves one.
+                $aSentence = "every qualifying policy excludes the same identities, so they are not covered: $(($apart | ForEach-Object { ($_ -split ':', 2)[1] }) -join ', '). Confirm each exclusion is intended, or remove it."
+                $s += $aSentence
+                $ao += @($apart | ForEach-Object { [ordered]@{ Principal = [string]$_; Exclusion = 'SharedByEveryQualifyingPolicy'; Sentence = $aSentence } })
             }
             # Exclusions the policies do NOT share stay unproven: whoever sits in every
             # policy's own exclusions is outside them all, and membership is not resolved.
@@ -449,7 +503,7 @@ function Get-TPCACoverageVerdict {
     }
     foreach ($n in @(Get-TPObjectField -Item $Coverage -Key 'ComplementNotes' -Default @() | Where-Object { $_ })) { $u += $n }
     foreach ($n in @($Coverage.Narrowed)) {
-        $note = "'$($n.Name)' also delivers it but $($n.Why), so it is not counted as all-user coverage."
+        $note = "'$($n.Name)' also delivers it but $($n.Why), so it is not counted as $(if ($Who -eq 'all users') { 'all-user coverage' } else { "covering $Who" })."
         if ($Coverage.Kind -eq 'None') { $s += "only a narrower policy delivers it: $note" }
         elseif ($Coverage.Kind -eq 'Full' -or [string]$n.Why -eq 'applies to no application') { $v += $(if ([string]$n.Why -eq 'applies to no application') { "'$($n.Name)' is enabled but applies to no application, so it provides no protection and is not counted." } else { $note }) }
         else { $u += "what the narrower policy adds: $note" }
@@ -558,6 +612,133 @@ function Add-TPCADeviceComplianceFinding {
             -Detail "No Conditional Access policy requires a compliant or hybrid-joined device. $Consequence" `
             -CurrentValue 'No CA policy requires a compliant or hybrid-joined device' -RequiredValue $RequiredValue -Remediation $Control.Remediation
     }
+}
+
+function Add-TPCACoverageFinding {
+    <#
+    .SYNOPSIS
+        Emits the finding of a control one Conditional Access protection decides, judged
+        on who and what it covers, never on a policy existing.
+    .DESCRIPTION
+        The caller passes every policy that delivers the protection (right grant, session
+        control or risk level), whatever its state and scope. Enabled policies are judged
+        together (Get-TPCAEffectiveCoverage):
+          everyone, every application, no further condition -> Satisfied
+          the same users, groups or identities excluded everywhere -> Partial, named
+          different exclusions in each policy -> not assessed
+          only narrower policies -> Gap, each named with what limits it
+        With nothing enabled that covers everyone, a report-only policy that would is
+        Partial ("Audit mode"), or a Gap with -StagedIsGap; a narrower report-only policy
+        is named and earns nothing. With -ListIncomplete (the policy list was not read in
+        full) anything short of Satisfied is not assessed.
+        -Limits is splatted to Get-TPCAEffectiveCoverage (client app types, reasons to
+        ignore, subject). Literal -State values on purpose (Get-TPControlAutomationAudit).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $ControlId,
+        [Parameter(Mandatory)] $Control,
+        [AllowNull()] $FrameworkIds,
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $Policies,
+        # "Terms of use acceptance is required"
+        [Parameter(Mandatory)] [string] $What,
+        # "no enabled Conditional Access policy requires terms of use of everyone."
+        [Parameter(Mandatory)] [string] $Missing,
+        [Parameter(Mandatory)] [string] $RequiredValue,
+        # What the gap lets through, in the control's own words.
+        [string] $Consequence = '',
+        # Anything else the reader should see; never part of the verdict.
+        [string] $Note = '',
+        [string] $Who = 'all users',
+        [string] $Scope = 'on all applications',
+        [hashtable] $Limits = @{},
+        [switch] $StagedIsGap,
+        [switch] $ListIncomplete
+    )
+    $stateOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'State' -Default '') }
+    $pols    = @($Policies | Where-Object { $null -ne $_ })
+    $enabled = @($pols | Where-Object { (& $stateOf $_) -eq 'enabled' })
+    $cov     = Get-TPCAEffectiveCoverage -Policies $enabled @Limits
+    $staged  = Get-TPCAEffectiveCoverage -Policies @($pols | Where-Object { (& $stateOf $_) -eq 'enabledForReportingButNotEnforced' }) @Limits
+    $names   = { param($list) $a = @($list); "$(($a | Select-Object -First 5) -join ', ')$(if ($a.Count -gt 5) { " and $($a.Count - 5) more" })" }
+    $common  = @{ ControlId = $ControlId; Category = $Control.Category; Title = $Control.Title; FrameworkIds = $FrameworkIds }
+    $tail    = "$(if ($Note) { " $Note" })"
+
+    if ($ListIncomplete -and $cov.Kind -ne 'Full') {
+        $read = @(@($cov.Names) + @($cov.Narrowed | ForEach-Object { $_.Name }) | Where-Object { $_ })
+        Add-TPFinding @common -State 'NotApplicable' `
+            -Detail "Not assessed: the Conditional Access policy list could not be read in full (the beta list failed and the v1.0 list withholds some policies), so whether the following holds for $Who $Scope was not established: $($What.Substring(0, 1).ToLowerInvariant() + $What.Substring(1)).$(if ($read.Count) { " Enabled policies read: $(& $names $read)." })$tail"
+        return
+    }
+    $stagedNames = @($staged.Names)
+    $stagedNote  = if ($stagedNames.Count) { "Report-only, which enforces nothing: $(& $names $stagedNames)." } else { '' }
+    if (@($staged.Narrowed).Count) {
+        $stagedNote = "$stagedNote Report-only and limited, so not counted: $((@($staged.Narrowed) | Select-Object -First 5 | ForEach-Object { "'$($_.Name)' $($_.Why)" }) -join '; ').".Trim()
+    }
+    $auditOnly = $cov.Kind -eq 'None' -and $stagedNames.Count -gt 0 -and -not $StagedIsGap
+    if (-not $auditOnly -and ($cov.Kind -ne 'None' -or @($cov.Narrowed).Count -gt 0)) {
+        $cv = Get-TPCACoverageVerdict -Coverage $cov -What $What -Who $Who -Scope $Scope
+        $v = @($cv.Verified); $s = @($cv.Shortfalls); $u = @($cv.NotEstablished)
+        # A note never moves the verdict. Beside something verified it goes there: as a
+        # shortfall it would stop the emergency-access approval, which clears only a
+        # finding whose every shortfall is an approved exclusion. With nothing verified
+        # it goes to the shortfalls, because a Verified entry would turn a Gap into a
+        # Partial.
+        $extra = @(@($stagedNote, $Note) | Where-Object { $_ })
+        if ($v.Count) { $v += $extra } else { $s += $extra }
+        if ($cov.Kind -eq 'None' -and $Consequence) { $s += $Consequence }
+        Add-TPExpectedStateFinding -ControlId $ControlId -Control $Control -FrameworkIds $FrameworkIds `
+            -Verified $v -Shortfalls $s -NotEstablished $u -AffectedObjects $cv.AffectedObjects `
+            -CurrentValue $(if ($cov.Kind -eq 'None') { "Limited: $(& $names @($cov.Narrowed | ForEach-Object { $_.Name }))" } else { "Enabled ($(@($cov.Names).Count) policy(ies), coverage $($cov.Kind)): $(& $names $cov.Names)" }) `
+            -RequiredValue $RequiredValue
+        return
+    }
+    if ($auditOnly) {
+        $limited = if (@($cov.Narrowed).Count) { " Enabled but limited, so not counted: $((@($cov.Narrowed) | Select-Object -First 5 | ForEach-Object { "'$($_.Name)' $($_.Why)" }) -join '; ')." } else { '' }
+        Add-TPFinding @common -State 'Partial' -Severity $Control.Severity `
+            -Detail "Audit mode: for $Who $Scope this is configured only in report-only mode ($(& $names $stagedNames)). Sign-ins are logged against it but nothing is enforced. Review the report-only results, then switch the policy to On. $Consequence$limited$tail" `
+            -CurrentValue "Audit mode (report-only, $($stagedNames.Count) policy(ies))" -RequiredValue $RequiredValue -Remediation $Control.Remediation
+        return
+    }
+    Add-TPFinding @common -State 'Gap' -Severity $Control.Severity `
+        -Detail "None: $Missing$(if ($Consequence) { " $Consequence" })$(if ($stagedNote) { " $stagedNote" })$tail" `
+        -CurrentValue 'None' -RequiredValue $RequiredValue -Remediation $Control.Remediation
+}
+
+function Get-TPCARoleCoverage {
+    <#
+    .SYNOPSIS
+        Which directory roles a set of un-narrowed policies covers between them, role by
+        role. The caller has already dropped narrowed and report-only policies.
+    .DESCRIPTION
+        A policy covers a role when it includes the role, or all users, and does not
+        exclude the role. Returns Uncovered (names of roles no policy covers), Exceptions
+        (users, groups or guests every policy covering some role excludes) and Unproven
+        (roles whose policies each exclude someone different).
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies, [Parameter(Mandatory)] [System.Collections.IDictionary] $Roles)
+    $pols = @(foreach ($p in @($Policies | Where-Object { $null -ne $_ })) {
+        [pscustomobject]@{
+            Name = [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?'); All = (Test-TPCAAllUsers $p)
+            Inc  = @(Get-TPNestedProperty -Object $p -Path 'Conditions.Users.IncludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
+            Exc  = @(Get-TPNestedProperty -Object $p -Path 'Conditions.Users.ExcludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
+            Out  = @(Get-TPCAPrincipalExclusions -Policy $p | Where-Object { $_ -notlike 'role:*' })
+        }
+    })
+    $uncovered = @(); $unproven = @(); $shared = [System.Collections.Generic.List[string]]::new()
+    foreach ($rid in @($Roles.Keys)) {
+        $cands = @($pols | Where-Object { ($_.All -or $_.Inc -contains $rid) -and $_.Exc -notcontains $rid } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Exclusions = @($_.Out) } })
+        $cov = Get-TPExclusionCoverage -Candidates $cands
+        switch ($cov.Kind) {
+            'Full'       { }
+            'Exceptions' { foreach ($x in @($cov.Exceptions)) { if (-not $shared.Contains([string]$x)) { $shared.Add([string]$x) } } }
+            'Unproven'   { $unproven += [string]$Roles[$rid] }
+            default      { $uncovered += [string]$Roles[$rid] }
+        }
+    }
+    return [ordered]@{ Uncovered = $uncovered; Unproven = $unproven; Exceptions = @($shared) }
 }
 
 function Get-TPCAMfaCountingPolicy {

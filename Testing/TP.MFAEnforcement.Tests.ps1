@@ -346,9 +346,10 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
             $f = Aad12Stored @(StoredPolicy 'staged-sf' (Grant -StrengthId $script:Custom -Requirement 'none').Policy.GrantControls -State 'enabledForReportingButNotEnforced')
             $f.State | Should -Be 'Gap' -Because "got: $($f.State): $($f.Detail)"
         }
-        It 'an MFA strength scoped to some apps is still MFA requested part-way (Partial)' {
+        It 'an MFA strength scoped to some apps leaves the rest without MFA (Gap), and is named with the reason' {
             $f = Aad12Stored @(StoredPolicy 'scoped' (Grant -StrengthId $script:Custom -Requirement 'mfa').Policy.GrantControls -Apps @('00000003-0000-0ff1-ce00-000000000000'))
-            $f.State | Should -Be 'Partial' -Because "got: $($f.State): $($f.Detail)"
+            $f.State | Should -Be 'Gap' -Because "got: $($f.State): $($f.Detail)"
+            $f.Detail | Should -Match 'Limited, so not counted: scoped \[applies to only some applications\]'
         }
     }
 
@@ -365,7 +366,7 @@ Describe 'One rule for "the grant requires MFA" (#441)' {
             }
             function script:AdminPolicy([hashtable] $GrantControls) {
                 $p = StoredPolicy 'admins' $GrantControls
-                $p.Conditions.Users.IncludeUsers = @(); $p.Conditions.Users.IncludeRoles = @('62e90394-69f5-4237-9190-012177145e10'); $p
+                $p.Conditions.Users.IncludeUsers = @(); $p.Conditions.Users.IncludeRoles = @(& $script:Mod { @($script:TPCis5225AdminRoles.Keys) }); $p
             }
             function script:Judge([object[]] $Policies, [string] $Function, [string] $Id) {
                 Clear-TPState

@@ -79,20 +79,20 @@ Describe 'Coverage is judged on who is protected, not on which policies exist' {
         It 'AAD-1.1: an enabled block policy scoped to NO application establishes nothing' {
             Ca @(Pol -Name 'none' -Apps @('None') -ClientApps @('exchangeActiveSync', 'other') -Grant @('block'))
             $v = V 'Test-TPControlAADLegacyAuth' 'AAD-1.1'
-            $v.State | Should -Be 'Partial'
+            $v.State | Should -Be 'Gap'
             $v.Detail | Should -Match 'applies to no application'
         }
         It 'AAD-1.1: a report-only policy and a disabled policy establish nothing' {
             Ca @((Pol -State 'enabledForReportingButNotEnforced' -ClientApps @('other') -Grant @('block')), (Pol -Name 'off' -State 'disabled' -ClientApps @('other') -Grant @('block')))
             (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Partial'
         }
-        It 'AAD-1.1: narrower conditions (one platform, some applications, some users) are not all-user coverage' {
+        It 'AAD-1.1: narrower conditions (one platform, some applications, some users) are a Gap, not half a block' {
             Ca @(Pol -ClientApps @('other') -Grant @('block') -Platforms @('windows'))
-            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Partial'
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
             Ca @(Pol -ClientApps @('other') -Grant @('block') -Apps @('00000003-0000-0ff1-ce00-000000000000'))
-            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Partial'
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
             Ca @(Pol -ClientApps @('other') -Grant @('block') -Users @('00000000-0000-0000-0000-00000000aaaa'))
-            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Partial'
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
         }
         It 'AAD-1.1: an exclusion is not a gap when another qualifying policy covers those users' {
             Ca @((Pol -Name 'with exclusion' -ClientApps @('other') -Grant @('block') -ExUsers @($script:BG)), (Pol -Name 'clean' -ClientApps @('other') -Grant @('block')))
