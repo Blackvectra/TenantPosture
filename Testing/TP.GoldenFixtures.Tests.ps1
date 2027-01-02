@@ -158,11 +158,23 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
         It 'Partial when admins have only standard MFA (AiTM-bypassable), not Auth Strength' {
             Set-TPRawData -Key 'AAD-CAPolicies' -Data (NewRaw 'AAD' @{
                 Policies = @( NewCaPolicy -DisplayName 'Admins: MFA' -State 'enabled' `
-                                -IncludeRoles @('62e90394-69f5-4237-9190-012177145e10') `
+                                -IncludeRoles @(& (Get-Module TenantPosture) { @($script:TPCis5225AdminRoles.Keys) }) `
                                 -BuiltInControls @('mfa') )
             })
             (GetVerdict 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3').State | Should -Be 'Partial' `
                 -Because 'standard MFA for admins is real but insufficient — the verdict must distinguish it from both full compliance and no protection'
+        }
+
+        It 'Gap, naming the roles left out, when standard MFA is required of one administrator role only' {
+            Set-TPRawData -Key 'AAD-CAPolicies' -Data (NewRaw 'AAD' @{
+                Policies = @( NewCaPolicy -DisplayName 'GA: MFA' -State 'enabled' `
+                                -IncludeRoles @('62e90394-69f5-4237-9190-012177145e10') `
+                                -BuiltInControls @('mfa') )
+            })
+            $f = GetVerdict 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3'
+            $f.State  | Should -Be 'Gap'
+            $f.Detail | Should -Match 'GA: MFA requires MFA but not of 13 of the 14 administrator roles'
+            $f.Detail | Should -Match 'Exchange Administrator'
         }
 
         It 'an all-users MFA policy covers admins (they are users) with standard MFA: Partial, not "no MFA"' {
@@ -185,7 +197,7 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
         It 'Partial, not Satisfied, for the built-in "Multifactor authentication" strength (allows SMS/voice)' {
             Set-TPRawData -Key 'AAD-CAPolicies' -Data (NewRaw 'AAD' @{
                 Policies = @( NewCaPolicy -DisplayName 'Admins: MFA strength' -State 'enabled' `
-                                -IncludeRoles @('62e90394-69f5-4237-9190-012177145e10') `
+                                -IncludeRoles @(& (Get-Module TenantPosture) { @($script:TPCis5225AdminRoles.Keys) }) `
                                 -AuthStrengthId '00000000-0000-0000-0000-000000000002' )
             })
             (GetVerdict 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3').State | Should -Be 'Partial'
@@ -211,7 +223,7 @@ Describe 'Golden fixtures — Critical controls produce the right verdict' {
         It 'NotApplicable, never Satisfied, when a custom strength''s methods are not visible' {
             Set-TPRawData -Key 'AAD-CAPolicies' -Data (NewRaw 'AAD' @{
                 Policies = @( NewCaPolicy -DisplayName 'Admins: custom' -State 'enabled' `
-                                -IncludeRoles @('62e90394-69f5-4237-9190-012177145e10') `
+                                -IncludeRoles @(& (Get-Module TenantPosture) { @($script:TPCis5225AdminRoles.Keys) }) `
                                 -AuthStrengthId 'd6c840e6-b1ff-4cc2-8253-10409d809f22' )
             })
             (GetVerdict 'Test-TPControlAADPhishResistantMFA' 'AAD-1.3').State | Should -Be 'NotApplicable'

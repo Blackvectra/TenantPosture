@@ -222,32 +222,33 @@ function Test-TPControlAADMFA {
             -Extra "$registeredPct% of enabled member accounts have registered an MFA method.$regUnreadNote$syncNote"
         return
     }
-    # Part-way: MFA is asked for, but not of everyone on everything — report-
-    # only (Audit mode), scoped to some users/apps, or offered as one
-    # alternative beside a compliant device.
+    # Part-way: MFA is asked of everyone on everything but not enforced, either because the
+    # policy is report-only (Audit mode) or because MFA is one alternative beside a
+    # compliant device. A policy for some users or applications, or under a condition,
+    # enforces nothing for the rest: it is named, and it is a Gap.
     # A strength that does not grant the MFA claim does not ask for MFA, so a
     # policy whose only MFA-like control is one is not part-way: it is the Gap.
-    $partway = @()
-    $offerUnread = @()
-    if ($enforcing.Count -eq 0) {
+    $isLimited = { param($p) @(Get-TPCANarrowing -Policy $p -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes)).Count -gt 0 }
+    $wholeEnforcing = @($enforcing | Where-Object { -not (& $isLimited $_) })
+    $partway = @(); $offerUnread = @(); $limited = @()
+    if ($wholeEnforcing.Count -eq 0) {
         $offers = @(@($caRaw.Data['Policies']) | Where-Object {
-            [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced')
-        } | ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_ -Offered) } })
-        $partway     = @($offers | Where-Object { $_.Rule -eq 'Required' } | ForEach-Object { $_.Policy })
-        $offerUnread = @($offers | Where-Object { $_.Rule -eq 'NotRead' } | ForEach-Object { $_.Policy })
+            $null -ne $_ -and [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -in @('enabled','enabledForReportingButNotEnforced') -and $_ -notin $strengthUnread
+        } | ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_ -Offered); Limited = (& $isLimited $_) } })
+        $partway     = @($offers | Where-Object { $_.Rule -eq 'Required' -and -not $_.Limited } | ForEach-Object { $_.Policy })
+        $offerUnread = @($offers | Where-Object { $_.Rule -eq 'NotRead' -and -not $_.Limited } | ForEach-Object { $_.Policy })
+        $limited     = @($offers | Where-Object { $_.Rule -ne 'NotRequired' -and $_.Limited -and $_.Policy -notin $enforcing } | ForEach-Object {
+            "$($_.Policy.DisplayName) [$(if ([string]$_.Policy.State -ne 'enabled') { 'report-only; ' })$(@(Get-TPCANarrowing -Policy $_.Policy -RequiredClientAppTypes (Get-TPCAInteractiveClientAppTypes)) -join '; ')]" })
     }
-    $how = @($partway | ForEach-Object {
-        $why = if ([string]$_.State -ne 'enabled') { 'report-only (Audit mode)' }
-               elseif (-not (Test-TPCAAllUsers $_) -or -not (Test-TPCAAllApps $_)) { 'not all users / all apps' }
-               else { 'MFA is one alternative (OR)' }
-        "$($_.DisplayName) [$why]" })
+    $how = @($partway | ForEach-Object { "$($_.DisplayName) [$(if ([string]$_.State -ne 'enabled') { 'report-only (Audit mode)' } else { 'MFA is one alternative (OR)' })]" })
+    $limitedNote = if ($limited.Count) { " Limited, so not counted: $($limited -join '; ')." } else { '' }
     $gapControl = [pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'
                                      Remediation = 'Create a Conditional Access policy requiring MFA (or an authentication strength that requires MFA) for All users on All cloud apps, excluding only break-glass accounts. Stage it in report-only first.' }
-    $noPolicy = "No Conditional Access policy requires MFA for all users on all cloud apps. $secDefText $(if ($mfaRegCollected) { "$registeredPct% of users have registered MFA, but registration alone does not require it at sign-in." } else { 'MFA registration details were not collected, so registration was not assessed; registration alone would not require MFA at sign-in.' })"
+    $noPolicy = "No Conditional Access policy requires MFA for all users on all cloud apps. $secDefText $(if ($mfaRegCollected) { "$registeredPct% of users have registered MFA, but registration alone does not require it at sign-in." } else { 'MFA registration details were not collected, so registration was not assessed; registration alone would not require MFA at sign-in.' })$limitedNote"
     if ($enforcing.Count -eq 0 -and $strengthUnread.Count -eq 0) {
         if ($partway.Count -gt 0) {
             Add-TPFinding -ControlId 'AAD-1.2' -State 'Partial' -Category 'Identity' -Title 'MFA Required for All Users' -Severity 'Critical' -FrameworkIds $cit `
-                -Detail "MFA is requested but not required of all users on all apps: $($how -join '; '). $secDefText" `
+                -Detail "MFA is requested of all users on all apps but not required: $($how -join '; ').$limitedNote $secDefText" `
                 -CurrentValue "MFA partly enforced; $regText" -RequiredValue $req -Remediation 'Enforce MFA (or an authentication strength that requires MFA) for All users on All cloud apps, with MFA required rather than one alternative.'
             return
         }
@@ -275,9 +276,10 @@ function Test-TPControlAADMFA {
     # way the strength reads, the coverage they would give is named as not assessed
     # and never credited, and not assessed is the verdict only while Satisfied is
     # still possible.
-    $hinges  = $enforcing.Count -eq 0
+    # The same when every policy counted as enforcing is narrower than everyone.
+    $hinges  = $wholeEnforcing.Count -eq 0 -and $strengthUnread.Count -gt 0
     # @() around the if: a one-policy branch would otherwise assign the policy itself.
-    $counted = @(if ($hinges) { $strengthUnread } else { $enforcing })
+    $counted = @(if ($hinges) { @($strengthUnread) + @($enforcing) } else { $enforcing })
     # A policy for all users that excludes guests or external users can be
     # complemented by an enabled policy requiring MFA of those guests on all
     # applications (Get-TPCAEffectiveCoverage credits it only where it establishes
@@ -309,8 +311,10 @@ function Test-TPControlAADMFA {
         if ($cov.Kind -eq 'None') { $short = @("No Conditional Access policy requires MFA for all users on all cloud apps: even if the strength requires MFA, it would be required only under narrower scope: $narrower.") }
         if ($partway.Count -gt 0) { $verified += "MFA is asked for part-way: $($how -join '; ')." }
     } elseif ($cov.Kind -eq 'None') {
-        # Every enforcing policy is narrower than all users on all apps.
-        $short += "MFA is required only under narrower scope: $narrower."
+        # Every enforcing policy is narrower than all users on all apps: a Gap, however
+        # many users registered, unless another policy asks MFA of everyone part-way.
+        $short += "MFA is required only under narrower scope: $narrower.$limitedNote"
+        if ($partway.Count -gt 0) { $verified += "MFA is asked for part-way: $($how -join '; ')." }
     }
     # An all-users policy whose strength requirement was not read could close a
     # shortfall the counted policies leave; it is named, never assumed.
@@ -325,6 +329,6 @@ function Test-TPControlAADMFA {
     # is what the reading "not MFA" gives too.
     Add-TPExpectedStateFinding -ControlId 'AAD-1.2' -Control ([pscustomobject]@{ Category = 'Identity'; Title = 'MFA Required for All Users'; Severity = 'Critical'; Remediation = 'Require MFA (or an authentication strength that requires MFA) for All users on All cloud apps, excluding only emergency access accounts, and run an MFA registration campaign so every enabled user registers.' }) `
         -FrameworkIds $cit -Verified $verified -Shortfalls $short -NotEstablished $unknown -AffectedObjects $cv.AffectedObjects `
-        -ShortfallState $(if ($hinges -and $partway.Count -eq 0) { 'Gap' } else { 'Auto' }) `
+        -ShortfallState $(if (($hinges -or $cov.Kind -eq 'None') -and $partway.Count -eq 0) { 'Gap' } else { 'Auto' }) `
         -CurrentValue "MFA enforcement: $(if ($hinges) { "not read ($($cov.Kind) if the strength requires MFA)" } else { $cov.Kind }); $(if ($mfaRegCollected) { "$registeredPct% registered ($registeredCnt/$totalEnabled)$(if ($regUnread.Count) { ", $($regUnread.Count) not read" })" } else { $regText })" -RequiredValue $req
 }

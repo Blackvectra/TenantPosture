@@ -118,6 +118,7 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 . (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
 if (-not $ClientsFile) { $ClientsFile = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
 if (-not $OutputRoot)  { $OutputRoot  = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
+$OutputRoot = Resolve-TPFullPath -Path $OutputRoot
 
 $triagePath = Join-Path $scriptDir 'Invoke-TPSignInTriage.ps1'
 if (-not (Test-Path -LiteralPath $triagePath)) {
@@ -126,7 +127,7 @@ if (-not (Test-Path -LiteralPath $triagePath)) {
 }
 
 # ── Load clients.json ─────────────────────────────────────────────────────────
-$resolvedCfg = [System.IO.Path]::GetFullPath($ClientsFile)
+$resolvedCfg = Resolve-TPFullPath -Path $ClientsFile
 if (-not (Test-Path -LiteralPath $resolvedCfg)) {
     Write-Host "[!] clients.json not found: $resolvedCfg" -ForegroundColor Red
     exit 1
@@ -177,7 +178,7 @@ if ($WhatIf) {
 }
 
 # ── Batch loop ────────────────────────────────────────────────────────────────
-$resolvedOutput = [System.IO.Path]::GetFullPath($OutputRoot)
+$resolvedOutput = $OutputRoot
 # The batch summary is written under this root only where it can be protected;
 # the root is proven before the first client signs in (Test-TPSensitiveOutputFolder).
 # The writer lives beside this script; a copy run without it keeps the summary's

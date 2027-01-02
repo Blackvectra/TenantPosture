@@ -42,6 +42,24 @@ function Get-TPDataRoot {
     return (Join-Path $base 'TenantPosture')
 }
 
+# The full path of a file or folder named on the command line. A relative path means the
+# folder PowerShell is in, as for every cmdlet. .NET (CreateDirectory, GetFullPath, File.Open)
+# reads it against the folder pwsh was STARTED in, which Set-Location does not change, so a
+# path from a parameter goes through here before it reaches a .NET call. '~' and a PowerShell
+# drive work as they do for a cmdlet; wildcard characters are kept as they are. Nothing is
+# created or read. Throws for a path that is not on a file-system drive.
+function Resolve-TPFullPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Path)
+    $provider = $null; $drive = $null
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref] $provider, [ref] $drive)
+    if ($provider.Name -ne 'FileSystem') { throw "'$Path' is not a file or folder path." }
+    # GetFullPath last, on a path that is full already: it normalizes, and expands a Windows
+    # short name (PROGRA~1), which the "must lie outside the repository" checks rely on.
+    return [System.IO.Path]::GetFullPath($full)
+}
+
 # Where a run writes when no folder is named.
 function Get-TPDefaultOutputPath {
     [CmdletBinding()]

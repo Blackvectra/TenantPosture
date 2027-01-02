@@ -57,14 +57,14 @@ Describe 'Review 106: Conditional Access defects' {
             $v = CollectThenJudgeLegacy @{ includePlatforms = @('all'); excludePlatforms = @() }
             $v.State | Should -Be 'Satisfied' -Because $v.Detail
         }
-        It 'includePlatforms [all] with a platform excluded IS a narrowing (AAD-1.1 Partial)' {
+        It 'includePlatforms [all] with a platform excluded IS a narrowing (AAD-1.1 Gap)' {
             $v = CollectThenJudgeLegacy @{ includePlatforms = @('all'); excludePlatforms = @('linux') }
-            $v.State | Should -Be 'Partial'
+            $v.State | Should -Be 'Gap'
             $v.Detail | Should -Match 'device platforms'
         }
-        It 'a specific platform list IS a narrowing (AAD-1.1 Partial)' {
+        It 'a specific platform list IS a narrowing (AAD-1.1 Gap)' {
             $v = CollectThenJudgeLegacy @{ includePlatforms = @('windows', 'macOS'); excludePlatforms = @() }
-            $v.State | Should -Be 'Partial'
+            $v.State | Should -Be 'Gap'
         }
         It 'no platforms condition at all is not a narrowing' {
             (CollectThenJudgeLegacy $null).State | Should -Be 'Satisfied'

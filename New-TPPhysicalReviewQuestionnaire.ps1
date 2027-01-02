@@ -62,6 +62,7 @@ try {
     if (-not $OutputPath) {
         $OutputPath = if (Test-TPInstalledCopy -ScriptDir $PSScriptRoot) { Get-TPDefaultOutputPath -ScriptDir $PSScriptRoot } else { Join-Path (Get-Location).Path 'output' }
     }
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
 
     $slug = ConvertTo-TPSSPClientSlug -ClientName $ClientName
     if (-not $slug) { throw "-ClientName '$ClientName' slugs to an empty string." }

@@ -65,7 +65,7 @@ $protocolIn = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $utf
 $scriptDir = $PSScriptRoot
 . (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
 if (-not $OutputRoot) { $OutputRoot = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
-$OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+$OutputRoot = Resolve-TPFullPath -Path $OutputRoot
 
 try {
     # The psm1, not the manifest: the manifest declares the Graph modules as

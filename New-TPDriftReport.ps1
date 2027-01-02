@@ -175,6 +175,7 @@ try {
         $after = $pair.After
     }
     if (-not $OutputPath) { $OutputPath = Split-Path -Parent $afterPath }
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
 
     $drift = Get-TPDriftReport -Before $before -After $after
     if (-not $drift.Available) {

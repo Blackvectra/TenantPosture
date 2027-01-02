@@ -85,7 +85,7 @@ function Read-TPQuestionnaireFields {
     }
     # The header: %PDF- within the first 1024 bytes (the specification allows a short preamble).
     $head = [byte[]]::new([Math]::Min(1024, $item.Length))
-    $fs = [System.IO.File]::Open($PdfPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+    $fs = [System.IO.File]::Open($item.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
     try { $read = $fs.Read($head, 0, $head.Length) } finally { $fs.Dispose() }
     if (([System.Text.Encoding]::ASCII.GetString($head, 0, $read)).IndexOf('%PDF-', [System.StringComparison]::Ordinal) -lt 0) {
         throw "'$PdfPath' is not a PDF (no %PDF- header). Nothing was read."
@@ -96,7 +96,7 @@ function Read-TPQuestionnaireFields {
         # Created owner-only here; the Python reader then writes into it and keeps its permissions.
         Set-TPSensitiveFileContent -Path $tmpOut -Content ''
         $out = Invoke-TPPython -Python $Python -Script $script:TPQuestionnairePythonReader `
-            -Arguments @($PdfPath, $tmpOut, [string]$TimeoutSeconds, $script:TPQuestionnairePypdfFloor)
+            -Arguments @($item.FullName, $tmpOut, [string]$TimeoutSeconds, $script:TPQuestionnairePypdfFloor)
         $code = $LASTEXITCODE
         $text = (@($out) | ForEach-Object { [string]$_ }) -join "`n"
         switch ($code) {

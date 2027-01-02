@@ -167,13 +167,15 @@ Describe 'AI readiness' {
     # "AllAgentIdResources" and requires client app types "all").
     Context 'AAD-11.10 risky agents blocked by Conditional Access' {
         BeforeAll {
-            function script:AgentPol { param([string] $State = 'enabled', [object] $Agents = @('All'), [object] $Risk = @('high'), [string[]] $Grant = @('block'), [string[]] $Apps = @('All'), [string[]] $Excluded = @(), [string[]] $ClientAppTypes = @('all'), [switch] $NoAgentKey)
+            function script:AgentPol { param([string] $State = 'enabled', [object] $Agents = @('All'), [object] $Risk = @('high'), [string[]] $Grant = @('block'), [string[]] $Apps = @('All'), [string[]] $Excluded = @(), [string[]] $ClientAppTypes = @('all'), [switch] $NoAgentKey, [string[]] $ExcludedApps = @(), [switch] $AppFilter, [object] $AgentFilter = $false, [hashtable] $Extra = @{})
                 $ca = @{ IncludeServicePrincipals = @(); ExcludeServicePrincipals = @() }
-                if (-not $NoAgentKey) { $ca['IncludeAgentIdServicePrincipals'] = @($Agents); $ca['ExcludeAgentIdServicePrincipals'] = @($Excluded) }
-                @{ Id = [guid]::NewGuid().Guid; DisplayName = "Agents $State"; State = $State
-                   Conditions = @{ Applications = @{ Include = $Apps; Exclude = @() }; Users = @{ IncludeUsers = @() }
+                if (-not $NoAgentKey) { $ca['IncludeAgentIdServicePrincipals'] = @($Agents); $ca['ExcludeAgentIdServicePrincipals'] = @($Excluded); $ca['AgentIdFilterPresent'] = $AgentFilter }
+                $p = @{ Id = [guid]::NewGuid().Guid; DisplayName = "Agents $State"; State = $State
+                   Conditions = @{ Applications = @{ Include = $Apps; Exclude = $ExcludedApps; ApplicationFilterPresent = [bool]$AppFilter }; Users = @{ IncludeUsers = @('None') }
                                    ClientApplications = $ca; AgentIdRiskLevels = @($Risk); ClientAppTypes = $ClientAppTypes }
                    GrantControls = @{ BuiltInControls = $Grant } }
+                foreach ($k in $Extra.Keys) { $p.Conditions[$k] = $Extra[$k] }
+                return $p
             }
             function script:Aad1110 { param([object[]] $Policies, [string] $Beta = 'Collected')
                 Clear-TPState
@@ -202,6 +204,72 @@ Describe 'AI readiness' {
         }
         It 'a policy on selected resources only is not counted' {
             (Aad1110 @(AgentPol -Apps @('00000003-0000-0000-c000-000000000000'))).State | Should -Be 'Gap'
+        }
+        # "All resources" with a filter, an exclusion or a further condition is not all
+        # resources. Learn, "Conditional Access: Filter for applications": "Filters for
+        # applications are evaluated at token issuance runtime, not configuration", so
+        # which resources the block reaches is not known; the finding names the policy.
+        It 'an all-resources policy that is narrowed is not counted, and the finding says how: <Why>' -ForEach @(
+            @{ Why = 'application filter'; Make = @{ AppFilter = $true } }
+            @{ Why = 'excludes some applications'; Make = @{ ExcludedApps = @('00000003-0000-0ff1-ce00-000000000000') } }
+            @{ Why = 'some locations'; Make = @{ Extra = @{ Locations = @{ Include = @('All'); Exclude = @('AllTrusted') } } } }
+            @{ Why = 'device platforms'; Make = @{ Extra = @{ Platforms = @('windows') } } }
+        ) {
+            $f = Aad1110 @(AgentPol @Make)
+            $f.State | Should -Be 'Gap'
+            $f.Detail | Should -Match "Agents enabled.*$Why"
+        }
+        It 'a narrowed policy beside a complete one does not hide it, and is still named' {
+            $f = Aad1110 @((AgentPol), (AgentPol -State 'enabledForReportingButNotEnforced' -AppFilter))
+            $f.State | Should -Be 'Satisfied'
+            $f.Detail | Should -Match 'application filter'
+        }
+        It 'a narrowed report-only policy is not Partial' {
+            (Aad1110 @(AgentPol -State 'enabledForReportingButNotEnforced' -AppFilter)).State | Should -Be 'Gap'
+        }
+        # Graph beta conditionalAccessClientApplications.agentIdServicePrincipalFilter: "Filter
+        # that defines rules based on custom security attribute tags to include/exclude agent
+        # identities in the policy." Those attributes are not read.
+        It 'a policy with an agent identity attribute filter is not counted, and is named' {
+            $f = Aad1110 @(AgentPol -AgentFilter $true)
+            $f.State | Should -Be 'Gap'
+            $f.Detail | Should -Match 'Agents enabled.*attribute filter'
+        }
+        It 'an older results file, without the attribute filter, is not assessed when the policy would otherwise pass' {
+            $f = Aad1110 @(AgentPol -AgentFilter $null)
+            $f.State | Should -Be 'NotApplicable'
+            $f.Detail | Should -Match 'attribute filter'
+            (Aad1110 @(AgentPol -AgentFilter $null -Grant @('mfa'))).State | Should -Be 'Gap' -Because 'no policy blocks risky agents whichever way the filter reads'
+        }
+        It 'the real collector records the attribute filter from the beta list, by presence only' {
+            $mod = Get-Module TenantPosture
+            $orig = & $mod { ${function:Invoke-TPGraphRequest} }
+            try {
+                & $mod { Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value {
+                    param([Parameter(Position = 0)][string] $Uri, [Parameter(Position = 1)][string] $Method = 'GET', $Headers, $Body, [string] $OutputType = 'HashTable')
+                    if ($Uri -notmatch 'conditionalAccess/policies') { return @{ value = @() } }
+                    $mk = { param($Id, $Filter) @{ id = $Id; displayName = $Id; state = 'enabled'
+                        conditions = @{ agentIdRiskLevels = 'high'; clientAppTypes = @('all'); users = @{ includeUsers = @('None') }; applications = @{ includeApplications = @('All') }
+                                        clientApplications = @{ includeAgentIdServicePrincipals = @('All'); agentIdServicePrincipalFilter = $Filter } }
+                        grantControls = @{ operator = 'OR'; builtInControls = @('block') } } }
+                    if ($Uri -match '/v1\.0/') { return @{ value = @(@{ id = 'filtered'; displayName = 'filtered'; state = 'enabled'; conditions = @{ clientAppTypes = @('all'); applications = @{ includeApplications = @('All') } }; grantControls = @{ builtInControls = @('block') } }) } }
+                    return @{ value = @((& $mk 'filtered' @{ mode = 'exclude'; rule = 'CustomSecurityAttribute.Secret_Rule -eq "x"' }), (& $mk 'plain' $null)) }
+                } }
+                Clear-TPState
+                Invoke-TPCollectAADCAPolicies | Out-Null
+                $raw = Get-TPRawData -Key 'AAD-CAPolicies'
+                $by = @{}; foreach ($p in $raw.Data.Policies) { $by[$p.Id] = $p.Conditions.ClientApplications.AgentIdFilterPresent }
+                $by['filtered'] | Should -BeTrue
+                $by['plain'] | Should -BeExactly $false
+                ($raw | ConvertTo-Json -Depth 20) | Should -Not -Match 'Secret_Rule' -Because 'only its presence is kept'
+                Test-TPControlAADRiskyAgentsBlocked | Out-Null
+                $f = @(Get-TPFindings | Where-Object { $_.ControlId -eq 'AAD-11.10' })[0]
+                $f.State | Should -Be 'Satisfied' -Because 'the plain policy blocks every agent'
+                $f.Detail | Should -Match 'filtered.*attribute filter'
+            } finally {
+                & $mod { param($o) Set-Item -Path 'function:script:Invoke-TPGraphRequest' -Value $o } $orig
+                Clear-TPState
+            }
         }
         It 'a policy limited to some client app types is not counted' {
             (Aad1110 @(AgentPol -ClientAppTypes @('browser'))).State | Should -Be 'Gap'

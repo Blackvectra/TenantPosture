@@ -35,7 +35,7 @@ function Get-TPControlAutomationAudit {
     # emits whatever -State literals the HELPER's own body emits. Derived from
     # the helper's AST, never declared, so the helper cannot claim a verdict
     # it does not produce.
-    $DelegateFns = @('Add-TPCAPolicyTierFinding', 'Add-TPPolicySetFinding', 'Add-TPDefenderUnavailableFinding', 'Add-TPExpectedStateFinding', 'Add-TPCADeviceComplianceFinding', 'Add-TPCopilotStudioVerdict', 'Add-TPTeamsPolicyFinding', 'Add-TPPIMNotLicensedFinding', 'Add-TPPIMPolicyUnreadFinding')
+    $DelegateFns = @('Add-TPCAPolicyTierFinding', 'Add-TPPolicySetFinding', 'Add-TPDefenderUnavailableFinding', 'Add-TPExpectedStateFinding', 'Add-TPCADeviceComplianceFinding', 'Add-TPCACoverageFinding', 'Add-TPCopilotStudioVerdict', 'Add-TPTeamsPolicyFinding', 'Add-TPPIMNotLicensedFinding', 'Add-TPPIMPolicyUnreadFinding')
 
     # ── AST helpers ───────────────────────────────────────────────────────────
     $literalOf = {

@@ -105,10 +105,10 @@ Describe 'False-pass paths from the 2026-10-11 review' {
             @(Get-TPCANarrowing -Policy (Pol -ClientApps @('browser'))).Count | Should -Be 0 -Because 'nothing required: the legacy block and device-code callers are unchanged'
             @(Get-TPCANarrowing -Policy (Pol -ClientApps @('browser') -SignInRisk @('high')) -RequiredClientAppTypes $script:Interactive -Ignore @('applies only at certain risk levels')) | Should -Not -Contain 'applies only at certain risk levels'
         }
-        It 'AAD-1.2: a browser-only all-users MFA policy is not all-user coverage (Partial with every user registered, Gap otherwise), and the detail names the client app types' {
+        It 'AAD-1.2: a browser-only all-users MFA policy is a Gap whether or not every user registered, and the detail names the client app types' {
             Ca @(Pol -Name 'browser-mfa' -ClientApps @('browser') -Grant @('mfa')); Set-Users
             $v = V 'Test-TPControlAADMFA' 'AAD-1.2'
-            $v.State | Should -Be 'Partial' -Because "registration is verified, enforcement is narrower (got: $($v.Detail))"
+            $v.State | Should -Be 'Gap' -Because "registration does not require MFA at sign-in (got: $($v.Detail))"
             $v.Detail | Should -Match 'limited to some client app types \(browser\)'
             $v.Detail | Should -Not -Match 'Verified: MFA is required for all users'
             Ca @(Pol -Name 'browser-mfa' -ClientApps @('browser') -Grant @('mfa')); Set-Users -Registered 1
@@ -147,7 +147,7 @@ Describe 'False-pass paths from the 2026-10-11 review' {
             Ca @(Pol -Name 'pilot' -Users @() -Groups @('g-pilot') -SignInRisk @('high', 'medium') -Grant @('mfa'))
             $v = V 'Test-TPControlAADSignInRisk' 'AAD-1.4'
             $v.State | Should -Be 'Gap' -Because "a pilot-group policy is not tenant-wide protection (got: $($v.Detail))"
-            $v.Detail | Should -Match "'pilot' also delivers it but applies to only some users, groups or roles"
+            $v.Detail | Should -Match "only in part: 'pilot' applies to only some users, groups or roles, so it is not counted as covering all users on all applications"
             Ca @(Pol -Name 'none' -Apps @('None') -SignInRisk @('high', 'medium') -Grant @('mfa'))
             (V 'Test-TPControlAADSignInRisk' 'AAD-1.4').State | Should -Be 'Gap'
             Ca @(Pol -Name 'one-app' -Apps @('00000003-0000-0ff1-ce00-000000000000') -SignInRisk @('high', 'medium') -Grant @('mfa'))
@@ -166,7 +166,7 @@ Describe 'False-pass paths from the 2026-10-11 review' {
             $v = V 'Test-TPControlAADSignInRisk' 'AAD-1.4'
             $v.State | Should -Be 'Partial' -Because "High is tenant-wide, Medium only for a pilot group (got: $($v.Detail))"
             $v.Detail | Should -Match 'Verified: A responding policy applies to high sign-in risk for all users on all applications by: high-all'
-            $v.Detail | Should -Match "Shortfall: .*'medium-pilot' also delivers it but applies to only some users"
+            $v.Detail | Should -Match "Shortfall: A responding policy applies to medium sign-in risk only in part: 'medium-pilot' applies to only some users"
             Ca @((Pol -Name 'high-all' -SignInRisk @('high') -Grant @('mfa') -Session $script:EveryTime), (Pol -Name 'medium-all' -SignInRisk @('medium') -Grant @('block')))
             $v = V 'Test-TPControlAADSignInRisk' 'AAD-1.4'
             $v.State | Should -Be 'Partial' -Because 'both levels are covered tenant-wide, but CIS 5.2.2.7 audits one policy selecting both'

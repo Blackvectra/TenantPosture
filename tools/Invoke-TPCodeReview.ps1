@@ -126,6 +126,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 # Only these files are loaded: no module import, no connect code.
 . (Join-Path $repoRoot 'Lib' 'ConvertTo-TPMarkdownSafe.ps1')
 . (Join-Path $repoRoot 'Lib' 'Set-TPSensitiveFileAcl.ps1')
+. (Join-Path $repoRoot 'Lib' 'Get-TPDataRoot.ps1')
 . (Join-Path $repoRoot 'Lib' 'Initialize-TPEntryScript.ps1')
 . (Join-Path $repoRoot 'Lib' 'Split-TPCollectorDependency.ps1')
 # The client-data path rules (Get-TPNcdForbiddenPathReason), the one definition the guard reuses.
@@ -153,7 +154,7 @@ function Resolve-TPCRRunDirectory {
     #>
     param([Parameter(Mandatory)] [string] $Path, [switch] $MustExist)
     if (Test-TPEntryPathTraversal -Path $Path) { throw "The run folder '$Path' has a '..' segment; give the folder itself." }
-    $full = [System.IO.Path]::GetFullPath($Path, (Get-Location).ProviderPath).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $full = (Resolve-TPFullPath -Path $Path).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
     $sep = [string][System.IO.Path]::DirectorySeparatorChar
     $cmp = if ($IsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
     $inRepo = ($full + $sep).StartsWith($repoRoot + $sep, $cmp)
@@ -208,7 +209,7 @@ function Get-TPCRWorstCase {
 
 function Get-TPCRApi {
     <# The configuration and key for Submit and Collect, or an exit code. The key is never printed or written. #>
-    try { $cfg = Get-TPAIConfig -Path $ConfigPath -RepoRoot $repoRoot }
+    try { $cfg = Get-TPAIConfig -Path $(if ($ConfigPath) { Resolve-TPFullPath -Path $ConfigPath } else { '' }) -RepoRoot $repoRoot }
     catch { Write-TPCRMessage "AI configuration rejected: $($_.Exception.Message)" error; return [ordered]@{ ExitCode = 4 } }
     if ($null -eq $cfg) {
         Write-TPCRMessage "The Claude API is off: no configuration at $(Get-TPAIDefaultConfigPath), or Enabled is not true. Nothing was sent (see docs/TP-AI-CODE-REVIEW.md)." error

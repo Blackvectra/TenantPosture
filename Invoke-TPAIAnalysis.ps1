@@ -162,7 +162,7 @@ try { $context = Get-TPAIContext -Sector $Sector -PriorityFramework $PriorityFra
 catch { Write-Host "[x] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }
 
 try {
-    $cfg = Get-TPAIConfig -Path $ConfigPath -RepoRoot $root
+    $cfg = Get-TPAIConfig -Path $(if ($ConfigPath) { Resolve-TPFullPath -Path $ConfigPath } else { '' }) -RepoRoot $root
 } catch {
     Write-Host "[x] AI configuration rejected: $($_.Exception.Message)" -ForegroundColor Red
     exit 4
@@ -175,7 +175,7 @@ if ($null -eq $cfg) {
 
 # The output folder: -OutputPath, or beside the file the pass reads (the ledger
 # or the results file). One call of the entry scripts' shared rule.
-$resolveOutDir = { param([string] $Beside) [System.IO.Path]::GetFullPath((Resolve-TPEntryOutputPath -ScriptDir $root -OutputPath $(if ($OutputPath) { $OutputPath } else { $Beside }))) }
+$resolveOutDir = { param([string] $Beside) Resolve-TPEntryOutputPath -ScriptDir $root -OutputPath $(if ($OutputPath) { $OutputPath } else { $Beside }) }
 
 # ── The ledger pass (-Category ledger) ───────────────────────────────────────
 # Tier D only: fingerprints and run summaries from the ledger, by reference, and

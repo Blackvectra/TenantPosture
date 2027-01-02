@@ -92,6 +92,10 @@ function Invoke-TPCollectAADCAPolicies {
                         ClientAppTypes    = @(& $g 'conditions.clientAppTypes')
                         SignInRiskLevels  = @(& $g 'conditions.signInRiskLevels')
                         UserRiskLevels    = @(& $g 'conditions.userRiskLevels')
+                        # Purview Adaptive Protection: the policy applies only to users at
+                        # these levels. One multivalued enum, so Graph returns the levels
+                        # joined with commas.
+                        InsiderRiskLevels = @(@(& $g 'conditions.insiderRiskLevels') | ForEach-Object { [string]$_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
                         AuthFlows         = @(& $g 'conditions.authenticationFlows')
                         Platforms         = @(& $g 'conditions.platforms.includePlatforms')
                         # 'All' in Platforms is "Any device"; only an exclusion
@@ -134,15 +138,27 @@ function Invoke-TPCollectAADCAPolicies {
                         Devices           = @{
                             FilterMode = [string](& $g 'conditions.devices.deviceFilter.mode' '')
                             FilterRule = [string](& $g 'conditions.devices.deviceFilter.rule' '')
+                            # The deprecated device state condition is in the beta shape
+                            # only; $null until the beta list answers for this policy.
+                            ExcludedStates = $null
                         }
                         ClientApplications = @{
                             IncludeServicePrincipals = @(& $g 'conditions.clientApplications.includeServicePrincipals')
                             ExcludeServicePrincipals = @(& $g 'conditions.clientApplications.excludeServicePrincipals')
+                            # Whether a custom security attribute rule includes or
+                            # excludes service principals (servicePrincipalFilter): only
+                            # its presence, never the rule. AAD-11.9 reads it.
+                            ServicePrincipalFilterPresent = ($null -ne (& $g 'conditions.clientApplications.servicePrincipalFilter' $null))
                             # Agent identities (beta only; filled from the beta list
                             # below, AAD-11.10 reads them). A results file from before
                             # this read has no key at all.
                             IncludeAgentIdServicePrincipals = @(& $g 'conditions.clientApplications.includeAgentIdServicePrincipals')
                             ExcludeAgentIdServicePrincipals = @(& $g 'conditions.clientApplications.excludeAgentIdServicePrincipals')
+                            # Whether a custom security attribute rule includes or
+                            # excludes agent identities (beta agentIdServicePrincipalFilter):
+                            # only its presence, never the rule. $null until the beta
+                            # list answers for this policy.
+                            AgentIdFilterPresent = $null
                         }
                         # Service principal risk levels (workload identity risk
                         # policies, AAD-11.9). Empty when the policy sets none; a
@@ -214,7 +230,7 @@ function Invoke-TPCollectAADCAPolicies {
                 $byId = @{}
                 $agentRisk = @{}
                 $caeMode = @{}
-                $agentInc = @{}; $agentExc = @{}
+                $agentInc = @{}; $agentExc = @{}; $agentFilter = @{}; $deviceStates = @{}
                 $knownIds = @{}
                 foreach ($pol in $result.Data.Policies) { $knownIds[[string]$pol['Id']] = $true }
                 $betaOnly = [System.Collections.Generic.List[string]]::new()
@@ -227,6 +243,11 @@ function Invoke-TPCollectAADCAPolicies {
                     if ($id) {
                         $agentInc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.includeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
                         $agentExc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.excludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
+                        $agentFilter[$id] = ($null -ne (Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.agentIdServicePrincipalFilter' -Default $null))
+                        # Three names for one deprecated condition (beta conditionalAccessDevices
+                        # and conditionalAccessDeviceStates).
+                        $deviceStates[$id] = @(@('conditions.devices.excludeDevices', 'conditions.devices.excludeDeviceStates', 'conditions.deviceStates.excludeStates') |
+                            ForEach-Object { Get-TPNestedProperty -Object $bp -Path $_ -Default @() } | Where-Object { $_ } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
                     }
                     if ($id -and -not $knownIds.ContainsKey($id)) {
                         $extra = & $projectPolicy $bp
@@ -246,6 +267,8 @@ function Invoke-TPCollectAADCAPolicies {
                     if ($agentInc.ContainsKey($polId)) {
                         $pol['Conditions']['ClientApplications']['IncludeAgentIdServicePrincipals'] = @($agentInc[$polId])
                         $pol['Conditions']['ClientApplications']['ExcludeAgentIdServicePrincipals'] = @($agentExc[$polId])
+                        $pol['Conditions']['ClientApplications']['AgentIdFilterPresent'] = $agentFilter[$polId]
+                        $pol['Conditions']['Devices']['ExcludedStates'] = @($deviceStates[$polId])
                     }
                 }
                 $result.Data.SectionStatus['TokenProtection'] = 'Collected'

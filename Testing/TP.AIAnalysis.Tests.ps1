@@ -1244,7 +1244,8 @@ Describe 'AI commentary (BYOK)' {
                 $fa = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
                 foreach ($d in $fa.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$own.Add($d.Name) }
             }
-            foreach ($n in 'Get-TPAiReadinessReview') { [void]$own.Add($n) }
+            # Resolve-TPFullPath: Lib/Get-TPDataRoot.ps1, which Resolve-TPProfilePath.ps1 loads.
+            foreach ($n in 'Get-TPAiReadinessReview', 'Resolve-TPFullPath') { [void]$own.Add($n) }
             @($cmds | Where-Object { $_ -match '-TP' -and -not $own.Contains($_) } | Sort-Object -Unique) | Should -BeNullOrEmpty
         }
         It 'the code review entry script imports no module, loads no connect code and dot-sources only its own helpers' {
@@ -1257,7 +1258,7 @@ Describe 'AI commentary (BYOK)' {
             (Get-Content -LiteralPath $script:CodeReviewEntry -Raw) | Should -Not -Match 'TenantPosture\.psm1|Connect-TPServices'
             # The files it dot-sources (file names; the run folder's tool name is a path, not one of them).
             # Any other file is a change to this boundary and is named here first.
-            $own = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Initialize-TPEntryScript.ps1', 'Split-TPCollectorDependency.ps1', 'Test-TPNoClientData.ps1',
+            $own = @('ConvertTo-TPMarkdownSafe.ps1', 'Set-TPSensitiveFileAcl.ps1', 'Get-TPDataRoot.ps1', 'Initialize-TPEntryScript.ps1', 'Split-TPCollectorDependency.ps1', 'Test-TPNoClientData.ps1',
                 'Get-TPAIConfig.ps1', 'Invoke-TPAIClaude.ps1', 'Invoke-TPAIBatch.ps1', 'Get-TPCodeReviewSource.ps1', 'New-TPCodeReviewRequest.ps1', 'Read-TPCodeReviewResult.ps1')
             $named = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value | Where-Object { $_ -match '\A[\w.-]+\.ps1\z' } | Sort-Object -Unique)
             $named | Should -Be @($own | Sort-Object)

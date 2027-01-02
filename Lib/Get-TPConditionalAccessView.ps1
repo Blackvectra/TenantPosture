@@ -209,6 +209,43 @@ function Get-TPCAAdminRoleCoverage {
     [pscustomobject]@{ CoveredCount = $covered.Count; TotalPriv = $PrivRoleIds.Count; RoleScoped = ($inc.Count -gt 0 -and -not $allUsers) }
 }
 
+function Get-TPCATemplateNarrowing {
+    <#
+    .SYNOPSIS
+        What limits a policy beyond the template it is compared with, as Get-TPCANarrowing
+        states it. The conditions a template sets itself (Azure management alone,
+        administrator roles, risk levels, device code flow) are not limits.
+    .DESCRIPTION
+        Microsoft's persistent browser template carries a device filter, "Include filtered
+        devices in policy": device.trustType -ne "ServerAD" -or device.isCompliant -ne True
+        (Microsoft Learn, "Require reauthentication and disable browser persistence"). That
+        filter is the template; any other is a limit. The session control concerns browsers
+        alone, so only the browser client type is required of it.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [string] $TemplateId, [Parameter(Mandatory)] $Policy)
+    $a = @{ RequiredClientAppTypes = (Get-TPCAInteractiveClientAppTypes) }
+    switch ($TemplateId) {
+        'block-legacy-auth'         { $a.RequiredClientAppTypes = @('other') }
+        'mfa-admins'                { $a.Ignore = @('applies to only some users, groups or roles') }
+        'admin-phish-resistant-mfa' { $a.Ignore = @('applies to only some users, groups or roles') }
+        'mfa-azure-mgmt'            { $a.Ignore = @('applies to only some applications', 'excludes some applications') }
+        'block-device-code'         { $a.AllowAuthFlows = $true }
+        'sign-in-risk'              { $a.Ignore = @('applies only at certain risk levels') }
+        'user-risk'                 { $a.Ignore = @('applies only at certain risk levels') }
+        'persistent-browser' {
+            $a.RequiredClientAppTypes = @('browser')
+            $rule = ([string](Get-TPNestedProperty -Object $Policy -Path 'Conditions.Devices.FilterRule' -Default '') -replace '[\s"'']', '').ToLowerInvariant()
+            if ([string](Get-TPNestedProperty -Object $Policy -Path 'Conditions.Devices.FilterMode' -Default '') -eq 'include' -and
+                $rule -in @('device.trusttype-neserverad-ordevice.iscompliant-netrue', 'device.iscompliant-netrue-ordevice.trusttype-neserverad')) {
+                $a.Ignore = @('limited by a device filter')
+            }
+        }
+    }
+    return @(Get-TPCANarrowing -Policy $Policy @a)
+}
+
 function Test-TPCATemplateMatch {
     <#
     .SYNOPSIS
@@ -222,7 +259,11 @@ function Test-TPCATemplateMatch {
     [OutputType([string])]
     param([Parameter(Mandatory)] [string] $TemplateId, [Parameter(Mandatory)] $Policy, [hashtable] $PrivRoleIds)
 
-    $isOn = ([string](Get-TPObjectField -Item $Policy -Key 'State' -Default '') -eq 'enabled')
+    # Enforced means on, and nothing narrows it beyond what the template itself sets
+    # (Get-TPCATemplateNarrowing). A policy from a template that someone then limited to a
+    # location, a platform or some sign-ins used to be shown as Enforced.
+    $isOn = ([string](Get-TPObjectField -Item $Policy -Key 'State' -Default '') -eq 'enabled') -and
+            @(Get-TPCATemplateNarrowing -TemplateId $TemplateId -Policy $Policy).Count -eq 0
 
     # Every template below except mfa-azure-mgmt (which is deliberately
     # scoped to one resource suite) targets ALL resources. A policy scoped to
@@ -275,7 +316,8 @@ function Test-TPCATemplateMatch {
             if ($null -eq $cov -or $cov.CoveredCount -eq 0) { return 'NoMatch' }
             $phish = Test-TPAuthStrengthPhishResistant -GrantControls (Get-TPNestedProperty -Object $Policy -Path 'GrantControls' -Default $null)
             if ($phish -ne $true) { return 'NoMatch' }
-            if ($isOn -and $cov.CoveredCount -eq $cov.TotalPriv -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
+            # A strength offered beside another control (operator OR) is not required.
+            if ($isOn -and (Test-TPCAGrantRequires -Policy $Policy -Any @('authStrength')) -and $cov.CoveredCount -eq $cov.TotalPriv -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
             return 'Similar'
         }
         'mfa-azure-mgmt' {
@@ -346,7 +388,9 @@ function Test-TPCATemplateMatch {
             $hasDevice = @($grant.Controls | Where-Object { $_ -in @('compliantDevice', 'domainJoinedDevice') }).Count -gt 0
             $hasMfa = @($grant.Controls | Where-Object { $_ -in @('mfa', 'authStrength') }).Count -gt 0
             if (-not ($grant.Operator -eq 'OR' -and $hasDevice -and $hasMfa)) { return 'NoMatch' }
-            if ($isOn -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
+            # A further alternative (an approved app, say) lets a sign-in through with neither.
+            $further = @($grant.Controls | Where-Object { $_ -notin @('compliantDevice', 'domainJoinedDevice', 'mfa', 'authStrength') }).Count -gt 0
+            if ($isOn -and -not $further -and (Test-TPCAInteractiveClientApps -Policy $Policy)) { return 'Enforced' }
             return 'Similar'
         }
         'persistent-browser' {
@@ -390,7 +434,7 @@ function Get-TPConditionalAccessView {
         $result.UnavailableReason = 'The Conditional Access baseline catalog (Config/conditional-access-baseline.json) could not be read.'
         return $result
     }
-    foreach ($req in @('Get-TPCAGrantAlternatives', 'Get-TPCAGrantMfaRequirement', 'Get-TPCAMfaNotReadText', 'Test-TPCAAllUsers', 'Test-TPCAAllApps', 'Test-TPAuthStrengthPhishResistant', 'Get-TPSecurityDefaultsState', 'Get-TPCAClientAppTypeShortfall')) {
+    foreach ($req in @('Get-TPCAGrantAlternatives', 'Get-TPCAGrantMfaRequirement', 'Get-TPCAMfaNotReadText', 'Test-TPCAAllUsers', 'Test-TPCAAllApps', 'Test-TPAuthStrengthPhishResistant', 'Get-TPSecurityDefaultsState', 'Get-TPCAClientAppTypeShortfall', 'Get-TPCANarrowing')) {
         if (-not (Get-Command $req -ErrorAction SilentlyContinue)) {
             $result.UnavailableReason = "Required helper '$req' is not loaded."
             return $result
@@ -442,7 +486,7 @@ function Get-TPConditionalAccessView {
     $viewPolicies = [System.Collections.Generic.List[object]]::new()
     $custom = [System.Collections.Generic.List[object]]::new()
     $matchByTemplate = @{}
-    foreach ($t in $catalog) { $matchByTemplate[[string]$t.Id] = [ordered]@{ Enforced = @(); Similar = @(); NotRead = @() } }
+    foreach ($t in $catalog) { $matchByTemplate[[string]$t.Id] = [ordered]@{ Enforced = @(); Similar = @(); SimilarPolicies = @(); NotRead = @() } }
 
     foreach ($p in $policies) {
         $stateRaw = [string](Get-TPObjectField -Item $p -Key 'State' -Default '')
@@ -452,7 +496,7 @@ function Get-TPConditionalAccessView {
         foreach ($t in $catalog) {
             $r = Test-TPCATemplateMatch -TemplateId ([string]$t.Id) -Policy $p -PrivRoleIds $privRoleIds
             if ($r -eq 'Enforced') { $matched.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].Enforced += $name }
-            elseif ($r -eq 'Similar') { $similar.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].Similar += $name }
+            elseif ($r -eq 'Similar') { $similar.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].Similar += $name; $matchByTemplate[[string]$t.Id].SimilarPolicies += , $p }
             # Would enforce the template but for a strength not read: shown as
             # similar on the policy, named on the template row, never credited.
             elseif ($r -eq 'NotRead') { $similar.Add([string]$t.Id); $matchByTemplate[[string]$t.Id].NotRead += , $p }
@@ -532,6 +576,10 @@ function Get-TPConditionalAccessView {
         } elseif (@($matchByTemplate[$tid].Similar).Count -gt 0) {
             $status = 'Similar'
             $note = 'A related policy exists but is report-only, disabled, or narrower than this template.'
+            $limits = @($matchByTemplate[$tid].SimilarPolicies | ForEach-Object {
+                $why = @(Get-TPCATemplateNarrowing -TemplateId $tid -Policy $_)
+                if ($why.Count) { "$([string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '(unnamed policy)')) $($why -join '; ')" } })
+            if ($limits.Count) { $note += " $((@($limits) | Select-Object -First 3) -join '. ')$(if ($limits.Count -gt 3) { ". And $($limits.Count - 3) more" })." }
         } elseif ($tid -in @('mfa-admins', 'admin-phish-resistant-mfa') -and $null -eq $privRoleIds) {
             # Unread evidence is not a missing policy: without the tenant's role
             # catalog, coverage of its privileged roles cannot be judged.

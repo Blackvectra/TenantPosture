@@ -40,6 +40,7 @@ Describe 'Run ledger' {
         . (Join-Path $script:RepoRoot 'Lib' 'Set-TPSensitiveFileAcl.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPRunLedger.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Get-TPObjectField.ps1')
+        . (Join-Path $script:RepoRoot 'Lib' 'Get-TPDataRoot.ps1')
         . (Join-Path $script:RepoRoot 'Lib' 'Initialize-TPEntryScript.ps1')
         $script:Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tp-ledger-' + [guid]::NewGuid().ToString('N'))
         if (-not (Test-Path -LiteralPath $script:Tmp)) { $null = New-Item -ItemType Directory -Path $script:Tmp }

@@ -841,8 +841,8 @@
         "ItemId": "Token protection policies are configured (Zero Trust Assessment test 21941)",
         "ItemTitle": "Token protection policies are configured",
         "Url": "https://learn.microsoft.com/entra/fundamentals/zero-trust-protect-identities#token-protection-policies-are-configured",
-        "Relation": "Equivalent",
-        "Why": "Satisfied requires an enabled token protection policy that includes the Windows platform (or all platforms without Windows excluded), includes users, and targets all resources or both Exchange Online and SharePoint Online, the scope the check requires."
+        "Relation": "Stricter",
+        "Why": "The check passes on an enabled token protection policy that includes Windows, includes users, and targets all resources or both Exchange Online and SharePoint Online. Satisfied also requires Teams Services, desktop clients only, and all users with no exclusion outside the approval record; a policy for some users is Partial."
       }
     ],
     "AAD-11.7": [
@@ -852,7 +852,7 @@
         "ItemTitle": "Conditional Access policies for Privileged Access Workstations are configured",
         "Url": "https://learn.microsoft.com/entra/fundamentals/zero-trust-protect-engineering-systems#conditional-access-policies-for-privileged-access-workstations-are-configured",
         "Relation": "Stricter",
-        "Why": "Satisfied requires both policies the check names, an enabled policy for a privileged role that requires a compliant device and an enabled policy for a privileged role with an exclude-mode device filter and a block grant; the tool also requires the compliant device as a requirement, not an OR alternative, and rejects narrowed policies."
+        "Why": "Satisfied requires both policies the check names, an enabled policy for a privileged role that requires a compliant device and an enabled policy for a privileged role with an exclude-mode device filter and a block grant; the tool also requires both for every privileged role, the compliant device as a requirement and not an OR alternative, and rejects narrowed policies."
       }
     ],
     "AAD-11.9": [
@@ -861,8 +861,8 @@
         "ItemId": "Workload Identities are configured with risk-based policies (Zero Trust Assessment test 21883)",
         "ItemTitle": "Workload Identities are configured with risk-based policies",
         "Url": "https://learn.microsoft.com/entra/fundamentals/zero-trust-response-remediation#workload-identities-are-configured-with-risk-based-policies",
-        "Relation": "Equivalent",
-        "Why": "Satisfied requires an enabled Conditional Access policy that includes service principals, selects a service principal risk level and blocks: a risk-based workload identity policy, as the recommendation asks."
+        "Relation": "Stricter",
+        "Why": "The recommendation asks for a risk-based workload identity policy. Satisfied requires one that is enabled, blocks at high service principal risk and covers every owned service principal on all resources, with no attribute filter, location condition or exclusion."
       }
     ],
     "AAD-12.2": [
@@ -1171,8 +1171,8 @@
         "ItemTitle": "Guests don't have long lived sign-in sessions",
         "Url": "https://learn.microsoft.com/entra/fundamentals/zero-trust-protect-tenants#guests-dont-have-long-lived-sign-in-sessions",
         "Relation": "Subset",
-        "Why": "Satisfied requires an enabled policy that selects guests and external users with a sign-in frequency of 24 hours or less, 1 day, or every time.",
-        "Unchecked": "The test also fails when any other guest-selecting policy lacks a compliant frequency; the tool judges only that a qualifying policy exists. Which guest types the policy selects is listed, not judged."
+        "Why": "Satisfied requires enabled policies that select guests and external users, between them every guest type for every organization, with a sign-in frequency of 24 hours or less, 1 day, or every time.",
+        "Unchecked": "The test also fails when any other guest-selecting policy lacks a compliant frequency; the tool judges only that a qualifying policy exists."
       }
     ],
     "AAD-12.3": [

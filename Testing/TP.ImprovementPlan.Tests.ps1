@@ -368,7 +368,7 @@ Describe 'NIST improvement plan: no other framework reaches the page through cat
         $script:EvaluatorValues = @(
             'signInRiskLevels = high, medium; all-user coverage: high Block; one policy meeting CIS 5.2.2.7: no'
             'userRiskLevels = high; all-user coverage for high: MFA; one policy meeting CIS 5.2.2.6: not read'
-            'it does not cover 3 of the 14 administrator roles CIS 5.2.2.5 lists (Global Administrator, Exchange Administrator, Security Administrator)'
+            'does not cover 3 of the 14 administrator roles CIS 5.2.2.5 lists (Global Administrator, Exchange Administrator, Security Administrator)'
             'CA policy with a phishing-resistant authentication strength naming every CIS 5.2.2.5 administrator role and every privileged role in the tenant catalog'
             'the password-change grant CIS 5.2.2.6 audits'
             'One policy selects high user risk and requires a password change AND MFA every time (CIS 5.2.2.6)'

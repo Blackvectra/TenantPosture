@@ -40,7 +40,7 @@ components kept in the Detail. Nothing narrows the baseline requirement.
 | Control | Components judged | What keeps it from Satisfied |
 |---|---|---|
 | AAD-6.2 User consent | Users cannot freely consent: user consent is disabled, or limited to low-impact permissions from verified publishers | Unrestricted user consent is a Gap; the consent setting unreadable is not assessed. A custom grant policy is judged from its condition sets: the same as the built-in low policy passes, the same as legacy is a Gap, and anything else (or definitions that were not read) is not assessed. The admin consent workflow is AAD-6.3's requirement: AAD-6.2 shows it only as related context and it never changes this verdict, so one disabled workflow is one baseline failure. |
-| AAD-2.1 CA policies | Three coverage tracks **and** every template in `RequiredConditionalAccessTemplates` Enforced (report-only, narrower or missing policies do not count) | The approved template list is empty until NRG approves it: tracks verified, set **not assessed** |
+| AAD-2.1 CA policies | Three coverage tracks, each from a policy nothing limits, **and** every template in `RequiredConditionalAccessTemplates` Enforced (report-only, narrower or missing policies do not count) | The approved template list is empty until NRG approves it: tracks verified, set **not assessed** |
 | DEF-2.2 ZAP | Spam, phishing **and malware** ZAP in every policy in force | Malware ZAP off is a shortfall; malware policies or `ZapEnabled` not read is not assessed (the collector now reads `ZapEnabled`) |
 | DEF-2.3 Common attachments | Filter on in every malware policy in force **and** every approved file type blocked | `CommonAttachmentFileTypes` empty: filter verified, list **not assessed** |
 | DNS-1.3 DMARC | p=quarantine/reject, pct, sp **and** the approved reporting address in `rua` | `DmarcReportingAddresses` empty (not the case since 2026-10-02): enforcement verified, reporting address **not assessed** |
@@ -73,7 +73,8 @@ Remaining limits inside these checks:
 - **EXO-1.5** matches priority users to `TargetedUsersToProtect` entries of the form
   `Display Name;address`; other shapes do not match and show as a shortfall.
 - **AAD-2.1** judges the approved templates with the Conditional Access view's own matching
-  (an all-users policy may still exclude break-glass accounts by design).
+  (an all-users policy may still exclude break-glass accounts by design; a policy limited by any
+  other condition is not Enforced).
 - **DEF-2.2** reads malware ZAP from `Get-MalwareFilterPolicy`; results saved before this
   change carry no `ZapEnabled` and report malware ZAP as not assessed.
 

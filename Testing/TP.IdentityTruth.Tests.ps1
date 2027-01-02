@@ -215,16 +215,16 @@ Describe 'Identity controls report what the tenant is configured to do' {
     }
 
     Context 'Conditional Access' {
-        It 'AAD-1.1: a pilot-group legacy block is Partial; an EAS-only block is a Gap; all users on Other clients passes' {
-            Ca @(Pol -Users @() -Groups @('g1') -ClientApps @('other','exchangeActiveSync') -Grant @('block')); (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Partial'
+        It 'AAD-1.1: a pilot-group legacy block and an EAS-only block are Gaps; all users on Other clients passes' {
+            Ca @(Pol -Users @() -Groups @('g1') -ClientApps @('other','exchangeActiveSync') -Grant @('block')); (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
             Ca @(Pol -ClientApps @('exchangeActiveSync') -Grant @('block'));                                   (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
             Ca @(Pol -ClientApps @('other','exchangeActiveSync') -Grant @('block'));                           (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Satisfied'
         }
         It 'AAD-1.1: a legacy-auth block whose application scope is None (or one app) blocks nothing and is not credited' {
             Ca @(Pol -Apps @('None') -ClientApps @('exchangeActiveSync','mobileAppsAndDesktopClients','other') -Grant @('block'))
-            $v = V 'Test-TPControlAADLegacyAuth' 'AAD-1.1'; $v.State | Should -Be 'Partial'; $v.Detail | Should -Match 'applications'
+            $v = V 'Test-TPControlAADLegacyAuth' 'AAD-1.1'; $v.State | Should -Be 'Gap'; $v.Detail | Should -Match 'applications'
             Ca @(Pol -Apps @('00000003-0000-0ff1-ce00-000000000000') -ClientApps @('other') -Grant @('block'))
-            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Partial'
+            (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Gap'
             Ca (@(Pol -Apps @('None') -ClientApps @('other') -Grant @('block')) + @(Pol -Name 'all' -ClientApps @('other') -Grant @('block')))
             (V 'Test-TPControlAADLegacyAuth' 'AAD-1.1').State | Should -Be 'Satisfied'
         }
@@ -299,7 +299,7 @@ Describe 'Identity controls report what the tenant is configured to do' {
                     @{ P = (Pol -SignInRisk @('high', 'medium') -Grant @('mfa') -Session @{ SignInFrequency = @{ IsEnabled = $true; FrequencyInterval = 'timeBased'; Value = 1; Type = 'hours' } }); Rx = 'does not set sign-in frequency to every time' },
                     @{ P = (& $sif (Pol -SignInRisk @('high', 'medium') -Grant @('mfa', 'compliantDevice') -Op 'OR')); Rx = '' },   # MFA is optional: not a responding policy at all
                     @{ P = (& $sif (Pol -SignInRisk @('high', 'medium') -Grant @('mfa') -ClientApps @('browser', 'mobileAppsAndDesktopClients'))); Rx = 'limited to some client app types' },
-                    @{ P = (& $sif (Pol -SignInRisk @('high', 'medium') -UserRisk @('high') -Grant @('mfa'))); Rx = 'also sets a user risk condition' },
+                    @{ P = (& $sif (Pol -SignInRisk @('high', 'medium') -UserRisk @('high') -Grant @('mfa'))); Rx = 'sets both a sign-in risk and a user risk condition' },
                     @{ P = (Pol -SignInRisk @('high', 'medium') -Grant @('block', 'mfa') -Op 'OR'); Rx = 'combines block with other grant controls' })) {
                 Ca @($c.P)
                 $f = V 'Test-TPControlAADSignInRisk' 'AAD-1.4'
@@ -1278,11 +1278,10 @@ Describe 'Security Defaults: Conditional Access controls account for it' {
                 Clear-TPState; Set-CA @(New-Pol -Name 'Pilot device' -Users @('u1') -Grant @('compliantDevice')); Set-SD $null
                 # A compliant-device grant on all client app types is a legacy-auth
                 # block legacy clients cannot satisfy (Test-TPCABlocksLegacyAuth),
-                # here for one pilot user only: AAD-1.1 is Partial, not Gap. The
-                # point of this case is unchanged: the CA verdict is kept, never
-                # the Security-Defaults-not-read NotApplicable.
-                $expected = if ($p[1] -eq 'AAD-1.1') { 'Partial' } else { 'Gap' }
-                (V $p[0] $p[1]).State | Should -Be $expected -Because $p[1]
+                # here for one pilot user only, so AAD-1.1 is a Gap too. The point of
+                # this case is that the CA verdict is kept, never the
+                # Security-Defaults-not-read NotApplicable.
+                (V $p[0] $p[1]).State | Should -Be 'Gap' -Because $p[1]
             }
         }
 
@@ -1763,7 +1762,7 @@ Describe 'Benchmark gap fixes (AAD)' {
                        Applications = @{ Include = $Apps; Exclude = @() }
                        Locations = @{ Include = @(); Exclude = @() }
                        Devices = @{ FilterMode = $FilterMode; FilterRule = $FilterRule }
-                       ClientApplications = @{ IncludeServicePrincipals = $Sps } }
+                       ClientApplications = @{ IncludeServicePrincipals = $Sps; ServicePrincipalFilterPresent = $false } }
             if ($PSBoundParameters.ContainsKey('SpRisk')) { $cond.ServicePrincipalRiskLevels = @($SpRisk) }
             @{ DisplayName = $Name; State = $State; Conditions = $cond
                GrantControls = @{ Operator = 'OR'; BuiltInControls = $Grant; AuthStrengthId = ''; TermsOfUse = @() }
@@ -2328,6 +2327,30 @@ Describe 'Benchmark gap fixes (AAD)' {
             $f = V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7'
             $f.State | Should -Be 'Gap'; $f.Detail | Should -Match 'no privileged role included'
         }
+        It 'a compliant device required of all users covers the privileged roles; a privileged role no policy reaches is named' {
+            $paw = Pol -Name 'Admins PAW only' -Users @() -Roles @($script:GA) -Grant @('block') -FilterMode 'exclude' -FilterRule 'device.extensionAttribute1 -eq "PAW"'
+            Ca @((Pol -Name 'Everyone compliant' -Grant @('compliantDevice')), $paw); PrivCatalog
+            (V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7').State | Should -Be 'Satisfied'
+            Clear-TPState; Ca @((Pol -Name 'Everyone compliant' -Grant @('compliantDevice')), $paw)
+            Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(@{ Id = $script:GA; DisplayName = 'Global Administrator'; IsPriv = $true }, @{ Id = 'sec'; DisplayName = 'Security Administrator'; IsPriv = $true }) })
+            $f = V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7'
+            $f.State | Should -Be 'Partial'; $f.Detail | Should -Match 'Security Administrator'
+        }
+        It 'which roles must be covered is known only when it was read: a role without the flag, or no role list, is not assessed, and an all-users policy covers it either way' {
+            $both = { param([string[]] $Users, [string[]] $Roles)
+                @((Pol -Name 'Compliant' -Users $Users -Roles $Roles -Grant @('compliantDevice')),
+                  (Pol -Name 'PAW only' -Users $Users -Roles $Roles -Grant @('block') -FilterMode 'exclude' -FilterRule 'device.extensionAttribute1 -eq "PAW"')) }
+            $unflagged = { Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(@{ Id = $script:GA; DisplayName = 'Global Administrator'; IsPriv = $true }, @{ Id = 'sec'; DisplayName = 'Security Administrator' }) }) }
+            # The role list and Microsoft's flags are two reads: the list can fail alone.
+            $flagsOnly = { Set-TPRawData -Key 'AAD-DirectoryRoles' -Data (Bag @{ RoleDefinitions = @(); PrivilegedRoleIds = @($script:GA, 'sec') }) }
+            foreach ($c in @(@{ Roles = $unflagged; Says = 'Security Administrator' }, @{ Roles = $flagsOnly; Says = 'list of directory roles was not read' })) {
+                Clear-TPState; Ca (& $both @() @($script:GA)); & $c.Roles
+                $f = V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7'
+                $f.State | Should -Be 'NotApplicable' -Because $c.Says; $f.Detail | Should -Match $c.Says
+                Clear-TPState; Ca (& $both @('All') @()); & $c.Roles
+                (V 'Test-TPControlAADPrivilegedWorkstation' 'AAD-11.7').State | Should -Be 'Satisfied' -Because "$($c.Says), all users"
+            }
+        }
         It 'report-only halves are shortfalls naming them; the role catalog unread is not assessed' {
             $comp = Pol -Name 'Staged compliant' -State 'enabledForReportingButNotEnforced' -Users @() -Roles @($script:GA) -Grant @('compliantDevice')
             Ca @($comp); PrivCatalog
@@ -2640,6 +2663,48 @@ Describe 'Benchmark gap fixes (AAD)' {
             $f = V104
             $f.State | Should -Be 'Partial'
             $f.Detail | Should -Match '2 of 16 privileged roles .* Global Reader, Password Administrator'
+        }
+
+        It 'guests: each guest type needs a policy that selects it for every organization; the rest are named' {
+            $admins = { Pol -Name 'Admins 4h' -Users @() -Roles $script:AdminRoles -Session (& $script:SifH 4) }
+            $guest = { param($Name, $Types, $Kind = 'all', $ExUser = '') $p = GuestPol -Name $Name -Session (& $script:SifH 8)
+                $p.Conditions.Users.IncludeGuestsOrExternalUsers = @{ GuestOrExternalUserTypes = $Types; ExternalTenantsMembershipKind = $Kind; ExternalTenantsMembers = @(if ($Kind -eq 'enumerated') { 't-1' }) }
+                if ($ExUser) { $p.Conditions.Users.ExcludeUsers = @($ExUser) }
+                $p }
+            Catalog104; Ca104 @((& $admins), (& $guest 'B2B only' 'b2bCollaborationGuest'))
+            $f = V104
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'These guest or external user types have no sign-in frequency of 24 hours or less.*service provider users'
+            $f.Detail | Should -Not -Match 'types have no sign-in frequency[^.]*B2B collaboration guest'
+            # Two policies may split the types between them.
+            Clear-TPState; Catalog104
+            Ca104 @((& $admins), (& $guest 'A' 'b2bCollaborationGuest,internalGuest,otherExternalUser'), (& $guest 'B' 'b2bCollaborationMember,b2bDirectConnectUser,serviceProvider'))
+            (V104).State | Should -Be 'Satisfied'
+            # An exclusion counts for the types only that policy covers.
+            Clear-TPState; Catalog104
+            Ca104 @((& $admins), (& $guest 'A' 'b2bCollaborationGuest,internalGuest,otherExternalUser' 'all' 'u-9'), (& $guest 'B' 'b2bCollaborationMember,b2bDirectConnectUser,serviceProvider'))
+            $f = V104; $f.State | Should -Be 'Partial'; $f.Detail | Should -Match 'guest or external users excludes the same principal\(s\).*user:u-9'
+            # One partner organization is not every guest.
+            Clear-TPState; Catalog104
+            Ca104 @((& $admins), (& $guest 'One partner' 'internalGuest,b2bCollaborationGuest,b2bCollaborationMember,b2bDirectConnectUser,otherExternalUser,serviceProvider' 'enumerated'))
+            $f = V104; $f.State | Should -Be 'Partial'; $f.Detail | Should -Match "'One partner' .* applies to guests from only some organizations"
+            # Types that were not returned are not assessed, never assumed covered.
+            Clear-TPState; Catalog104; Ca104 @((& $admins), (& $guest 'No types' ''))
+            $f = V104; $f.State | Should -Be 'NotApplicable'; $f.Detail | Should -Match 'the guest types No types selects were not returned'
+            # The older includeUsers value selects every guest type.
+            Clear-TPState; Catalog104
+            Ca104 @((& $admins), (Pol -Name 'Legacy value' -Users @('GuestsOrExternalUsers') -Session (& $script:SifH 8)))
+            (V104).State | Should -Be 'Satisfied'
+        }
+
+        # Microsoft Learn: "All users in the directory, including B2B guests."
+        It 'guests: an all-users policy is not counted, as in Microsoft''s check, but the finding does not say guest sessions are unlimited' {
+            Catalog104
+            Ca104 @((Pol -Name 'Admins 4h' -Users @() -Roles $script:AdminRoles -Session (& $script:SifH 4)), (Pol -Name 'Everyone 8h' -Session (& $script:SifH 8)))
+            $f = V104
+            $f.State  | Should -Be 'Partial'
+            $f.Detail | Should -Match 'Everyone 8h limits the sessions of all users, which includes B2B guests'
+            $f.Detail | Should -Not -Match 'default rolling window'
         }
 
         It 'the CA collector projects the guest or external users selection and records that it read it' {

@@ -54,7 +54,7 @@
           },
           {
             "File": "TP.CoverageTruth.Tests.ps1",
-            "Test": "AAD-1.1: narrower conditions (one platform, some applications, some users) are not all-user coverage",
+            "Test": "AAD-1.1: narrower conditions (one platform, some applications, some users) are a Gap, not half a block",
             "Result": "Passed"
           },
           {
@@ -94,7 +94,7 @@
           },
           {
             "File": "TP.IdentityTruth.Tests.ps1",
-            "Test": "AAD-1.1: a pilot-group legacy block is Partial; an EAS-only block is a Gap; all users on Other clients passes",
+            "Test": "AAD-1.1: a pilot-group legacy block and an EAS-only block are Gaps; all users on Other clients passes",
             "Result": "Passed"
           },
           {
@@ -134,12 +134,12 @@
           },
           {
             "File": "TP.Review106CA.Tests.ps1",
-            "Test": "includePlatforms [all] with a platform excluded IS a narrowing (AAD-1.1 Partial)",
+            "Test": "includePlatforms [all] with a platform excluded IS a narrowing (AAD-1.1 Gap)",
             "Result": "Passed"
           },
           {
             "File": "TP.Review106CA.Tests.ps1",
-            "Test": "a specific platform list IS a narrowing (AAD-1.1 Partial)",
+            "Test": "a specific platform list IS a narrowing (AAD-1.1 Gap)",
             "Result": "Passed"
           }
         ],
@@ -291,7 +291,7 @@
           {
             "Scenario": "Scope: authentication-flow condition narrows the policy",
             "File": "TP.CANarrowing.Tests.ps1",
-            "Test": "AAD-1.2: MFA for All users limited to the device-code flow is not all-user coverage (Partial with every user registered, as for a browser-only policy), never Satisfied",
+            "Test": "AAD-1.2: MFA for All users limited to the device-code flow is not all-user coverage (a Gap even with every user registered, as for a browser-only policy)",
             "Result": "Passed"
           },
           {
@@ -341,7 +341,7 @@
           },
           {
             "File": "TP.FalsePassPaths.Tests.ps1",
-            "Test": "AAD-1.2: a browser-only all-users MFA policy is not all-user coverage (Partial with every user registered, Gap otherwise), and the detail names the client app types",
+            "Test": "AAD-1.2: a browser-only all-users MFA policy is a Gap whether or not every user registered, and the detail names the client app types",
             "Result": "Passed"
           },
           {

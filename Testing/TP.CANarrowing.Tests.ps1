@@ -193,11 +193,11 @@ Describe 'Conditional Access scope narrowing (batch 1: guest exclusions and auth
 
     Context 'D2: an authentication-flow condition narrows the policy' {
 
-        It 'AAD-1.2: MFA for All users limited to the device-code flow is not all-user coverage (Partial with every user registered, as for a browser-only policy), never Satisfied' {
+        It 'AAD-1.2: MFA for All users limited to the device-code flow is not all-user coverage (a Gap even with every user registered, as for a browser-only policy)' {
             Ca @(Pol -Name 'mfa-dc' -Flows @($script:DeviceCode))
             $f = V 'Test-TPControlAADMFA' 'AAD-1.2'
-            $f.State | Should -Be 'Partial' -Because "MFA is enforced only for device-code sign-ins (got: $($f.State): $($f.Detail))"
-            $f.Detail | Should -Match "Shortfall: .*'mfa-dc' also delivers it but applies only to some authentication flows \(deviceCodeFlow\)"
+            $f.State | Should -Be 'Gap' -Because "MFA is enforced only for device-code sign-ins (got: $($f.State): $($f.Detail))"
+            $f.Detail | Should -Match "Shortfall: MFA is required only in part: 'mfa-dc' applies only to some authentication flows \(deviceCodeFlow\), so it is not counted as covering all users on all applications\."
         }
 
         It 'AAD-1.4: a risk policy limited to an authentication flow is not Satisfied and earns no CIS credit' {
@@ -259,6 +259,22 @@ Describe 'Conditional Access scope narrowing (batch 1: guest exclusions and auth
             (& $script:Mod { @((Get-TPConditionalAccessView).Baseline | Where-Object Id -eq 'mfa-all-users')[0] }).Status | Should -Be 'Enforced'
             Ca @(Filtered (Pol -Name 'filtered'))
             (& $script:Mod { @((Get-TPConditionalAccessView).Baseline | Where-Object Id -eq 'mfa-all-users')[0] }).Status | Should -Not -Be 'Enforced'
+        }
+        It 'AAD-2.1 credits no track to a filtered <Track> policy, and names it' -ForEach @(
+            @{ Track = 'block-legacy-auth'; Legacy = $true;  Missing = 'block-legacy-auth' }
+            @{ Track = 'mfa-all-users';     Legacy = $false; Missing = 'mfa-all-users, mfa-admin-roles' }
+        ) {
+            $legacyPol = { Pol -Name 'legacy' -ClientApps @('exchangeActiveSync', 'other') -Grant @('block') }
+            # Modern clients only: MFA on every client type would stop legacy sign-ins by itself.
+            $mfaPol = { Pol -Name 'mfa' -ClientApps @('browser', 'mobileAppsAndDesktopClients') }
+            Ca @((& $legacyPol), (& $mfaPol))
+            (V 'Test-TPControlAADCA' 'AAD-2.1').Detail | Should -Match 'cover the legacy-auth block, MFA for all users and admin MFA' -Because 'the same two policies without a filter cover the three tracks'
+            $pols = if ($Legacy) { @((Filtered (& $legacyPol)), (& $mfaPol)) } else { @((& $legacyPol), (Filtered (& $mfaPol))) }
+            Ca $pols
+            $f = V 'Test-TPControlAADCA' 'AAD-2.1'
+            $f.State | Should -Be 'Partial'
+            $f.Detail | Should -Match "Missing track\(s\): $Missing\."
+            $f.Detail | Should -Match "'$(if ($Legacy) { "legacy' for block-legacy-auth" } else { "mfa' for mfa-all-users" }) \(limited by an application filter\)"
         }
         It 'the per-account MFA reading leaves a filtered policy undetermined' {
             $r = @(& $script:Mod { param($p) @(Get-TPCAMfaCountingPolicy -Policies @($p)) } (Filtered (Pol)))

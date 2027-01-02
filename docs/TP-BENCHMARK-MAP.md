@@ -45,9 +45,9 @@ CIS benchmark text is licensed and is not reproduced; only recommendation number
 | AAD-11.10 | Risky Agent Identities Blocked by Conditional Access | ScubaGear 2.0.0 MS.AAD.9.1v1 (Partial) |
 | AAD-11.2 | No Guest Accounts in Highly Privileged Roles | Microsoft Zero Trust: Guests are not assigned high privileged directory roles (Zero Trust Assessment test 22128) (Equivalent) |
 | AAD-11.3 | Risky Service Principals Reviewed and Remediated | Microsoft Zero Trust: All risky workload identities are triaged (Zero Trust Assessment test 21862) (Subset) |
-| AAD-11.4 | Token Protection (Session Binding) Enforced | CIS M365 v7.0.0 5.2.2.16; Microsoft Zero Trust: Token protection policies are configured (Zero Trust Assessment test 21941) (Equivalent) |
+| AAD-11.4 | Token Protection (Session Binding) Enforced | CIS M365 v7.0.0 5.2.2.16; Microsoft Zero Trust: Token protection policies are configured (Zero Trust Assessment test 21941) (Stricter) |
 | AAD-11.7 | Privileged Access Workstation or Device Scope for Admins | Microsoft Zero Trust: Conditional Access policies for Privileged Access Workstations are configured (Zero Trust Assessment test 21830) (Stricter) |
-| AAD-11.9 | Workload Identity Conditional Access Policy | Microsoft Zero Trust: Workload Identities are configured with risk-based policies (Zero Trust Assessment test 21883) (Equivalent) |
+| AAD-11.9 | Workload Identity Conditional Access Policy | Microsoft Zero Trust: Workload Identities are configured with risk-based policies (Zero Trust Assessment test 21883) (Stricter) |
 | AAD-12.1 | Users Without MFA — Named List | CIS M365 v7.0.0 5.2.3.4; ScubaGear 2.0.0 MS.AAD.3.1v1 (Unsupported) |
 | AAD-12.2 | Stale Guest Accounts — Named List | Microsoft Zero Trust: Inactive guest identities are disabled or removed from the tenant (Zero Trust Assessment test 21858) (Equivalent) |
 | AAD-12.3 | Inactive Member Accounts (35 Days) — Named List | DISA Entra ID STIG V1R1: V-270204 (Subset) |

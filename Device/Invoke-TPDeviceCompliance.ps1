@@ -1119,8 +1119,11 @@ try {
         $OutputPath = Join-Path $dir 'device-compliance.json'
         $managedFolder = $true
     } else {
+        # A relative path means the folder PowerShell is in. .NET would create the folder
+        # where powershell.exe was started, and the link check below judges every folder
+        # of a full path but not the first one of a relative path.
+        $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
         $dir = Split-Path -Parent $OutputPath
-        if (-not $dir) { $dir = (Get-Location).ProviderPath; $OutputPath = Join-Path $dir $OutputPath }
     }
     # Trust is judged before anything is created or written (see "Output location
     # trust" above). The owner of a share is the share's business, so a UNC path is

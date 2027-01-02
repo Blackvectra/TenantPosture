@@ -132,8 +132,9 @@ if (-not $OutputPath) {
     $sanitizedUser = $UserPrincipalName -replace '[^a-zA-Z0-9._-]', '_'
     $OutputPath = Join-Path (Get-TPDefaultOutputPath -ScriptDir $scriptDir) $sanitizedUser
 }
+$OutputPath = Resolve-TPFullPath -Path $OutputPath
 $null = [System.IO.Directory]::CreateDirectory($OutputPath)
-$resolvedOutput = [System.IO.Path]::GetFullPath($OutputPath)
+$resolvedOutput = $OutputPath
 $null = $resolvedOutput
 
 Write-Host ''

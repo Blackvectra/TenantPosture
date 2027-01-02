@@ -110,6 +110,7 @@ try {
     $entryImport = Import-TPEntryModule -ScriptDir $PSScriptRoot -ProfileName '' -Loader
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
     $pathA = (Resolve-Path -LiteralPath $ResultsA).Path
     $pathB = (Resolve-Path -LiteralPath $ResultsB).Path
     if ($pathA -eq $pathB) {

@@ -70,6 +70,7 @@ try {
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
     if (-not $OutputPath) { $OutputPath = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
     $null = [System.IO.Directory]::CreateDirectory($OutputPath)
     try { $null = Test-TPSensitiveOutputFolder -Path $OutputPath }
     catch { Write-Host "  [!] $($_.Exception.Message)" -ForegroundColor Red; exit 4 }

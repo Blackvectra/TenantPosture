@@ -89,6 +89,7 @@ try {
         }
         $OutputPath = Join-Path $outDir 'nist-device-guide.md'
     } else {
+        $OutputPath = Resolve-TPFullPath -Path $OutputPath
         $outDir = Split-Path -Parent $OutputPath
         if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
             # [IO.Directory]::CreateDirectory, not New-Item -Path: New-Item has no

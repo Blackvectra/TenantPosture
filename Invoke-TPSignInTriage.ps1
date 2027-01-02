@@ -170,8 +170,9 @@ if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
 if (-not $OutputPath) {
     $OutputPath = Join-Path (Get-TPDefaultOutputPath -ScriptDir $scriptDir) 'IR-Triage'
 }
+$OutputPath = Resolve-TPFullPath -Path $OutputPath
 $null = [System.IO.Directory]::CreateDirectory($OutputPath)
-$resolvedOutput = [System.IO.Path]::GetFullPath($OutputPath)
+$resolvedOutput = $OutputPath
 $null = $resolvedOutput
 
 Write-Host ''

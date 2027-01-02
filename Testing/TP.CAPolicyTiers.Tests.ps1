@@ -50,9 +50,12 @@ Describe 'CA policy tiers — None / Audit mode / Enabled' {
                                                 Applications = @{ Include = @('00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe'); Exclude = @() } } }
                 # Matched on configuration, never on the policy's NAME.
                 'AAD-11.7' { $p.Conditions = @{ Users = @{ IncludeRoles = @('62e90394-69f5-4237-9190-012177145e10') }; Devices = @{ FilterMode = 'include'; FilterRule = 'device.extensionAttribute1 -eq "PAW"' }; ClientApplications = @{} } }
-                'AAD-11.8' { $p.GrantControls = @{ BuiltInControls = @(); TermsOfUse = @('tou-1') } }
+                # Terms of use and the workload identity block for everyone, on every application.
+                'AAD-11.8' { $p.Conditions = @{ Users = @{ IncludeUsers = @('All'); IncludeRoles = @() }; Applications = @{ Include = @('All'); Exclude = @() }; ClientAppTypes = @('all'); ClientApplications = @{} }
+                             $p.GrantControls = @{ BuiltInControls = @(); TermsOfUse = @('tou-1') } }
                 # A workload identity policy that blocks on service principal risk.
-                'AAD-11.9' { $p.Conditions = @{ Users = @{ IncludeRoles = @() }; ClientApplications = @{ IncludeServicePrincipals = @('sp-1') }; ServicePrincipalRiskLevels = @('high') }
+                'AAD-11.9' { $p.Conditions = @{ Users = @{ IncludeRoles = @() }; ClientApplications = @{ IncludeServicePrincipals = @('ServicePrincipalsInMyTenant'); ServicePrincipalFilterPresent = $false }; ServicePrincipalRiskLevels = @('high')
+                                                Applications = @{ Include = @('All'); Exclude = @() } }
                              $p.GrantControls = @{ BuiltInControls = @('block'); TermsOfUse = @() } }
             }
             [pscustomobject]$p

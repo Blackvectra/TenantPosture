@@ -193,6 +193,7 @@ if ($ControlId -or $ExcludeControlId) {
 . (Join-Path $scriptDir 'Lib' 'Get-TPDataRoot.ps1')
 if (-not $ClientsFile) { $ClientsFile = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json' }
 if (-not $OutputRoot)  { $OutputRoot  = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
+$OutputRoot = Resolve-TPFullPath -Path $OutputRoot
 # The runner signs in before it loads the module, so the sensitive-file writer is
 # dot-sourced here: the output root is proven to hold a protected file before the
 # first sign-in (see "Output root" below, after the -WhatIf exit).
@@ -202,7 +203,7 @@ if (-not $OutputRoot)  { $OutputRoot  = Get-TPDefaultOutputPath -ScriptDir $scri
 . (Join-Path $scriptDir 'Lib' 'Resolve-TPRunFolder.ps1')
 
 # ── Load clients.json ─────────────────────────────────────────────────────────
-$resolvedCfg = [System.IO.Path]::GetFullPath($ClientsFile)
+$resolvedCfg = Resolve-TPFullPath -Path $ClientsFile
 if (-not (Test-Path -LiteralPath $resolvedCfg)) {
     Write-Host "[!] clients.json not found: $resolvedCfg" -ForegroundColor Red
     exit 1
@@ -298,7 +299,7 @@ foreach ($c in $clients) {
 Write-Host ''
 
 if ($WhatIf) {
-    if ($FleetDashboard) { Write-Host "  Then: fleet dashboard to $(Join-Path ([System.IO.Path]::GetFullPath($OutputRoot)) 'fleet')" -ForegroundColor DarkGray }
+    if ($FleetDashboard) { Write-Host "  Then: fleet dashboard to $(Join-Path $OutputRoot 'fleet')" -ForegroundColor DarkGray }
     Write-Host "WhatIf — no assessments run." -ForegroundColor Yellow
     exit 0
 }
@@ -310,7 +311,7 @@ if ($WhatIf) {
 # read back; a folder that cannot hold the protection is refused with the remedy
 # (exit 4) before any sign-in. -WhatIf has already returned, so a preview creates
 # and probes nothing.
-$probeRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+$probeRoot = $OutputRoot
 if (-not (Test-Path -LiteralPath $probeRoot)) { [void][System.IO.Directory]::CreateDirectory($probeRoot) }
 $probeDirs = @($probeRoot) + @(foreach ($c in $clients) {
     $cp = Join-Path $probeRoot (Get-TPClientFolderName -Domain ([string]$c.TenantDomain))
@@ -381,7 +382,7 @@ try {
 }
 
 # ── Batch loop ────────────────────────────────────────────────────────────────
-$resolvedOutput = [System.IO.Path]::GetFullPath($OutputRoot)
+$resolvedOutput = $OutputRoot
 $timestamp      = Get-Date -Format 'yyyyMMdd-HHmmss'
 $batchResults   = [System.Collections.Generic.List[object]]::new()
 $orchPath       = Join-Path $scriptDir 'Invoke-TPAssessment.ps1'

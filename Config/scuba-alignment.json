@@ -132,7 +132,7 @@
       "Current": "MS.AAD.9.1v1",
       "Relation": "Partial",
       "RequirementStrength": "SHALL",
-      "Note": "Same policy test as ScubaGear's AIAgentsBaseCheck (enabled; resources All or AllAgentIdResources; client app types all; agent risk includes high; grant block; agent identities include All). Looser in two ways: excluded agent identities are named on the finding rather than failing it (ScubaGear fails exclusions not approved in its config), and a report-only policy is Partial where ScubaGear fails it."
+      "Note": "Same policy test as ScubaGear's AIAgentsBaseCheck (enabled; resources All or AllAgentIdResources; client app types all; agent risk includes high; grant block; agent identities include All). Stricter on a narrowed policy: an application filter, an excluded application, a platform, location or device condition, or an agent identity attribute filter leaves it uncounted and named, because what it reaches is then not known. Looser in two ways, both Partial where ScubaGear fails: agent identities that every such policy excludes, named on the finding (ScubaGear accepts only exclusions approved in its config), and a report-only policy."
     },
     {
       "Control": "AAD-12.1",
