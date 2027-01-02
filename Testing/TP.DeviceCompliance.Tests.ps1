@@ -379,6 +379,16 @@ Describe 'Endpoint device compliance' {
             $old = Join-Path $script:Guard 'made-earlier'; New-Item -ItemType Directory -Path $old | Out-Null
             Initialize-OutputDirectory -Path $old -Protect $true -TrustedSids $trusted
             (Get-Acl -LiteralPath $old).AreAccessRulesProtected | Should -BeTrue
+            # So is one that inherits nothing but lets Users write.
+            $open = Join-Path $script:Guard 'open-to-users'; New-Item -ItemType Directory -Path $open | Out-Null
+            $loose = New-ProtectedDirectorySecurity
+            $users = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
+            $loose.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, 'Modify', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+            Set-Acl -LiteralPath $open -AclObject $loose
+            Initialize-OutputDirectory -Path $open -Protect $true -TrustedSids $trusted
+            $after = @((Get-Acl -LiteralPath $open).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' })
+            $after.Count | Should -Be 1
+            ([int]$after[0].FileSystemRights -band [int][System.Security.AccessControl.FileSystemRights]::Write) | Should -Be 0
         }
 
         # ProgramData lets a standard user create the folder first. The script found
@@ -415,13 +425,15 @@ Describe 'Endpoint device compliance' {
                 @($script:Made) | Should -Be @($dir)
                 $script:AclWrites.Count | Should -Be 0
             }
-            It 'a trusted folder from an earlier version is protected once, then left alone' {
+            It 'a trusted folder gets the access list on every run, also when it inherits nothing (was: left as it was)' {
+                # Inheriting nothing says only that somebody set a list, not that it is ours:
+                # an administrator's folder can inherit nothing and still let Users write.
                 $dir = Join-Path $script:Guard 'race-old'; New-Item -ItemType Directory -Path $dir | Out-Null
                 Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18')
                 @($script:AclWrites) | Should -Be @($dir)
                 $script:Protected = $true
                 Initialize-OutputDirectory -Path $dir -Protect $true -TrustedSids @('S-1-5-18')
-                $script:AclWrites.Count | Should -Be 1
+                @($script:AclWrites) | Should -Be @($dir, $dir)
             }
         }
 

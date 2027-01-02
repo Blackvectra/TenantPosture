@@ -299,10 +299,10 @@ function Initialize-OutputDirectory {
     $refuse = 'refusing to write the result: {0}. An administrator should remove or replace it; nothing was written.'
     $where = Test-OutputLocation -Directory $Path -File (Join-Path $Path 'device-compliance.json') -TrustedSids $TrustedSids
     if (-not $where.Ok) { throw ($refuse -f $where.Reason) }
-    # Made by this script already: nothing to change.
-    if ((Get-Acl -LiteralPath $Path).AreAccessRulesProtected) { return }
     $link = Get-ReparsePointInPath -Path $Path
     if ($link) { throw ($refuse -f "'$link' is a junction or symbolic link") }
+    # On every run, whatever list is there: a folder that inherits nothing can still
+    # let Users write, so that alone never counts as protected.
     Set-Acl -LiteralPath $Path -AclObject (New-ProtectedDirectorySecurity)
 }
 
