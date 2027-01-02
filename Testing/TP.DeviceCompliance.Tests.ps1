@@ -174,7 +174,10 @@ Describe 'Endpoint device compliance' {
             $judge   = $code.IndexOf('Test-OutputLocation -Directory')
             $protect = $code.IndexOf('Initialize-OutputDirectory -Path')
             $write   = $code.IndexOf('Set-Content -LiteralPath $OutputPath')
-            $judge   | Should -BeGreaterThan 0
+            # The link check walks a full path: a relative one is made full first.
+            $full    = $code.IndexOf('GetUnresolvedProviderPathFromPSPath')
+            $full    | Should -BeGreaterThan 0
+            $code.IndexOf('Test-OutputLocation -Directory $dir -File $OutputPath') | Should -BeGreaterThan $full
             $protect | Should -BeGreaterThan $judge
             $write   | Should -BeGreaterThan $protect
             $code | Should -Match 'throw "refusing to write the result'

@@ -25,7 +25,9 @@
 #          exception text. A run log from any tenant adds to the same ledger.
 #
 # Data keys: consumes and sets none. Reads run-*.jsonl files; reads and writes
-#            the ledger file.
+#            the ledger file. Resolve-TPRunLedgerPath calls Resolve-TPFullPath
+#            (Lib/Get-TPDataRoot.ps1) and Test-TPEntryPathTraversal
+#            (Lib/Initialize-TPEntryScript.ps1), which the caller loads.
 # Graph scopes / cmdlets: none.
 
 # The ledger file's schema version. A ledger with a higher one is refused, not
@@ -652,7 +654,7 @@ function Resolve-TPRunLedgerPath {
     param([AllowEmptyString()] [string] $Path, [Parameter(Mandatory)] [string] $RepoRoot)
     $p = if ($Path) { $Path } else { Get-TPRunLedgerDefaultPath }
     if (Test-TPEntryPathTraversal -Path $p) { throw "The ledger path has a '..' traversal segment." }
-    $full = [System.IO.Path]::GetFullPath($p)
+    $full = Resolve-TPFullPath -Path $p
     $repo = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     if ($full.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) {
         throw "The ledger file is inside the repository folder. Keep it outside (default: $(Get-TPRunLedgerDefaultPath))."

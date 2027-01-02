@@ -413,6 +413,9 @@ function Invoke-MgGraphRequest {
             $script:BatchDir = Join-Path $script:Tmp 'batch'
             New-Item -ItemType Directory -Path $script:BatchDir -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $script:Root 'Invoke-TPBatchSignInTriage.ps1') -Destination $script:BatchDir
+            # The path helper the runner loads from the Lib folder beside it.
+            New-Item -ItemType Directory -Path (Join-Path $script:BatchDir 'Lib') -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script:Root 'Lib' 'Get-TPDataRoot.ps1') -Destination (Join-Path $script:BatchDir 'Lib')
             Set-Content -LiteralPath (Join-Path $script:BatchDir 'Invoke-TPSignInTriage.ps1') -Encoding utf8 -Value @'
 param($TenantId, $OutputPath, $WindowDays, $DeepDive, $DeepDiveMinScore, $EnableThreatIntel, [switch] $NonInteractive, [switch] $SkipMailDive)
 $null = [System.IO.Directory]::CreateDirectory($OutputPath)   # as the real triage does first

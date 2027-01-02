@@ -74,6 +74,7 @@ try {
 
     $path = (Resolve-Path -LiteralPath $ResultsPath).Path
     if (-not $OutputPath) { $OutputPath = Get-TPRunClientFolder -ResultsPath $path }
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
 
     # Errors name the parameter, never the path or the content.
     $run = try { Read-TPProspectSnapshotInput -Path $path } catch { throw "-ResultsPath could not be read: $($_.Exception.Message)" }

@@ -33,7 +33,8 @@ function Test-TPEntryPathTraversal {
 }
 
 # The output folder a run writes under: the default (Get-TPDefaultOutputPath) unless given. A path with a
-# '..' traversal segment is refused (Test-TPEntryPathTraversal); the folder is created.
+# '..' traversal segment is refused (Test-TPEntryPathTraversal); the folder is created and its
+# full path returned (Resolve-TPFullPath, Lib/Get-TPDataRoot.ps1).
 # Throws on a refused path; the caller decides the exit code.
 function Resolve-TPEntryOutputPath {
     [CmdletBinding()]
@@ -46,6 +47,7 @@ function Resolve-TPEntryOutputPath {
     if (Test-TPEntryPathTraversal -Path $OutputPath) {
         throw "OutputPath rejected: contains '..[/\\]' traversal sequence."
     }
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
     if (-not (Test-Path -LiteralPath $OutputPath)) {
         [void][System.IO.Directory]::CreateDirectory($OutputPath)
     }

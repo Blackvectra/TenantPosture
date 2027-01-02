@@ -239,7 +239,7 @@ try {
             if (-not $ledger.fingerprints.Contains($Fingerprint)) { & $finish 4 "No fingerprint $Fingerprint in the ledger." }
             $text = ConvertTo-TPLedgerIssueText -Ledger $ledger -FingerprintId $Fingerprint
             if (-not $OutFile) { $OutFile = Join-Path (Get-Location).Path "ledger-issue-$Fingerprint.md" }
-            $OutFile = [System.IO.Path]::GetFullPath($OutFile)
+            $OutFile = Resolve-TPFullPath -Path $OutFile
             if (-not (Test-Path -LiteralPath (Split-Path -Parent $OutFile) -PathType Container)) { & $finish 4 "The folder for -OutFile does not exist: $(Split-Path -Parent $OutFile)." }
             Set-TPLedgerFingerprintStatus -Ledger $ledger -FingerprintId $Fingerprint -Status 'Promoted' -Note $Reason
             # The ledger first: a failed write of the issue text then leaves a

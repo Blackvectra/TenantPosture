@@ -143,6 +143,11 @@ function Invoke-TPCollectAADCAPolicies {
                             # this read has no key at all.
                             IncludeAgentIdServicePrincipals = @(& $g 'conditions.clientApplications.includeAgentIdServicePrincipals')
                             ExcludeAgentIdServicePrincipals = @(& $g 'conditions.clientApplications.excludeAgentIdServicePrincipals')
+                            # Whether a custom security attribute rule includes or
+                            # excludes agent identities (beta agentIdServicePrincipalFilter):
+                            # only its presence, never the rule. $null until the beta
+                            # list answers for this policy.
+                            AgentIdFilterPresent = $null
                         }
                         # Service principal risk levels (workload identity risk
                         # policies, AAD-11.9). Empty when the policy sets none; a
@@ -214,7 +219,7 @@ function Invoke-TPCollectAADCAPolicies {
                 $byId = @{}
                 $agentRisk = @{}
                 $caeMode = @{}
-                $agentInc = @{}; $agentExc = @{}
+                $agentInc = @{}; $agentExc = @{}; $agentFilter = @{}
                 $knownIds = @{}
                 foreach ($pol in $result.Data.Policies) { $knownIds[[string]$pol['Id']] = $true }
                 $betaOnly = [System.Collections.Generic.List[string]]::new()
@@ -227,6 +232,7 @@ function Invoke-TPCollectAADCAPolicies {
                     if ($id) {
                         $agentInc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.includeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
                         $agentExc[$id] = @(Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.excludeAgentIdServicePrincipals' -Default @() | Where-Object { $_ })
+                        $agentFilter[$id] = ($null -ne (Get-TPNestedProperty -Object $bp -Path 'conditions.clientApplications.agentIdServicePrincipalFilter' -Default $null))
                     }
                     if ($id -and -not $knownIds.ContainsKey($id)) {
                         $extra = & $projectPolicy $bp
@@ -246,6 +252,7 @@ function Invoke-TPCollectAADCAPolicies {
                     if ($agentInc.ContainsKey($polId)) {
                         $pol['Conditions']['ClientApplications']['IncludeAgentIdServicePrincipals'] = @($agentInc[$polId])
                         $pol['Conditions']['ClientApplications']['ExcludeAgentIdServicePrincipals'] = @($agentExc[$polId])
+                        $pol['Conditions']['ClientApplications']['AgentIdFilterPresent'] = $agentFilter[$polId]
                     }
                 }
                 $result.Data.SectionStatus['TokenProtection'] = 'Collected'

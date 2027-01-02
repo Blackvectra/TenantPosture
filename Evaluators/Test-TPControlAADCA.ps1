@@ -61,11 +61,15 @@ function Test-TPControlAADCA {
     # is 'mfa'; a strength's id alone is not MFA. MFA for admins: an all-users
     # policy also provides it. A track that hangs on a strength whose requirement
     # was not returned is named as not assessed, never credited.
-    $blockLegacy = @($enabled | Where-Object {
-        (Test-TPCABlocksLegacyAuth -Policy $_) -and (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_)
-    }).Count -gt 0
+    # "All resources" with an application filter covers only the applications the filter
+    # selects, which are not read (Test-TPCAApplicationFilter): such a policy earns no
+    # all-applications track and is named on the finding.
+    $allUsersAllApps = @($enabled | Where-Object { (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) })
+    $wholeScope = @($allUsersAllApps | Where-Object { -not (Test-TPCAApplicationFilter -Policy $_) })
+    $filtered = @($allUsersAllApps | Where-Object { (Test-TPCAApplicationFilter -Policy $_) -and ((Test-TPCABlocksLegacyAuth -Policy $_) -or (Get-TPCAGrantMfaRequirement -Policy $_) -ne 'NotRequired') })
+    $blockLegacy = @($wholeScope | Where-Object { Test-TPCABlocksLegacyAuth -Policy $_ }).Count -gt 0
 
-    $allUsersRule = @($enabled | Where-Object { (Test-TPCAAllUsers $_) -and (Test-TPCAAllApps $_) } |
+    $allUsersRule = @($wholeScope |
         ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
     $roleRule = @($enabled | Where-Object { @($_.Conditions.Users.IncludeRoles).Count -gt 0 } |
         ForEach-Object { [pscustomobject]@{ Policy = $_; Rule = (Get-TPCAGrantMfaRequirement -Policy $_) } })
@@ -156,7 +160,7 @@ function Test-TPControlAADCA {
         Add-TPFinding -ControlId 'AAD-2.1' -State $state `
             -Category 'Identity' -Title 'Conditional Access Policies Deployed' `
             -Severity 'High' `
-            -Detail "CA policies are deployed but baseline coverage is incomplete. Missing track(s): $($missing -join ', ').$(if ($unreadNote) { " Not assessed: $unreadNote" }) See AAD-1.1, AAD-1.2 and AAD-1.3 for per-track detail." `
+            -Detail "CA policies are deployed but baseline coverage is incomplete. Missing track(s): $($missing -join ', ').$(if ($unreadNote) { " Not assessed: $unreadNote" })$(if ($filtered.Count -gt 0) { " Not counted toward a track (limited by an application filter, so which applications it covers is not known): $(@($filtered | ForEach-Object { [string](Get-TPObjectField -Item $_ -Key 'DisplayName' -Default '?') }) -join ', ')." }) See AAD-1.1, AAD-1.2 and AAD-1.3 for per-track detail." `
             -CurrentValue "$($enabled.Count) enabled CA policies. Coverage tracks satisfied: $($tracks -join ', ')." `
             -RequiredValue 'Coverage on all three tracks: block-legacy-auth, mfa-all-users, mfa-admin-roles' `
             -Remediation 'Add CA policies to close missing tracks. Verify MFA registration (>= 95%) before enforcing universal MFA.' `

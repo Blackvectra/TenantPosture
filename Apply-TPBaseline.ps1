@@ -609,6 +609,7 @@ if (-not $ReportsPath) { $ReportsPath = Join-Path (Get-TPDataRoot -ScriptDir $sc
 if ($ReportsPath -match '\.\.[\\/]') {
     throw "ReportsPath rejected: contains '..[/\\]' traversal sequence."
 }
+$ReportsPath = Resolve-TPFullPath -Path $ReportsPath
 if (-not (Test-Path -LiteralPath $ReportsPath)) {
     # -WhatIf:$false — Reports/ is local audit storage, not a tenant change.
     # Without this, New-Item respects $WhatIfPreference and skips the mkdir,

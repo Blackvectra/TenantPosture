@@ -79,6 +79,7 @@ try {
 
     $path = (Resolve-Path -LiteralPath $Results).Path
     if (-not $OutputPath) { $OutputPath = Split-Path -Parent $path }
+    $OutputPath = Resolve-TPFullPath -Path $OutputPath
 
     # Errors name the parameter, never the path.
     try { $record = Read-TPChangeTimelineSource -Path $path } catch { throw "-Results could not be read: $($_.Exception.Message)" }

@@ -87,16 +87,17 @@ try {
     if ($entryImport.ExitCode -ne 0) { throw $entryImport.Message }
 
     if (-not $OutputRoot) { $OutputRoot = Get-TPDefaultOutputPath -ScriptDir $scriptDir }
-    $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+    $OutputRoot = Resolve-TPFullPath -Path $OutputRoot
     $clientsPath = ''
     if ($ClientsFile) {
         if (-not (Test-Path -LiteralPath $ClientsFile -PathType Leaf)) { throw '-ClientsFile was not found.' }
-        $clientsPath = [System.IO.Path]::GetFullPath($ClientsFile)
+        $clientsPath = Resolve-TPFullPath -Path $ClientsFile
     } else {
         $default = Get-TPOperatorConfigPath -ScriptDir $scriptDir -Child 'clients.json'
         if (Test-Path -LiteralPath $default -PathType Leaf) { $clientsPath = $default }
     }
     if (-not $OutPath) { $OutPath = Join-Path $OutputRoot 'fleet' }
+    $OutPath = Resolve-TPFullPath -Path $OutPath
 
     $model = Get-TPFleetModel -OutputRoot $OutputRoot -ClientsFile $clientsPath -Anonymize:$Anonymize
 

@@ -3732,8 +3732,32 @@ function Test-TPControlAADRiskyAgentsBlocked {
                               @(Get-TPNestedProperty -Object $p -Path 'Conditions.ClientAppTypes' -Default @('all')) -contains 'all' }
     $allAgents = { param($p) @(& $agentsOf $p) -contains 'All' }
     $nameOf = { param($p) [string](Get-TPObjectField -Item $p -Key 'DisplayName' -Default '?') }
+    # "All resources" and "All agent identities" hold only when nothing narrows them: an
+    # application filter ("Filters for applications are evaluated at token issuance runtime,
+    # not configuration", Learn, "Conditional Access: Filter for applications"), an excluded
+    # application, a platform, location or device condition, or an agent identity attribute
+    # filter (Graph beta agentIdServicePrincipalFilter: rules on custom security attributes
+    # "to include/exclude agent identities in the policy"). The tool reads none of those
+    # attributes, so who and what such a policy reaches is not known: it is named with the
+    # reason and not counted. Include scope and client apps are judged by $blocksHigh.
+    $filterOf = { param($p) Get-TPNestedProperty -Object $p -Path 'Conditions.ClientApplications.AgentIdFilterPresent' -Default $null }
+    $limits = { param($p)
+        Get-TPCANarrowing -Policy $p -Ignore @('applies to only some users, groups or roles', 'applies to only some applications')
+        if ((& $filterOf $p) -eq $true) { 'limited by an agent identity attribute filter' } }
+    $whole = { param($p) (& $blocksHigh $p) -and (& $allAgents $p) -and @(& $limits $p).Count -eq 0 }
+    # A results file from before the attribute filter was read: a policy that would pass is
+    # not known to cover every agent.
+    $unreadFilter = @($live | Where-Object { (& $whole $_) -and $null -eq (& $filterOf $_) })
+    $read = @($live | Where-Object { (& $whole $_) -and $null -ne (& $filterOf $_) -and [string](Get-TPObjectField -Item $_ -Key 'State' -Default '') -eq 'enabled' })
+    if ($unreadFilter.Count -gt 0 -and $read.Count -eq 0) {
+        Add-TPFinding -ControlId $cid -State 'NotApplicable' -Category $ctrl.Category -Title $ctrl.Title -FrameworkIds $cit `
+            -Detail "A risky-agent block policy was found ($(@($unreadFilter | ForEach-Object { & $nameOf $_ }) -join ', ')), but whether an agent identity attribute filter limits it was not recorded (a results file from before it was collected), so whether it covers every agent is not known. Not assessed."
+        return
+    }
     $selected = @($live | Where-Object { (& $blocksHigh $_) -and -not (& $allAgents $_) -and @(& $agentsOf $_).Count -gt 0 } | ForEach-Object { & $nameOf $_ })
     $note = if ($selected.Count) { " Not counted (blocks high-risk agents for selected agent identities only): $($selected -join ', ')." } else { '' }
+    $narrowed = @($live | Where-Object { (& $blocksHigh $_) -and (& $allAgents $_) -and -not (& $whole $_) } | ForEach-Object { "$(& $nameOf $_) ($(@(& $limits $_) -join '; '))" })
+    if ($narrowed.Count) { $note += " Not counted (blocks high-risk agents, but its scope is narrowed): $($narrowed -join ', ')." }
     # Excluded agents are not protected by the policy; name them (ScubaGear
     # fails a policy whose agent exclusions are not approved in its config).
     $excl = @($live | Where-Object { (& $blocksHigh $_) -and (& $allAgents $_) } | ForEach-Object {
@@ -3741,7 +3765,7 @@ function Test-TPControlAADRiskyAgentsBlocked {
         if ($ids.Count) { "$(& $nameOf $p) excludes $($ids -join ', ')" } })
     if ($excl.Count) { $note += " Agent identities excluded from the block, and so unprotected (confirm each exclusion is intended): $($excl -join '; ')." }
     Add-TPCAPolicyTierFinding -ControlId $cid -Control $ctrl -FrameworkIds $cit -Policies $pols `
-        -Match { (& $blocksHigh $_) -and (& $allAgents $_) } `
+        -Match { & $whole $_ } `
         -What 'A risky-agent block policy' `
         -EnabledDetail "Conditional Access blocks all agent identities at high agent risk on all resources.$note" `
         -MissingDetail "no Conditional Access policy blocks all agent identities at high agent risk on all resources.$note" `
